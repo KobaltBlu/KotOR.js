@@ -27,7 +27,8 @@ export const MESSAGE_CODECS = {
   [MessageKind.Hello]: struct({
     gameKey: text(16),
     appVersion: text(64),
-    contentId: text(128),
+    /** The game files that both need, as `packNames` writes them. */
+    files: bytes,
     playerName: text(MAX_NAME_BYTES),
     /** From an earlier Welcome, to take the same place again after a dropped link. */
     rejoinToken: text(64),
@@ -41,6 +42,8 @@ export const MESSAGE_CODECS = {
   [MessageKind.SnapshotChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.SaveStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
   [MessageKind.SaveChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
+  [MessageKind.ModsStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
+  [MessageKind.ModsChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.Movie]: struct({
     serial: u32, name: text(64), skippable: bool, playing: bool,
     audience: list(u8, 16), done: list(u8, 16), skips: list(u8, 16),

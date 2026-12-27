@@ -1,3 +1,4 @@
+import { packNames } from "@engine/multiplayer/game/gameFiles";
 import { Connection } from "@engine/multiplayer/session/Connection";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
@@ -13,6 +14,8 @@ export interface GuestEvents {
   lobbyChanged?(lobby: LobbyBody): void;
   chat?(playerId: number, text: string): void;
   snapshotProgress?(progress: number): void;
+  /** The host's multiplayer mods; they come before the first snapshot. */
+  mods?(data: Uint8Array): void;
   /** Load this, then call `snapshotLoaded`. */
   snapshot?(snapshotId: number, data: Uint8Array): void;
   /** The host needs a character from this player; `reason` says what was wrong with the last one. */
@@ -40,6 +43,7 @@ export class GuestSession {
   readonly connection: Connection;
   #receiver = new SnapshotReceiver();
   #saves = new SnapshotReceiver();
+  #mods = new SnapshotReceiver();
   #incoming = 0;
   #nextCommand = 1;
 
@@ -57,7 +61,8 @@ export class GuestSession {
       this.loadedSnapshot = 0;
       this.events.closed?.(reason);
     };
-    this.connection.send(MessageKind.Hello, { ...identity, playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
+    const { gameKey, appVersion, files } = identity;
+    this.connection.send(MessageKind.Hello, { gameKey, appVersion, files: packNames(files), playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
   }
 
   get self(): PlayerEntry | undefined {
@@ -157,6 +162,14 @@ export class GuestSession {
       case MessageKind.SaveChunk: {
         const whole = this.#saves.chunk(body as MessageBody<MessageKind.SaveChunk>);
         if(whole) this.events.save?.(whole);
+        return;
+      }
+      case MessageKind.ModsStart:
+        this.#mods.start(body as MessageBody<MessageKind.ModsStart>);
+        return;
+      case MessageKind.ModsChunk: {
+        const whole = this.#mods.chunk(body as MessageBody<MessageKind.ModsChunk>);
+        if(whole) this.events.mods?.(whole);
         return;
       }
       case MessageKind.World: {

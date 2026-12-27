@@ -11,6 +11,8 @@ import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multiplayer/hero/jediTraining";
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
+import { useMods } from "@engine/multiplayer/mods/multiplayerMods";
+import { unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
 import { GuestPazaak } from "@engine/multiplayer/pazaak/GuestPazaak";
 import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
 import { isGuestHero, ownHero } from "@engine/multiplayer/hero/storyParty";
@@ -25,7 +27,7 @@ import { AwayReason, decodeShared, SharedEvent } from "@engine/multiplayer/share
 import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
-import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
+import { dropSnapshotFolders, loadSnapshot, MissingModule } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { actionsOn } from "@engine/multiplayer/player-actions/playerAction";
 import type { PlayerActions } from "@engine/multiplayer/player-actions/playerAction";
@@ -122,6 +124,7 @@ export class GuestGame {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
+      mods: (data) => useMods(unpackFiles(data)),
       save: (data) => { void this.#keepSave(data); },
       heroAsked: (reason) => { this.#loading = undefined; this.heroName = ''; this.#asked = reason; events.heroAsked?.(reason); },
       movie: (movie) => this.#movie.receive(movie),
@@ -257,7 +260,7 @@ export class GuestGame {
       }
     }catch(e){
       console.error('Could not load the host\'s game', e);
-      this.session.close('Could not load the host\'s game');
+      this.session.close(e instanceof MissingModule ? e.message : 'Could not load the host\'s game');
     }finally{
       this.#busy = false;
     }

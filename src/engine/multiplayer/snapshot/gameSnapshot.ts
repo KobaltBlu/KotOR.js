@@ -1,5 +1,6 @@
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { GFFObject } from "@core/resource/GFFObject";
 import { saveGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { packFiles, unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
 import { GameState } from "@engine/runtime/GameState";
@@ -65,9 +66,22 @@ async function pack(withOtherAreas: boolean): Promise<Map<string, Uint8Array>> {
   }
 }
 
+/** The host is in an area that this player's game doesn't have. */
+export class MissingModule extends Error {}
+
+async function checkModule(files: ReadonlyMap<string, Uint8Array>): Promise<void> {
+  const info = files.get('savenfo.res');
+  const name = String(info ? new GFFObject(info).getFieldByLabel('LASTMODULE')?.getValue() ?? '' : '').toLowerCase();
+  if(!name) return;
+  const installed = await GameFileSystem.readdir('modules');
+  const has = installed.some((file) => [`${name}.rim`, `${name}.mod`].includes(file.replace(/\\/g, '/').split('/').pop()!.toLowerCase()));
+  if(!has) throw new MissingModule(`The host went to an area that your game doesn't have: ${name}`);
+}
+
 /** On a guest: loads what `takeSnapshot` made. Resolves once the load has started its module. */
 export async function loadSnapshot(packed: Uint8Array): Promise<void> {
   const files = unpackFiles(packed);
+  await checkModule(files);
   GameFileSystem.unmountMemoryFolder(GUEST_SAVES);
   GameFileSystem.mountMemoryFolder(GUEST_SAVES);
   GameFileSystem.mountMemoryFolder(GUEST_WORK);

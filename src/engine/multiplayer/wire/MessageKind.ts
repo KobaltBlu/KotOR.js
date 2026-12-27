@@ -31,4 +31,7 @@ export enum MessageKind {
   Hero = 26,
   /** The guest opened or left the character creation screens. */
   MakingHero = 27,
+  /** The host's multiplayer mods, which come before anything is loaded. */
+  ModsStart = 28,
+  ModsChunk = 29,
 }

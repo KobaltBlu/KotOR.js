@@ -4,7 +4,8 @@ import { HostGame } from "@engine/multiplayer/game/HostGame";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import type { GuestGameEvents } from "@engine/multiplayer/game/GuestGame";
 import type { HostEvents } from "@engine/multiplayer/session/HostSession";
-import { addToRunningModule } from "@engine/multiplayer/mods/multiplayerMods";
+import { addToRunningModule, readHostMods, useMods } from "@engine/multiplayer/mods/multiplayerMods";
+import { packFiles } from "@engine/multiplayer/snapshot/snapshotPack";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
 import { GameState } from "@engine/runtime/GameState";
@@ -37,7 +38,10 @@ export class MultiplayerManager {
 
   static async startHost(name: string, events: HostEvents = {}): Promise<HostGame> {
     MultiplayerManager.stop();
-    const host = new HostGame(await gameIdentity(), name, events);
+    const [identity, mods] = await Promise.all([gameIdentity(), readHostMods()]);
+    const host = new HostGame(identity, name, events);
+    host.session.mods = packFiles(mods);
+    useMods(mods);
     MultiplayerManager.host = host;
     MultiplayerManager.#start();
     await addToRunningModule();
@@ -71,6 +75,7 @@ export class MultiplayerManager {
     clearInterval(MultiplayerManager.#timer);
     MultiplayerManager.guest = undefined;
     MultiplayerManager.host = undefined;
+    useMods(new Map());
   }
 
   static stop(reason?: string): void {

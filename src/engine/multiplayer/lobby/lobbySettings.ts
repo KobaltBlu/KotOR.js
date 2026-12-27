@@ -2,6 +2,8 @@ import { GameState } from "@engine/runtime/GameState";
 
 const NAME_KEY = 'Multiplayer.PlayerName';
 const SERVICE_KEY = 'Multiplayer.LobbyService';
+/** Builds already out there use this address: the service behind it may move, the name may not. */
+export const DEFAULT_SERVICE = 'wss://lobby.swkotor.net';
 
 function read(key: string): string {
   return String(GameState.iniConfig?.getProperty(key) ?? '').trim();
@@ -15,8 +17,8 @@ function write(key: string, value: string): void {
 export const playerName = (): string => read(NAME_KEY) || 'Player';
 export const setPlayerName = (name: string): void => write(NAME_KEY, name.trim());
 
-/** Where invite codes come from; empty until the player sets one. */
-export const lobbyService = (): string => read(SERVICE_KEY);
+/** Where invite codes come from. */
+export const lobbyService = (): string => read(SERVICE_KEY) || DEFAULT_SERVICE;
 
 /** Full address of a lobby service as typed; undefined when it is not one. Only this computer may go without encryption. */
 export function readServiceAddress(text: string): string | undefined {
@@ -32,4 +34,5 @@ export function readServiceAddress(text: string): string | undefined {
   }
 }
 
-export const setLobbyService = (address: string): void => write(SERVICE_KEY, address);
+/** Blank goes back to the usual one. */
+export const setLobbyService = (address: string): void => write(SERVICE_KEY, address === DEFAULT_SERVICE ? '' : address);

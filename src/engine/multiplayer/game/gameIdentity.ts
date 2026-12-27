@@ -1,31 +1,19 @@
+import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
-import { isMultiplayerMod } from "@engine/multiplayer/mods/multiplayerMods";
+import { KEYManager } from "@core/managers/KEYManager";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { FILE_FOLDERS, filesThatMatter } from "@engine/multiplayer/game/gameFiles";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { GameState } from "@engine/runtime/GameState";
 
-/** Folders whose files change what an area holds or how it plays. */
-const CONTENT_FOLDERS = ['modules', 'override', 'lips'];
-
-const toHex = (digest: ArrayBuffer): string => [...new Uint8Array(digest)].slice(0, 16).map((b) => b.toString(16).padStart(2, '0')).join('');
-
-/** Tells installs with different modules or mods apart by their file names, and multiplayer mods by what is in them. */
-async function contentId(): Promise<string> {
-  const names: string[] = [];
-  for(const folder of CONTENT_FOLDERS){
-    try{
-      for(const file of await GameFileSystem.readdir(folder, { recursive: true })){
-        const name = file.replace(/\\/g, '/').toLowerCase();
-        const mark = isMultiplayerMod(name) ? toHex(await crypto.subtle.digest('SHA-256', new Uint8Array(await GameFileSystem.readFile(file)))) : '';
-        names.push(name + mark);
-      }
-    }catch{
-      // A game without this folder is fine.
-    }
-  }
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(names.sort().join('\n')));
-  return toHex(digest);
+/** Whether the game itself, without mods, has a file of this name. */
+function isOurs(name: string): boolean {
+  const { name: resRef, ext } = path.parse(name);
+  return !!KEYManager.Key?.getFileKey(resRef, ResourceTypes[ext.slice(1)]);
 }
 
 export async function gameIdentity(): Promise<GameIdentity> {
-  return { gameKey: GameState.GameKey, appVersion: process.env.VERSION ?? 'unknown', contentId: await contentId() };
+  // A game without one of the folders is fine.
+  const names = await Promise.all(FILE_FOLDERS.map((folder) => GameFileSystem.readdir(folder, { recursive: true }).catch((): string[] => [])));
+  return { gameKey: GameState.GameKey, appVersion: process.env.VERSION ?? 'unknown', files: filesThatMatter(names.flat(), isOurs) };
 }

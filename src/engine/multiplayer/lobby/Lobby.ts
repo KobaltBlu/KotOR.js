@@ -1,6 +1,7 @@
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
 import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
-import { readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
+import { findInviteCode, readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
+import { copyText } from "@engine/multiplayer/lobby/clipboard";
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
 import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
@@ -22,7 +23,7 @@ const KEPT_LINES = 30;
 const REFUSALS: Record<RefusalReason, string> = {
   [RefusalReason.WrongGame]: 'The host is playing the other game.',
   [RefusalReason.WrongVersion]: 'The host has a different version of the program. Both players need the same one.',
-  [RefusalReason.WrongContent]: "Your game files don't match the host's. Both players need the same modules and mods.",
+  [RefusalReason.WrongContent]: "Your game files don't match the host's.",
   [RefusalReason.Full]: 'That game is full.',
   [RefusalReason.Declined]: 'The host turned you away.',
   [RefusalReason.Removed]: 'The host removed you from the game.',
@@ -141,7 +142,7 @@ export class Lobby {
       });
       if(!current()) return;
       onLeaveMultiplayer(() => Lobby.leave());
-      if(!await hasMultiplayerMods()) Lobby.#say("There are no multiplayer mods in the game's modules folder. Others start without any gear.");
+      if(!hasMultiplayerMods()) Lobby.#say('This program came without its multiplayer mods. Others start without any gear.');
       const accept = (transport: Transport) => host.session.accept(transport);
       if(way === 'window'){
         MultiplayerManager.listenToWindows(WINDOW_ROOM);
@@ -161,17 +162,17 @@ export class Lobby {
 
   /** `where` is an invite code or a computer on this network. */
   static join(where: string): Promise<void> {
-    const code = readInviteCode(where);
+    const code = readInviteCode(where) ?? readInviteCode(findInviteCode(where) ?? '');
     const address = code ? undefined : lanAddressUrl(where);
-    if(code && !lobbyService()){
-      Lobby.#tell('Set the lobby service first. The host can tell you which one they use.');
-      return Promise.resolve();
-    }
     if(!code && !address){
       Lobby.#tell('That is neither an invite code nor a computer on your network.');
       return Promise.resolve();
     }
     return Lobby.#connect(() => code ? joinHostedLobby(lobbyService(), code) : SocketTransport.connect(address ?? ''));
+  }
+
+  static async copyInvite(invite: string): Promise<void> {
+    Lobby.#say(await copyText(invite) ? `${invite} is copied. Paste it in a message to your friend.` : `Could not copy it. Write it down: ${invite}`);
   }
 
   static joinWindow(): Promise<void> {
@@ -195,6 +196,7 @@ export class Lobby {
         refused: (reason, detail) => {
           refusal = REFUSALS[reason] ?? 'The host refused.';
           if(reason === RefusalReason.WrongVersion && detail) refusal += ` Theirs is ${detail}.`;
+          if(reason === RefusalReason.WrongContent && detail) refusal += ` ${detail}`;
           last.token = '';
         },
         lobbyChanged: () => Lobby.#changed(),

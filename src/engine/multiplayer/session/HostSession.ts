@@ -1,6 +1,7 @@
+import { describeDifference, unpackNames } from "@engine/multiplayer/game/gameFiles";
 import { Connection } from "@engine/multiplayer/session/Connection";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
-import { SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
+import { MODS, SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
 import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
@@ -9,8 +10,8 @@ import type { HeroChoices, MessageBody, PlayerEntry } from "@engine/multiplayer/
 export interface GameIdentity {
   gameKey: string;
   appVersion: string;
-  /** Same for two installs only when their game data and mods match. */
-  contentId: string;
+  /** The game files that both players need. */
+  files: string[];
 }
 
 export const HOST_PLAYER_ID = 0;
@@ -36,6 +37,8 @@ export interface Guest {
   rejoinToken: string;
   connection?: Connection;
   sender?: SnapshotSender;
+  /** The host's mods, on their way to this guest. */
+  mods?: SnapshotSender;
   /** Saves on their way to this guest, oldest first. */
   saves: SnapshotSender[];
   /** The snapshot this guest has loaded and is playing in; 0 while joining or loading. */
@@ -75,6 +78,8 @@ export class HostSession {
   hostCreatureId = 0;
   hostReady = true;
   guestsMayPause = true;
+  /** The multiplayer mods as `packFiles` writes them, for guests to play with. */
+  mods?: Uint8Array;
   /** Raised for each snapshot, so messages about an earlier area are told apart. */
   snapshotId = 0;
 
@@ -138,8 +143,9 @@ export class HostSession {
     if(hello.appVersion !== this.identity.appVersion){
       return this.#refuse(connection, RefusalReason.WrongVersion, this.identity.appVersion);
     }
-    if(hello.contentId !== this.identity.contentId){
-      return this.#refuse(connection, RefusalReason.WrongContent);
+    const difference = describeDifference(this.identity.files, unpackNames(hello.files));
+    if(difference){
+      return this.#refuse(connection, RefusalReason.WrongContent, difference);
     }
 
     // Already let in once: the token stands in for the host's approval.
@@ -217,6 +223,7 @@ export class HostSession {
       this.sendLobby();
     };
     connection.send(MessageKind.Welcome, { playerId: guest.id, rejoinToken: guest.rejoinToken });
+    guest.mods = this.mods && new SnapshotSender(connection, 1, this.mods, MODS);
     this.events.guestJoined?.(guest);
     this.sendLobby();
   }
@@ -366,6 +373,11 @@ export class HostSession {
     for(const { connection } of [...this.#requests.values()]) connection.update();
     for(const guest of [...this.guests]){
       guest.connection?.update();
+      if(guest.connection && guest.mods){
+        guest.mods.pump();
+        if(!guest.mods.done) continue;
+        guest.mods = undefined;
+      }
       if(guest.connection && guest.sender && !guest.sender.done) guest.sender.pump();
       if(guest.connection) guest.saves[0]?.pump();
       if(guest.saves[0]?.done) guest.saves.shift();

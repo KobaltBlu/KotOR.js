@@ -3,6 +3,7 @@ import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ERFObject } from "@core/resource/ERFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { bundledMods } from "@engine/multiplayer/mods/bundledMods";
 import { isMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { setPrivateThings } from "@engine/multiplayer/private-talks/privateThings";
 import { NWScript } from "@engine/nwscript/NWScript";
@@ -18,26 +19,36 @@ const PRIVATE_LIST = 'mp_private';
 /** Whether this file only counts in a multiplayer game. `name` is its path in the game's folder, in lower case. */
 export const isMultiplayerMod = (name: string): boolean => name.startsWith(`${FOLDER}/`) && name.endsWith(SUFFIX);
 
-async function installedMods(): Promise<string[]> {
-  const files = await GameFileSystem.readdir(FOLDER).catch((): string[] => []);
-  return files.filter((file) => isMultiplayerMod(file.replace(/\\/g, '/').toLowerCase()));
+/** What this multiplayer game plays with, by file name: the host's own, which a guest gets from them. */
+let mods: ReadonlyMap<string, Uint8Array> = new Map();
+
+/** Files in the modules folder take the place of the ones that come with the program. */
+export async function readHostMods(): Promise<ReadonlyMap<string, Uint8Array>> {
+  const found = await bundledMods();
+  for(const file of await GameFileSystem.readdir(FOLDER).catch((): string[] => [])){
+    const name = file.replace(/\\/g, '/').toLowerCase();
+    if(isMultiplayerMod(name)) found.set(path.basename(name), await GameFileSystem.readFile(file));
+  }
+  return found;
 }
 
-/** Whether any multiplayer mod is installed. */
-export async function hasMultiplayerMods(): Promise<boolean> {
-  return (await installedMods()).length > 0;
+/** Nothing of these is written to the game's folder. */
+export function useMods(files: ReadonlyMap<string, Uint8Array>): void {
+  mods = files;
 }
 
-/** Reads the lists of all installed mods, as players may carry their own things to other modules. */
+export const hasMultiplayerMods = (): boolean => mods.size > 0;
+
+/** Reads the lists of all mods, as players may carry their own things to other modules. */
 export async function readPrivateThings(): Promise<void> {
   const lists: string[] = [];
-  for(const file of isMultiplayer() ? await installedMods() : []){
+  for(const [name, data] of isMultiplayer() ? mods : []){
     try{
-      const archive = await new ERFObject(file).load();
+      const archive = await new ERFObject(data).load();
       if(!archive.getResource(PRIVATE_LIST, ResourceTypes.txt)) continue;
       lists.push(new TextDecoder().decode(await archive.getResourceBufferByResRef(PRIVATE_LIST, ResourceTypes.txt)));
     }catch(e){
-      console.error(`Could not read the list in ${file}`, e);
+      console.error(`Could not read the list in ${name}`, e);
     }
   }
   setPrivateThings(lists);
@@ -52,13 +63,13 @@ export async function multiplayerArchives(moduleName: string): Promise<ERFObject
   await readPrivateThings();
   if(!isMultiplayer()) return [];
   const archives: ERFObject[] = [];
-  for(const name of [moduleName.toLowerCase(), FOR_ALL]){
-    const file = path.join(FOLDER, name + SUFFIX);
-    if(!await GameFileSystem.exists(file)) continue;
+  for(const name of [moduleName.toLowerCase() + SUFFIX, FOR_ALL + SUFFIX]){
+    const data = mods.get(name);
+    if(!data) continue;
     try{
-      archives.push(await new ERFObject(file).load());
+      archives.push(await new ERFObject(data).load());
     }catch(e){
-      console.error(`Could not read ${file}`, e);
+      console.error(`Could not read ${name}`, e);
     }
   }
   return archives;

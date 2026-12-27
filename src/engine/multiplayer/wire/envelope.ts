@@ -1,9 +1,9 @@
 import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
 import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
-import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
+import { ProtocolError, VersionError } from "@engine/multiplayer/wire/ProtocolError";
 
 /** Raised whenever a message changes in a way older builds cannot read. */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /** "KJ" */
 const MAGIC = 0x4a4b;
@@ -41,7 +41,7 @@ export function openEnvelope(data: Uint8Array): Envelope {
   }
   const version = reader.u8();
   if(version !== PROTOCOL_VERSION){
-    throw new ProtocolError(`Protocol version ${version}, expected ${PROTOCOL_VERSION}`);
+    throw new VersionError(`Protocol version ${version}, expected ${PROTOCOL_VERSION}`);
   }
   const kind = reader.u8();
   const sequence = reader.u32();

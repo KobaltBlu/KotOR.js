@@ -1,5 +1,21 @@
-import { describe, expect, it } from "@jest/globals";
-import { readServiceAddress } from "@engine/multiplayer/lobby/lobbySettings";
+import { afterEach, describe, expect, it } from "@jest/globals";
+import { DEFAULT_SERVICE, lobbyService, readServiceAddress, setLobbyService } from "@engine/multiplayer/lobby/lobbySettings";
+import { GameState } from "@engine/runtime/GameState";
+
+const config = GameState.iniConfig;
+afterEach(() => { GameState.iniConfig = config; });
+
+describe('lobbyService', () => {
+  it('is the usual one until the player sets their own, and again once they clear it', () => {
+    const settings: Record<string, string> = {};
+    GameState.iniConfig = { getProperty: (key: string) => settings[key], setProperty: (key: string, value: string) => { settings[key] = value; }, save: async (): Promise<void> => undefined } as any;
+    expect(lobbyService()).toBe(DEFAULT_SERVICE);
+    setLobbyService('wss://lobby.example.com');
+    expect(lobbyService()).toBe('wss://lobby.example.com');
+    setLobbyService('');
+    expect(lobbyService()).toBe(DEFAULT_SERVICE);
+  });
+});
 
 describe('readServiceAddress', () => {
   it('takes an address with or without its scheme', () => {

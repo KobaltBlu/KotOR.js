@@ -25,6 +25,9 @@ export class GUIEditBox extends GUIControl {
   /** The characters it takes, besides a space. */
   typeable: RegExp = /^[0-9A-Za-z]$/;
 
+  /** Leaves Ctrl or Cmd with a letter to the browser, whose paste the menu then takes. */
+  pasteable = false;
+
   /** Stored value without caret. */
   private editValue: string = '';
 
@@ -53,6 +56,8 @@ export class GUIEditBox extends GUIControl {
       if(!this.isFocused()){
         return;
       }
+
+      if(this.pasteable && (e.ctrlKey || e.metaKey)) return;
 
       if(e.key === 'Backspace'){
         this.setText(this.editValue.slice(0, -1));

@@ -41,6 +41,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   rowsGui = 'titlemovie';
   /** The guest whose own page is open. */
   playerId?: number;
+  otherWays = false;
   /** Something else to pick from, in place of the lobby. */
   private page?: { title: string; rows: LobbyRow[] };
   private rowsProto?: GFFStruct;
@@ -92,6 +93,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     this.BTN_BACK.addEventListener('click', (e) => {
       e.stopPropagation();
       if(this.playerId !== undefined) this.openPlayer(undefined);
+      else if(this.otherWays && !this.page && !Lobby.isActive && !Lobby.busy) this.showOtherWays(false);
       else this.close();
     });
     this._button_b = this.BTN_BACK;
@@ -106,6 +108,11 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
 
   openPlayer(playerId: number | undefined): void {
     this.playerId = playerId;
+    this.refresh(0);
+  }
+
+  showOtherWays(shown: boolean): void {
+    this.otherWays = shown;
     this.refresh(0);
   }
 
@@ -147,6 +154,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   show() {
     super.show();
     this.playerId = undefined;
+    this.otherWays = false;
     this.LBL_TITLE.setText(this.page?.title ?? TITLE);
     Lobby.onChanged = () => this.refresh();
     this.selectedControl = this.LB_ROWS;

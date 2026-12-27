@@ -4,7 +4,7 @@ import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { ResourceLoader } from '@core/loaders/ResourceLoader';
 import { ERFObject } from '@core/resource/ERFObject';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
-import { addToRunningModule, hasMultiplayerMods, isMultiplayerMod, multiplayerArchives } from '@engine/multiplayer/mods/multiplayerMods';
+import { addToRunningModule, hasMultiplayerMods, isMultiplayerMod, multiplayerArchives, readHostMods, useMods } from '@engine/multiplayer/mods/multiplayerMods';
 import { welcomeHero } from '@engine/multiplayer/mods/newHeroScript';
 import { NEW_HERO_HOOK, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
@@ -12,13 +12,13 @@ import { isPrivateGlobal } from '@engine/multiplayer/private-talks/privateThings
 import { NWScript } from '@engine/nwscript/NWScript';
 import { GameState } from '@engine/runtime/GameState';
 
-let installed: string[];
-const fileNames = (archives: ERFObject[]) => archives.map((archive) => path.basename(archive.resource_path));
+const data = (name: string) => new TextEncoder().encode(name);
+const nameOf = (archive: ERFObject) => new TextDecoder().decode(archive.buffer);
+const fileNames = (archives: ERFObject[]) => archives.map(nameOf);
+const using = (...names: string[]) => useMods(new Map(names.map((name) => [name, data(name)])));
 
 beforeEach(() => {
-  installed = ['end_m01aa_mp.mod', 'global_mp.mod', 'end_m01aa.mod'];
-  jest.spyOn(GameFileSystem, 'exists').mockImplementation(async (file: any) => installed.includes(path.basename(file)));
-  jest.spyOn(GameFileSystem, 'readdir').mockImplementation(async () => installed.map((name) => path.join('modules', name)));
+  using('end_m01aa_mp.mod', 'global_mp.mod');
   jest.spyOn(ERFObject.prototype, 'load').mockImplementation(async function(this: ERFObject){ return this; });
 });
 afterEach(() => { setMultiplayerRole('single'); jest.restoreAllMocks(); });
@@ -36,7 +36,7 @@ describe('multiplayer mods', () => {
 
   it('say what each player has for themselves, whichever module they are for', async () => {
     const list = new TextEncoder().encode('global DAN_PATH_STATE');
-    jest.spyOn(ERFObject.prototype, 'getResource').mockImplementation(function(this: ERFObject){ return (path.basename(this.resource_path) === 'end_m01aa_mp.mod' ? {} : undefined) as any; });
+    jest.spyOn(ERFObject.prototype, 'getResource').mockImplementation(function(this: ERFObject){ return (nameOf(this) === 'end_m01aa_mp.mod' ? {} : undefined) as any; });
     jest.spyOn(ERFObject.prototype, 'getResourceBufferByResRef').mockResolvedValue(list);
     setMultiplayerRole('guest');
     await multiplayerArchives('tar_m02aa');
@@ -68,9 +68,27 @@ describe('multiplayer mods', () => {
 
   it('are told from other files', async () => {
     expect(['modules/x_mp.mod', 'modules/x.mod', 'override/x_mp.mod'].map(isMultiplayerMod)).toEqual([true, false, false]);
-    expect(await hasMultiplayerMods()).toBe(true);
-    installed = ['end_m01aa.mod'];
-    expect(await hasMultiplayerMods()).toBe(false);
+    expect(hasMultiplayerMods()).toBe(true);
+    using();
+    expect(hasMultiplayerMods()).toBe(false);
+  });
+
+  it('come with the program, unless the modules folder has one of the same name', async () => {
+    const files: Record<string, unknown> = { 'index.json': ['global_mp.mod', 'danm13_mp.mod'], 'global_mp.mod': 'ours', 'danm13_mp.mod': 'ours' };
+    const real = globalThis.fetch;
+    (globalThis as any).document = { baseURI: 'https://play.example.com/game/index.html' };
+    globalThis.fetch = (async (url: URL) => {
+      const file = files[path.basename(url.pathname)];
+      return { ok: true, json: async () => file, arrayBuffer: async () => data(String(file)).buffer };
+    }) as any;
+    jest.spyOn(GameFileSystem, 'readdir').mockResolvedValue(['modules\\Global_MP.mod', 'modules/danm13.mod', 'modules/new_mp.mod']);
+    jest.spyOn(GameFileSystem, 'readFile').mockResolvedValue(data('theirs'));
+    const found = await readHostMods();
+    expect([...found].map(([name, bytes]) => [name, new TextDecoder().decode(bytes)])).toEqual([['global_mp.mod', 'theirs'], ['danm13_mp.mod', 'ours'], ['new_mp.mod', 'theirs']]);
+    globalThis.fetch = (async () => ({ ok: false })) as any;
+    expect([...(await readHostMods()).keys()]).toEqual(['global_mp.mod', 'new_mp.mod']);
+    globalThis.fetch = real;
+    delete (globalThis as any).document;
   });
 });
 

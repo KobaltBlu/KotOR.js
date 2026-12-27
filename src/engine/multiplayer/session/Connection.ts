@@ -3,7 +3,7 @@ import { openEnvelope, sealEnvelope } from "@engine/multiplayer/wire/envelope";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
 import { decodeBody, encodeBody } from "@engine/multiplayer/wire/messages";
 import type { MessageBody } from "@engine/multiplayer/wire/messages";
-import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
+import { ProtocolError, VersionError } from "@engine/multiplayer/wire/ProtocolError";
 
 export const PING_INTERVAL_MS = 2000;
 /** Long enough to sit out a module load, which can hold the page for many seconds. */
@@ -100,7 +100,7 @@ export class Connection {
     }catch(e){
       if(!(e instanceof ProtocolError)) throw e;
       console.warn('Multiplayer: dropping the link,', e.message);
-      this.close('Unreadable message');
+      this.close(e instanceof VersionError ? 'The other player has a different version of the program' : 'Unreadable message');
     }
   }
 }

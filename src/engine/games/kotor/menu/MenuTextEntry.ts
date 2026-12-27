@@ -17,7 +17,27 @@ export class MenuTextEntry extends MenuSaveName {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
-    if(this.EDITBOX) (this.EDITBOX as GUIEditBox).typeable = TYPEABLE;
+    const box = this.EDITBOX as GUIEditBox | undefined;
+    if(!box) return;
+    box.typeable = TYPEABLE;
+    box.pasteable = true;
+  }
+
+  private onPaste = (e: ClipboardEvent): void => {
+    if(this.manager.activeGUIElement !== this.EDITBOX) return;
+    const text = [...e.clipboardData?.getData('text') ?? ''].map((c) => /\s/.test(c) ? ' ' : c).filter((c) => c === ' ' || TYPEABLE.test(c)).join('');
+    this.EDITBOX.setText(this.EDITBOX.getValue() + text);
+    e.preventDefault();
+  };
+
+  show() {
+    super.show();
+    window.addEventListener('paste', this.onPaste);
+  }
+
+  hide() {
+    super.hide();
+    window.removeEventListener('paste', this.onPaste);
   }
 
   ask(title: string, value: string, maxLength: number, onDone: (text: string) => void): void {

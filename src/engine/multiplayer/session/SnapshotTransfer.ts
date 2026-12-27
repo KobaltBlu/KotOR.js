@@ -24,6 +24,10 @@ const SNAPSHOT = { start: MessageKind.SnapshotStart, chunk: MessageKind.Snapshot
 /** A save goes out while everyone plays on, so it takes less of the line. */
 export const SAVE = { start: MessageKind.SaveStart, chunk: MessageKind.SaveChunk, most: 128 * 1024 } as const;
 
+/** Sent on arrival, before the first snapshot. */
+export const MODS = { start: MessageKind.ModsStart, chunk: MessageKind.ModsChunk, most: MAX_BUFFERED_BYTES } as const;
+type Kinds = typeof SNAPSHOT | typeof SAVE | typeof MODS;
+
 /** Sends one snapshot in chunks, a few each time `pump` runs. */
 export class SnapshotSender {
   #offset = 0;
@@ -31,7 +35,7 @@ export class SnapshotSender {
 
   constructor(
     private connection: Connection, readonly transferId: number, private data: Uint8Array,
-    private kinds: { start: MessageKind.SnapshotStart | MessageKind.SaveStart; chunk: MessageKind.SnapshotChunk | MessageKind.SaveChunk; most: number } = SNAPSHOT,
+    private kinds: Kinds = SNAPSHOT,
   ){}
 
   get done(): boolean {

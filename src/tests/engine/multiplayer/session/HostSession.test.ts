@@ -10,7 +10,7 @@ import { sealEnvelope } from '@engine/multiplayer/wire/envelope';
 import { MessageKind } from '@engine/multiplayer/wire/MessageKind';
 import { encodeBody } from '@engine/multiplayer/wire/messages';
 
-const IDENTITY = { gameKey: 'KOTOR', appVersion: '1.0.0', contentId: 'abc' };
+const IDENTITY = { gameKey: 'KOTOR', appVersion: '1.0.0', files: ['modules/danm13.rim'] };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function setup(events: HostEvents = {}){
@@ -52,7 +52,7 @@ describe('joining', () => {
   it.each([
     [{ ...IDENTITY, gameKey: 'TSL' }, RefusalReason.WrongGame],
     [{ ...IDENTITY, appVersion: '0.9.0' }, RefusalReason.WrongVersion],
-    [{ ...IDENTITY, contentId: 'modded' }, RefusalReason.WrongContent],
+    [{ ...IDENTITY, files: ['modules/danm13.mod', 'modules/danm13.rim'] }, RefusalReason.WrongContent],
   ])('refuses a mismatched install without asking the host', async (identity, reason) => {
     const { requests, join } = setup();
     const refused = jest.fn();
@@ -95,6 +95,21 @@ describe('joining', () => {
     await settle();
     expect(requests).toHaveLength(0);
     expect(refused).toHaveBeenCalledWith(RefusalReason.Full, '');
+  });
+});
+
+describe('the host\'s mods', () => {
+  it('reach the guest whole, before the first snapshot', async () => {
+    const { host, admit } = setup();
+    host.mods = new Uint8Array(1500000).map((_, i) => i % 251);
+    const seen: string[] = [];
+    const mods = jest.fn<(data: Uint8Array) => void>(() => { seen.push('mods'); });
+    await admit({ mods, snapshot: () => { seen.push('snapshot'); } });
+    host.beginSnapshot();
+    host.sendSnapshot(host.guests[0], new Uint8Array([1, 2, 3]));
+    for(let i = 0; i < 20; i++){ host.update(); await settle(); }
+    expect(seen).toEqual(['mods', 'snapshot']);
+    expect(Buffer.compare(Buffer.from(mods.mock.calls[0][0]), Buffer.from(host.mods))).toBe(0);
   });
 });
 

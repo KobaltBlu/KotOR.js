@@ -19,6 +19,7 @@ const {
   isDesktopBuild,
   outputPath,
 } = require('./common');
+const multiplayerMods = require('./multiplayerMods');
 
 module.exports = (barName, color) => ({
   name: 'kotor',
@@ -95,6 +96,7 @@ module.exports = (barName, color) => ({
 </body>
 </html>`
     })]),
+    ...multiplayerMods(),
     new CopyPlugin({
       patterns: [
         // The Electron tray icon. The installer icons (icns, ico, splash) are

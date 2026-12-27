@@ -1,3 +1,4 @@
+import { copiedInviteCode } from "@engine/multiplayer/lobby/clipboard";
 import { Lobby } from "@engine/multiplayer/lobby/Lobby";
 import { lobbyService, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
@@ -9,6 +10,9 @@ import { GameState } from "@engine/runtime/GameState";
 export interface LobbyScreen {
   playerId?: number;
   openPlayer(playerId: number | undefined): void;
+  /** On the second page of ways to play. */
+  otherWays: boolean;
+  showOtherWays(shown: boolean): void;
   ask(title: string, value: string, maxLength: number, onDone: (text: string) => void): void;
   refresh(): void;
 }
@@ -37,30 +41,32 @@ function playerRow(player: PlayerEntry, act?: () => void): LobbyRow {
 }
 
 function homeRows(screen: LobbyScreen): LobbyRow[] {
-  const service = lobbyService();
   const rows = [
-    row('Host a Game', service
-      ? 'Gives you an invite code to pass on. You decide who comes in. Then start a new game or load one: the others play your party members.'
-      : 'Needs a lobby service, which hands out invite codes. Set one below.', () => {
-      if(service) void Lobby.host('internet');
-      else askService(screen);
+    row('Host a Game', 'Gives you an invite code to pass on. You decide who comes in. Then start a new game or load one: the others play your party members.',
+      () => void Lobby.host('internet')),
+    row('Join a Game', 'Enter the invite code from the host. You both need your own copy of the game and the same version of this program.', () => {
+      void copiedInviteCode().then((code) => screen.ask('Invite code or address', code, 64, (text) => { if(text) void Lobby.join(text); }));
     }),
-    row('Join a Game', 'Enter the invite code from the host, or the address of a computer on your network. You both need the same game, mods and version.',
-      () => screen.ask('Invite code or address', '', 64, (text) => { if(text) void Lobby.join(text); })),
+    row(`Name: ${playerName()}`, 'What other players see.', () => screen.ask('Your name', playerName(), 24, setPlayerName)),
+    row('Other Ways to Play', 'On your own network, in a second window, or with a lobby service of your own.', () => screen.showOtherWays(true)),
   ];
   if(Lobby.canRejoin) rows.unshift(row('Rejoin', 'Goes back to the game you were in. Your place is kept.', () => void Lobby.rejoin()));
-  if(LanHost.isAvailable) rows.push(row('Host on This Network', 'For players on the same network. No invite code or lobby service needed.', () => void Lobby.host('lan')));
-  rows.push(
+  return rows;
+}
+
+function otherRows(screen: LobbyScreen): LobbyRow[] {
+  const rows = [
     row('Host Other Window', 'For a second window of this browser on this computer.', () => void Lobby.host('window')),
     row('Join Other Window', 'Joins the game hosted in another window of this browser.', () => void Lobby.joinWindow()),
-    row(`Name: ${playerName()}`, 'What other players see.', () => screen.ask('Your name', playerName(), 24, setPlayerName)),
-    row('Lobby Service', service ? `Invite codes come from:\n${service}` : 'None set. Enter the address of one that you or a friend runs.', () => askService(screen)),
-  );
+    row('Lobby Service', `Invite codes come from:\n${lobbyService()}\n\nOnly change this if you or a friend runs one. You both need the same.`, () => askService(screen)),
+  ];
+  if(LanHost.isAvailable) rows.unshift(row('Host on This Network', 'For players on the same network, even without internet. They join with your computer\'s address.', () => void Lobby.host('lan')));
   return rows;
 }
 
 function askService(screen: LobbyScreen): void {
   screen.ask('Lobby service address', lobbyService(), 120, (text) => {
+    // Blank goes back to the usual one.
     const address = text && readServiceAddress(text);
     if(address === undefined) GameState.MenuManager.InGameConfirm.fromString('That is not the address of a lobby service. It should look like wss://lobby.example.com');
     else setLobbyService(address);
@@ -81,7 +87,7 @@ const chatRow = (screen: LobbyScreen): LobbyRow =>
 
 function hostRows(screen: LobbyScreen): LobbyRow[] {
   const mayPause = !!MultiplayerManager.host?.session.guestsMayPause;
-  const invites = Lobby.invite.map((invite) => row(invite, 'Give this to the players you want in your game.'));
+  const invites = Lobby.invite.map((invite) => row(`Copy Invite: ${invite}`, 'Copies it, for you to send to the players you want in your game.', () => void Lobby.copyInvite(invite)));
   return [
     ...(invites.length ? invites : [row('Open to other windows', 'A second window of this browser can join now.')]),
     ...Lobby.requests.map((request) => row(`${request.name} wants to join`, 'Pick to answer.', () => {
@@ -117,7 +123,7 @@ function guestRows(screen: LobbyScreen): LobbyRow[] {
 export function lobbyRows(screen: LobbyScreen): LobbyRow[] {
   if(Lobby.busy) return [row(Lobby.busy, ''), row('Cancel', '', () => Lobby.leave())];
   if(MultiplayerManager.guest) return guestRows(screen);
-  if(!MultiplayerManager.host) return homeRows(screen);
+  if(!MultiplayerManager.host) return screen.otherWays ? otherRows(screen) : homeRows(screen);
   const player = Lobby.players.find((p) => p.id === screen.playerId && !p.isHost);
   return player ? guestPage(screen, player) : hostRows(screen);
 }
