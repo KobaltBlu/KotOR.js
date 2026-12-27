@@ -24,7 +24,7 @@ export function saveTimeToTicks(time: Date): bigint {
   return BigInt(time.getTime() - EPOCH_1601_MS) * TICKS_PER_MS;
 }
 
-/** A save with no time shows the time now, as in the game. */
-export function saveTimeFromTicks(ticks: bigint): Date {
-  return ticks ? new Date(Number(ticks / TICKS_PER_MS) + EPOCH_1601_MS) : saveTimeAt();
+/** undefined for zero: no time was recorded. */
+export function saveTimeFromTicks(ticks: bigint): Date | undefined {
+  return ticks ? new Date(Number(ticks / TICKS_PER_MS) + EPOCH_1601_MS) : undefined;
 }

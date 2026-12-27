@@ -89,8 +89,11 @@ export class SaveGame {
   SAVENUMBER = 0;
   /** The total time played in seconds */
   TIMEPLAYED: number;
-  /** TSL: the player's clock when the save was made, read with the getUTC methods (see saveTime.ts) */
-  TIMESTAMP: Date;
+  /**
+   * TSL: the player's clock when the save was made, read with the getUTC
+   * methods (see saveTime.ts); undefined when none was recorded.
+   */
+  TIMESTAMP: Date | undefined;
   /** Gameplay hint value (unused in most cases) */
   GAMEPLAYHINT: number;
   /** Story hint value (K1 NFO STORYHINT) */
@@ -245,6 +248,9 @@ export class SaveGame {
    * console.log(saveGame.getAreaName); // "Endar Spire"
    */
   async loadNFO(){
+    // What a save shows when its savenfo.res is missing or lacks these.
+    this.SAVEGAMENAME = OLD_SAVE_NAME;
+    if(GameState.GameKey == GameEngineType.TSL) this.TIMESTAMP = undefined;
     try{
       const buffer = await GameFileSystem.readFile(path.join(this.directory, 'savenfo.res'));
       this.savenfo = new GFFObject(buffer);
@@ -308,8 +314,6 @@ export class SaveGame {
 
       if(this.savenfo.RootNode.hasField('SAVEGAMENAME')){
         this.SAVEGAMENAME = this.savenfo.getFieldByLabel('SAVEGAMENAME').getValue()
-      }else{
-        this.SAVEGAMENAME = OLD_SAVE_NAME;
       }
 
       if(this.savenfo.RootNode.hasField('SAVENUMBER')){
@@ -883,6 +887,11 @@ export class SaveGame {
    */
   getSaveName(){
     return this.SAVEGAMENAME;
+  }
+
+  /** TSL: the time the list shows. A save with none shows the time now during play and nothing on the title screen. */
+  getShownTime(): Date | undefined {
+    return this.TIMESTAMP ?? (GameState.module ? saveTimeAt() : undefined);
   }
 
   /**
@@ -1516,11 +1525,13 @@ export class SaveGame {
   static async GetSaveGames(deferNFO: boolean = false){
     try{
       const savegamesRAW = await GameFileSystem.readdir('Saves', {list_dirs: false, recursive: true});
-      const savegames = savegamesRAW.filter((path) => path.includes('SAVEGAME.sav'));
+      // Only the folders directly in Saves are saves; one copied inside another save is not.
+      const saveFolders = savegamesRAW.map((file) => file.split(/[\\/]/))
+        .filter((parts) => parts.length === 3 && parts[2] === 'SAVEGAME.sav')
+        .map((parts) => parts[1]);
 
       const added: SaveGame[] = [];
-      for(let i = 0; i < savegames.length; i++){
-        const saveFolder = savegames[i].replace(path.sep+'SAVEGAME.sav', '');
+      for(const saveFolder of saveFolders){
         const save = new SaveGame(saveFolder, { loadNFO: !deferNFO });
         SaveGame.AddSaveGame( save );
         added.push(save);

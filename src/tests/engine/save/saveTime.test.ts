@@ -21,11 +21,12 @@ import { GUISaveGameItem } from '@engine/games/tsl/gui/GUISaveGameItem';
 import { GameState } from '@engine/runtime/GameState';
 import { SaveGame } from '@engine/save/SaveGame';
 import { PartyManager } from '@engine/managers/PartyManager';
-import { saveTimeAt, saveTimeFromTicks, saveTimeToTicks } from '@engine/save/saveTime';
+import { saveTimeAt, saveTimeToTicks } from '@engine/save/saveTime';
 
 /** 09:05:03 on 8 February 2005, on whatever clock the player had. */
 const TICKS = 127523271030000000n;
 const G = GameState as any;
+G.GameKey = GameEngineType.TSL;
 
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
@@ -57,9 +58,13 @@ describe('the time of a save', () => {
     expect(rowText(await load(TICKS))).toBe('Quick Save\nFeb 08, 2005 - 09:05:03');
   });
 
-  it('is now for a save without one', () => {
+  it('is now for a save without one during play, and blank on the title screen', async () => {
+    const save = await load(0n);
     jest.useFakeTimers().setSystemTime(new Date(2005, 1, 8, 9, 5, 3));
-    expect(saveTimeToTicks(saveTimeFromTicks(0n))).toBe(TICKS);
+    G.module = {};
+    expect(rowText(save)).toBe('Quick Save\nFeb 08, 2005 - 09:05:03');
+    G.module = undefined;
+    expect(rowText(save)).toBe('Quick Save\n');
   });
 
   it('is written that way into savenfo.res', async () => {

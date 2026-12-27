@@ -138,8 +138,8 @@ export class MenuSaveLoad extends K1_MenuSaveLoad {
     const saves = SaveGame.saves.filter((save) => {
       return this.mode != MenuSaveLoadMode.SAVEGAME || (!save.getIsQuickSave() && !save.getIsAutoSave());
     });
-    const time = (save: SaveGame) => save.TIMESTAMP instanceof Date ? save.TIMESTAMP.getTime() : 0;
-    return saves.sort((a, b) => time(b) - time(a));
+    const times = new Map(saves.map((save) => [save, save.getShownTime()?.getTime() ?? 0]));
+    return saves.sort((a, b) => times.get(b) - times.get(a));
   }
 
   /**
