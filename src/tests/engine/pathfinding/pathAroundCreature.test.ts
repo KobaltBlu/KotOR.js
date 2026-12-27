@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
-import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { buildPathAroundCreature, computeHexPoints } from "@engine/pathfinding/pathAroundCreature";
 import type { Creature } from "@engine/module/creature/Creature";
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -174,6 +174,22 @@ describe("which way round", () => {
     const followed = pair(1);
     buildPathAroundCreature(followed.creature, followed.blocker);
     expect(followed.blocker.detourOtherSide).toBe(!followed.creature.detourOtherSide);
+  });
+
+  it.each([[0.3, false], [0.3, true], [-0.3, false], [-0.3, true]])("starts at the near side of somebody %s m off a long leg (other side first: %s)", (y, detourOtherSide) => {
+    const creature = Object.assign(makeCreature(new Vector3(-5, 0, 0), [new Vector3(5, 0, 0)]), { getFacing: () => -Math.PI / 2, detourOtherSide });
+    const blocker = { id: 9, position: new Vector3(0, y, 0) } as unknown as Creature;
+    creature.area.creatures = [blocker];
+    expect(buildPathAroundCreature(creature, blocker).spliced).toBe(true);
+    const points = creature.getComputedPath()!.points.map((p) => p.vector);
+    expect(points[0].x).toBeLessThan(-0.7);
+    expect(points[points.length - 2].x).toBeGreaterThan(0.7);
+  });
+
+  it("puts a corner of the hexagon straight in front of the walker", () => {
+    const [front] = computeHexPoints(new Vector3(0, 0, 0), Math.cos(Math.PI / 6), -Math.PI / 2);
+    expect(front.x).toBeCloseTo(-1);
+    expect(front.y).toBeCloseTo(0);
   });
 
   it("goes the other way when the first is blocked, and nowhere when both are", () => {
