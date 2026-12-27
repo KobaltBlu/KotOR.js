@@ -1124,6 +1124,17 @@ export class FollowerCamera {
     }
   }
 
+  /** The fighting camera, and the style it put aside, end with the module: the next one starts with its own. */
+  static resetForUnload(){
+    FollowerCamera.savedAreaCameraStyle = undefined;
+    if(!FollowerCamera.combatCameraActive) return;
+    FollowerCamera.combatCameraActive = false;
+    FollowerCamera.lastAppliedCameraMode = -1;
+    if((GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT){
+      GameState.clientCameraMode = FollowerCamera.preCombatCameraMode;
+    }
+  }
+
   /**
    * Who the fighting camera faces when it is put back, after a conversation.
    * It otherwise stays where the player turned it.

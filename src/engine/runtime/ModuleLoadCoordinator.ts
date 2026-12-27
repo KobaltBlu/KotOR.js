@@ -328,6 +328,7 @@ export class ModuleLoadCoordinator {
     // SWMG_SetSpeedBlurEffect / Force Speed leave AurEnableSpeedBlur set; clear so
     // AccumulationBlurPass does not smear the next module (AurDisableSpeedBlur).
     MotionBlurController.resetForUnload();
+    GameState.FollowerCamera?.resetForUnload?.();
     const audioEngine = AudioEngine.GetAudioEngine();
     audioEngine.fadeOutArea();
     audioEngine.reset();
