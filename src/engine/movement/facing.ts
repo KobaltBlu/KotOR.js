@@ -42,6 +42,14 @@ export function degreesFromYaw(yaw: number): number {
   return wrapped >= 360 ? 0 : wrapped;
 }
 
+/** Creatures step round with their feet only when they have further than this to turn. */
+export const TURN_CLIP_MIN_ANGLE = 15 * Math.PI / 180;
+
+/** 1 to step round to the left (counter-clockwise), -1 to the right, 0 to pivot without a step. */
+export function turnStepDirection(remaining: number): number {
+  return Math.abs(remaining) > TURN_CLIP_MIN_ANGLE ? Math.sign(remaining) : 0;
+}
+
 /**
  * How far a creature turns this frame toward a facing `remaining` radians
  * away. Large turns run at the full rate; the last stretch eases down to

@@ -236,7 +236,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
-import { creatureTurnStep } from "@engine/movement/facing";
+import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
 
 /**
@@ -718,6 +718,7 @@ export class Creature extends GameObject {
    * inventory Use Item shows TLK 42409.
    */
   instantItemCooldownMs: number;
+  /** Which way the creature is turning, when far enough to step round (see turnStepDirection). */
   turning: number;
   deathAnimationPlayed: boolean;
   /** One-shot guard for Animation Missing console spam. */
@@ -1335,6 +1336,7 @@ export class Creature extends GameObject {
         const current = Utility.NormalizeRadian(this.rotation.z);
         const target = this.facing;
         const remaining = Utility.NormalizeRadian(target - current);
+        this.turning = turnStepDirection(remaining);
         const step = this.facingSpeed > 0
           ? this.facingSpeed * delta
           : creatureTurnStep(remaining, delta);
@@ -1344,7 +1346,6 @@ export class Creature extends GameObject {
           this.facingAnim = false;
         }else{
           this.rotation.z = Utility.NormalizeRadian(current + Math.sign(remaining) * step);
-          this.turning = Math.sign(remaining);
         }
         this.markCollisionMatrixDirty("facing");
       }

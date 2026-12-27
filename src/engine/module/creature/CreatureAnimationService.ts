@@ -60,7 +60,29 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+const TALK_AND_LISTEN_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
+  ModuleCreatureAnimState.LISTEN,
+  ModuleCreatureAnimState.LISTEN_INJURED,
+  ModuleCreatureAnimState.TALK_NORMAL,
+  ModuleCreatureAnimState.TALK_PLEADING,
+  ModuleCreatureAnimState.TALK_FORCEFUL,
+  ModuleCreatureAnimState.TALK_LAUGHING,
+  ModuleCreatureAnimState.TALK_SAD,
+  ModuleCreatureAnimState.TALK_INJURED,
+]);
+
+/** What a creature can be doing when a turn on the spot makes it step round. */
+const TURN_FROM_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
+  ModuleCreatureAnimState.PAUSE,
+  ModuleCreatureAnimState.READY,
+  ModuleCreatureAnimState.HEAD_TURN_LEFT,
+  ModuleCreatureAnimState.HEAD_TURN_RIGHT,
+  ...TALK_AND_LISTEN_POSES,
+]);
+
 export class CreatureAnimationService {
+  private poseBeforeTurn: ModuleCreatureAnimState = ModuleCreatureAnimState.PAUSE;
+
   /**
    * Opt-in coarser skeletal pose LOD (disabled by default). When false, only
    * the existing visibility / distance / fog policy applies.
@@ -169,6 +191,11 @@ export class CreatureAnimationService {
         }else if(this.host.animationState.next?.length){
           this.host.animationState.animation = this.host.animationState.next.shift();
           this.host.animationState.started = false;
+        }else if(
+          this.host.animationState.index == ModuleCreatureAnimState.TURN_LEFT ||
+          this.host.animationState.index == ModuleCreatureAnimState.TURN_RIGHT
+        ){
+          this.host.setAnimationState(this.poseAfterTurn());
         }else if(this.host.animationState.index == ModuleCreatureAnimState.DEAD_PRONE){
           this.host.animationState.started = false;
         }else if(
@@ -486,32 +513,35 @@ export class CreatureAnimationService {
   }
 
   /**
-   * Stationary turn animations (body turn when idle/pause/ready; not head look).
-   * Only while the current clip is stationary-classified.
+   * Step round with the feet when turning on the spot. The clip plays to its
+   * end even when the body gets there first, then the creature goes back to
+   * what it was doing. Beasts have no such clip and just pivot.
    */
   updateStationaryTurnAnimation(){
-    const stationaryTurnStates = [
-      ModuleCreatureAnimState.IDLE,
-      ModuleCreatureAnimState.PAUSE,
-      ModuleCreatureAnimState.READY,
-      ModuleCreatureAnimState.TURN_LEFT,
-      ModuleCreatureAnimState.TURN_RIGHT
-    ];
-    const currentStationary = isStationaryAnimation(this.host.animationState.animation);
+    const { turning, animationState } = this.host;
+    if(!turning || !TURN_FROM_POSES.has(animationState.index)) return;
+    // Another animation can stand in the pause slot; only a real pause gives way.
+    if(animationState.index === ModuleCreatureAnimState.PAUSE && !isPauseAnimation(animationState.animation)) return;
+    if(this.host.dialogAnimation && getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) return;
+    if(this.host.isSimpleCreature()) return;
+
+    const turn = turning > 0 ? ModuleCreatureAnimState.TURN_LEFT : ModuleCreatureAnimState.TURN_RIGHT;
+    const clip = this.host.animationConstantToAnimation(turn)?.name?.toLowerCase();
+    if(!clip || !this.host.model?.odysseyAnimationMap?.has(clip)) return;
+
+    this.poseBeforeTurn = animationState.index;
+    this.host.setAnimationState(turn);
+  }
+
+  /** A talking or listening creature carries on with it after a turn; the rest go back to standing. */
+  private poseAfterTurn(): ModuleCreatureAnimState {
     if(
-      this.host.turning !== 0 &&
-      currentStationary &&
-      stationaryTurnStates.includes(this.host.animationState.index)
+      TALK_AND_LISTEN_POSES.has(this.poseBeforeTurn) &&
+      getDefaultRuntimeContext().getMode() == EngineMode.DIALOG
     ){
-      const wantTurnLeft = this.host.turning < 0;
-      if(wantTurnLeft && this.host.animationState.index !== ModuleCreatureAnimState.TURN_LEFT){
-        this.host.setAnimationState(ModuleCreatureAnimState.TURN_LEFT);
-      }else if(!wantTurnLeft && this.host.animationState.index !== ModuleCreatureAnimState.TURN_RIGHT){
-        this.host.setAnimationState(ModuleCreatureAnimState.TURN_RIGHT);
-      }
-    }else if(this.host.turning === 0 && (this.host.animationState.index === ModuleCreatureAnimState.TURN_LEFT || this.host.animationState.index === ModuleCreatureAnimState.TURN_RIGHT)){
-      this.host.setAnimationState(this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE);
+      return this.poseBeforeTurn;
     }
+    return this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
   }
 
   private getAnimationResolveContext(): CreatureAnimationContext {

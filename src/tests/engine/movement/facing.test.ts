@@ -6,6 +6,7 @@ import {
   CREATURE_TURN_MIN_SCALE,
   CREATURE_TURN_RATE,
   creatureTurnStep,
+  turnStepDirection,
   degreesFromYaw,
   wrapRadians,
   yawFromDegrees,
@@ -53,6 +54,19 @@ describe('script degrees', () => {
   it('wraps radians into [-pi, pi)', () => {
     expect(wrapRadians(3 * Math.PI)).toBeCloseTo(-Math.PI, 6);
     expect(wrapRadians(-Math.PI / 2)).toBeCloseTo(-Math.PI / 2, 6);
+  });
+});
+
+describe('turnStepDirection', () => {
+  it('steps left for a counter-clockwise turn and right for a clockwise one', () => {
+    expect(turnStepDirection(Math.PI / 2)).toBe(1);
+    expect(turnStepDirection(-Math.PI / 2)).toBe(-1);
+  });
+
+  it('pivots without a step within 15 degrees', () => {
+    expect(turnStepDirection(14 * Math.PI / 180)).toBe(0);
+    expect(turnStepDirection(-14 * Math.PI / 180)).toBe(0);
+    expect(turnStepDirection(16 * Math.PI / 180)).toBe(1);
   });
 });
 
