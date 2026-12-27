@@ -1,4 +1,5 @@
 import { GameMenu, GUIButton, GUIControl, GUIProtoItem, commitGuiTransform } from "@engine/gui";
+import { GameState } from "@engine/runtime/GameState";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -158,6 +159,14 @@ export class GUICreatureSkill extends GUIProtoItem {
       console.error(e);
     }
     return this.widget;
+  }
+
+  update(delta: number){
+    super.update(delta);
+    if(!this.hexSprite) return;
+    // The hexagon behind the icon pulses with the picked row's frame.
+    const opacity = this.disableSelection ? 0.5 : 1;
+    this.hexSprite.sprite.opacity = this.pulsing ? GameState.MenuManager.pulseOpacity * opacity : opacity;
   }
 
   protected onTexturesReady(): void {

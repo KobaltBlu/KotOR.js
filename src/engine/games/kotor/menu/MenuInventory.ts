@@ -80,6 +80,7 @@ export class MenuInventory extends GameMenu {
         this.selected = item;
         this.UpdateSelected();
       }
+      this.LB_ITEMS.onActivated = () => this.useSelectedItem();
 
       this.LB_ITEMS.offset.x = 0;
 
