@@ -469,6 +469,7 @@ export class CreatureEquipmentService {
         // The model it had in another hand is out of the scene.
         item.model = undefined;
         await item.loadModel();
+        if(this.host.equipment.RIGHTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
           this.attachWeapon('rhand', item.model);
         // Turned on while its model was still loading.
@@ -479,6 +480,7 @@ export class CreatureEquipmentService {
         // The model it had in another hand is out of the scene.
         item.model = undefined;
         await item.loadModel();
+        if(this.host.equipment.LEFTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
           this.attachWeapon('lhand', item.model);
         // Turned on while its model was still loading.
@@ -492,44 +494,27 @@ export class CreatureEquipmentService {
         return item;
     }
 
-    await item.loadModel();
+    // Worn from this moment: another change while the model loads has to find it.
     switch(slot){
-      case ModuleCreatureArmorSlot.IMPLANT:
-        this.host.equipment.IMPLANT = item;
-      break;
-      case ModuleCreatureArmorSlot.HEAD:
-        this.host.equipment.HEAD = item;
-        await this.host.loadModel();
-      break;
-      case ModuleCreatureArmorSlot.ARMS:
-        this.host.equipment.ARMS = item;
-      break;
-      case ModuleCreatureArmorSlot.LEFTARMBAND:
-        this.host.equipment.LEFTARMBAND = item;
-      break;
-      case ModuleCreatureArmorSlot.RIGHTARMBAND:
-        this.host.equipment.RIGHTARMBAND = item;
-      break;
-      case ModuleCreatureArmorSlot.ARMOR:
-        this.host.equipment.ARMOR = item;
-        applyClothedAppearance(this.host, item);
-        await this.host.loadModel();
-      break;
-      case ModuleCreatureArmorSlot.BELT:
-        this.host.equipment.BELT = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW1:
-        this.host.equipment.CLAW1 = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW2:
-        this.host.equipment.CLAW2 = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW3:
-        this.host.equipment.CLAW3 = item;
-      break;
-      case ModuleCreatureArmorSlot.HIDE:
-        this.host.equipment.HIDE = item;
-      break;
+      case ModuleCreatureArmorSlot.IMPLANT: this.host.equipment.IMPLANT = item; break;
+      case ModuleCreatureArmorSlot.HEAD: this.host.equipment.HEAD = item; break;
+      case ModuleCreatureArmorSlot.ARMS: this.host.equipment.ARMS = item; break;
+      case ModuleCreatureArmorSlot.LEFTARMBAND: this.host.equipment.LEFTARMBAND = item; break;
+      case ModuleCreatureArmorSlot.RIGHTARMBAND: this.host.equipment.RIGHTARMBAND = item; break;
+      case ModuleCreatureArmorSlot.ARMOR: this.host.equipment.ARMOR = item; break;
+      case ModuleCreatureArmorSlot.BELT: this.host.equipment.BELT = item; break;
+      case ModuleCreatureArmorSlot.CLAW1: this.host.equipment.CLAW1 = item; break;
+      case ModuleCreatureArmorSlot.CLAW2: this.host.equipment.CLAW2 = item; break;
+      case ModuleCreatureArmorSlot.CLAW3: this.host.equipment.CLAW3 = item; break;
+      case ModuleCreatureArmorSlot.HIDE: this.host.equipment.HIDE = item; break;
+    }
+    await item.loadModel();
+    // Taken off again meanwhile: whatever replaced it loads the body.
+    if(slot === ModuleCreatureArmorSlot.HEAD && this.host.equipment.HEAD === item){
+      await this.host.loadModel();
+    }else if(slot === ModuleCreatureArmorSlot.ARMOR && this.host.equipment.ARMOR === item){
+      applyClothedAppearance(this.host, item);
+      await this.host.loadModel();
     }
     return item;
   }

@@ -436,14 +436,9 @@ export class MenuEquipment extends K1_MenuEquipment {
   updateCharacterStats() {
     this.selectedControl = this.defaultControl;
     if(this.equipmentSelectionActive && this.previewActive){
-      void this.revertPreview().then(() => {
-        this.clearPreviewSnapshot();
-        this.equipmentSelectionActive = false;
-        this.previewActive = false;
-        this.refreshCharacterPanel();
-      });
-      return;
+      void this.revertPreview();
     }
+    this.previewActive = false;
     this.equipmentSelectionActive = false;
     this.clearPreviewSnapshot();
     this.refreshCharacterPanel();

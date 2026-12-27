@@ -115,6 +115,8 @@ export class MenuEquipment extends GameMenu {
   previouslyEquippedOffHand: Item = undefined;
   /** Slot for previouslyEquippedOffHand (LEFTHAND / LEFTHAND2). */
   previouslyEquippedOffHandSlot: ModuleCreatureArmorSlot = null;
+  /** Who the item is being chosen for. */
+  protected choosingFor: Creature = undefined;
   /** True while a preview change is outstanding (revert on Back). */
   previewActive: boolean = false;
   /** Whose equipment is on show. */
@@ -271,6 +273,7 @@ export class MenuEquipment extends GameMenu {
     this.activeSlot = slot;
     this.equipmentSelectionActive = true;
     this.previewActive = false;
+    this.choosingFor = currentPC;
     this.previouslyEquipped = currentPC.GetItemInSlot(slot);
     this.previouslyEquippedOffHand = undefined;
     this.previouslyEquippedOffHandSlot = null;
@@ -308,21 +311,14 @@ export class MenuEquipment extends GameMenu {
    * Back while selecting — revert preview and leave selection mode.
    */
   async cancelEquipmentSelection() {
-    if(this.previewActive){
-      await this.revertPreview();
-    }
-    this.clearPreviewSnapshot();
-    this.slot = null;
-    this.equipmentSelectionActive = false;
-    this.previewActive = false;
-    this.showCantEquipMessage(false);
-    this.updateSelected(undefined);
-    this.updateList();
-    this.updateInventoryDisplay();
-    this.updateListHover(this.activeSlot);
+    // The items change hands at once; only their models are still to come.
+    const loaded = this.previewActive ? this.revertPreview() : undefined;
+    this.commitEquipmentSelection();
+    await loaded;
   }
 
   protected clearPreviewSnapshot() {
+    this.choosingFor = undefined;
     this.previouslyEquipped = undefined;
     this.previouslyEquippedOffHand = undefined;
     this.previouslyEquippedOffHandSlot = null;
@@ -345,15 +341,17 @@ export class MenuEquipment extends GameMenu {
     return creature.equipItem(slot, findInBag(bag, item) ?? item);
   }
 
+  /** Put back what was worn before. Every item is in its place when this returns; the promise is for the models. */
   protected async revertPreview() {
-    const currentPC = this.getActiveCreature();
+    const currentPC = this.choosingFor ?? this.getActiveCreature();
+    const loads: Promise<void>[] = [];
     if(!currentPC || !this.slot) return;
 
     const current = currentPC.GetItemInSlot(this.slot);
     if((current ?? undefined) !== (this.previouslyEquipped ?? undefined)) this.resetOrders(currentPC);
     if(this.previouslyEquipped){
       if(current !== this.previouslyEquipped){
-        await this.putOn(currentPC, this.slot, this.previouslyEquipped);
+        loads.push(this.putOn(currentPC, this.slot, this.previouslyEquipped));
       }
     }else if(current){
       currentPC.unequipSlot(this.slot);
@@ -361,9 +359,10 @@ export class MenuEquipment extends GameMenu {
 
     if(this.previouslyEquippedOffHandSlot){
       if(this.previouslyEquippedOffHand){
-        await this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
+        loads.push(this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand));
       }
     }
+    await Promise.all(loads);
   }
 
   /** Whether the item needs an off hand this character can't use (TSL only). */
@@ -432,6 +431,8 @@ export class MenuEquipment extends GameMenu {
     this.previewActive = true;
     this.resetOrders(currentPC);
     this.playGuiSound('gui_invselect');
+    // Both hands change before anything is waited for, so that Back can't come in between.
+    const loads: Promise<void>[] = [];
 
     // LARGE main-hand preview unequips offhand (weapon_size == 4).
     if(isMainHandSlot(this.slot) && isLargeWeapon(targetItem)){
@@ -449,13 +450,14 @@ export class MenuEquipment extends GameMenu {
     }else if(isMainHandSlot(this.slot) && this.previouslyEquippedOffHand && this.previouslyEquippedOffHandSlot){
       // Restoring a non-large main hand — put offhand back if still free.
       if(!currentPC.GetItemInSlot(this.previouslyEquippedOffHandSlot)){
-        await this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand);
+        loads.push(this.putOn(currentPC, this.previouslyEquippedOffHandSlot, this.previouslyEquippedOffHand));
       }
       this.previouslyEquippedOffHand = undefined;
       this.previouslyEquippedOffHandSlot = null;
     }
 
-    await this.putOn(currentPC, this.slot, targetItem);
+    loads.push(this.putOn(currentPC, this.slot, targetItem));
+    await Promise.all(loads);
     this.updateInventoryDisplay();
   }
 
@@ -744,14 +746,9 @@ export class MenuEquipment extends GameMenu {
   updateCharacterStats(){
     this.selectedControl = this.defaultControl;
     if(this.equipmentSelectionActive && this.previewActive){
-      void this.revertPreview().then(() => {
-        this.clearPreviewSnapshot();
-        this.equipmentSelectionActive = false;
-        this.previewActive = false;
-        this.refreshCharacterPanel();
-      });
-      return;
+      void this.revertPreview();
     }
+    this.previewActive = false;
     this.equipmentSelectionActive = false;
     this.clearPreviewSnapshot();
     this.refreshCharacterPanel();
