@@ -1429,6 +1429,27 @@ export class Area extends GameObject {
     }
   }
 
+  /**
+   * A minigame draws the room the player is over and the rooms visible from
+   * it. Off every room, the last one stays; every room shows until there is one.
+   */
+  private updateMiniGameRooms(){
+    const mg = this.miniGame;
+    const position = mg?.player?.models?.[0]?.getWorldPosition(new Vector3());
+    const over = position && this.getRoomAtPosition(position);
+    if(mg && over){ mg.currentRoom = over; }
+    const current = mg?.currentRoom;
+    for(let i = 0, len = this.rooms.length; i < len; i++){
+      const room = this.rooms[i];
+      if(!room) continue;
+      if(!current || room === current || current.linkedRoomsArray.includes(room)){
+        room.show(false);
+      }else{
+        room.hide();
+      }
+    }
+  }
+
   private updateVisRooms(delta: number = 0){
     switch(GameState.Mode){
       case EngineMode.DIALOG: {
@@ -1462,11 +1483,7 @@ export class Area extends GameObject {
       }
       case EngineMode.MINIGAME:
         this.lastRoom = undefined;
-        for(let i = 0, len = this.rooms.length; i < len; i++){
-          const room = this.rooms[i];
-          if(!room) continue;
-          room.show(false);
-        }
+        this.updateMiniGameRooms();
       break;
       case EngineMode.INGAME:
       case EngineMode.FREELOOK:

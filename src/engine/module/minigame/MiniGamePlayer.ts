@@ -2326,10 +2326,12 @@ export class MiniGamePlayer extends GameObject {
     if(this.template.RootNode.hasField('Models')){
       let models = this.template.getFieldByLabel('Models').getChildStructs();
       for(let i = 0; i < models.length; i++){
-        let modelStruct = models[i];
+        const modelStruct = models[i];
+        const model = String(modelStruct.getFieldByLabel('Model')?.getValue() ?? '');
+        if(!model.replace(/\0[\s\S]*$/g, '').trim()){ continue; }
         this.modelProps.push({
-          model: modelStruct.getFieldByLabel('Model').getValue(),
-          rotating: !!modelStruct.getFieldByLabel('RotatingModel').getValue()
+          model,
+          rotating: !!(modelStruct.getFieldByLabel('RotatingModel')?.getValue() ?? 1)
         });
       }
     }

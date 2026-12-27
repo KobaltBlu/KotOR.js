@@ -24,6 +24,7 @@ jest.mock('@engine/module/minigame/MiniGameGunBullet', () => ({ MiniGameGunBulle
 jest.mock('@engine/module/minigame/MGBulletHit', () => ({ playMG3DOneShot: jest.fn() }));
 
 import { GameState } from '@engine/runtime/GameState';
+import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { MiniGameGunBank } from '@engine/module/minigame/MiniGameGunBank';
 
@@ -79,6 +80,43 @@ describe('when an enemy gun may fire', () => {
     bank.updateGunTracking();
     expect(bank.isPlayerInSensingRange()).toBe(false);
     expect(gun.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
+  });
+});
+
+describe('an enemy gun bank', () => {
+  it('counts as targeting without a sensing radius; the player bank never does', () => {
+    const { bank } = bankFacing(0);
+    bank.sensingRadius = 0;
+    expect(bank.isTargetting()).toBe(true);
+    bank.isPlayer = true;
+    expect(bank.isTargetting()).toBe(false);
+  });
+
+  it('turns a destroyed gun back to its mount before it plays "die"', () => {
+    const { bank } = bankFacing(0);
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    const gun = Object.assign(new GpuOdysseyModel(), {
+      bonesInitialized: true, quaternion: facing(40), playAnimation: jest.fn(),
+      odysseyAnimationMap: new Map([['die', {}]]),
+    });
+    Object.assign(bank, { guns: [gun], dyingGunFlags: [] });
+    bank.die();
+    expect(gun.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
+    expect(gun.playAnimation).toHaveBeenCalled();
+  });
+
+  it('goes back to a looping "ready" after each shot', () => {
+    const { bank } = bankFacing(0);
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    const ready = { name: 'ready' };
+    const play = jest.fn();
+    const gun = Object.assign(new GpuOdysseyModel(), {
+      playAnimation: jest.fn(), odysseyAnimationMap: new Map<string, any>([['fire', { events: [{ name: 'fire0' }] }], ['ready', ready]]),
+      animationManager: { runs: [], playAnimation: play },
+    });
+    Object.assign(bank, { guns: [gun], gunFireTimers: [0], pendingFallbackFire: [false], owner: {} });
+    bank.fire();
+    expect(play).toHaveBeenCalledWith(ready, AuroraAnimationFlag.LOOPING | AuroraAnimationFlag.QUEUE, expect.objectContaining({ loop: true }));
   });
 });
 

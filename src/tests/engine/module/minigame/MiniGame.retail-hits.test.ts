@@ -62,7 +62,7 @@ jest.mock('@engine/module/serialization/MiniGameEnemySerializer', () => ({ miniG
 
 import { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 import { MiniGameEnemy } from '@engine/module/minigame/MiniGameEnemy';
-import { MiniGameGunBullet } from '@engine/module/minigame/MiniGameGunBullet';
+import { explosionTurn, MiniGameGunBullet } from '@engine/module/minigame/MiniGameGunBullet';
 import { MiniGamePlayerSerializer } from '@engine/module/serialization/MiniGamePlayerSerializer';
 import { createBulletHitInfo } from '@engine/module/minigame/MGBulletHit';
 
@@ -176,6 +176,7 @@ describe('Dead bit before OnDeath — H1', () => {
     (e as any).trackFollowerAudio = { playDeathSound: jest.fn(async () => {}) };
     (e as any).disposeFollower = jest.fn();
     mockMiniGame.removeEnemy = jest.fn();
+    mockMiniGame.adoptBullets = jest.fn();
     e.die(false);
     expect(run).toHaveBeenCalledTimes(1);
     e.die(true);
@@ -417,6 +418,39 @@ describe('Bullet dispatch — M4', () => {
     expect(hits).not.toHaveBeenCalledWith(shooter);
     expect(other.hit_points).toBe(3);
     expect(other.lastBulletHit.shooter).toBe(shooter);
+  });
+
+  it('explodes at the point of impact, pointing away from the surface', () => {
+    const b = makeBullet(undefined);
+    b.life = 0;
+    b.lastHitPoint.set(1, 2, 3);
+    b.lastHitNormal.set(0, 1, 0);
+    const model = Object.assign(new Node(), { odysseyAnimationMap: new Map([['explode', { length: 2 }]]), playAnimation: jest.fn() });
+    (b as any).model = model;
+    b.playExplodeThenCull();
+    expect(model.position.toArray()).toEqual([1, 2, 3]);
+    for(const n of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, -1], [0.6, 0, -0.8]]){
+      const normal = new Vector3(...(n as [number, number, number]));
+      const nose = new Vector3(0, 1, 0).applyQuaternion(explosionTurn(normal, new Quaternion()));
+      expect(nose.distanceTo(normal)).toBeLessThan(1e-5);
+    }
+  });
+
+  it('keeps the shots of a destroyed enemy in the air, where they still hit', () => {
+    const { MiniGame } = jest.requireActual('@engine/module/minigame/MiniGame') as any;
+    const mg = Object.create(MiniGame.prototype);
+    const shot = { update: jest.fn((_delta: number) => true), doHitCheck: jest.fn(), disposeBullet: jest.fn() };
+    const enemy = { gunBanks: [{ bullets: [shot] }], update: jest.fn(), models: [] as any[], disposeFollower: jest.fn() };
+    const player = { alive: true, running: true, deadBit: true, gunBanks: [] as any[], update: jest.fn() };
+    Object.assign(mg, { enemies: [], dyingEnemies: [enemy], obstacles: [], looseBullets: [], player });
+    mg.tick(0.1);
+    expect(enemy.disposeFollower).toHaveBeenCalled();
+    expect(enemy.gunBanks[0].bullets).toEqual([]);
+    expect(shot.update).toHaveBeenCalledWith(0.1);
+    expect(shot.doHitCheck).toHaveBeenCalledTimes(1);
+    shot.update.mockReturnValue(false);
+    mg.tick(0.1);
+    expect(mg.looseBullets).toEqual([]);
   });
 
   it('follower without a hitbullet part is never hit (no sphere fallback)', () => {

@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ClientCameraMode } from '@engine/enums/engine/ClientCameraMode';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
+import { Vector3 } from '@math';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: { Mode: 0, clientCameraMode: 0 } }));
 jest.mock('@engine/render/odyssey', () => ({ OdysseyFace3: class {}, OdysseyModel3D: class {}, OdysseyObject3D: class {} }));
@@ -70,5 +71,28 @@ describe('Area.updateRoomVisibility with the fly camera', () => {
     game.Mode = EngineMode.DIALOG;
     Area.prototype.updateRoomVisibility.call(area, 0);
     expect(shown(area)).toEqual([true, false]);
+  });
+});
+
+describe('rooms drawn in a minigame', () => {
+  it('are the one under the player and those visible from it, and stay when the player leaves it', () => {
+    const at = new Vector3(5, 0, 0);
+    const room = (x: number, linked: any[] = []): any => ({
+      box: { min: new Vector3(x, -5, 0), max: new Vector3(x + 10, 5, 1) }, linkedRoomsArray: linked,
+      model: { userData: {} }, sounds: [] as any[],
+      show(){ this.shown = true; }, hide(){ this.shown = false; },
+    });
+    const b = room(20), a = room(0, [b]), c = room(40);
+    const player = { models: [{ getWorldPosition: (out: Vector3) => out.copy(at) }] };
+    const area: any = Object.assign(Object.create(Area.prototype), { rooms: [a, b, c], miniGame: { player } });
+    const drawn = () => { game.Mode = EngineMode.MINIGAME; area.updateVisRooms(0); return [a, b, c].map((r) => r.shown); };
+    at.set(-100, 0, 0);
+    expect(drawn()).toEqual([true, true, true]);
+    at.set(5, 0, 0);
+    expect(drawn()).toEqual([true, true, false]);
+    at.set(-100, 0, 0);
+    expect(drawn()).toEqual([true, true, false]);
+    at.set(45, 0, 0);
+    expect(drawn()).toEqual([false, false, true]);
   });
 });

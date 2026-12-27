@@ -401,15 +401,15 @@ export class MiniGameEnemy extends GameObject {
   async loadModel (){
     for(let i = 0; i < this.modelProps.length; i++){
       const item = this.modelProps[i];
-      const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
-      const mdl = await MDLLoader.loader.load(resref);
-      const model = await GameModels.create(mdl, {
-        animatedByOwner: true,
-        context: this.context,
-        castShadow: true,
-        receiveShadow: true
-      });
       try{
+        const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
+        const mdl = await MDLLoader.loader.load(resref);
+        const model = await GameModels.create(mdl, {
+          animatedByOwner: true,
+          context: this.context,
+          castShadow: true,
+          receiveShadow: true
+        });
         this.models.push(model);
         this.container.add(model);
         model.name = item.model;
@@ -584,6 +584,7 @@ export class MiniGameEnemy extends GameObject {
       if(this.models.length){
         mg.noteDyingEnemy(this);
       }else{
+        mg.adoptBullets(this);
         this.disposeFollower();
       }
     }else if(!this.models.length){
@@ -795,10 +796,12 @@ export class MiniGameEnemy extends GameObject {
     if(this.template.RootNode.hasField('Models')){
       let models = this.template.getFieldByLabel('Models').getChildStructs();
       for(let i = 0; i < models.length; i++){
-        let modelStruct = models[i];
+        const modelStruct = models[i];
+        const model = String(modelStruct.getFieldByLabel('Model')?.getValue() ?? '');
+        if(!model.replace(/\0[\s\S]*$/g, '').trim()){ continue; }
         this.modelProps.push({
-          model: modelStruct.getFieldByLabel('Model').getValue(),
-          rotating: modelStruct.getFieldByLabel('RotatingModel').getValue() ? true : false
+          model,
+          rotating: !!(modelStruct.getFieldByLabel('RotatingModel')?.getValue() ?? 1)
         });
       }
     }

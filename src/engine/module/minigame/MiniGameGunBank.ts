@@ -16,6 +16,7 @@ import { gunAimAt, gunTurn, isWithinSpread, type GunAim } from "@engine/module/m
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Quaternion, Vector3 } from "@math";
 import { playMG3DOneShot } from "@engine/module/minigame/MGBulletHit";
+import { playMiniGameAnimation } from "@engine/module/minigame/mgOverlayAnimations";
 
 /**
 * MiniGameGunBank class.
@@ -87,9 +88,9 @@ export class MiniGameGunBank extends GameObject {
 
   }
 
-  /** IsGunBankTargetting — Sensing_Radius > 0. */
+  /** Enemy banks always track the player, whatever their Sensing_Radius; the player's never do. */
   isTargetting(): boolean {
-    return this.sensingRadius > 0;
+    return !this.isPlayer;
   }
 
   /**
@@ -214,6 +215,8 @@ export class MiniGameGunBank extends GameObject {
         this.removeGunAt(i);
         continue;
       }
+      // It stops tracking and turns back to its mount's direction.
+      gun.quaternion.identity();
       const dieAnim = gun.odysseyAnimationMap?.get?.('die');
       if(!dieAnim){
         this.removeGunAt(i);
@@ -237,6 +240,7 @@ export class MiniGameGunBank extends GameObject {
       const damage = gun.odysseyAnimationMap?.get?.('damage');
       if(damage){
         gun.playAnimation(damage, false);
+        this.queueReady(gun);
       }
     }
   }
@@ -317,12 +321,7 @@ export class MiniGameGunBank extends GameObject {
         if(fireAnim){
           this.onGunAnimEvent(i, 'startfire');
         }
-        const ready =
-          gun.odysseyAnimationMap?.get?.('ready') ||
-          gun.odysseyAnimationMap?.get?.('Ready_01');
-        if(ready){
-          // queues ready after fire (overlay/flag 0x20).
-        }
+        this.queueReady(gun);
         if(!hasFireEvents){
           // No fire* anim events — spawn immediately (the fire callback would never run).
           this.spawnBulletFromGun(i, 0);
@@ -336,6 +335,12 @@ export class MiniGameGunBank extends GameObject {
         this.playFireSound(sfx, gun);
       }
     }
+  }
+
+  /** Go back to the looping "ready" once the clip that is playing has finished. */
+  private queueReady(gun: GpuOdysseyModel){
+    const name = ['ready', 'ready_01'].find((key) => gun.odysseyAnimationMap?.get?.(key));
+    if(name){ playMiniGameAnimation([], [gun], name, true, true, false); }
   }
 
   private static readonly _fireSoundPos = new Vector3();
@@ -594,7 +599,7 @@ export class MiniGameGunBank extends GameObject {
           model.odysseyAnimationMap?.get?.('ready') ||
           model.odysseyAnimationMap?.get?.('Ready_01');
         if(ready){
-          model.playAnimation(ready, false);
+          model.playAnimation(ready, true);
         }
       }
       const hook =

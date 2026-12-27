@@ -9,6 +9,8 @@ import type { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle"
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameTrack } from "@engine/module/minigame/MiniGameTrack";
+import type { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
+import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
@@ -124,6 +126,10 @@ export class MiniGame {
    * Gobs keep updating via scene; we tick these until models are gone.
    */
   dyingEnemies: MiniGameEnemy[] = [];
+  /** The room the player was last over, which decides the rooms drawn. */
+  currentRoom?: AreaRoom;
+  /** Shots in the air whose shooter is gone. They fly on and can still hit. */
+  looseBullets: MiniGameGunBullet[] = [];
   obstacles: MiniGameObstacle[] = [];
   tracks: MiniGameTrack[] = [];
   /**
@@ -156,8 +162,10 @@ export class MiniGame {
     const rawDof = MiniGame.readDword(struct, 'DOF', 0);
     this.dof = (rawDof & ~7) === 0 ? rawDof : 0;
     this.music = MiniGame.parseMusicResRef(struct);
-    this.farClip = MiniGame.readFloat(struct, 'Far_Clip', 100);
-    this.nearClip = MiniGame.readFloat(struct, 'Near_Clip', 0.1);
+    const farClip = MiniGame.readFloat(struct, 'Far_Clip', 100);
+    const nearClip = MiniGame.readFloat(struct, 'Near_Clip', 0.1);
+    this.farClip = Math.max(nearClip, farClip);
+    this.nearClip = Math.min(nearClip, farClip);
     this.cameraViewAngle = MiniGame.readFloat(struct, 'CameraViewAngle', 65);
 
     // Runtime factory avoids a MiniGame ↔ MiniGamePlayer circular value import.
@@ -166,7 +174,7 @@ export class MiniGame {
     ) as MiniGamePlayer;
     this.parseMouse(struct);
 
-    const enemies = struct.getFieldByLabel('Enemies').getChildStructs();
+    const enemies = struct.getFieldByLabel('Enemies')?.getChildStructs() ?? [];
     for(let i = 0; i < enemies.length; i++){
       this.enemies.push(
         new MiniGameEnemy(
@@ -313,9 +321,13 @@ export class MiniGame {
       }
       enemy.update(delta);
       if(!enemy.models.length){
+        this.adoptBullets(enemy);
         enemy.disposeFollower?.();
         this.dyingEnemies.splice(i, 1);
       }
+    }
+    for(let i = this.looseBullets.length - 1; i >= 0; i--){
+      if(!this.looseBullets[i].update(delta)){ this.looseBullets.splice(i, 1); }
     }
     
     for(let i = 0; i < this.obstacles.length; i++){
@@ -343,6 +355,10 @@ export class MiniGame {
       if(!enemy){ continue; }
       this.doBulletHitChecks(enemy);
     }
+    for(let i = 0; i < this.dyingEnemies.length; i++){
+      this.doBulletHitChecks(this.dyingEnemies[i]);
+    }
+    this.doBulletHitChecks({ gunBanks: [{ bullets: this.looseBullets }] });
 
     // Dead bit (set before OnDeath) stops obstacle / follower checks.
     if(player.deadBit){ return; }
@@ -771,7 +787,8 @@ export class MiniGame {
   /**
    * ForceSetTrack path — one track model instance (trackResRef) per follower, not a shared LYT mesh.
    * attachType: SetPlayer passes GetAttachType (1/2); AddEnemy passes 0.
-   * Returns false when Track has no LYT proto (AddEnemy skips the follower entirely).
+   * A track the layout does not list sits at the origin. Returns false, and
+   * leaves the follower without a track, when the track's model is missing too.
    */
   async bindFollowerTrack(
     follower: {
@@ -781,12 +798,15 @@ export class MiniGame {
     },
     attachType: number = 0,
   ): Promise<boolean> {
-    const proto = this.findTrackByName(follower.trackName);
-    if(!proto){
-      console.warn('MiniGame.bindFollowerTrack: no proto for', follower.trackName);
+    const proto = this.findTrackByName(follower.trackName) ??
+      new MiniGameTrack({ name: MiniGameTrack.normalizeName(follower.trackName), position: new Vector3() });
+    let model: GpuOdysseyModel;
+    try{
+      model = await proto.createFollowerModel();
+    }catch(e){
+      console.warn('MiniGame.bindFollowerTrack: no model for', follower.trackName);
       return false;
     }
-    const model = await proto.createFollowerModel();
     GameState.group.creatures.add(model);
     // Scripts know a follower by its track model's own name, letter case
     // included: the TSL swoop scripts look for "MGM" to tell a mine.
@@ -827,6 +847,11 @@ export class MiniGame {
     }
     this.dyingEnemies.length = 0;
 
+    for(let i = 0; i < this.looseBullets.length; i++){
+      this.looseBullets[i].disposeBullet();
+    }
+    this.looseBullets.length = 0;
+
     for(let i = 0; i < this.tracks.length; i++){
       const track = this.tracks[i];
       // Proto tracks should not hold a shared scene model; clean if legacy path left one.
@@ -858,6 +883,13 @@ export class MiniGame {
     return true;
   }
 
+  /** Take over an enemy's shots in the air before the enemy goes. */
+  adoptBullets(enemy: MiniGameEnemy): void {
+    for(const bank of enemy.gunBanks ?? []){
+      if(bank.bullets?.length){ this.looseBullets.push(...bank.bullets.splice(0)); }
+    }
+  }
+
   /** Queue a removed enemy so die anim can finish before disposeFollower. */
   noteDyingEnemy(enemy: MiniGameEnemy): void {
     if(!enemy){ return; }
@@ -880,6 +912,7 @@ export class MiniGame {
     const enemy = obj as MiniGameEnemy;
     const enemyIdx = this.enemies.indexOf(enemy);
     if(enemyIdx >= 0){
+      this.adoptBullets(enemy);
       enemy.disposeFollower?.();
       this.enemies.splice(enemyIdx, 1);
       return;
@@ -887,6 +920,7 @@ export class MiniGame {
 
     const dyingIdx = this.dyingEnemies.indexOf(enemy);
     if(dyingIdx >= 0){
+      this.adoptBullets(enemy);
       enemy.disposeFollower?.();
       this.dyingEnemies.splice(dyingIdx, 1);
       return;
@@ -924,12 +958,7 @@ export class MiniGame {
       player.accel_lateral_secs = this.lateralAccel;
     }
     // SetPlayer order: models → ForceSetTrack → SetCameraHook(CameraRotate).
-    const bound = await this.bindFollowerTrack(player, this.getAttachType());
-    if(!bound){
-      throw new Error(
-        `MiniGame: player Track [${player.trackName}] has no LYT proto`
-      );
-    }
+    await this.bindFollowerTrack(player, this.getAttachType());
     // CameraRotate BYTE is SetCameraHook attach flag (0 vs GetAttachType), not yaw degrees.
     player.setCameraHook(player.cameraRotate ? 1 : 0);
     player.getCurrentRoom();
@@ -947,7 +976,8 @@ export class MiniGame {
   }
 
   async loadMGEnemies(): Promise<void> {
-    // AddEnemy — invalid Track skips the follower (no orphan Gob).
+    // An enemy with no Track name or no models is left out. One whose track is
+    // missing still counts, and its scripts still run.
     // initProperties (via load) must run first — Track lives on the ARE template.
     for(let i = this.enemies.length - 1; i >= 0; i--){
       const enemy = this.enemies[i];
@@ -957,11 +987,7 @@ export class MiniGame {
       }
       await enemy.load();
       const trackName = MiniGameTrack.normalizeName(enemy.trackName);
-      if(!trackName || !this.findTrackByName(trackName)){
-        console.warn(
-          'MiniGame.loadMGEnemies: skipping enemy — no LYT track for',
-          enemy.trackName
-        );
+      if(!trackName || !enemy.modelProps.length){
         enemy.disposeFollower?.();
         this.enemies.splice(i, 1);
         continue;
@@ -969,12 +995,7 @@ export class MiniGame {
       enemy.trackName = trackName;
       await enemy.loadModel();
       await enemy.loadGunBanks();
-      const bound = await this.bindFollowerTrack(enemy, 0);
-      if(!bound){
-        enemy.disposeFollower?.();
-        this.enemies.splice(i, 1);
-        continue;
-      }
+      await this.bindFollowerTrack(enemy, 0);
       enemy.computeBoundingBox();
       enemy.getCurrentRoom();
     }
