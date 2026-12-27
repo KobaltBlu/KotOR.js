@@ -238,3 +238,15 @@ describe("SWCreatureAppearance.resolveBodyTexture", () => {
     await expect(SWCreatureAppearance.resolveBodyTexture({ texture: "n_twilekfc01", texturePrefix: "n_twilekfc" }, never)).resolves.toBe("n_twilekfc01");
   });
 });
+
+describe("blank personal spaces", () => {
+  it("fall back from camera to creature to path space, then 0.6", () => {
+    const spaces = (row: any) => {
+      const a = SWCreatureAppearance.From2DA({ perspace: "****", creperspace: "****", cameraspace: "****", ...row });
+      return [a.perspace, a.creperspace, a.cameraspace];
+    };
+    expect(spaces({})).toEqual([0.6, 0.6, 0.6]);
+    expect(spaces({ perspace: "0.3" })).toEqual([0.3, 0.3, 0.3]);
+    expect(spaces({ perspace: "0.3", creperspace: "0.4" })).toEqual([0.3, 0.4, 0.4]);
+  });
+});

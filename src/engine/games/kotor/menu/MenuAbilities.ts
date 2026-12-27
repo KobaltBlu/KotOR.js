@@ -11,6 +11,7 @@ import { GUICreatureSkill } from "@engine/gui/proto-item/GUICreatureSkill";
 import { type TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
+import { isUnknownSecretPower } from "@engine/rules/forcePowerChart";
 import { SWRuleSet } from "@engine/rules/SWRuleSet";
 import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import {
@@ -28,7 +29,8 @@ import {
   type SpellSubRadialFields,
 } from "@engine/games/abilitiesMenu";
 import { guiTextPalette, K1_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
-import { statBonusColour } from "@engine/games/characterMenu";
+import { labelChangeButtons, statBonusColour } from "@engine/games/characterMenu";
+import { CrewSwitcher } from "@engine/games/crewSwitcher";
 
 export type { SkillFlowCreature, SpellSubRadialFields };
 
@@ -47,6 +49,8 @@ const STRREF_POWER_TOTAL = 0xa3b1;
 const STRREF_ALIGN_LIGHT = 0xa3a2;
 const STRREF_ALIGN_DARK = 0xa3a3;
 const STRREF_COST = 0xbb10;
+const STRREF_UNKNOWN_POWER = 125555;
+const STRREF_UNKNOWN_POWER_DESC = 125556;
 
 /** Tutorial windows shown on entering each view. */
 const TUTORIAL_SKILLS = 36;
@@ -95,8 +99,12 @@ export class MenuAbilities extends GameMenu {
   BTN_CHANGE2: GUIButton;
 
   filter: AbilityFilter = AbilityFilter.SKILLS;
+  /** The skill chosen in the skill list. */
+  selectedSkill: TalentSkill | null = null;
   /** KotOR names the alignment a power favours in its cost label; TSL just says "Cost". */
   protected powerCostShowsAlignment = true;
+  /** Whose abilities are on show. */
+  crew = new CrewSwitcher();
   /** The feat focused in the feat chart. */
   selectedFeat: TalentFeat | any = null;
   /** The power focused in the power chart. */
@@ -140,6 +148,7 @@ export class MenuAbilities extends GameMenu {
 
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 1){
           GameState.PartyManager.SwitchLeaderAtIndex(1);
           this.refreshAfterPartyChange();
@@ -147,11 +156,16 @@ export class MenuAbilities extends GameMenu {
       });
       this.BTN_CHANGE2?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(this.crew.isActive()) return;
         if(GameState.PartyManager.party.length > 2){
           GameState.PartyManager.SwitchLeaderAtIndex(2);
           this.refreshAfterPartyChange();
         }
       });
+
+      labelChangeButtons(this);
+
+      this.crew.bind(this, () => this.refreshAfterPartyChange());
 
       GameState.PartyManager.AddEventListener('change', () => {
         if(!this.isVisible()) return;
@@ -167,6 +181,11 @@ export class MenuAbilities extends GameMenu {
    * Mirrors MenuCharacter / MenuEquipment — K1 abilities.gui uses these controls.
    */
   updatePartyMemberButtons() {
+    if(this.crew.isActive()){
+      this.crew.draw(this);
+      return;
+    }
+    this.crew.drawArrows(this, false);
     this.BTN_CHANGE1?.hide();
     this.BTN_CHANGE2?.hide();
     for(let i = 0; i < GameState.PartyManager.party.length; i++){
@@ -183,8 +202,17 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** The change-character key: true when it moved on to the next of the crew. */
+  nextCrewMember(): boolean {
+    if(!this.crew.isActive()) return false;
+    this.crew.next();
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.refreshAfterPartyChange();
+    return true;
+  }
+
   updateSelectedPortrait() {
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     if(!creature || !this.LBL_PORTRAIT) return;
     const portraitResRef = creature.getPortraitResRef();
     if(this.LBL_PORTRAIT.getFillTextureName() != portraitResRef){
@@ -192,7 +220,15 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** Another character starts each view at its first entry; the same one keeps what was chosen. */
+  protected forgetChoices() {
+    this.selectedSkill = null;
+    this.selectedPower = null;
+    this.selectedFeat = null;
+  }
+
   refreshAfterPartyChange() {
+    this.forgetChoices();
     this.updateSelectedPortrait();
     this.updatePartyMemberButtons();
     this.updateFilter();
@@ -200,6 +236,9 @@ export class MenuAbilities extends GameMenu {
 
   show() {
     super.show();
+    this.forgetChoices();
+    this.crew.reset();
+    this.crew.refresh();
     this.manager.MenuTop?.LBLH_ABI?.onHoverIn?.();
     this.updateSelectedPortrait();
     this.updatePartyMemberButtons();
@@ -207,7 +246,7 @@ export class MenuAbilities extends GameMenu {
   }
 
   getFilteredItems(): any[] {
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     if(!creature) return [];
     switch(this.filter){
       case AbilityFilter.SKILLS:
@@ -224,7 +263,7 @@ export class MenuAbilities extends GameMenu {
    */
   buildFeatList(creature: Creature): any[][] {
     const feats = GameState.SWRuleSet?.feats ?? SWRuleSet.feats ?? [];
-    return createInGameFeatChart(creature, feats);
+    return createInGameFeatChart(creature, feats, GameState.GameKey === GameEngineType.TSL);
   }
 
   /**
@@ -267,7 +306,8 @@ export class MenuAbilities extends GameMenu {
    * Show a skill's rank, bonus, total and description.
    */
   selectSkill(skill: TalentSkill) {
-    const creature = GameState.PartyManager.party[0];
+    this.selectedSkill = skill || null;
+    const creature = this.crew.creature();
     if(!creature || !skill){
       this.clearDetailPanel();
       return;
@@ -311,7 +351,7 @@ export class MenuAbilities extends GameMenu {
       return;
     }
 
-    const creature = GameState.PartyManager.party[0];
+    const creature = this.crew.creature();
     const base = parseInt(String(spell.forcepoints ?? spell.forcePoints ?? 0), 10) || 0;
     const goodEvil = String(spell.goodevil ?? spell.goodEvil ?? '-').toUpperCase().charAt(0);
 
@@ -345,6 +385,18 @@ export class MenuAbilities extends GameMenu {
     const descRef = parseInt(String(spell.spelldesc), 10);
     const description = !isNaN(descRef) && descRef >= 0 ? this.tlk(descRef) : '';
     this.LB_DESC?.setItem?.(description || null);
+    if(GameState.GameKey === GameEngineType.TSL && isUnknownSecretPower(creature, spell.id)) this.describeUnknownPower();
+  }
+
+  /** TSL keeps a secret power's name and cost to itself until it is learned. */
+  private describeUnknownPower() {
+    this.LBL_NAME?.setText(this.tlk(STRREF_UNKNOWN_POWER));
+    this.LB_DESC?.setItem?.(this.tlk(STRREF_UNKNOWN_POWER_DESC) || null);
+    const colour = statBonusColour(0);
+    this.LBL_BONUSVAL?.setTextColor?.(colour.r, colour.g, colour.b);
+    this.LBL_BONUSVAL?.setText('--');
+    this.LBL_RANKVAL?.setText('--');
+    this.LBL_TOTALVAL?.setText('--');
   }
 
   /**
@@ -390,6 +442,14 @@ export class MenuAbilities extends GameMenu {
     }
   }
 
+  /** The entry chosen before, if the chart still has it, with its row brought into view. */
+  private keptInChart(items: any[][], kept: any): any | undefined {
+    const row = kept ? items.findIndex((group) => group?.includes(kept)) : -1;
+    if(row < 0) return undefined;
+    if(row > this.LB_ABILITY.bottomVisibleIndex) this.LB_ABILITY.setTopVisible(row);
+    return kept;
+  }
+
   private firstPowerInList(items: any[][]): any | undefined {
     for(let i = 0; i < items.length; i++){
       const group = items[i];
@@ -412,8 +472,23 @@ export class MenuAbilities extends GameMenu {
     return undefined;
   }
 
+  /**
+   * Only a character whose newest class is a Jedi one has a Powers view; the
+   * others fall back to their skills.
+   */
+  protected updatePowersTab(): void {
+    const classes = this.crew.creature()?.classes?.filter(Boolean) ?? [];
+    if(classes[classes.length - 1]?.isJedi?.()){
+      this.BTN_POWERS?.show();
+      return;
+    }
+    this.BTN_POWERS?.hide();
+    if(this.filter === AbilityFilter.POWERS) this.filter = AbilityFilter.SKILLS;
+  }
+
   updateFilter(){
     if(!this.LB_ABILITY) return;
+    this.updatePowersTab();
 
     this.LB_ABILITY.show();
     this.LB_DESC?.hide();
@@ -421,6 +496,7 @@ export class MenuAbilities extends GameMenu {
     this.LB_DESC?.setItem?.(null);
     this.LB_DESC_FEATS?.setItem?.(null);
     const items = this.getFilteredItems();
+    const kept = this.filter === AbilityFilter.POWERS ? this.selectedPower : this.selectedFeat;
 
     // Selected tab in the highlight colour (KotOR's pure yellow), the others in the standard colour.
     const palette = guiTextPalette();
@@ -452,7 +528,7 @@ export class MenuAbilities extends GameMenu {
         this.LB_ABILITY.onSelected = (skill: TalentSkill) => {
           this.selectSkill(skill);
         };
-        this.LB_ABILITY.setItems(items.length ? items : [], items.length ? { selectIndex: 0 } : undefined);
+        this.LB_ABILITY.setItems(items, items.length ? { selectIndex: Math.max(0, items.indexOf(this.selectedSkill)) } : undefined);
         GameState.TutorialManager?.showWindow?.(TUTORIAL_SKILLS);
       break;
       case AbilityFilter.POWERS:
@@ -473,8 +549,8 @@ export class MenuAbilities extends GameMenu {
         };
         this.LB_ABILITY.setItems(items);
         {
-          const first = this.firstPowerInList(items as any[][]);
-          if(first) this.selectPower(first);
+          const chosen = this.keptInChart(items, kept) ?? this.firstPowerInList(items as any[][]);
+          if(chosen) this.selectPower(chosen);
           else this.clearDetailPanel();
         }
         GameState.TutorialManager?.showWindow?.(TUTORIAL_POWERS);
@@ -496,8 +572,8 @@ export class MenuAbilities extends GameMenu {
         };
         this.LB_ABILITY.setItems(items);
         {
-          const first = this.firstFeatInList(items as any[][]);
-          if(first) this.selectFeat(first);
+          const chosen = this.keptInChart(items, kept) ?? this.firstFeatInList(items as any[][]);
+          if(chosen) this.selectFeat(chosen);
           else this.clearDetailPanel();
         }
         GameState.TutorialManager?.showWindow?.(TUTORIAL_FEATS);

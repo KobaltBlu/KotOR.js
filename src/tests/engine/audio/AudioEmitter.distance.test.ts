@@ -27,10 +27,11 @@ class FakePanner extends FakeNode {
     return near / (near + k * (Math.max(distance, near) - near));
   }
 }
-class FakeSource extends FakeNode { start(){} stop(){} }
+class FakeSource extends FakeNode { playbackRate = { value: 1 }; start(){} stop(){} }
 (globalThis as unknown as { PannerNode: unknown }).PannerNode = FakePanner;
 
 import { AudioEmitter } from '@engine/audio/AudioEmitter';
+import { AudioEngine } from '@engine/audio/AudioEngine';
 import { AudioEmitterType } from '@core/enums/audio/AudioEmitterType';
 
 const listener = { x: 0, y: 0, z: 0 };
@@ -88,10 +89,38 @@ describe('sound level at a distance', () => {
     e.setMaxDistance(57);
     expect(into(voice).positionX.value).toBe(7);
     expect(into(voice).level(30)).toBeCloseTo(0.5);
-    expect(into(voice).outputs[0]).toBe(e.gainNode);
+    // Through a level of its own, which bends its fade.
+    expect((into(voice).outputs[0] as FakeNode).outputs[0]).toBe(e.gainNode);
     // Voice files are streamed however they are asked for.
     expect(into(await e.playSoundFireAndForget('c_rancor_hit1'))).toBe(into(voice));
     expect(into(await e.playSoundFireAndForget('cb_sh_sword1'))).toBe(main(e));
+  });
+
+  it('brings quiet sounds up on a curve, the volume setting included', () => {
+    const e = emitter();
+    e.volume = 63.5;
+    e.priorityGroupVolume = 127;
+    expect(e.getVolume()).toBeCloseTo(0.5 ** 0.6);
+    const before = AudioEngine.sfxChannel;
+    try{
+      AudioEngine.sfxChannel = { getGain: () => 0.25 } as unknown as typeof before;
+      // The bus turns it down by the setting again.
+      expect(e.getVolume() * 0.25).toBeCloseTo((0.5 * 0.25) ** 0.6);
+    }finally{
+      AudioEngine.sfxChannel = before;
+    }
+    e.type = AudioEmitterType.GLOBAL;
+    expect(e.getVolume()).toBeCloseTo(0.5);
+  });
+
+  it('bends the fade of a streamed sound the same way', () => {
+    const e = emitter(true);
+    e.setPosition(16.5, 0, 0);
+    e.updateListenerRange();
+    expect(main(e).level(16.5) * e.gainNode.gain.value).toBeCloseTo(0.5 ** 0.6);
+    listener.x = 13.5;
+    e.updateListenerRange();
+    expect(e.gainNode.gain.value).toBeCloseTo(1);
   });
 
   it('comes back to its level when the listener walks back into range', () => {

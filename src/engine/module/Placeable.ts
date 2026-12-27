@@ -5,15 +5,15 @@ import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { ModulePlaceableAnimState } from "@core/enums/module/ModulePlaceableAnimState";
 import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
-import { resolvePlaceableAnimation } from "@engine/module/animation/resolvePlaceableAnimation";
+import { placeableLeadInRow, resolvePlaceableAnimation } from "@engine/module/animation/resolvePlaceableAnimation";
 import { resolveCreatureAnimation } from "@engine/module/animation/resolveCreatureAnimation";
 import type { CreatureAnimationContext } from "@engine/module/animation/CreatureAnimationContext";
+import { updatePlaceableDialogAnimation } from "@engine/module/animation/placeableDialogAnimation";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
-import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
-import { rememberPlayerLevel } from "@engine/actions/lockPicking";
+import { FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel, reportLocked } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
-import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -27,6 +27,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { getModelTint } from "@engine/module/modelTint";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
@@ -52,6 +53,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { applyTrapTableScript } from "@engine/module/trapTableScript";
 import { applyPlaceableDeath } from "@engine/module/placeableDeath";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
@@ -67,15 +69,27 @@ import {
   combineSavingThrow,
   rollSavingThrow,
 } from "@engine/module/saving-throw/savingThrowMath";
+import { sendFeedbackTo } from "@engine/combat/combatLog";
+
+/** "Empty" and "Nothing", after the name of a container with nothing in it. */
+const STRREF_EMPTY = 125550;
+const STRREF_NOTHING = 125551;
 
 /** TSL shows a broken container's contents only to a leader this close (m). */
 const TSL_BREAK_OPEN_RANGE = 3;
+/** placeableobjsnds.2da row of a corpse. */
+const CORPSE_SOUND_ROW = 53;
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;
   currentAnimState: ModulePlaceableAnimState;
   loop: boolean;
   started: boolean;
+  /** How fast a script asked for the clip. */
+  speed?: number;
+  /** Clip that leads from the last pose into this one, until it has played. */
+  leadIn?: string;
+  leadInStarted?: boolean;
 };
 
 enum ModulePlaceableEvent {
@@ -227,6 +241,8 @@ export class Placeable extends GameObject {
   }
 
   onClick(callee: GameObject){
+    // A script can keep the player from using things for a moment.
+    if(GameState.noClickTimer > 0) return;
     GameState.PartyManager.getCurrentPlayer().actionUseObject( this );
   }
 
@@ -240,6 +256,8 @@ export class Placeable extends GameObject {
    */
   override onDialog(oSpeaker: GameObject, listenPatternNumber = -1, conversation: DLGObject = undefined, matchedSubstrings: string[] = []): boolean {
     this.setMatchedSubstrings(matchedSubstrings || []);
+    this.lastSpeaker = oSpeaker;
+    this.lastListenPatternNumber = listenPatternNumber;
 
     let nwscript = this.scripts[ScriptHook.PlaceableOnDialog];
     const resRef = nwscript?.name || '';
@@ -272,7 +290,7 @@ export class Placeable extends GameObject {
    * On damaged — effect apply door/placeable BroadcastCombatStateToParty(attacker, INVALID).
    */
   override onDamaged(){
-    const damager = this.combatData.lastDamager ?? this.combatData.lastAttacker;
+    const damager = this.combatData.lastDamager;
     if(isCreature(damager)){
       damager.broadcastCombatStateToParty();
     }
@@ -322,18 +340,13 @@ export class Placeable extends GameObject {
       attacker.broadcastCombatStateToParty();
       attacker.removeCombatInvisibilityEffects();
     }
-    const isSpell = attackType == CombatActionType.CAST_SPELL || attackType == CombatActionType.ITEM_CAST_SPELL;
-    const onAttacked = this.scripts[
-      isSpell ? ScriptHook.PlaceableOnSpellCastAt : ScriptHook.PlaceableOnMeleeAttacked
-    ];
-    if(onAttacked){
-      onAttacked.run(this);
-    }
+    // Powers have their own event, see triggerSpellCastAtEvent.
+    this.scripts[ScriptHook.PlaceableOnMeleeAttacked]?.run(this);
     setOffMineByAttack(this, attackType);
   }
 
   override triggerHeartbeat(){
-    if(!this.canProcessHeartbeat()){ return; }
+    if(!this.canProcessHeartbeat() || this.isDead()){ return; }
     rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.PlaceableOnHeartbeat];
     if(!onHeartbeat){ return; }
@@ -404,7 +417,9 @@ export class Placeable extends GameObject {
       }
     }
 
+    let inDialogAnimation = false;
     if(this.model instanceof GpuOdysseyModel){
+      inDialogAnimation = updatePlaceableDialogAnimation(this, GameState.Mode);
       // Visibility comes from Area.syncObjectModelVisibility → updateModelVisibility
       // (VIS + frustum). Do not toggle model.visible from room visActive alone.
       // Static props still animate (a static corpse holds its dead pose); only
@@ -427,7 +442,7 @@ export class Placeable extends GameObject {
     // }
     // }
 
-    if(!(this.model instanceof GpuOdysseyModel))
+    if(!(this.model instanceof GpuOdysseyModel) || inDialogAnimation)
       return;
 
     const transitioning = this.animStateInfo.currentAnimState === ModulePlaceableAnimState.OPEN_CLOSE
@@ -436,6 +451,7 @@ export class Placeable extends GameObject {
     }
 
     let currentAnimation = this.model.getAnimationName();
+    if(this.playLeadIn(this.model)) return;
     if(!this.animStateInfo.currentAnimState) this.setAnimationState(ModulePlaceableAnimState.DEFAULT);
     if(this.animStateInfo.currentAnimState){
       let animation = this.animationConstantToAnimation(this.animStateInfo.currentAnimState);
@@ -444,7 +460,7 @@ export class Placeable extends GameObject {
           if(!this.animStateInfo.started){
             this.animStateInfo.started = true;
             const aLooping = (!animation.fireforget && animation.looping);
-            this.getModel().playAnimation(animation.name?.toLowerCase(), aLooping);
+            this.getModel().playAnimation(animation.name?.toLowerCase(), aLooping, this.animStateInfo.speed ?? 1);
           }else{
             //Animation completed
             switch(this.animStateInfo.currentAnimState){
@@ -455,6 +471,9 @@ export class Placeable extends GameObject {
               case ModulePlaceableAnimState.CLOSE_OPEN:
                 this.setAnimationState(ModulePlaceableAnimState.OPEN);
                 this.triggerEvent(ModulePlaceableEvent.OPEN_END);
+              break;
+              case ModulePlaceableAnimState.DAMAGE:
+                this.setAnimationState(ModulePlaceableAnimState.CLOSE);
               break;
               default:
                 this.setAnimationState(ModulePlaceableAnimState.DEFAULT);
@@ -471,7 +490,14 @@ export class Placeable extends GameObject {
   }
 
   getName(){
-    return this.hasInventory && !this.getInventory().length ? this.name + ' (Empty)' : this.name;
+    return this.name;
+  }
+
+  /** The name over it while targeted. TSL adds that there is nothing in it. */
+  getTargetName(): string {
+    if(GameState.GameKey != GameEngineType.TSL || !this.hasInventory || this.getInventory().length) return this.getName();
+    const strRef = Number(this.getAppearance()?.usesearch) ? STRREF_NOTHING : STRREF_EMPTY;
+    return `${this.getName()} (${GameState.TLKManager.GetStringById(strRef)?.Value ?? ''})`;
   }
 
   getX(){
@@ -576,12 +602,26 @@ export class Placeable extends GameObject {
     return this.placeableAppearance;
   }
 
+  /**
+   * The placeableobjsnds.2da row this placeable sounds like. K1: a loot bag
+   * whose corpse still lies there sounds like a corpse being searched.
+   */
+  private getSoundRow(): number {
+    if(
+      GameState.GameKey !== GameEngineType.TSL && this.isBodyBag && !this.isBodyBagVisible &&
+      this.area?.corpseCache?.hasSourceCreatureId(this.sourceCreatureId)
+    ){
+      return CORPSE_SOUND_ROW;
+    }
+    return this.getAppearance()?.soundapptype;
+  }
+
   getObjectSounds(){
     let result = {"__rowlabel":-1,"label":"","armortype":"","opened":"****","closed":"****","destroyed":"****","used":"****","locked":"****"};
     const apppearance = this.getAppearance();
     if(!apppearance) return result;
 
-    const soundIdx = apppearance.soundapptype;
+    const soundIdx = this.getSoundRow();
     if(!isNaN(soundIdx) && soundIdx >= 0){
       const table = GameState.TwoDAManager.datatables.get('placeableobjsnds');
       if(table && typeof table.rows[soundIdx] !== 'undefined'){
@@ -652,6 +692,7 @@ export class Placeable extends GameObject {
   signalInventoryDisturbed(type: InventoryDisturbType, item: Item, disturber?: GameObject){
     this.lastInventoryDisturbType = type;
     this.lastInventoryDisturbItem = item;
+    this.lastDisturbed = disturber;
     const instance = this.scripts[ScriptHook.PlaceableOnInvDisturbed];
     if(instance){
       instance.lastDisturbed = disturber;
@@ -659,7 +700,52 @@ export class Placeable extends GameObject {
     }
   }
 
+  /** The sound that goes with leaving one lasting pose for another, if any. */
+  /** Play the clip that leads into the new pose. True while it runs; a model without it goes straight on. */
+  private playLeadIn(model: GpuOdysseyModel): boolean {
+    const { leadIn, leadInStarted } = this.animStateInfo;
+    if(!leadIn) return false;
+    this.animStateInfo.leadInStarted = true;
+    if(leadInStarted ? model.getAnimationName() === leadIn : model.playAnimation(leadIn, false)) return true;
+    this.animStateInfo.leadIn = undefined;
+    return false;
+  }
+
+  private getPoseChangeSound(from: ModulePlaceableAnimState, to: ModulePlaceableAnimState): ModulePlaceableObjectSound | undefined {
+    if(from === to || this.isCorpse || !this.model) return undefined;
+    if(to === ModulePlaceableAnimState.DEAD) return ModulePlaceableObjectSound.DESTROYED;
+    const isSwitchPose = (state: ModulePlaceableAnimState) =>
+      state === ModulePlaceableAnimState.ACTIVATE || state === ModulePlaceableAnimState.DEACTIVATE;
+    const hasClip = (state: ModulePlaceableAnimState) => {
+      const name = this.animationConstantToAnimation(state)?.name?.toLowerCase().trim();
+      return !!name && !!this.model.odysseyAnimationMap?.has(name);
+    };
+    if(isSwitchPose(to)){
+      return hasClip(to) ? ModulePlaceableObjectSound.USED : undefined;
+    }
+    if(to === ModulePlaceableAnimState.DEFAULT && isSwitchPose(from)){
+      return hasClip(from) && hasClip(to) ? ModulePlaceableObjectSound.USED : undefined;
+    }
+    return undefined;
+  }
+
+  /** Rattle once if it stands closed, on a model that can. */
+  shake(){
+    if(this.animStateInfo.currentAnimState !== ModulePlaceableAnimState.CLOSE) return;
+    const clip = this.animationConstantToAnimation(ModulePlaceableAnimState.DAMAGE)?.name?.toLowerCase();
+    if(!clip || !this.model?.odysseyAnimations?.some((animation) => animation.name.toLowerCase() === clip)) return;
+    this.setAnimationState(ModulePlaceableAnimState.DAMAGE);
+  }
+
   setAnimationState(animState: ModulePlaceableAnimState = ModulePlaceableAnimState.DEFAULT){
+    const leadIn = placeableLeadInRow(this.animStateInfo.currentAnimState, animState);
+    this.animStateInfo.leadIn = leadIn === undefined
+      ? undefined
+      : GameState.SWRuleSet?.animationIdMap?.get(leadIn)?.name?.toLowerCase();
+    this.animStateInfo.leadInStarted = false;
+    this.animStateInfo.speed = 1;
+    const sound = this.getPoseChangeSound(this.animStateInfo.currentAnimState, animState);
+    if(sound !== undefined) this.playObjectSound(sound);
     this.animStateInfo.currentAnimState = animState;
     this.animState = animState;
     this.animStateInfo.lastAnimState = this.animState;
@@ -736,7 +822,7 @@ export class Placeable extends GameObject {
 
     this.attemptUnlockWithKey(object);
     if(this.isLocked()){
-      this.playObjectSound(ModulePlaceableObjectSound.LOCKED);
+      reportLocked(object, this);
       this.runUsedScript(object);
       return;
     }
@@ -773,16 +859,15 @@ export class Placeable extends GameObject {
   attemptUnlockWithKey(object: GameObject){
     // A key tag opens the lock for whoever carries the key, Key Required or
     // not (both games).
-    if(!this.keyName.length){ return; }
+    if(!this.isLocked() || !this.keyName.length){ return; }
     const keyItem = findKeyForLock(object, this.keyName);
     if(keyItem){
-      this.unlock(object);
+      // A key opens it quietly: no OnUnlock script and nothing said.
+      this.locked = false;
+      sendFeedbackTo(object, FEEDBACK_KEY_USED);
       if(this.autoRemoveKey){
         removeUsedKey(object, keyItem);
       }
-      object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-    }else if(this.keyRequired){
-      object.playSoundSet(SSFType.UNLOCK_FAIL);
     }
   }
 
@@ -859,7 +944,7 @@ export class Placeable extends GameObject {
         context: this.context,
         castShadow: true,
         lighting: true,
-        useTweakColor: !!this.useTweakColor,
+        tint: getModelTint(this, String(this.getName() ?? '')),
         envMapOverride: 'DEFAULT',
       });
 
@@ -913,6 +998,7 @@ export class Placeable extends GameObject {
     ];
 
     this.hydrateScriptResRefsFromTemplate(scriptKeys);
+    applyTrapTableScript(this, ScriptHook.PlaceableOnTrapTriggered);
     this.bindScriptsFromResRefs(scriptKeys, 'Placeable.loadScripts');
   }
 
@@ -928,6 +1014,10 @@ export class Placeable extends GameObject {
   loadItem( template: GFFObject){
     let item = new GameState.Module.Area.Item(template);
     item.initProperties();
+    if(!item.load()){
+      item.destroy();
+      return undefined;
+    }
     return this.addItem(item);
   }
 
@@ -1311,7 +1401,10 @@ export class Placeable extends GameObject {
         const item = creature.equipment[key] as Item;
         if(!item) continue;
         if(droppableOnly && !item.isDropable()) continue;
+        // Straight from the slot into the bag, not by way of the creature's own.
+        item.removingFromPossessor = true;
         try{ item.onUnEquip?.(creature); }catch(e){}
+        item.removingFromPossessor = false;
         try{
           item.model?.parent?.remove(item.model);
         }catch(e){}

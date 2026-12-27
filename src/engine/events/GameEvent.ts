@@ -3,6 +3,8 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GFFStruct } from "@core/resource/GFFStruct";
+import { GFFField } from "@core/resource/GFFField";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
 
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
@@ -119,6 +121,20 @@ export class GameEvent {
 
   export(): any {
     return undefined;
+  }
+
+  /** The saved event; one without data of its own has no EventData. */
+  protected exportWith(data?: GFFStruct): GFFStruct {
+    const struct = new GFFStruct(0xABCD);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'CallerId') ).setValue( this.exportCallerId() );
+    struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
+    if(data){
+      struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') ).addChildStruct(data);
+    }
+    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
+    struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
+    return struct;
   }
 
 }

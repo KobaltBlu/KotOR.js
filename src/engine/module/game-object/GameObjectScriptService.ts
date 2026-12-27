@@ -4,6 +4,7 @@ import { updateCreatureHeartbeat } from '@engine/module/creature/creatureHeartbe
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
 import { NWScriptEvent } from '@engine/nwscript/events';
+import { isAreaEffect } from '@engine/module/guards/isAreaEffect';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import {
   getDefaultRuntimeContext,
@@ -30,15 +31,25 @@ export class GameObjectScriptService {
    * Sync execution + resetForRun/init keep STORE_STATE / stack residue from polluting the next fire.
    */
   runUserDefinedScript(event: NWScriptEvent, script: NWScriptInstance | undefined): void {
-    if(!(event instanceof NWScriptEvent) || !script){ return; }
-    script.run(this.host, parseInt(event.getInt(0)));
+    if(!(event instanceof NWScriptEvent)){ return; }
+    this.host.userDefinedEventNumber = event.getInt(0) | 0;
+    script?.run(this.host);
   }
 
   /**
    * Run OnSpellCastAt / ScriptSpellAt with lastSpell* fields populated.
    */
   runSpellCastAtScript(event: NWScriptEvent, script: NWScriptInstance | undefined): void {
-    if(!(event instanceof NWScriptEvent) || !script){ return; }
+    if(!(event instanceof NWScriptEvent)){ return; }
+    let caster = event.getObject(0);
+    if(isCreature(this.host) && isAreaEffect(caster)){
+      // To a creature, a lingering area power was cast by whoever made it.
+      caster = isCreature(caster.creator) ? caster.creator : undefined;
+    }
+    this.host.lastSpellCaster = caster;
+    this.host.lastSpellId = event.getInt(0);
+    this.host.lastSpellHarmful = !!event.getInt(1);
+    if(!script){ return; }
     script.lastSpellCaster = event.getObject(0);
     script.lastSpell = event.getInt(0);
     script.lastSpellHarmful = !!event.getInt(1);

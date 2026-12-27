@@ -18,4 +18,6 @@ export enum PerceptionMask {
   SANCTUARY_HIDDEN = 0x04,
   /** In a perception list: the viewer made that save and sees the other. */
   SANCTUARY_NOTICED = 0x08,
+  /** In a perception list: the viewer can't see the other, being blind or the other invisible. */
+  UNSEEABLE = 0x10,
 }

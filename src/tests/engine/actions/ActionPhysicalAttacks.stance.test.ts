@@ -161,6 +161,7 @@ function setup(distance: number, o: any = {}){
     isRangedEquipped: () => true,
     isDead: () => false,
     resetExcitedDuration: () => {},
+    combatData: {} as any,
     combatRound: {
       action,
       roundPaused: false,
@@ -199,6 +200,7 @@ describe('ActionPhysicalAttacks stance', () => {
     const near = setup(2, { rundist: 0 });
     near.attack.update(0);
     expect(near.calculateAttackDamage).toHaveBeenCalled();
+    expect(near.owner.combatData.lastAttemptedAttackTarget).toBe(near.attack.target);
   });
 
   it('still sends a K1 turret to its target', () => {

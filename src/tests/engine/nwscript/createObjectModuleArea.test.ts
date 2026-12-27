@@ -26,8 +26,9 @@ function createObject(GameState: any): (args: any[]) => any {
   const ResourceTypes = { utc: 2027, utp: 2044, utm: 2051 };
   function GFFObject(){}
   const fn = ts.transpileModule(`function f(args){${match[1]}}`, { compilerOptions: { target: ts.ScriptTarget.ES2020 } }).outputText;
-  return new Function('GameState', 'ResourceLoader', 'ResourceTypes', 'GFFObject', 'invalidateStaticBlockerGrid', 'args', `${fn}\nreturn f(args);`)
-    .bind(null, GameState, ResourceLoader, ResourceTypes, GFFObject, refreshPaths) as any;
+  const standCreatedCreature = (creature: any, _area: any, position: any) => creature.position.copy(position);
+  return new Function('GameState', 'ResourceLoader', 'ResourceTypes', 'GFFObject', 'invalidateStaticBlockerGrid', 'standCreatedCreature', 'args', `${fn}\nreturn f(args);`)
+    .bind(null, GameState, ResourceLoader, ResourceTypes, GFFObject, refreshPaths, standCreatedCreature) as any;
 }
 
 function makeState(area: any){

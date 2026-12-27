@@ -2,6 +2,7 @@ import { Vector3 } from "@math";
 import { GameEffectSetStateType } from '@core/enums/effects/GameEffectSetStateType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
+import { logStealthSpotted } from '@engine/combat/combatLog';
 import { matchNextHeardString } from '@engine/combat/speakStringBroadcast';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';
@@ -9,12 +10,14 @@ import {
   DETECT_FLAG_SEE_INVISIBLE,
   DETECT_FLAG_TRUE_SEEING,
   DETECT_FLAG_ULTRA_VISION,
+  describeVersus,
   getDetectFlags,
 } from '@engine/effects/effectBonuses';
 import { maxAttackRange } from '@engine/combat/attackRange';
 import { isStationaryAnimation } from '@engine/module/animation/animation2daFlag';
 import { hasVisualLos } from '@engine/pathfinding/visualLos';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
+import type { GameEffect } from '@engine/effects/GameEffect';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { getSanctuaryState, rollSanctuarySave } from '@engine/effects/sanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
@@ -37,6 +40,9 @@ const MIND_TRICK_BREAK_RANGE_SQ = 10;
 
 /** How long a creature keeps its stealth and awareness dice before rolling again. */
 const DETECTION_DICE_MS = 20000;
+
+/** How high above the ground creatures look from, and what they look at. */
+const EYE_HEIGHT = 1.5;
 
 /** An area with either bit set is indoors, where one wall muffles as much as any. */
 const AREA_ENCLOSED = 0x1 | 0x2;
@@ -112,26 +118,41 @@ export class CreaturePerceptionService {
     const distance = this.host.position.distanceTo(creature.position);
     const sightRange = this.host.getPerceptionRangePrimary();
     const hearingRange = this.host.getPerceptionRangeSecondary();
-    const inRange = distance <= Math.max(sightRange, hearingRange);
+    // TSL can have a creature noticed from any distance.
+    const inSightRange = distance <= sightRange || !!creature.forceAlwaysUpdate;
+    const inRange = inSightRange || distance <= hearingRange;
     // Whoever the player controls sees through walls, and never loses sight.
     const inView = this.host === this.runtime.getCurrentPlayer?.()
       ? known || inRange
-      : inRange && this.host.hasLineOfSight(creature);
+      : inRange && this.host.hasLineOfSight(creature, Infinity, { ignorePerceptionRange: true, eyeHeight: EYE_HEIGHT });
     const invisible = isCreatureBlind(this.host) ||
       (creature.isStealthedOrInvisible() && this.host.isInvisibleToObserver(creature));
+    this.noteUnseeable(creature, invisible);
 
     let seen: boolean;
     let heard = this.hasHeardObject(creature);
     if(known && inView){
       seen = !invisible;
     }else{
-      seen = inView && !invisible && distance <= sightRange && this.host.doSpotDetection(creature);
+      seen = inView && !invisible && inSightRange && this.host.doSpotDetection(creature);
       heard = distance <= hearingRange && this.host.doListenDetection(creature, invisible);
     }
     if(heard !== this.hasHeardObject(creature)){
       this.host.notifyPerceptionHeardObject(creature, heard);
     }
     return seen;
+  }
+
+  /** Orders against someone already noticed are dropped when they turn invisible, or this creature goes blind. */
+  private noteUnseeable(creature: Creature, unseeable: boolean){
+    const entry = this.host.perceptionList?.find((o) => o.object === creature);
+    if(!entry || !!(entry.data & PerceptionMask.UNSEEABLE) === unseeable) return;
+    if(unseeable){
+      entry.data |= PerceptionMask.UNSEEABLE;
+      this.host.clearHostileActionsVersus(creature);
+    }else{
+      entry.data &= ~PerceptionMask.UNSEEABLE;
+    }
   }
 
   /** Look at one creature: update what is known of it, and run what follows from noticing it. */
@@ -246,21 +267,26 @@ export class CreaturePerceptionService {
     const seeInvis = !!(detect & DETECT_FLAG_SEE_INVISIBLE);
     const pierceDark = !!(detect & (DETECT_FLAG_ULTRA_VISION | DETECT_FLAG_TRUE_SEEING));
 
+    // Either effect can be limited to viewers of one race or alignment.
+    const { raceCount, race } = describeVersus(this.host);
+    const alignment = this.host.getGoodEvil?.() ?? 50;
+    const hidesFromHost = (effect: GameEffect) => {
+      const onlyRace = effect.getInt(1) | 0;
+      const onlyAlignment = effect.getInt(3) | 0;
+      return (onlyRace === raceCount || onlyRace === race) && (onlyAlignment === 0 || onlyAlignment === alignment);
+    };
+
     const effects = target.effects || [];
     for(let i = 0; i < effects.length; i++){
       const e = effects[i];
-      if(!e) continue;
+      if(e?.type !== GameEffectType.EffectInvisibility && e?.type !== GameEffectType.EffectSanctuary) continue;
+      if(!hidesFromHost(e)) continue;
 
       if(e.type === GameEffectType.EffectInvisibility){
         const mode = e.getInt(0) || 1;
         // mode 2 (darkness): UltraVision / True Seeing pierce
-        if(mode === 2){
-          if(!pierceDark) return true;
-        }else if(mode === 1 || mode === 4){
-          if(!seeInvis) return true;
-        }else if(!seeInvis){
-          return true;
-        }
+        if(mode === 2) return !pierceDark;
+        return !((mode === 1 || mode === 4) && seeInvis);
       }
 
       if(e.type === GameEffectType.EffectSanctuary){
@@ -290,21 +316,27 @@ export class CreaturePerceptionService {
       return true;
     }
 
-    let score = this.getSearchScore(this.detectionDice.spot, target)
-      - hideRank - target.getHideDice().hideFromSight;
+    const roll = this.detectionDice.spot;
+    const hideRoll = target.getHideDice().hideFromSight;
+    let score = this.getSearchScore(roll, target) - hideRank - hideRoll;
 
     // Only the player's own character is harder to spot from behind.
     const player = this.runtime.getCurrentPlayer?.();
-    if(target === player && this.host !== player){
-      score += this.getBehindModifier(target);
-    }
-
+    const behind = target === player && this.host !== player ? this.getBehindModifier(target) : 0;
     const distFactor = this.host.position.distanceTo(target.position) / 3;
-    if(distFactor > 2){
-      score -= Math.trunc(distFactor - 2);
-    }
+    const distance = distFactor > 2 ? -Math.trunc(distFactor - 2) : 0;
+    score += behind + distance;
+    if(score < 1) return false;
 
-    return score >= 1;
+    logStealthSpotted(this.host, target, {
+      roll, hideRoll, behind, distance,
+      awareness: this.getSearchRank(),
+      stealth: hideRank,
+      standingStill: this.isStandingStill(this.host) ? 5 : 0,
+      targetStandingStill: this.isStandingStill(target) ? 5 : 0,
+      combat: this.host.combatData?.combatState ? -10 : 0,
+    });
+    return true;
   }
 
   /**
@@ -335,13 +367,18 @@ export class CreaturePerceptionService {
 
   /** The part of a spot or listen check that both share. */
   private getSearchScore(die: number, target: Creature): number {
-    const awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
-    let score = die + (this.host.detectMode ? awareness : Math.trunc(awareness / 2));
+    let score = die + this.getSearchRank();
     if(this.host.combatData?.combatState) score -= 10;
     if(this.isStandingStill(target)) score -= 5;
     if(this.isStandingStill(this.host)) score += 5;
     if(this.isTSL() && this.host.lastMoveRan) score -= 5;
     return score;
+  }
+
+  /** Awareness counts for half while not searching. */
+  private getSearchRank(): number {
+    const awareness = this.host.getSkillLevel?.(SkillType.AWARENESS) || 0;
+    return this.host.detectMode ? awareness : Math.trunc(awareness / 2);
   }
 
   private isStandingStill(creature: Creature): boolean {
@@ -363,16 +400,16 @@ export class CreaturePerceptionService {
   /**
    * What is in the way muffles sound: -2 indoors, or -5 for each whole metre
    * of it outdoors, measured between the points where it is met from each side.
+   * When only one side is met, both games measure from the middle of the map.
    */
   private getWallModifier(target: Creature): number {
     const area = this.host.area;
     if(!area) return 0;
     const near = new Vector3();
     const far = new Vector3();
-    const clear = hasVisualLos(area, this.host.position, target.position, {
+    hasVisualLos(area, this.host.position, target.position, {
       ignoreSource: this.host, ignoreObject: target, hitPoint: near,
     });
-    if(clear) return 0;
     hasVisualLos(area, target.position, this.host.position, {
       ignoreSource: target, ignoreObject: this.host, hitPoint: far,
     });

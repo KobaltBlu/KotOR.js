@@ -2,6 +2,9 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Vector3 } from "@math";
 
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SkillType } from "@core/enums/nwscript/SkillType";
+import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -12,8 +15,14 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
  *
  * Melee engage does NOT use PrefAttackDist / appearance PREFATCKDIST —
  * those are loaded but unused on the K1 physical-attack path.
- * Engaged (choreographed melee weapons) uses creperspace; otherwise hitradius.
+ * Engaged (choreographed melee weapons) uses creperspace, or 1.4 in TSL;
+ * otherwise hitradius.
  */
+
+const isTSL = () => GameState.GameKey === GameEngineType.TSL;
+
+/** TSL: duelists stand this far apart, whatever their size. */
+const TSL_ENGAGED_RANGE = 1.4;
 
 function asCreature(obj: GameObject | undefined): Creature | undefined {
   if(!obj || !isCreature(obj)){
@@ -35,7 +44,7 @@ export function getHitRadius(obj: GameObject | undefined): number {
 export function getCreaturePersonalSpace(obj: GameObject | undefined): number {
   const creature = asCreature(obj);
   if(creature){
-    return creature.getAppearance()?.creperspace ?? 0.4;
+    return creature.getAppearance()?.creperspace ?? 0.6;
   }
   return 0.4;
 }
@@ -51,7 +60,7 @@ export function getPathPersonalSpace(obj: GameObject | undefined): number {
     ){
       return creature.pathFindDrivePersonalSpace;
     }
-    return creature.getAppearance()?.perspace ?? 0.35;
+    return creature.getAppearance()?.perspace ?? 0.6;
   }
   return 0.35;
 }
@@ -68,19 +77,18 @@ export function desiredAttackRange(
   const targetCreature = asCreature(target);
   if(targetCreature){
     if(engaged){
+      if(isTSL()) return TSL_ENGAGED_RANGE;
       return getCreaturePersonalSpace(attacker) + getCreaturePersonalSpace(targetCreature) + 0.7;
     }
     return getHitRadius(attacker) + getHitRadius(targetCreature) + 1.6;
   }
 
-  // Door / placeable / other: falls through GetUseRange.
-  // Importing useRange here would be circular; caller may prefer getUseRange.
-  // Minimal fallback matches Default branch (~1.5) when GetUseRange fails.
-  if(
-    isDoor(target) ||
-    isPlaceable(target)
-  ){
-    return getPathPersonalSpace(attacker) + 0.75;
+  // Doors and placeables are measured to their use point.
+  if(isDoor(target)){
+    return getPathPersonalSpace(attacker) * 2;
+  }
+  if(isPlaceable(target)){
+    return getPathPersonalSpace(attacker) + 0.75 + (target.isCorpse ? 5.0 : 0);
   }
 
   return 1.5;
@@ -88,8 +96,9 @@ export function desiredAttackRange(
 
 /**
  * MaxAttackRange(targetId, engaged, findNearestEnemyOverride).
- * Melee: Desired + 0.5, also when looking for the next enemy. Ranged: 20 when
- * looking for the next enemy, else baseitems.MaxAttackRange, else 30.
+ * Melee: Desired + 0.5 (TSL duelists 0.1), also when looking for the next enemy.
+ * Ranged: 20 when looking for the next enemy, else baseitems.MaxAttackRange,
+ * else 30; in TSL Awareness adds a metre a rank.
  */
 export function maxAttackRange(
   attacker: Creature,
@@ -101,7 +110,8 @@ export function maxAttackRange(
   const ranged = !!weapon?.isRangedWeapon?.();
 
   if(!weapon || !ranged){
-    return desiredAttackRange(attacker, target, engaged) + 0.5;
+    const slack = engaged && isTSL() && isCreature(target) ? 0.1 : 0.5;
+    return desiredAttackRange(attacker, target, engaged) + slack;
   }
 
   if(findNearestEnemyOverride){
@@ -110,10 +120,9 @@ export function maxAttackRange(
 
   const max = weapon.getBaseItem?.()?.maxAttackRange ?? 0;
   // : use MaxAttackRange when non-zero; else 30
-  if(typeof max === 'number' && max > 0){
-    return max;
-  }
-  return 30.0;
+  const range = typeof max === 'number' && max > 0 ? max : 30.0;
+  const awareness = isTSL() ? (attacker.getSkillLevel?.(SkillType.AWARENESS) ?? 0) : 0;
+  return range + Math.max(0, awareness);
 }
 
 /** Move-to arrive range while closing for a physical attack (ranged → max, melee → desired). */

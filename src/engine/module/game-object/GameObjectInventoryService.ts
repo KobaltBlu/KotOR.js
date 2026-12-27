@@ -1,10 +1,14 @@
 import type { Item } from '@engine/module/Item';
 import { stackOnto } from '@engine/items/itemStacking';
+import { logCreditsChange } from '@engine/items/creditsLog';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { isCreature } from '@engine/module/guards/isCreature';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+const MAX_GOLD = 999999999;
 
 export class GameObjectInventoryService {
   constructor(
@@ -21,7 +25,8 @@ export class GameObjectInventoryService {
   }
 
   /**
-   * Store an item, merging into matching stacks first. Returns the item that
+   * Store an item, merging into matching stacks first, otherwise ahead of the
+   * others. Returns the item that
    * now holds it (an existing stack after a full merge) and marks this object
    * as its possessor, so a later destroy takes it out of this inventory.
    */
@@ -33,15 +38,32 @@ export class GameObjectInventoryService {
       stack.setPossessor?.(this.host);
       return stack;
     }
-    this.host.inventory.push(item);
+    this.host.inventory.unshift(item);
     item.setPossessor?.(this.host);
     return item;
   }
 
-  /** Takes nCount out and returns them: the item itself when none is left, else a copy split off its stack. */
-  removeItem(item: Item, nCount = 1): Item {
-    if(!this.host.getInventory().includes(item)) return this.removeItemByTag(item.getTag(), nCount);
-    return this.takeFrom(item, nCount);
+  /**
+   * Takes nCount out and returns them: the item itself when none is left, else a copy split off its stack.
+   * A worn item is taken off first. Nothing else is taken for an item that isn't here.
+   */
+  removeItem(item: Item, nCount = 1): Item | undefined {
+    if(this.host.getInventory().includes(item)) return this.takeFrom(item, nCount);
+    // In TSL what one party member wears belongs to them all.
+    const isTSL = this.runtime.getGameKey?.() === 'k2';
+    const owners = isTSL && this.host.isPartyMember() ? this.runtime.getParty?.() ?? [] : [this.host];
+    for(const owner of owners){
+      if(!isCreature(owner) || !Object.values(owner.equipment ?? {}).includes(item)) continue;
+      // Marked so that it doesn't go back into the bag.
+      item.removingFromPossessor = true;
+      try{
+        owner.unequipItem(item);
+      }finally{
+        item.removingFromPossessor = false;
+      }
+      return item;
+    }
+    return undefined;
   }
 
   removeItemByTag(sTag = '', nCount = 1): Item {
@@ -77,14 +99,19 @@ export class GameObjectInventoryService {
   }
 
   getGold(): number {
-    return this.host.isPartyMember() ? this.runtime.getGold?.() ?? 0 : 0;
+    if(this.host.isPartyMember()) return this.runtime.getGold?.() ?? 0;
+    // Everyone else carries their own credits.
+    return isCreature(this.host) ? this.host.gold | 0 : 0;
   }
 
-  addGold(nGold = 0): void {
+  addGold(nGold = 0, log = true): void {
+    const held = this.getGold();
     if(this.host.isPartyMember()) this.runtime.addGold?.(nGold);
+    else if(isCreature(this.host)) this.host.gold = Math.min(MAX_GOLD, Math.max(0, held + (nGold | 0)));
+    if(log) logCreditsChange(this.host, this.getGold() - held);
   }
 
   removeGold(nGold = 0): void {
-    if(this.host.isPartyMember()) this.runtime.addGold?.(-Math.abs(nGold));
+    this.addGold(-Math.abs(nGold));
   }
 }

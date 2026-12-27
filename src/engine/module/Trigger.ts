@@ -5,6 +5,7 @@ import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
@@ -14,10 +15,15 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleDoorAnimState, SignalEventType } from "@core/enums";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { SkillType } from "@core/enums/nwscript/SkillType";
+import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { isCreature } from "@engine/module/guards/isCreature";
+import type { Creature } from "@engine/module/creature/Creature";
 import { NWScriptEvent } from "@engine/nwscript/events";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
-import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { enterModuleTransition } from "@engine/module/moduleTransition";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
+import { isSafeFromGroundMines } from "@engine/actions/minedObject";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { triggerSerializer } from "@engine/module/serialization/TriggerSerializer";
 import {
@@ -28,6 +34,7 @@ import {
   crossesXYPolygon,
   type XYPoint,
 } from "@engine/module/occupancy";
+import { FRIENDLY_REPUTATION } from "@engine/actions/minedObject";
 
 
 const OBJECTS_INSIDE_UPDATE_THRESHOLD = 15; // 15 frame ticks
@@ -100,8 +107,9 @@ export class Trigger extends GameObject {
 
   }
 
+  /** A mine is marked on its model, else over the middle of its outline. */
   getReticleNode(){
-    return this.reticleNode;
+    return this.trapModel?.lookathook ?? this.reticleNode;
   }
 
   getName(){
@@ -109,6 +117,11 @@ export class Trigger extends GameObject {
       return this.trapName;
     }
     return '';
+  }
+
+  /** The name given to it in the editor, which only scripts see. */
+  getLocalizedName(): string {
+    return this.locStringText(this.localizedName);
   }
 
   getType(){
@@ -152,6 +165,8 @@ export class Trigger extends GameObject {
         refField: 'TemplateResRef',
         resourceKey: 'utt',
         runtimeResRef: this.getTemplateResRef(),
+        // K1 triggers go by their template's tag, as its doors do.
+        blueprintWins: GameState.GameKey === GameEngineType.TSL ? [] : ['Tag'],
       });
       if(!merged){
         console.error('Failed to load Trigger template');
@@ -196,19 +211,32 @@ export class Trigger extends GameObject {
   /** This mine comes from an area file or a save, not planted just now. */
   trapFromFile: boolean = false;
 
-  /** The mine is going off: it is only a visual until its explosion ends. */
-  detonating: boolean = false;
+  /** The mine is going off or shutting down: it is only a visual until that has played. */
+  spent: boolean = false;
 
   /** Blow the mine up: explosion sound and animation, then it is gone. */
   detonate(){
-    if(this.detonating || this.destroyed) return;
-    this.detonating = true;
+    if(this.spent || this.destroyed) return;
+    if(this.isDestroyable === false){
+      this.trapTriggered = false;
+      return;
+    }
+    this.spent = true;
     this.trapTriggered = true;
     this.audioEmitter?.playSound(this.trapExplosionSound);
     const explosion = this.trapModel?.playAnimation('activate', false);
     const seconds = explosion?.length ?? 0;
     this.setFadeOutTime(seconds);
     this.setDelayUntilDestroy(seconds);
+    this.setWillDestroy(true);
+  }
+
+  /** Disarmed or picked up: the mine shuts down, then it is gone. */
+  shutDown(){
+    if(this.spent || this.destroyed) return;
+    this.spent = true;
+    this.noFadeOnDestroy = true;
+    this.setDelayUntilDestroy(this.trapModel?.playAnimation('deactivate', false)?.length ?? 0);
     this.setWillDestroy(true);
   }
 
@@ -224,6 +252,7 @@ export class Trigger extends GameObject {
     this.box.setFromPoints(this.vertices);
     this.worldVertices = [];
     if(!this.box.isEmpty()){
+      this.box.getCenter(this.reticleNode.position);
       this.container.updateMatrixWorld();
       const world = this.container.matrixWorld as unknown as Matrix4;
       this.box.applyMatrix4(world);
@@ -241,9 +270,15 @@ export class Trigger extends GameObject {
   /**
    * The point on the polygon's edges closest to `from`, as the game picks a
    * trigger's use point. An edge whose closest point falls before its start
-   * uses the start vertex; past its end, the end vertex.
+   * uses the start vertex; past its end, the end vertex. A mine is worked on
+   * from the edge of the circle that sets it off.
    */
   getNearestPoint(from: Vector3, out: Vector3 = new Vector3()): Vector3 {
+    if(this.type == ModuleTriggerType.TRAP){
+      out.copy(from).sub(this.position);
+      if(out.lengthSq() <= 0.0001) return out.copy(from);
+      return out.setLength(getTrapTriggerRadius()).add(this.position);
+    }
     const verts = this.worldVertices;
     if(!verts.length){
       return out.copy(this.position);
@@ -403,11 +438,34 @@ export class Trigger extends GameObject {
   }
 
   isUseable(): boolean {
-    return this.type == ModuleTriggerType.TRAP && !this.detonating;
+    return this.type == ModuleTriggerType.TRAP && !this.spent;
+  }
+
+  /** Only a character with the Demolitions skill can disable or recover a mine. */
+  canBeWorkedOnBy(creature: Creature): boolean {
+    return this.type == ModuleTriggerType.TRAP && creature.getCanUseSkill(SkillType.DEMOLITIONS);
+  }
+
+  /** A mine that is friendly to the creature, or belongs to its side. */
+  isFriendlyMine(creature: GameObject): boolean {
+    if(this.setByPlayerParty || this.getReputation(creature) >= FRIENDLY_REPUTATION) return true;
+    const faction = isCreature(creature) && creature.isPartyMember() ? 0 : creature.faction?.id;
+    return this.faction !== undefined && this.faction.id === faction;
+  }
+
+  /** Clicking a mine disables it if it is hostile, and picks it up if it isn't. */
+  onClick(callee: GameObject){
+    if(!isCreature(callee) || !this.canBeWorkedOnBy(callee)) return;
+    const action = this.isHostile(callee)
+      ? new GameState.ActionFactory.ActionDisarmMine()
+      : new GameState.ActionFactory.ActionRecoverMine();
+    action.setParameter(0, ActionParameterType.DWORD, this);
+    callee.actionQueue.add(action);
   }
 
   canTrigger(object: GameObject): boolean {
-    return this.isHostile(object) && (!this.triggered || !this.trapOneShot);
+    return this.isHostile(object) && (!this.triggered || !this.trapOneShot) &&
+      !isSafeFromGroundMines(object);
   }
 
   /**
@@ -426,6 +484,21 @@ export class Trigger extends GameObject {
    */
   protected updateRoomAttachment(_delta: number = 0){}
 
+  /** A mine is on the side its setter is on now, for as long as the setter exists. */
+  private followSetterFaction(){
+    const setter = this.trapCreator;
+    if(this.type != ModuleTriggerType.TRAP || !isCreature(setter) || setter.destroyed) return;
+    const faction = setter.faction?.id ?? setter.factionId;
+    if((this.faction?.id ?? this.factionId) !== faction) GameState.FactionManager.moveToFaction(this, faction);
+  }
+
+  /** Find a loaded mine's setter again, once every creature is in the area. */
+  resolveTrapCreator(){
+    if(this.trapCreator || !this.trapCreatorId) return;
+    const setter = GameState.GameObjectManager.GetObjectById(this.trapCreatorId);
+    if(isCreature(setter)) this.trapCreator = setter;
+  }
+
   update(delta = 0){
     
     super.update(delta);
@@ -433,6 +506,7 @@ export class Trigger extends GameObject {
     // update; it has no action queue or room left after that.
     if(this.destroyed) return;
 
+    this.followSetterFaction();
     if(!this.room) this.getCurrentRoom();
     try{
       if(!this.room.model?.userData?.visActive)
@@ -444,8 +518,8 @@ export class Trigger extends GameObject {
 
     if(this.trapModel){
       this.trapModel.update(delta);
-      if(this.detonating){
-        // The explosion plays out by itself.
+      if(this.spent){
+        // Its last animation plays out by itself.
       }else if(this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'detect'){
         this.trapModel.playAnimation('detect', false);
       }else if(!this.trapDetected && this.trapModel.animationManager.currentAnimation?.name != 'default'){
@@ -519,11 +593,12 @@ export class Trigger extends GameObject {
   }
 
   onEnter(object?: GameObject){
-    if(!object || this.detonating){ return; }
+    if(!object || this.spent){ return; }
     console.log('Trigger.onEnter', this.type,  this.getTag());
     const runtime = getDefaultRuntimeContext();
-    if(this.type == ModuleTriggerType.TRAP && !this.trapTriggered){
-      if(object.isHostile(this)){
+    // A mine only runs its scripts when it goes off.
+    if(this.type == ModuleTriggerType.TRAP){
+      if(!this.trapTriggered && object.isHostile(this)){
         this.trapTriggered = true;
         console.log('Trigger.onEnter', 'Trap Triggered')
         const event = runtime.createSignalEvent();
@@ -535,9 +610,11 @@ export class Trigger extends GameObject {
         event.eventType = SignalEventType.OnTrapTriggered;
         runtime.addEvent(event);
       }
-    }else if(this.linkedToModule && (runtime.getMode() != EngineMode.DIALOG)){
-      if(object == runtime.getCurrentPlayer?.()){
-        ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.linkedToModule.toLowerCase(), this.linkedTo.toLowerCase());
+      return;
+    }
+    if(this.type == ModuleTriggerType.TRANSITION){
+      if(this.linkedToModule && runtime.getMode() != EngineMode.DIALOG && object == runtime.getCurrentPlayer?.()){
+        enterModuleTransition(object, this.linkedToModule, this.linkedTo);
       }
       return;
     }

@@ -10,7 +10,7 @@ import { CreatureCombatService } from "@engine/module/creature/CreatureCombatSer
 const member = (attempted?: object, dead = false) => ({
   isDead: () => dead,
   attackCreature: jest.fn(),
-  combatData: { lastAttemptedAttackTarget: attempted, setAttemptedAttackTargetFromPlayerInput: jest.fn() },
+  combatData: { lastAttemptedAttackTarget: attempted, setPlayerOrderedTarget: jest.fn() },
 }) as any;
 const enemy = (type = GameObjectType.Creature) => ({ objectType: GameObjectType.GameObject | type, isDead: () => false }) as any;
 
@@ -31,7 +31,9 @@ describe("companions joining an attack", () => {
     const target = enemy();
     order([member(), idle, busy, down], target);
     expect(idle.attackCreature).toHaveBeenCalledWith(target);
+    expect(idle.combatData.playerOrderedTarget).toBe(target);
     expect(busy.attackCreature).not.toHaveBeenCalled();
+    expect(busy.combatData.playerOrderedTarget).toBeUndefined();
     expect(down.attackCreature).not.toHaveBeenCalled();
   });
 

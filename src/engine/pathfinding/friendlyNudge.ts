@@ -2,7 +2,6 @@ import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { probeDriveStepClear } from "@engine/pathfinding/driveStepClear";
@@ -14,9 +13,9 @@ import { setMovementAuthority } from "@engine/movement/creatureMovementState";
 import { MovementAuthority } from "@engine/movement/types";
 
 /**
- * If `other` may be pushed, get it off the mover's line of travel: to a safe
- * spot beside the line that no wall or door cuts off, or else past the mover.
- * In K1 it is put there, in TSL it runs there.
+ * If `other` may be pushed, get it off the mover's line of travel: it runs to
+ * a safe spot beside the line that no wall or door cuts off, or else is put
+ * past the mover.
  *
  * @file friendlyNudge.ts
  */
@@ -119,8 +118,7 @@ export function nudgeFriendlyCreatures(
   self.position.copy(_stand);
 
   if(aside){
-    if(GameState.GameKey === GameEngineType.TSL) stepAside(other, _open);
-    else placeAt(other, _open);
+    stepAside(other, _open);
     return true;
   }
   if(!behind) return false;
@@ -137,7 +135,7 @@ function placeAt(other: Creature, spot: Vector3): void {
   });
 }
 
-/** TSL: the pushed creature runs aside itself, unless it is on its way somewhere. */
+/** The pushed creature runs aside itself, unless it is on its way somewhere. */
 function stepAside(other: Creature, spot: Vector3): void {
   const queue = other.actionQueue;
   for(let i = 0; i < (queue?.length ?? 0); i++){

@@ -62,6 +62,8 @@ export class MenuMap extends K1_MenuMap {
         e.stopPropagation();
         this.cycleMapNote(1);
       });
+      this.BTN_UP?.setPulsingAlpha(true, false, true);
+      this.BTN_DOWN?.setPulsingAlpha(true, false, true);
 
       this.BTN_EXIT.addEventListener('click', (e) => {
         e.stopPropagation();

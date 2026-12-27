@@ -141,6 +141,20 @@ describe("GpuOdysseyModel", () => {
     expect(weapon.animateFrame).toBe(true);
   });
 
+  it("holds cloth still in a pause, except a room's", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    model.wind = () => ({ x: 0, y: 0, z: 0 });
+    for (let i = 0; i < 2; i++) { model.update(0.016); model.prepareFrame(0.016); }
+    const step = jest.spyOn(model.danglies[0].dangly, "step");
+    model.update(0);
+    model.prepareFrame(0);
+    expect(step).not.toHaveBeenCalled();
+    model.swaysWhilePaused = true;
+    model.update(0);
+    model.prepareFrame(0);
+    expect(step.mock.calls[0][0]).toBe(0.0125);
+  });
+
   it("feeds dangly meshes their local motion and resets on teleport", async () => {
     const model = await GpuOdysseyModel.create(danglyModel(), textures);
     expect(model.danglies).toHaveLength(1);
@@ -308,14 +322,14 @@ describe("GpuOdysseyModel", () => {
     body.attachHead(head);
     const shut = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4);
     head.animationMap.set("talk", {
-      name: "talk", _position: new Vector3(), _quaternion: new Quaternion(),
+      name: "talk", length: 1, _position: new Vector3(), _quaternion: new Quaternion(),
       nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
         type: OdysseyModelControllerType.Orientation,
-        data: [{ x: 0, y: 0, z: 0, w: 1 }, { x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
+        data: [{ time: 0, x: 0, y: 0, z: 0, w: 1 }, { time: 1, x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
       }]]) }],
     } as unknown as OdysseyModelAnimation);
     const lip = new LIPObject(null as unknown as Uint8Array);
-    lip.keyframes = [{ uuid: "a", time: 0, shape: 1 }, { uuid: "b", time: 1, shape: 1 }];
+    lip.keyframes = [{ uuid: "a", time: 0, shape: 15 }, { uuid: "b", time: 1, shape: 15 }];
     lip.elapsed = 0.5;
     body.lip = lip;
     body.update(0.016);

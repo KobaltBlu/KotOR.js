@@ -2,12 +2,15 @@ import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
+import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import {
   getWalkHeightAt,
   hasWalkLineClear,
   WalkLineHitCode,
 } from "@engine/pathfinding/walkLineClear";
+import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { countPlayerVisibility } from "@engine/pathfinding/playerVisibility";
 
@@ -15,22 +18,40 @@ import { countPlayerVisibility } from "@engine/pathfinding/playerVisibility";
  * Find a walkable stand/spawn point near a center, or a point less visible
  * to players for stealthy placement.
  *
- * Safe search: expanding rings of isSafeWalkPoint (center first).
+ * Safe search: the center first, then square rings from 1 m out, one personal space apart.
  * Non-visible: prefers candidates with lower countPlayerVisibility; on total
  * failure writes (−1,−1,−1) and returns false (spawn aborts / retries).
  */
 
 const _probe = new Vector3();
+const _doorFrom = new Vector3();
+const _doorTo = new Vector3();
 
 /** Sentinel before any candidate has scored for player visibility. */
 const NO_VISIBLE_CANDIDATE = 0x60;
+
+/** Radius of the first ring round the center. */
+const FIRST_RING = 1.0;
+
+/**
+ * Least distance between two tries. A creature with next to no personal space
+ * and nowhere to stand would otherwise try millions of points.
+ */
+const MIN_SEARCH_STEP = 0.1;
+
+function searchSpace(options: OpenWalkLocationOptions): number {
+  return options.personalSpace || getPathPersonalSpace(options.owner) || 0.35;
+}
 
 export type OpenWalkLocationOptions = {
   /** Search radius (summon/encounter use 20). */
   radius?: number;
   /** Step / personal_space; defaults to owner appearance.perspace. */
   personalSpace?: number;
-  /** When true, require a clear direct line to the search center (walk-straight). */
+  /**
+   * When true, require a clear direct line to the search center (walk-straight).
+   * Dropped when nobody can stand on the center: off the walkmesh, or in a door.
+   */
   requireLineOfSight?: boolean;
   /** Creature for perspace / creature-blocking tests. */
   owner?: GameObject;
@@ -60,13 +81,22 @@ export function computeHeightAtPoint(
   return point.z;
 }
 
+/** True when a door stands on the line. */
+function doorBlocks(area: Area, from: Vector3, to: Vector3, personalSpace: number): boolean {
+  return !!area.doors?.some((door) => {
+    const hit = isStaticWalkClearDetailed(area, from, to, { personalSpace, skipMesh: true, onlyObjectId: door.id });
+    return !hit.clear && hit.blockingObjectId === door.id;
+  });
+}
+
 function tryCandidate(
   area: Area,
   center: Vector3,
   x: number,
   y: number,
   options: OpenWalkLocationOptions,
-  out: Vector3
+  out: Vector3,
+  looseLine = false
 ): boolean {
   _probe.set(x, y, center.z);
   _probe.z = computeHeightAtPoint(area, _probe);
@@ -83,14 +113,16 @@ function tryCandidate(
 
   if(options.requireLineOfSight){
     const line = hasWalkLineClear(area, _probe, center, {
-      personalSpace: options.personalSpace || getPathPersonalSpace(options.owner) || 0.35,
+      personalSpace: searchSpace(options),
       owner: options.owner,
       checkCreatures: false,
     });
-    // Accept clear line or creature-only block toward center
-    if(line.code !== WalkLineHitCode.Ok && line.code !== WalkLineHitCode.Creature){
-      return false;
-    }
+    // Creatures on the line never matter. The left and right sides of a ring
+    // only ask that the line stays inside the rooms and clear of doors.
+    const accepted = looseLine
+      ? line.code !== WalkLineHitCode.Fail
+      : line.code === WalkLineHitCode.Ok || line.code === WalkLineHitCode.Creature;
+    if(!accepted || doorBlocks(area, _probe, center, searchSpace(options))) return false;
   }
 
   out.copy(_probe);
@@ -114,11 +146,20 @@ function searchRing(
     if(tryCandidate(area, center, x, minY, options, out)) return true;
     if(tryCandidate(area, center, x, maxY, options, out)) return true;
   }
-  for(let y = minY + step; y < maxY - 1e-4; y += step){
-    if(tryCandidate(area, center, minX, y, options, out)) return true;
-    if(tryCandidate(area, center, maxX, y, options, out)) return true;
+  for(const x of [minX, maxX]){
+    for(let y = minY + step; y <= maxY - step + 1e-4; y += step){
+      if(tryCandidate(area, center, x, y, options, out, true)) return true;
+    }
   }
   return false;
+}
+
+/** True when the center is on the walkmesh and no door touches it. */
+function isCenterOpen(area: Area, center: Vector3, options: OpenWalkLocationOptions): boolean {
+  if(typeof area.isPointWalkable === 'function' && !area.isPointWalkable(center)) return false;
+  _doorFrom.set(center.x - 0.01, center.y - 0.01, center.z);
+  _doorTo.set(center.x + 0.01, center.y + 0.01, center.z);
+  return !doorBlocks(area, _doorFrom, _doorTo, searchSpace(options));
 }
 
 /**
@@ -134,7 +175,7 @@ export function findOpenWalkLocation(
   if(!area || !center || !out) return false;
 
   const radius = options.radius ?? 20;
-  const step = Math.max(0.25, options.personalSpace ?? getPathPersonalSpace(options.owner) ?? 0.35);
+  const step = Math.max(MIN_SEARCH_STEP, searchSpace(options));
 
   out.copy(center);
   out.z = computeHeightAtPoint(area, out);
@@ -143,7 +184,20 @@ export function findOpenWalkLocation(
     return true;
   }
 
-  for(let r = step; r < radius; r += step){
+  if(options.requireLineOfSight && !isCenterOpen(area, out, options)){
+    options = { ...options, requireLineOfSight: false };
+  }
+
+  // TSL still looks round a center given no radius, starting one step out.
+  if(radius <= 0 && GameState.GameKey === GameEngineType.TSL){
+    const reach = Math.max(-radius, step);
+    for(let r = step; r <= reach; r += step){
+      if(searchRing(area, center, r, step, options, out)) return true;
+    }
+    return false;
+  }
+
+  for(let r = FIRST_RING; r < radius; r += step){
     if(searchRing(area, center, r, step, options, out)){
       return true;
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
-  OdysseyParticleEmitter, PARTICLE_AGE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_STATE,
+  OdysseyParticleEmitter, PARTICLE_AGE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_SERIAL, PARTICLE_STATE,
   PARTICLE_TAIL, PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_LOOP, SIM_WIND, SIM_WEATHER, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import { AREA_WIND_FLOATS, MAX_POINT_WINDS, packAreaWind, WIND_NOISE_CELLS } from "@engine/render/gpu/GpuAreaWind";
@@ -456,8 +456,16 @@ describe("chunk emitters", () => {
     expect(chunkResRef(emitterNode())).toBe('');
   });
 
-  it("defaults chunk sizes to the model's own scale", () => {
-    expect(new OdysseyParticleEmitter(emitterNode({ chunkResRef: 'rock' })).sizes).toEqual([1, 1, 1]);
+  it("moves its particles here and numbers each birth", () => {
+    const emitter = new OdysseyParticleEmitter(emitterNode({ chunkResRef: 'rock' }, [
+      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 2],
+    ]));
+    expect(emitter.selfMoved).toBe(true);
+    for (let i = 0; i < 10; i++) emitter.tick(0.05, at(0, 0, 3));
+    const serials = Array.from({ length: emitter.liveCount }, (_, i) => emitter.writeData[i * PARTICLE_FLOATS + PARTICLE_SERIAL]);
+    expect(serials.length).toBeGreaterThan(1);
+    expect(new Set(serials).size).toBe(serials.length);
+    expect(serials).not.toContain(0);
   });
 
   it("collides bouncing standard emitters with the walkmesh once it is loaded", () => {

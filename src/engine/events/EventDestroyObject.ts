@@ -1,3 +1,4 @@
+import { isTrigger } from "@engine/module/guards/isTrigger";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isProtectedFromDestroy } from "@engine/module/creature/destroyProtection";
 import { GameEvent } from "@engine/events/GameEvent";
@@ -43,6 +44,7 @@ export class EventDestroyObject extends GameEvent {
       object.setWillDestroy(true);
       return;
     }
+    if(isTrigger(object) && object.isDestroyable === false){ return; }
     const holder = isItem(object) ? findItemHolder(object) : undefined;
     object.destroy();
     if(isItem(object) && holder) notifyModuleItemLost(object, holder);

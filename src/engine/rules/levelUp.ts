@@ -267,7 +267,8 @@ export function autoSpendSkillPoints(
 /**
  * K1's automatic level-up counts the level of the class being raised where the
  * level-up screen counts the character's: the ability point comes every fourth
- * class level, and a new class starts with its first level's skill points.
+ * class level, and a new class starts with its first level's skill points. A
+ * Jedi gets one Force power, whatever the class table says.
  */
 export function useClassLevelForAutoLevelUp(
   creature: LevelUpCreatureLike,
@@ -286,6 +287,8 @@ export function useClassLevelForAutoLevelUp(
   );
   draft.skillPointsRemaining = draft.skillPointsBudget;
   draft.hasSkillsStep = draft.skillPointsBudget > 0;
+  draft.powerPicksRemaining = cls.id >= 3 && cls.id <= 5 ? 1 : 0;
+  draft.hasPowersStep = draft.powerPicksRemaining > 0;
 }
 
 export function canChooseFeatOnDraft(

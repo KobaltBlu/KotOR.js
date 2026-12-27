@@ -1,3 +1,4 @@
+import { Color } from "@math";
 import type { GUILabel, GUIListBox } from "@engine/gui";
 import { InGameDialog as K1_InGameDialog } from "@engine/games/kotor/menu/InGameDialog";
 
@@ -31,6 +32,7 @@ export class InGameDialog extends K1_InGameDialog {
       this.LBL_MESSAGE.setTextColor(this.LBL_MESSAGE.defaultColor.r, this.LBL_MESSAGE.defaultColor.g, this.LBL_MESSAGE.defaultColor.b);
 
       this.LB_REPLIES.padding = 5;
+      this.LB_REPLIES.rowHighlightColor = new Color(0.7, 0.7, 0.6);
       this.initializeLayout();
       resolve();
     });

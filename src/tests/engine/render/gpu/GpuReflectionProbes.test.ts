@@ -86,7 +86,7 @@ describe("probe lookup", () => {
     expect(source).toContain("env = min(env * material.params5.w, vec3<f32>(1.0));");
     expect(source).toContain("surfaceReflectivity = surfaceReflectivity * min(material.params5.w, 1.0);");
     // Added to the lit colour after the scale.
-    expect(source.indexOf("rgb = rgb + env * (1.0 - textureAlpha);")).toBeGreaterThan(at);
+    expect(source.indexOf("+ env * (1.0 - textureAlpha);")).toBeGreaterThan(at);
   });
 });
 

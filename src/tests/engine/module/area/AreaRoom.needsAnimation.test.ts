@@ -15,8 +15,8 @@ const source = (clipNames: string[], rootNode?: unknown): OdysseyModel => ({
 
 describe("AreaRoomModel", () => {
   it("collects the room's animloop clips", () => {
-    const model = new AreaRoomModel(source(["animloop01", "scriptloop01", "animloop02"]), new Box3());
-    expect(model.animLoops.map((clip) => clip.name)).toEqual(["animloop01", "animloop02"]);
+    const model = new AreaRoomModel(source(["animloop1", "scriptloop01", "animloop2"]), new Box3());
+    expect(model.animLoops.map((clip) => clip.name)).toEqual(["animloop1", "animloop2"]);
     expect(model.name).toBe("m01aa_01a");
   });
 

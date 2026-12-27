@@ -20,6 +20,7 @@ import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { Vector3 } from '@math';
+import { SPECIAL_ABILITY_CLASS } from '@engine/module/creature/specialAbilities';
 import { ActionCastSpell } from '@engine/actions/ActionCastSpell';
 
 it('casts on its own target during a fight with someone else', () => {
@@ -50,4 +51,20 @@ it('casts on its own target during a fight with someone else', () => {
 
   expect(action.update(0.1)).toBe(ActionStatus.IN_PROGRESS);
   expect(cast).toEqual([[ordered, 200]]);
+});
+
+it('a special ability uses up one of its uses and no Force points', () => {
+  const caster: any = { effects: [], unreadySpell: jest.fn(() => true), statsService: { spendSpecialAbility: jest.fn(() => true) } };
+  const action = new ActionCastSpell() as any;
+  const values: Record<number, unknown> = { 0: 83, 1: SPECIAL_ABILITY_CLASS };
+  action.getParameter = (i: number) => values[i] ?? 0;
+  action.isEntangled = () => false;
+
+  expect(action.finishConjuring(caster, { id: 83 })).toBe(true);
+  expect(caster.statsService.spendSpecialAbility).toHaveBeenCalledWith(83);
+  expect(caster.unreadySpell).not.toHaveBeenCalled();
+
+  caster.statsService.spendSpecialAbility.mockReturnValue(false);
+  action.forceSpent = false;
+  expect(action.finishConjuring(caster, { id: 83 })).toBe(false);
 });

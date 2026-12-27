@@ -1,16 +1,25 @@
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SignalEventType } from "@core/enums";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Dice } from "@core/utility/Dice";
+import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
 
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
-export { fadeDestroyTrap, signalTrapTriggered } from "@engine/actions/minedObject";
+import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { FEEDBACK_MINE_TRIGGERED } from "@engine/actions/minedObject";
+import type { Trigger } from "@engine/module/Trigger";
+
+export { signalTrapTriggered } from "@engine/actions/minedObject";
 
 export enum MineSkillResult {
   SUCCESS = 0,
@@ -70,7 +79,7 @@ export function resolveMineSkillCheck(
 ): { result: MineSkillResult; roll: number; skill: number; dc: number } {
   const skill = owner.getSkillLevel(SkillType.DEMOLITIONS) | 0;
   const looking = !!(options.flag || options.examine);
-  const roll = looking ? Dice.roll(1, DiceType.d20) : demolitionsRoll(owner);
+  const roll = demolitionsRoll(owner);
 
   let dc = 1;
   if(typeof (target as any).trapDisarmDC === 'number' && (target as any).trapDisarmDC > 0){
@@ -88,17 +97,21 @@ export function resolveMineSkillCheck(
     dc = Math.max(1, dc - 7);
   }
 
-  // Own / party-planted traps auto-succeed in disarm/examine/flag paths.
+  // Own / party-planted traps auto-succeed.
   const creatorId = (target as any).createdBy?.id ?? (target as any).creatorId;
-  if(creatorId && creatorId === owner.id){
+  if(!looking && creatorId && creatorId === owner.id){
     return { result: MineSkillResult.OWNED, roll, skill, dc };
   }
-  if((target as any).setByPlayerParty && owner.isPartyMember?.()){
+  // Flagging and examining know only a mine on the ground the creature laid itself.
+  if(looking && isTrigger(target) && target.trapCreator === owner){
+    return { result: MineSkillResult.OWNED, roll, skill, dc };
+  }
+  if(!looking && (target as any).setByPlayerParty && owner.isPartyMember?.()){
     return { result: MineSkillResult.OWNED, roll, skill, dc };
   }
 
   const total = skill + roll;
-  const maxDC = options.recover ? Infinity : (isTSL() ? MAX_DISARM_DC_TSL : MAX_DISARM_DC_KOTOR);
+  const maxDC = options.recover || looking ? Infinity : (isTSL() ? MAX_DISARM_DC_TSL : MAX_DISARM_DC_KOTOR);
   const margin = options.recover || looking ? RECOVER_TRIGGER_MARGIN : DISARM_TRIGGER_MARGIN;
   if(dc > maxDC || total < dc){
     if(total < dc - margin){
@@ -132,7 +145,8 @@ export function resolvePassiveMineDetect(
 /**
  * Plant check (set-mine action): traps.2da SetDC vs Demolitions + 20 out of
  * combat, + d20 in combat. In TSL a door or placeable always counts as out of
- * combat. A roll that misses by more than 10 still plants but triggers the trap.
+ * combat. A roll that misses by more than 10 still plants but triggers the trap;
+ * in K1 one on the ground just stays.
  */
 export function resolveMineSetCheck(
   owner: Creature,
@@ -150,7 +164,7 @@ export function resolveMineSetCheck(
 
   let skill = owner.getSkillLevel(SkillType.DEMOLITIONS) | 0;
   // KotOR adds +2 when base ranks (unmodified) exceed 4.
-  if(!isTSL() && (owner.getSkillLevel(SkillType.DEMOLITIONS) | 0) > 4){
+  if(!isTSL() && (owner.getSkillRank(SkillType.DEMOLITIONS, true) | 0) > 4){
     skill += 2;
   }
 
@@ -164,6 +178,39 @@ export function resolveMineSetCheck(
     return { result: MineSkillResult.FAIL_TRIGGER, roll, skill, dc: setDC };
   }
   return { result: MineSkillResult.FAIL, roll, skill, dc: setDC };
+}
+
+/**
+ * Tells the player how a Demolitions check went. Out of combat a failure means
+ * the skill is too low, as the best roll was already used.
+ * @param target the mine, when the outcome floats over it
+ */
+export function reportMineCheck(
+  owner: Creature,
+  skillCheck: SkillCheckName,
+  check: { result: MineSkillResult; roll: number; skill: number; dc: number },
+  target?: GameObject
+): void {
+  const onObject = skillCheck === SkillCheckName.SET_MINE && !!target;
+  const tookTwenty = !owner.combatData?.combatState || (isTSL() && onObject);
+  const looking = skillCheck === SkillCheckName.FLAG_MINE || skillCheck === SkillCheckName.EXAMINE_MINE;
+  const total = check.roll + check.skill;
+  let result = SkillCheckResult.FAILURE;
+  if(check.result === MineSkillResult.OWNED) result = SkillCheckResult.OWN_MINE;
+  else if(check.result === MineSkillResult.SUCCESS) result = SkillCheckResult.SUCCESS;
+  else if(tookTwenty && total < check.dc) result = SkillCheckResult.SKILL_TOO_LOW;
+  else if(!looking && total < check.dc - 10) result = SkillCheckResult.SET_OFF;
+  GameState.FeedbackMessageManager?.BroadcastSkillData?.({
+    creature: owner,
+    target,
+    skillBroadcastId: skillCheck,
+    rankName: SkillCheckName.DEMOLITIONS,
+    roll: check.roll,
+    rank: check.skill,
+    dc: check.dc,
+    autoFlag: tookTwenty ? 1 : 0,
+    result,
+  });
 }
 
 export function signalTrapDisarm(target: GameObject, disarmer: GameObject){
@@ -190,6 +237,32 @@ export function awardMineExperience(owner: Creature, mineDC: number){
   GameState.PartyManager.GiveXP(level * (mineDC < level + 20 ? 10 : 15));
 }
 
+/**
+ * Script SetTrapDisabled: the trap counts as disarmed by the calling object,
+ * so its OnDisarm script runs. A mine on the ground is then gone.
+ */
+export function disableTrapForScript(target: GameObject, disarmer: GameObject){
+  const isMine = isTrigger(target) && target.type == ModuleTriggerType.TRAP;
+  if(!isMine && !((isDoor(target) || isPlaceable(target)) && target.trapFlag)) return;
+  signalTrapDisarm(target, disarmer);
+  if(!isMine) return;
+
+  const when = GameState.module.timeManager.getFutureTimeFromSeconds(0.001);
+  const event = new GameState.GameEventFactory.EventDestroyObject();
+  event.setObject(target);
+  event.setDay(when.pauseDay);
+  event.setTime(when.pauseTime);
+  GameState.module.addEvent(event);
+}
+
+/** A mine or trap the module marks as impossible to disarm or take away. */
+export function isFixedMine(target: GameObject): boolean {
+  const mined = isTrigger(target)
+    ? target.type == ModuleTriggerType.TRAP
+    : (isDoor(target) || isPlaceable(target)) && !!target.trapFlag;
+  return mined && !target.trapDisarmable;
+}
+
 export function runTriggerOnDisarmScript(target: GameObject){
   if(!isTrigger(target)){
     return;
@@ -198,6 +271,34 @@ export function runTriggerOnDisarmScript(target: GameObject){
   if(instance){
     instance.run(target);
   }
+}
+
+/**
+ * A mine on the ground goes off for `creature`. Whoever carries the mine's key
+ * disarms it instead. One that is not one-shot stays and can go off again.
+ */
+export function setOffGroundMine(mine: Trigger, creature: GameObject | undefined){
+  const key = findKeyForLock(creature, mine.keyName);
+  if(creature && key){
+    if(mine.autoRemoveKey) removeUsedKey(creature, key);
+    mine.lastDisarmedBy = creature;
+    runTriggerOnDisarmScript(mine);
+    if(mine.isDestroyable === false) mine.trapTriggered = false;
+    else mine.shutDown();
+    return;
+  }
+  mine.lastEnteringObject = creature as GameObject;
+  if(creature && creature === GameState.PartyManager.party[0]){
+    FeedbackMessageManager.SendFeedbackMessage(FEEDBACK_MINE_TRIGGERED);
+  }
+  for(const hook of [ScriptHook.TriggerOnTrapTriggered, ScriptHook.TriggerOnEnter]){
+    const instance = mine.getScriptInstance(hook);
+    if(!instance) continue;
+    instance.enteringObject = creature as GameObject;
+    instance.run(mine);
+  }
+  if(mine.trapOneShot === false) mine.trapTriggered = false;
+  else mine.detonate();
 }
 
 export function markTrapDetected(target: GameObject, detector?: GameObject){

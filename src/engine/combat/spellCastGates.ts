@@ -14,10 +14,14 @@ import { droidConfusionFeat } from "@engine/menu/confusionPowers";
 const STEALTHY_POWERS = [181, 182, 184, 200, 201, 269];
 const ACTIVITY_STEALTH = 1;
 
+export function isStealthyPower(spellId: number): boolean {
+  return STEALTHY_POWERS.includes(spellId);
+}
+
 /** Casting any power, friendly or not, ends stealth and the other modes. */
 export function endActivitiesForCast(caster: Creature, spellId: number): void {
   const locked = caster.activityLocked;
-  if(GameState.GameKey === GameEngineType.TSL && STEALTHY_POWERS.includes(spellId)){
+  if(GameState.GameKey === GameEngineType.TSL && isStealthyPower(spellId)){
     caster.activityLocked |= ACTIVITY_STEALTH;
   }
   caster.activityManager(1);

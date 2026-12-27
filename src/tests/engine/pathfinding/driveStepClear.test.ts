@@ -72,6 +72,14 @@ describe("probeDriveStepClear", () => {
     expect(getDriveProbeCount()).toBe(1);
   });
 
+  it("limits doors and placeables to the walker's height", () => {
+    const owner = { getAppearance: () => ({ height: 1.6 }) } as any;
+    probeDriveStepClear(area, new Vector3(0, 0, 2), new Vector3(1, 0, 2.5), { personalSpace: 0.5, owner });
+    const { zBand } = staticDetailedMock.mock.calls[0][3];
+    expect(zBand.min).toBeCloseTo(1.9);
+    expect(zBand.max).toBeCloseTo(4.2);
+  });
+
   it("passes candidateFaces into static detailed (single gather)", () => {
     const faces = [{ id: "f1" }];
     (area.getWalkCandidatesForBox as jest.Mock).mockReturnValue({

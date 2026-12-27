@@ -54,6 +54,7 @@ function makeOwner(opts: { roundStarted: boolean; actionsBegun: number; queued: 
     },
     actionQueue: { unshift },
     getCommadable: () => true,
+    setActivity: jest.fn(),
   };
   return { owner, unshift };
 }

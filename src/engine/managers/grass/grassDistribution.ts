@@ -17,6 +17,9 @@ export const GRASS_LOD_MID_FRACTION = 0.3;
 /** Rank band over which a blade shrinks away (keeps LOD changes smooth). */
 export const GRASS_LOD_TRANSITION = 0.12;
 
+/** The originals' grass ends here; it starts to fade at half of it. */
+export const GRASS_PLAIN_FAR_DIST = 30;
+
 /** Instances per retail density unit — each instance is a 3-card clump. */
 export const GRASS_DENSITY_SCALE = 2.5;
 
@@ -233,10 +236,9 @@ export function pickGrassTextureQuad(probability: Vector4, random: () => number 
   return 3;
 }
 
-/** Pack ARE DWORD color (0xAARRGGBB or 0x00RRGGBB) into a Color. */
+/** An ARE colour (red in the low byte) as a Color. */
 export function colorFromAreDword(value: number): Color {
-  const rgb = (value >>> 0) & 0xffffff;
-  return new Color().setHex(rgb);
+  return new Color().setRGB((value & 0xff) / 255, ((value >>> 8) & 0xff) / 255, ((value >>> 16) & 0xff) / 255);
 }
 
 export function faceVertexPositions(

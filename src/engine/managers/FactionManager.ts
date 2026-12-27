@@ -19,6 +19,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 
 import { isArea } from "@engine/module/guards/isArea";
+import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
@@ -70,12 +71,13 @@ export class FactionManager {
 
   static GetFactionLeader( creature: GameObject ){
     if(BitWise.InstanceOf(creature?.objectType, GameObjectType.Creature)){
-      if(creature.faction.id == 0){
-        return GameState.PartyManager.party[0];
+      if(creature.faction?.id === 0){
+        // The player's own character, also while a companion leads.
+        return GameState.PartyManager.Player ?? GameState.PartyManager.party[0];
       }else{
         let faction = FactionManager.GetCreatureFaction(creature);
         if(faction){
-          return faction.getStrongestMember();
+          return faction.getLeader();
         }
       }
     }
@@ -153,9 +155,13 @@ export class FactionManager {
     // -> 0-10 means oSource is hostile to oTarget
     // -> 11-89 means oSource is neutral to oTarget
     // -> 90-100 means oSource is friendly to oTarget
-    // GetReputation — missing faction → 0x32 (50)
+    // -> an invalid object or one without a faction is neutral (50)
     if(!(BitWise.InstanceOf(oSource?.objectType, GameObjectType.GameObject)) || !(BitWise.InstanceOf(oTarget?.objectType, GameObjectType.GameObject)))
-      return 0;
+      return 50;
+
+    // An area of effect stands for whoever made it.
+    if(isAreaOfEffect(oSource)) return FactionManager.GetReputation(oSource.creator, oTarget);
+    if(isAreaOfEffect(oTarget)) return FactionManager.GetReputation(oSource, oTarget.creator);
 
     if(oSource === oTarget) return ReputationConstant.FRIENDLY;
 
@@ -233,35 +239,49 @@ export class FactionManager {
     FactionManager.linkPlayerReputations();
   }
 
+  /**
+   * Both games start from repute.2da here too: its factions beyond the saved
+   * list are added, and its values stand wherever the save holds none. A value
+   * of 100 is never saved, so one that a script raised to 100 goes back.
+   */
   static LoadFAC( gff: GFFObject ){
     console.log('FactionManager.LoadFAC');
     if(gff instanceof GFFObject){
-      FactionManager.Init();
+      FactionManager.Load2DA();
+      const tableCount = FactionManager.FACTION_COUNT;
 
       let factionList = gff.RootNode.getFieldByLabel('FactionList').getChildStructs();
-      FactionManager.FACTION_COUNT = factionList.length;
+      FactionManager.FACTION_COUNT = Math.max(tableCount, factionList.length);
       for(let i = 0, len = factionList.length; i < len; i++){
-        let factionStruct = factionList[i];
-        let faction = Faction.FromStruct(factionStruct);
-        if(faction){
-          FactionManager.factions.set(faction.id, faction);
+        const saved = Faction.FromStruct(factionList[i]);
+        if(!saved) continue;
+        saved.id = i;
+        const known = FactionManager.factions.get(i);
+        if(known){
+          known.label = saved.label;
+          known.global = saved.global;
+          known.parentId = saved.parentId;
+        }else{
+          FactionManager.factions.set(i, saved);
         }
       }
 
-      for (let id of FactionManager.factions.keys()) {
-        let faction = FactionManager.factions.get(id);
-        faction.initReputations(FactionManager.FACTION_COUNT, ReputationConstant.FRIENDLY);
-      }
+      FactionManager.factions.forEach((faction, id) => {
+        for(let i = faction.reputations.length; i < FactionManager.FACTION_COUNT; i++){
+          faction.reputations[i] = new Reputation(id, i, ReputationConstant.FRIENDLY);
+        }
+      });
 
       let repList = gff.RootNode.getFieldByLabel('RepList').getChildStructs();
       for(let i = 0, len = repList.length; i < len; i++){
         let repStruct = repList[i];
         if(repStruct instanceof GFFStruct){
           let reputation = Reputation.FromStruct(repStruct);
-          if(reputation instanceof Reputation){
+          // What others think of the player is read from the player's own row.
+          if(reputation instanceof Reputation && reputation.id2 > 0){
             let faction = FactionManager.factions.get(reputation.id1);
             if(faction){
-              faction.setReputation(reputation.id2, reputation.reputation);
+              faction.setReputation(reputation.id2, Math.max(0, Math.min(reputation.reputation, ReputationConstant.FRIENDLY)));
             }
           }
         }

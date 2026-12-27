@@ -1,6 +1,7 @@
+import { releaseStoredCompanions } from "@engine/games/companionGear";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel, GUIListBox } from "@engine/gui";
-import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import { GUIWorkbenchItem } from "@engine/gui/proto-item/GUIWorkbenchItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
 import { MenuUpgradeSelect as K1_MenuUpgradeSelect } from "@engine/games/kotor/menu/MenuUpgradeSelect";
@@ -60,7 +61,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve) => {
-      this.LB_UPGRADELIST?.setProtoBuilder?.(GUIInventoryItem);
+      this.LB_UPGRADELIST?.setProtoBuilder?.(GUIWorkbenchItem);
       if(this.LB_UPGRADELIST){
         // The highlighted entry's description.
         this.LB_UPGRADELIST.onSelected = (item: Item) => {
@@ -216,6 +217,8 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     disableUpgrade?: boolean;
     createItemString?: string;
   }) {
+    releaseStoredCompanions();
+    this.filterCategory = 'ALL';
     this.forcedItem = args?.forcedItem;
     this.skillCharacter = args?.skillCharacter;
     this.disableItemCreation = !!args?.disableItemCreation;
@@ -264,7 +267,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
       }
     }
 
-    // The filter starts on ALL and keeps the last pick (it is never reset on reopening).
+    // The last picked filter stays while the workbench is open; opening it starts on ALL.
     this.updateFilterButtons();
     this.populateItemList();
   }

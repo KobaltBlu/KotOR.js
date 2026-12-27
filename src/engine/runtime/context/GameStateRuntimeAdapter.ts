@@ -164,6 +164,10 @@ export class GameStateRuntimeAdapter implements GameObjectRuntimeContext {
     GameState.PartyManager?.OnActionsCleared?.(object);
   }
 
+  onResumeCleared(object: any): void {
+    GameState.CutsceneManager?.releasePause?.(object);
+  }
+
   cancelTimingBarFor(object: any): void {
     GameState.GUITimingBarManager?.cancelFor?.(object);
   }

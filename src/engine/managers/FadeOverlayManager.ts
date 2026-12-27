@@ -347,12 +347,35 @@ export class FadeOverlayManager {
     }
   }
 
+  private static screenOverFade = false;
+
+  /**
+   * The galaxy map, party selection, a shop, the in-game screens and pazaak
+   * are never covered by a fade: it isn't drawn and stands still meanwhile.
+   */
+  private static syncScreenOverFade(): boolean {
+    const menus = GameState.MenuManager;
+    const open = !!menus && [
+      menus.MenuGalaxyMap, menus.MenuPartySelection, menus.MenuStore, menus.MenuTop,
+      menus.MenuPazaakWager, menus.MenuPazaakSetup, menus.MenuPazaakGame,
+    ].some((menu) => menu?.isVisible?.());
+    if(open !== FadeOverlayManager.screenOverFade){
+      FadeOverlayManager.screenOverFade = open;
+      FadeOverlayManager.plane.visible = !open;
+    }
+    return open;
+  }
+
   /**
    * Draw — wait then linear ramp.
    * Accumulates inter-tick snapshot dt when dt < 5s. First Update after SetFade
    * only arms the clock (no advance). Delta arg unused (call-site compatibility).
    */
   static Update(_delta = 0){
+    if(FadeOverlayManager.syncScreenOverFade()){
+      FadeOverlayManager.lastFadeTickMs = FadeOverlayManager.nowMs();
+      return;
+    }
     if(FadeOverlayManager.state === FadeOverlayState.NONE ||
        FadeOverlayManager.state === FadeOverlayState.FADED_IN ||
        FadeOverlayManager.state === FadeOverlayState.FADED_OUT){

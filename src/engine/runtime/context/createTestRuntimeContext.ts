@@ -52,6 +52,7 @@ export function createTestRuntimeContext(
     getCurrentCameraPosition: () => undefined,
     cancelTimingBarFor: () => undefined,
     onActionsCleared: () => undefined,
+    onResumeCleared: () => undefined,
     getAreaTransitionController: () => undefined,
     ...overrides,
   };

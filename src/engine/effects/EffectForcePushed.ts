@@ -101,6 +101,8 @@ export class EffectForcePushed extends GameEffect {
   onRemove(){
     super.onRemove();
     if(!isCreature(this.object)) return;
+    // It turns to its opponent once more, then is free to face elsewhere.
+    (this.object as Creature).releaseFacingLock?.();
     // The target stays dazed after the push: no attacks, no powers and
     // flat-footed for a short window.
     const eAIState = new GameState.GameEffectFactory.EffectSetAIState();

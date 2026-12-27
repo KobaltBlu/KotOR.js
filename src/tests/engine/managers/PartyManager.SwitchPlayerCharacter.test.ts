@@ -133,6 +133,34 @@ describe('PartyManager.SwitchPlayerCharacter', () => {
     export_.mockRestore();
   });
 
+  // TSL's Czerka offices: B4-D4 goes from area to area alone, then two companions rejoin the player.
+  test('back from a companion who has travelled, two companions can join again', () => {
+    jest.spyOn(PartyManager, 'ExportPartyMemberTemplate').mockResolvedValue(undefined as any);
+    jest.spyOn(PartyManager, 'SaveSpawnedMembers').mockResolvedValue(undefined as any);
+    jest.spyOn(PartyManager, 'AddCreatureToParty').mockImplementation((slot = 0) => {
+      PartyManager.CurrentMembers.push({ isLeader: false, memberID: slot });
+    });
+    for(const slot of [0, 1, 6]) PartyManager.NPCS[slot] = { available: true, template: new GFFObject() } as any;
+    PartyManager.SwitchedPlayerNPC = 1;
+    PartyManager.ActualPlayerTemplate = new GFFObject();
+    const droid = character(new GFFObject());
+    droid.npcId = 1;
+    PartyManager.Player = droid;
+    PartyManager.party = [droid];
+    PartyManager.CurrentMembers = [];
+    try {
+      PartyManager.Save();
+      PartyManager.SwitchPlayerCharacter(-1);
+
+      expect(PartyManager.CurrentMembers).toEqual([]);
+      expect([PartyManager.JoinParty(0, {} as any), PartyManager.JoinParty(6, {} as any)]).toEqual([true, true]);
+      expect(PartyManager.CurrentMembers.map((member) => member.memberID)).toEqual([0, 6]);
+    } finally {
+      jest.restoreAllMocks();
+      PartyManager.CurrentMembers = [];
+    }
+  });
+
   test('switching to the character already played changes nothing', () => {
     PartyManager.SwitchedPlayerNPC = -1;
     const pc = character(new GFFObject());

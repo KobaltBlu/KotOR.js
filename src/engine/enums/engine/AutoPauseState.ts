@@ -16,6 +16,10 @@ export enum AutoPauseState {
   Generic = 0,
   /** Enemy Sighted auto-pause (hides LBL_PRESS). */
   EnemySighted = 1,
+  /** A tutorial box is open: the world stops, without the pause banner. */
+  Tutorial = 2,
+  /** A container is open: the world stops, without the pause banner. */
+  Container = 3,
   /**
    * Manual / combat pause overlay (TB_PAUSE, pause key via SetPausedByCombat(..., 4)).
    * Not an Autopause Options bit.
@@ -29,8 +33,10 @@ export enum AutoPauseState {
   NewTargetSelected = 8,
   /** Party Killed. */
   PartyMemberKilled = 9,
-  /** Present in SetPauseReason only (no SetAutoPaused call site in). */
-  UnusedReason10 = 10,
+  /** An order was given during an auto-pause in combat; never pauses by itself. */
+  ActionAddedToQueue = 10,
   /** Mine Sighted auto-pause (hides LBL_PRESS). */
   MineSighted = 11,
+  /** TSL: a script's message box is open: the world stops, without the pause banner. */
+  ScriptMessage = 12,
 }

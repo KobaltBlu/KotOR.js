@@ -4,7 +4,7 @@ import type { GameEffect } from "@engine/effects/GameEffect";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { FEAT_WOOKIEE_TOUGHNESS, FEAT_WOOKIEE_TOUGHNESS_II, FEAT_WOOKIEE_TOUGHNESS_III } from "@engine/rules/hitPointBonus";
 import { GameState } from "@engine/runtime/GameState";
-import { damageWord, sendFeedbackToBoth, type LogValue } from "@engine/combat/combatLog";
+import { sendFeedbackToBoth, type LogValue } from "@engine/combat/combatLog";
 
 /**
  * -shaped damage mitigation (onApply / GetDamageRoll):
@@ -166,7 +166,7 @@ export function applyDamageImmunity(
 
   const percent = damageImmunityPercent(target, damageFlags);
   const absorbed = immunityAbsorbs(percent, damage);
-  if(percent > 0) report?.(FEEDBACK_IMMUNITY, [absorbed, damageWord(damageFlags)]);
+  if(percent > 0) report?.(FEEDBACK_IMMUNITY, [absorbed, damageFlags]);
   return damage - absorbed;
 }
 

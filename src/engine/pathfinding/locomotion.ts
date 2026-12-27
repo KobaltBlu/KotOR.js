@@ -65,7 +65,7 @@ export function pathApproachScale(remaining: number, baseSpeed: number, deltaSec
 
 /**
  * speed-factor ramp toward approach target.
- * Ramps up by dt when previous factor < 1 and below target.
+ * A creature is up to full speed half a second after it sets off.
  */
 export function walkSpeedFactorRamp(
   previousFactor: number,
@@ -75,7 +75,7 @@ export function walkSpeedFactorRamp(
   let target = Math.max(0.1, approachTarget);
   const prev = Number.isFinite(previousFactor) ? previousFactor : 0;
   if(prev < 1.0){
-    const ramp = prev + Math.max(0, deltaSec);
+    const ramp = prev + Math.max(0, deltaSec) * 2;
     if(ramp <= target){
       target = ramp;
     }

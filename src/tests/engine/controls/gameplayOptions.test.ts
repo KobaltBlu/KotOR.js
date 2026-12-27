@@ -3,6 +3,7 @@
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 
 import {
   INI_AUTO_LEVEL_UP_NPCS,
@@ -11,6 +12,7 @@ import {
   ingameMouseLookY,
   isAutoLevelUpNPCs,
   isCombatMovementBlocked,
+  isFadeStoppingMovement,
   isCombatMovementEnabled,
   isIngameYAxisReversed,
 } from '@engine/controls/gameplayOptions';
@@ -37,6 +39,14 @@ describe('gameplayOptions', () => {
     expect(isCombatMovementBlocked(exploring, off)).toBe(false);
     expect(isCombatMovementBlocked(fighting, on)).toBe(false);
     expect(isCombatMovementBlocked(undefined, off)).toBe(false);
+  });
+
+  it('stops movement under a fade in TSL only', () => {
+    const { KOTOR, TSL } = GameEngineType;
+    expect(isFadeStoppingMovement(TSL, { visible: true, opacity: 0.5 })).toBe(true);
+    expect(isFadeStoppingMovement(TSL, { visible: true, opacity: 0.005 })).toBe(false);
+    expect(isFadeStoppingMovement(TSL, { visible: false, opacity: 1 })).toBe(false);
+    expect(isFadeStoppingMovement(KOTOR, { visible: true, opacity: 1 })).toBe(false);
   });
 
   it('flips the mouse look Y axis when Reverse Ingame YAxis is on', () => {

@@ -184,6 +184,7 @@ export class GameInitializer {
     if(!keysLoaded){
       throw new Error('KEYManager.Load: chitin.key not found');
     }
+    await KotOR.GameFolderLoader.loadPatch().catch((e) => console.error('Failed to load patch.erf', e));
     KotOR.BootTimeline.mark('keys');
 
     /**

@@ -29,19 +29,7 @@ jest.mock('@engine/runtime/GameState', () => ({
           }, props);
         }
       },
-      ActionMenuPanel: class ActionMenuPanel {
-        selectedIndex = 0;
-        actions: any[] = [];
-        clearActions(){ this.actions = []; }
-        reset(){ this.selectedIndex = 0; }
-        addAction(a: any){ this.actions.push(a); }
-        getSelectedAction(){
-          if(!this.actions.length) return undefined;
-          if(this.selectedIndex >= this.actions.length) this.selectedIndex = this.actions.length - 1;
-          if(this.selectedIndex < 0) this.selectedIndex = 0;
-          return this.actions[this.selectedIndex];
-        }
-      },
+      ActionMenuPanel: (jest.requireActual('@engine/menu/ActionMenuPanel') as any).ActionMenuPanel,
     },
     ActionFactory: {},
     Module: { Area: {} },
@@ -114,6 +102,7 @@ function seedCombatSlot0(enemy: any){
 }
 
 describe('ActionMenuManager combat feat selection', () => {
+  // Which entry a slot opens on, and remembers, is covered in menu/targetActionMemory.test.ts.
   let pc: any;
   let enemy: any;
 
@@ -121,7 +110,6 @@ describe('ActionMenuManager combat feat selection', () => {
     mockAttackCreature.mockReset();
     mockClearAllActions.mockReset();
     ActionMenuManager.InitActionMenuPanels();
-    // Ensure the next SetTarget counts as a target change.
     (ActionMenuManager as any).oTarget = undefined;
 
     enemy = { id: 2 };
@@ -132,32 +120,6 @@ describe('ActionMenuManager combat feat selection', () => {
     };
 
     ActionMenuManager.SetPC(pc);
-  });
-
-  it('defaults slot 0 to Attack when the selected target changes', () => {
-    ActionMenuManager.SetTarget(enemy);
-    const panel = seedCombatSlot0(enemy);
-    ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
-
-    const selected = panel.getSelectedAction();
-    expect(selected?.action?.type).toBe(ActionType.ActionPhysicalAttacks);
-  });
-
-  it('keeps Power Attack selected across rebuilds for the same target', () => {
-    ActionMenuManager.SetTarget(enemy);
-    const panel = seedCombatSlot0(enemy);
-    ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
-
-    panel.selectedIndex = 0; // Power Attack
-    expect(panel.getSelectedAction()?.talent).toBeInstanceOf(TalentFeat);
-
-    // Same target → do not force Attack; rebuild only clears/re-adds actions
-    ActionMenuManager.SetTarget(enemy);
-    seedCombatSlot0(enemy);
-    ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
-
-    expect(panel.selectedIndex).toBe(0);
-    expect(panel.getSelectedAction()?.talent).toBeInstanceOf(TalentFeat);
   });
 
   it('queues playerAttackCreature with the selected feat talent', () => {

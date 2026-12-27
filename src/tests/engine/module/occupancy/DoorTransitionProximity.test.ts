@@ -45,7 +45,8 @@ describe("DoorTransitionProximity", () => {
     DoorTransitionProximity.update(door);
 
     expect(door.onEnter).toHaveBeenCalledWith(leader);
-    expect(transitionMenu.setTransitionObject).toHaveBeenCalledWith(door);
+    // The exit prompt follows where the player looks, not how near the door is.
+    expect(transitionMenu.setTransitionObject).not.toHaveBeenCalled();
   });
 
   it("uses the strict 0.5m range for other doors", () => {

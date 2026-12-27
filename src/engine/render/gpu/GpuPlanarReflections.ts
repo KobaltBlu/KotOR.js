@@ -462,7 +462,7 @@ export class GpuPlanarReflections {
     group.traverse((node) => { if (node instanceof Mesh) meshes.push(node); });
     meshes.forEach((node) => {
       const material = node.material;
-      if (!material.defines.USE_ENVMAP) return;
+      if (!material.defines.USE_ENVMAP || material.defines.USE_ENVMAP_SPHERE) return;
       if (!material.defines.USE_WATER) {
         if (material.transparent) this.addGlass(name, node);
         return;
@@ -546,6 +546,7 @@ export class GpuPlanarReflections {
         target.bundleGroup = mesh.bundleGroup;
         target.pickable = mesh.pickable;
         target.renderOrder = mesh.renderOrder;
+        target.order = mesh.order;
         target.layers.mask = mesh.layers.mask;
         target.lights = mesh.lights;
         mesh.add(target);

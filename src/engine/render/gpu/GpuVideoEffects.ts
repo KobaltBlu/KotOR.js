@@ -25,6 +25,13 @@ export interface VideoEffectState {
   modulation?: { red: number; green: number; blue: number };
 }
 
+/** An effect in its two parts: what lies under the lens flares, and the saturation and tint over them. */
+export function splitVideoEffect(effect: VideoEffectState | null | undefined): { picture: VideoEffectState | null; grade: VideoEffectState | null } {
+  if (!effect) return { picture: null, grade: null };
+  const { saturation, modulation, enableSaturation } = effect;
+  return { picture: { ...effect, enableSaturation: false }, grade: enableSaturation ? { enableSaturation, saturation, modulation } : null };
+}
+
 /** Which of the three stages a video effect runs. */
 export interface VideoEffectStages {
   film: boolean;
@@ -104,7 +111,7 @@ type Stage = 'film' | 'shrink' | 'overlay';
 
 /**
  * Odyssey video effects as a final-stage post effect (after force
- * distortion): the film noise / saturation grade, then the clairvoyance and
+ * distortion): the film noise and saturation grade, then the clairvoyance and
  * the fury overlay, each drawn over a copy of the scene. An overlay is its
  * own pattern over a small, bent copy of the picture, blended by the
  * pattern's alpha. Set `effect` and the textures every frame; nothing runs without

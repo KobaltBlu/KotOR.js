@@ -1,4 +1,5 @@
 import { GameEvent } from "@engine/events/GameEvent";
+import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { GameEventType } from "@core/enums/events/GameEventType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
@@ -29,8 +30,13 @@ export class EventOnMeleeAttacked extends GameEvent {
     }
   }
 
+  /** A blow saved in mid-air still counts as an attack once it lands. */
   execute(){
-    
+    const object = this.getObject();
+    const attacker = this.getCaller();
+    if(!object || !attacker) return;
+    object.combatData.lastAttacker = attacker;
+    object.onAttacked(CombatActionType.ATTACK);
   }
 
   export(){

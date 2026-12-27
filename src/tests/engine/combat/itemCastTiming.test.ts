@@ -64,6 +64,15 @@ describe('resolveItemCastTiming', () => {
     expect(t.pauseMs).toBe(ITEM_CAST_MEDICAL_PAUSE_MS);
   });
 
+  it('has another pose for medicine given to someone else', () => {
+    const pose = (type: number, model = 'B') => resolveItemCastTiming(type, model, 0, 1330, false, true).animation;
+    for(const type of [ItemTypeCategory.OTHER, ItemTypeCategory.MEDICAL_A, ItemTypeCategory.MEDICAL_C]){
+      expect(pose(type)).toBe(ModuleCreatureAnimState.THROW_SABER_LP);
+    }
+    expect(pose(ItemTypeCategory.MEDICAL_B)).toBe(ModuleCreatureAnimState.ACTIVATE_ITEM2);
+    expect(pose(ItemTypeCategory.MEDICAL_A, 'S')).toBe(ModuleCreatureAnimState.READY);
+  });
+
   it('uses ACTIVATE_ITEM2 + 600/1000 for forearm bands', () => {
     const t = resolveItemCastTiming(ItemTypeCategory.FOREARM_BANDS, 'B', 0, 1330);
     expect(t.animation).toBe(ModuleCreatureAnimState.ACTIVATE_ITEM2);

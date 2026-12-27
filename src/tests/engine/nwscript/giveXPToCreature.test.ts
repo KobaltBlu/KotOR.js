@@ -55,3 +55,18 @@ describe('GiveXPToCreature', () => {
     expect(G.PartyManager.GiveXP).not.toHaveBeenCalled();
   });
 });
+
+describe('SetXP', () => {
+  it('raises experience but never lowers it', () => {
+    const c: any = {
+      objectType: GameObjectType.GameObject | GameObjectType.Creature, xp: 1000,
+      getXP(){ return this.xp; }, setXP(value: number){ this.xp = value; },
+    };
+    const setXP = (amount: number) => (NWScriptDefK1 as any).Actions[394].action.call({}, [c, amount]);
+    setXP(400);
+    setXP(-5);
+    expect(c.xp).toBe(1000);
+    setXP(3000);
+    expect(c.xp).toBe(3000);
+  });
+});

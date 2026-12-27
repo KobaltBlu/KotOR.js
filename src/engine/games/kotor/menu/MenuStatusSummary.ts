@@ -1,6 +1,6 @@
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
-import { STATUS_ROW_COUNT, type StatusSummaryRow } from "@engine/rules/StatusSummary";
+import { STATUS_ROW_COUNT, StatusRow, type StatusSummaryRow } from "@engine/rules/StatusSummary";
 
 /** Icon and description control names for each status row (null: not in this game's layout). */
 const ROW_CONTROLS: ReadonlyArray<[string, string]> = [
@@ -19,9 +19,23 @@ const ROW_CONTROLS: ReadonlyArray<[string, string]> = [
   ['LBL_MAX_FP_LOST', 'LBL_MAX_FP_LOST_DESC'],
 ];
 
-/** Space between rows, and around the OK button. */
-const ROW_GAP = 4;
-const BUTTON_GAP = 16;
+/** From the top of one row to the next. */
+const ROW_PITCH = 37;
+/** The text column stops widening here. */
+const TEXT_WIDTH_LIMIT = 440;
+
+/** How the panel is fitted around its rows. */
+export interface SummaryFit {
+  firstTop: number;
+  textWidth: number;
+  textWidthStep: number;
+  /** Space right of the text column. */
+  right: number;
+  /** The OK button's top, from the end of the rows. */
+  buttonTop: number;
+  /** The panel's bottom, from the end of the rows. */
+  bottom: number;
+}
 
 interface Extent { top: number; left: number; width: number; height: number; }
 
@@ -58,7 +72,6 @@ export class MenuStatusSummary extends GameMenu {
   onClosed: () => void;
 
   private layout: {
-    panel: Extent;
     button: Extent;
     rows: Array<{ icon: Extent; desc: Extent; descText: string } | undefined>;
   };
@@ -83,7 +96,6 @@ export class MenuStatusSummary extends GameMenu {
       top: c.extent.top, left: c.extent.left, width: c.extent.width, height: c.extent.height,
     });
     this.layout = {
-      panel: copy(this.tGuiPanel),
       button: copy(this.BTN_OK),
       rows: ROW_CONTROLS.map(([icon, desc]) => {
         const iconControl = this.rowControl(icon);
@@ -111,15 +123,52 @@ export class MenuStatusSummary extends GameMenu {
     return (this as any)[name] as GUIControl | undefined;
   }
 
+  protected summaryFit(): SummaryFit {
+    return { firstTop: 10, textWidth: 150, textWidthStep: 20, right: 10, buttonTop: -7, bottom: 25 };
+  }
+
+  /** How many lines a row's text takes at this width. */
+  protected lineCountAt(desc: GUIControl, width: number): number {
+    desc.extent.width = width;
+    desc.updateTextGeometry(desc.text.text);
+    return desc.guiFont?.builtLines?.length ?? 0;
+  }
+
+  /** The text column's width with this row in it: wide enough for one line, up to a limit. */
+  protected fitText(_row: StatusRow, desc: GUIControl, width: number): number {
+    if(!desc.getText()) return width;
+    while(width < TEXT_WIDTH_LIMIT && this.lineCountAt(desc, width) > 1){
+      width += this.summaryFit().textWidthStep;
+    }
+    return width;
+  }
+
+  protected rowTextHeight(_row: StatusRow, _desc: GUIControl, layoutHeight: number): number {
+    return layoutHeight;
+  }
+
+  protected rowPitch(_row: StatusRow, _textHeight: number): number {
+    return ROW_PITCH;
+  }
+
   /**
    * Show only the rows with something to report, stacked from the top of the
    * panel, then fit the panel around them and the OK button.
+   * @param netLight - the net alignment change was towards the light side.
    */
-  setRows(rows: StatusSummaryRow[]){
+  setRows(rows: StatusSummaryRow[], netLight = false){
     if(!this.layout) return;
     const shown = new Map(rows.map((r) => [r.row as number, r]));
-    const firstTop = Math.min(...this.layout.rows.filter(Boolean).map((r) => r.icon.top));
-    let y = firstTop;
+    const fit = this.summaryFit();
+    let y = fit.firstTop;
+    let textWidth = fit.textWidth;
+
+    // The net change wears the icon of the side it went to.
+    const side = this.rowControl(ROW_CONTROLS[netLight ? StatusRow.LIGHT_SIDE : StatusRow.DARK_SIDE][0]);
+    const sideIcon = side?.getFillTextureName();
+    if(shown.has(StatusRow.NET_SHIFT) && sideIcon){
+      void this.rowControl(ROW_CONTROLS[StatusRow.NET_SHIFT][0])?.setFillTextureName(sideIcon);
+    }
 
     for(let i = 0; i < STATUS_ROW_COUNT; i++){
       const saved = this.layout.rows[i];
@@ -134,25 +183,31 @@ export class MenuStatusSummary extends GameMenu {
         continue;
       }
       desc.setText(row.text ?? saved.descText);
-      const textHeight = desc.getIdealHeight?.() ?? 0;
-      const descHeight = Math.max(saved.icon.height, textHeight);
+      desc.extent.width = saved.desc.width;
+      textWidth = this.fitText(i, desc, textWidth);
+      desc.extent.width = textWidth;
+      desc.updateTextGeometry(desc.text.text);
       icon.extent.top = y;
-      desc.extent.top = y;
-      desc.extent.height = descHeight;
-      desc.resizeControl?.();
-      desc.placeText?.();
+      desc.extent.top = y - 1;
+      desc.extent.height = this.rowTextHeight(i, desc, saved.desc.height);
+      desc.resizeControl();
+      desc.placeText();
       icon.show();
       desc.show();
-      y += Math.max(saved.icon.height, descHeight) + ROW_GAP;
+      y += this.rowPitch(i, desc.extent.height);
     }
 
     // Child extents are laid out against the menu's size: shrink both the
     // panel and the menu to the rows and the button.
-    const panel = this.layout.panel;
     const button = this.layout.button;
-    this.BTN_OK.extent.top = y + BUTTON_GAP - ROW_GAP;
-    const height = Math.min(panel.height, this.BTN_OK.extent.top + button.height + firstTop);
+    const textLeft = this.layout.rows.find(Boolean).desc.left;
+    const width = textLeft + textWidth + fit.right;
+    const height = y + fit.bottom;
+    this.BTN_OK.extent.top = y + fit.buttonTop;
+    this.BTN_OK.extent.left = Math.trunc((width - button.width) / 2);
+    this.tGuiPanel.extent.width = width;
     this.tGuiPanel.extent.height = height;
+    this.width = width;
     this.height = height;
     this.tGuiPanel.resizeControl?.();
     this.recalculatePosition();

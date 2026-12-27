@@ -128,7 +128,7 @@ export function spawnThrownLightsaber(thrower: Creature, weapon: Item, legs: Lig
   if(!resref) return thrown;
   void (async () => {
     try{
-      const mdl = await MDLLoader.loader.load(resref);
+      const mdl = await weapon.loadModelData();
       const model = await GameModels.create(mdl, { context: thrower.context || GameState, lighting: true });
       await model.ready;
       if(thrown.disposed) model.dispose();

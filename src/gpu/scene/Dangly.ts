@@ -73,7 +73,7 @@ export class Dangly {
     this.wind.copy(wind);
   }
 
-  /** Snap back to rest this frame. */
+  /** Snap back to rest this frame; the vertices keep their speed. */
   reset(): void {
     this.mode = DanglyMode.Reset;
   }

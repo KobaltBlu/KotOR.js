@@ -1,3 +1,4 @@
+import { faceAlongFlight } from "@engine/combat/faceAlongFlight";
 import { GameEvent } from "@engine/events/GameEvent";
 import { GameEventType } from "@core/enums/events/GameEventType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -152,9 +153,7 @@ export class EventBroadcastSafeProjectile extends GameEvent {
             lookAhead,
             { totalMs: flight, spiralSign, grenadeWaypoints }
           );
-          if(lookAhead.distanceToSquared(model.position) > 0.0001){
-            model.lookAt(lookAhead);
-          }
+          faceAlongFlight(model, model.position, lookAhead);
         }
         if(progress < 1){
           requestAnimationFrame(tick);

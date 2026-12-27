@@ -1,10 +1,12 @@
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { PLAYER_WEAPON_LIGHT_PRIORITY, WEAPON_LIGHT_PRIORITY } from "@engine/render/odysseyLighting";
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GFFObject } from '@core/resource/GFFObject';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
 import { CombatInformation } from '@engine/combat/CombatInformation';
@@ -19,6 +21,8 @@ import {
   isRangedWeapon,
   withTrialWeapon,
 } from '@engine/combat/weaponChoice';
+import { CombatAttackData } from '@engine/combat/CombatAttackData';
+import { describeAttackEffects, describeDamageEffects } from '@engine/combat/combatInformationLists';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
 import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
@@ -34,11 +38,17 @@ import {
 /** baseitems ItemType of a stealth field generator. */
 const STEALTH_UNIT_ITEM_TYPE = 0x2c;
 
+/** appearance.2da row of the hooded Handmaiden. */
+const HANDMAIDEN_APPEARANCE = 454;
+
 /** Slots an order can empty. */
 const UNEQUIP_SLOTS = ([
   'HEAD', 'ARMOR', 'ARMS', 'IMPLANT', 'LEFTARMBAND', 'RIGHTARMBAND', 'LEFTHAND', 'BELT',
-  'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3',
+  'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3', 'HIDE',
 ] as const).map((name) => [name, ModuleCreatureArmorSlot[name]] as const);
+
+/** Models of weapons on their way into a hand. */
+const handModelLoads = new WeakMap<Item, Promise<unknown>>();
 
 function isTwoHandedMelee(item: Item | undefined): boolean {
   return item?.baseItem?.weaponWield === WeaponWield.TWO_HANDED_SWORD;
@@ -230,6 +240,10 @@ export class CreatureEquipmentService {
     if(this.host.gestureState?.active){
       this.host.gestureState.remaining -= delta;
       if(this.host.gestureState.remaining <= 0){
+        // Still waiting for something longer to finish: it is too late for it now.
+        const { next } = this.host.animationState;
+        const waiting = next?.indexOf(this.host.gestureState.animation) ?? -1;
+        if(waiting >= 0) next!.splice(waiting, 1);
         this.host.resetGestureState();
         if(this.host.combatData.combatState){
           this.host.weaponPowered(true);
@@ -356,6 +370,15 @@ export class CreatureEquipmentService {
       case ModuleCreatureArmorSlot.CLAW3:
         return this.host.equipment.CLAW3;
       break;
+      case ModuleCreatureArmorSlot.HIDE:
+        return this.host.equipment.HIDE;
+      break;
+      case ModuleCreatureArmorSlot.RIGHTHAND2:
+        return this.host.equipment.RIGHTHAND2;
+      break;
+      case ModuleCreatureArmorSlot.LEFTHAND2:
+        return this.host.equipment.LEFTHAND2;
+      break;
       default:
         return null;
       break;
@@ -421,86 +444,90 @@ export class CreatureEquipmentService {
     if(!item){
       return;
     }
+    const worn = await this.wearItem(slot, item);
+    GameState.module?.notifyItemEquipped?.(worn);
+  }
 
+  /** Put a weapon in a hand, at the size the creature's appearance gives its weapons. */
+  attachWeapon(hook: 'lhand' | 'rhand', weapon: GpuOdysseyModel): void {
+    weapon.scale.setScalar(this.host.creatureAppearance?.weaponscale || 1);
+    // The light of the player's own weapon goes before everyone else's.
+    const player = GameState.PartyManager?.party?.[0];
+    weapon.setLightPriority(this.host === player ? PLAYER_WEAPON_LIGHT_PRIORITY : WEAPON_LIGHT_PRIORITY);
+    this.host.model?.attachToHook(hook, weapon);
+  }
+
+  /** A fresh model for a weapon. Taken in hand again while that is on its way, it waits for the same one. */
+  private loadHandModel(item: Item): Promise<unknown> {
+    let load = handModelLoads.get(item);
+    if(!load){
+      // The model it had in another hand is out of the scene.
+      item.model = undefined;
+      load = Promise.resolve(item.loadModel()).finally(() => handModelLoads.delete(item));
+      handModelLoads.set(item, load);
+    }
+    return load;
+  }
+
+  private async wearItem(slot: number, item: Item): Promise<Item> {
     // Skip appearance reload on unequip — ARMOR/HEAD re-equip awaits loadModel once.
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
     this.host.unequipSlot(slot, false);
     item = item.onEquip(this.host, slot);
     checkForfeitOnEquip(this.host, slot, item);
-    if(GameState.module){
-      GameState.module.lastItemEquipped = item;
-    }
 
     // Stamp hand slots before await so GN_GetWeaponType / attack resolve see the
     // new weapon immediately (ActionEquipItem does not await equipItem).
     switch(slot){
       case ModuleCreatureArmorSlot.RIGHTHAND:
         this.host.equipment.RIGHTHAND = item;
-        // The model it had in another hand is out of the scene.
-        item.model = undefined;
-        await item.loadModel();
+        await this.loadHandModel(item);
+        if(this.host.equipment.RIGHTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
-          this.host.model?.attachToHook('rhand', item.model);
+          this.attachWeapon('rhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
-        return;
+        return item;
       case ModuleCreatureArmorSlot.LEFTHAND:
         this.host.equipment.LEFTHAND = item;
-        // The model it had in another hand is out of the scene.
-        item.model = undefined;
-        await item.loadModel();
+        await this.loadHandModel(item);
+        if(this.host.equipment.LEFTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
-          this.host.model?.attachToHook('lhand', item.model);
+          this.attachWeapon('lhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
-        return;
+        return item;
       case ModuleCreatureArmorSlot.RIGHTHAND2:
         this.host.equipment.RIGHTHAND2 = item;
-        return;
+        return item;
       case ModuleCreatureArmorSlot.LEFTHAND2:
         this.host.equipment.LEFTHAND2 = item;
-        return;
+        return item;
     }
 
-    await item.loadModel();
+    // Worn from this moment: another change while the model loads has to find it.
     switch(slot){
-      case ModuleCreatureArmorSlot.IMPLANT:
-        this.host.equipment.IMPLANT = item;
-      break;
-      case ModuleCreatureArmorSlot.HEAD:
-        this.host.equipment.HEAD = item;
-        await this.host.loadModel();
-      break;
-      case ModuleCreatureArmorSlot.ARMS:
-        this.host.equipment.ARMS = item;
-      break;
-      case ModuleCreatureArmorSlot.LEFTARMBAND:
-        this.host.equipment.LEFTARMBAND = item;
-      break;
-      case ModuleCreatureArmorSlot.RIGHTARMBAND:
-        this.host.equipment.RIGHTARMBAND = item;
-      break;
-      case ModuleCreatureArmorSlot.ARMOR:
-        this.host.equipment.ARMOR = item;
-        applyClothedAppearance(this.host, item);
-        await this.host.loadModel();
-      break;
-      case ModuleCreatureArmorSlot.BELT:
-        this.host.equipment.BELT = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW1:
-        this.host.equipment.CLAW1 = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW2:
-        this.host.equipment.CLAW2 = item;
-      break;
-      case ModuleCreatureArmorSlot.CLAW3:
-        this.host.equipment.CLAW3 = item;
-      break;
-      case ModuleCreatureArmorSlot.HIDE:
-        this.host.equipment.HIDE = item;
-      break;
+      case ModuleCreatureArmorSlot.IMPLANT: this.host.equipment.IMPLANT = item; break;
+      case ModuleCreatureArmorSlot.HEAD: this.host.equipment.HEAD = item; break;
+      case ModuleCreatureArmorSlot.ARMS: this.host.equipment.ARMS = item; break;
+      case ModuleCreatureArmorSlot.LEFTARMBAND: this.host.equipment.LEFTARMBAND = item; break;
+      case ModuleCreatureArmorSlot.RIGHTARMBAND: this.host.equipment.RIGHTARMBAND = item; break;
+      case ModuleCreatureArmorSlot.ARMOR: this.host.equipment.ARMOR = item; break;
+      case ModuleCreatureArmorSlot.BELT: this.host.equipment.BELT = item; break;
+      case ModuleCreatureArmorSlot.CLAW1: this.host.equipment.CLAW1 = item; break;
+      case ModuleCreatureArmorSlot.CLAW2: this.host.equipment.CLAW2 = item; break;
+      case ModuleCreatureArmorSlot.CLAW3: this.host.equipment.CLAW3 = item; break;
+      case ModuleCreatureArmorSlot.HIDE: this.host.equipment.HIDE = item; break;
     }
+    await item.loadModel();
+    // Taken off again meanwhile: whatever replaced it loads the body.
+    if(slot === ModuleCreatureArmorSlot.HEAD && this.host.equipment.HEAD === item){
+      await this.host.loadModel();
+    }else if(slot === ModuleCreatureArmorSlot.ARMOR && this.host.equipment.ARMOR === item){
+      applyClothedAppearance(this.host, item);
+      await this.host.loadModel();
+    }
+    return item;
   }
 
   unequipSlot(slot = 0x1, reloadModel: boolean = true){
@@ -636,6 +663,34 @@ export class CreatureEquipmentService {
             
           }
         break;
+        case ModuleCreatureArmorSlot.CLAW1:
+          if(this.host.equipment.CLAW1){
+            const item = this.host.equipment.CLAW1;
+            this.host.equipment.CLAW1 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.CLAW2:
+          if(this.host.equipment.CLAW2){
+            const item = this.host.equipment.CLAW2;
+            this.host.equipment.CLAW2 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.CLAW3:
+          if(this.host.equipment.CLAW3){
+            const item = this.host.equipment.CLAW3;
+            this.host.equipment.CLAW3 = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
+        case ModuleCreatureArmorSlot.HIDE:
+          if(this.host.equipment.HIDE){
+            const item = this.host.equipment.HIDE;
+            this.host.equipment.HIDE = undefined;
+            item.onUnEquip(this.host);
+          }
+        break;
       }
     }catch(e){
       console.error('unequipItem', e);
@@ -688,6 +743,17 @@ export class CreatureEquipmentService {
     setVisible(this.host.equipment.RIGHTHAND, !handsHidden);
     setVisible(this.host.equipment.LEFTHAND, !handsHidden);
     setVisible(this.host.equipment.HEAD, !hidden?.head);
+  }
+
+  /**
+   * TSL: Kreia, Visas and the Handmaiden in her own clothes keep their hood or
+   * veil. What they wear on the head counts, but is not drawn.
+   */
+  hidesHeadgear(): boolean {
+    if(GameState.GameKey !== GameEngineType.TSL) return false;
+    const tag = String(this.host.getTag?.() ?? '').toLowerCase();
+    return tag === 'kreia' || tag === 'visasmarr' ||
+      (tag === 'handmaiden' && Number(this.host.appearance) === HANDMAIDEN_APPEARANCE);
   }
 
   parseEquipmentSlots(){
@@ -748,13 +814,15 @@ export class CreatureEquipmentService {
       /* keep prior */
     }
 
+    info.unarmedDamDice = 1;
+    info.unarmedDamDie = CombatAttackData.getUnarmedDamageDie(this.host);
+    info.attackList = describeAttackEffects(this.host.effects);
+    info.damageList = describeDamageEffects(this.host.effects);
+
     if(right){
       info.onHandCritRng = right.getCriticalThreatRangeMin?.() ?? info.onHandCritRng;
       info.onHandCritMult = (right.getBaseItem?.()?.criticalHitMultiplier || 2) & 0xff;
     }else{
-      // Unarmed defaults — CombatAttackData uses 1d4
-      info.unarmedDamDice = info.unarmedDamDice || 1;
-      info.unarmedDamDie = info.unarmedDamDie || 4;
       info.onHandCritRng = info.onHandCritRng || 20;
       info.onHandCritMult = info.onHandCritMult || 2;
     }

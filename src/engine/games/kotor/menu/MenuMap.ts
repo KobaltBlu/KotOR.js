@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, LBL_MapView } from "@engine/gui";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIButton } from "@engine/gui";
@@ -15,12 +16,10 @@ import type { Creature } from "@engine/module/creature/Creature";
 
 /** "Map Note", put before the selected note's text. */
 const TLK_MAP_NOTE = 349;
-/** Why the party can't leave: the area won't let it, it's split up, or enemies have seen it. */
+/** Why the party can't leave: the area won't let it, it isn't fit to travel, or enemies have seen it. */
 const TLK_CANT_LEAVE_AREA = 38451;
 const TLK_PARTY_APART = 38452;
 const TLK_ENEMIES_NEAR = 38462;
-/** The party counts as together within 30m of the character in control. */
-const PARTY_TOGETHER_RANGE = 30;
 /** Tutorials: the map, and the Return button. */
 const TUTORIAL_MAP = 13;
 const TUTORIAL_RETURN = 39;
@@ -28,6 +27,9 @@ const TUTORIAL_RETURN = 39;
 const HOSTILE_REPUTATION = 10;
 
 const GREY = { r: 0.5, g: 0.5, b: 0.5 };
+/** KotOR's leave buttons when they can't be used. */
+const K1_DISABLED_TEXT = { r: 0, g: 0.33, b: 0.49 };
+const K1_DISABLED_BORDER = { r: 0.35, g: 0.35, b: 0.35 };
 const WHITE = { r: 1, g: 1, b: 1 };
 
 /**
@@ -50,9 +52,6 @@ export class MenuMap extends GameMenu {
   BTN_PRTYSLCT: GUIButton;
   BTN_RETURN: GUIButton;
   BTN_EXIT: GUIButton;
-
-  onOpenScript: NWScriptInstance;
-  openScript: string;
 
   onTransitScript: NWScriptInstance;
   transitScript: string;
@@ -96,7 +95,7 @@ export class MenuMap extends GameMenu {
 
       this.BTN_RETURN.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.TutorialManager?.showWindow?.(TUTORIAL_RETURN)) return;
+        if(GameState.TutorialManager?.showWindow?.(TUTORIAL_RETURN, () => this.askReturnToEbonHawk())) return;
         this.askReturnToEbonHawk();
       });
 
@@ -119,12 +118,9 @@ export class MenuMap extends GameMenu {
       this._button_x = this.BTN_RETURN;
       this._button_b = this.BTN_EXIT;
 
-      this.openScript = 'k_sup_guiopen';
       this.transitScript = 'k_sup_gohawk';
 
-      this.onOpenScript = NWScript.Load('k_sup_guiopen');
       this.onTransitScript = NWScript.Load('k_sup_gohawk');
-      NWScript.SetGlobalScript('k_sup_guiopen', true);
       NWScript.SetGlobalScript('k_sup_gohawk', true);
 
       this.miniMap = new LBL_MapView(this.LBL_Map);
@@ -164,16 +160,15 @@ export class MenuMap extends GameMenu {
 
   /**
    * Whether the party can leave from here. It can't in an area that forbids it,
-   * when anyone is more than 30m from the character in control, or while an
-   * enemy has eyes on a party member.
+   * while it is split up (KotOR) or someone is down (TSL), or while an enemy
+   * has eyes on a party member.
    */
   protected updateLeaveState(){
     const party = GameState.PartyManager.party.filter((c) => !!c);
-    const leader = GameState.PartyManager.getCurrentPlayer?.() ?? party[0];
     this.cantLeaveStrRef = 0;
     if(GameState.module?.area?.unescapable){
       this.cantLeaveStrRef = TLK_CANT_LEAVE_AREA;
-    }else if(leader && party.some((c) => c.position.distanceTo(leader.position) > PARTY_TOGETHER_RANGE)){
+    }else if(!GameState.PartyManager.CanPartyTravel()){
       this.cantLeaveStrRef = TLK_PARTY_APART;
     }else if(this.enemyHasSeenParty(party)){
       this.cantLeaveStrRef = TLK_ENEMIES_NEAR;
@@ -196,10 +191,11 @@ export class MenuMap extends GameMenu {
   /** Party selection and Return in their usable or greyed-out colours. */
   protected colourLeaveButtons(){
     const standard = guiTextPalette().standard;
+    const tsl = GameState.GameKey === GameEngineType.TSL;
     const paint = (btn: GUIButton, on: boolean) => {
       if(!btn) return;
-      const text = on ? standard : GREY;
-      const border = on ? WHITE : GREY;
+      const text = on ? standard : tsl ? GREY : K1_DISABLED_TEXT;
+      const border = on ? WHITE : tsl ? GREY : K1_DISABLED_BORDER;
       btn.setTextColor(text.r, text.g, text.b);
       btn.setBorderColor(border.r, border.g, border.b);
     };
@@ -215,9 +211,9 @@ export class MenuMap extends GameMenu {
     if (!GameState.module.area.miniGame) {
       const oPC = GameState.PartyManager.getCurrentPlayer();
 
-      // Centre the map on the character in control, turned to the way the camera faces.
+      // Centre the map on the character in control, turned to the way they face.
       this.miniMap.setPosition(oPC.position.x, oPC.position.y);
-      this.miniMap.setRotation(GameState.FollowerCamera.facing - Math.PI / 2);
+      this.miniMap.setRotation(oPC.rotation.z);
       this.miniMap.updateMousePosition(
         Mouse.positionUI.x + (this.LBL_Map.extent.width/2)  + (this.LBL_Map.widget.position.x * -1),
         Mouse.positionUI.y + (this.LBL_Map.extent.height/2) + (this.LBL_Map.widget.position.y * -1),
@@ -239,11 +235,11 @@ export class MenuMap extends GameMenu {
   show() {
     super.show();
     this.manager.MenuTop.LBLH_MAP.onHoverIn();
-    if (this.onOpenScript instanceof NWScriptInstance)
-      this.onOpenScript.run();
 
     this.LBL_Area?.setText(GameState.module?.area?.areaName?.getValue?.() ?? '');
-    this.miniMap.mapNoteSelected = this.miniMap.areaMap.getRevealedMapNotes()[0];
+    // The westernmost note comes up first.
+    const notes = this.miniMap.areaMap.getRevealedMapNotes(this.miniMap.revealsEveryNote());
+    this.miniMap.mapNoteSelected = notes[notes.length - 1];
     this.setMapNote(this.miniMap.mapNoteSelected?.mapNote?.getValue?.() ?? '');
 
     this.updateLeaveState();
@@ -275,7 +271,8 @@ export class MenuMap extends GameMenu {
 
   /** Select the previous (-1) or next (+1) revealed map note. */
   cycleMapNote(step: number) {
-    const notes = this.miniMap?.areaMap?.getRevealedMapNotes?.() || [];
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    const notes = this.miniMap?.areaMap?.getRevealedMapNotes?.(this.miniMap.revealsEveryNote?.()) || [];
     if(!notes.length) return;
     const at = notes.indexOf(this.miniMap.mapNoteSelected);
     const index = at < 0
@@ -284,7 +281,6 @@ export class MenuMap extends GameMenu {
     const note = notes[index];
     this.miniMap.mapNoteSelected = note;
     this.setMapNote(note?.mapNote?.getValue?.() ?? '');
-    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
   }
 
   /** Left / right step through map notes. */

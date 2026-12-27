@@ -64,6 +64,7 @@ function start(game: GameEngineType){
   PartyManager.MaxPartyCount = game === TSL ? 12 : 9;
   for(let i = 0; i < 12; i++) (PartyManager.NPCS as any)[i] = { available: false, canSelect: true, spawned: false };
   PartyManager.CheatUsed = false;
+  PartyManager.SetPlayedSeconds(0);
   PartyManager.XPPool = 0;
   Object.assign(PartyManager, { DisableMap: false, DisableHealthRegen: false, ForfeitConditions: 0, LastForfeitViolation: 0 });
   PazaakManager.ResetCollection();
@@ -139,7 +140,7 @@ describe.each([['K1', KOTOR, 9], ['TSL', TSL, 12]] as const)('%s companions', (_
     PartyManager.SetSelectable(2, false);
     expect(PartyManager.RemoveAvailableNPC(2)).toBe(true);
     expect(PartyManager.RemoveAvailableNPC(2)).toBe(false);
-    expect(PartyManager.GetNPCSelectability(2)).toBe(-1);
+    expect(PartyManager.GetNPCSelectability(2)).toBe(game === TSL ? -1 : 255);
     PartyManager.AddAvailableNPCByTemplate(2, 'p_carth');
     expect(PartyManager.GetNPCSelectability(2)).toBe(0);
   });
@@ -287,6 +288,76 @@ describe('party table', () => {
     start(TSL);
     await PartyManager.Load(gff);
     expect(PartyManager.NPCS[8].canSelect).toBeFalsy();
+  });
+
+  test.each([['K1', KOTOR], ['TSL', TSL]] as const)('%s reads as many members as the table counts, the time played, and planets only for a full map', async (_n, game) => {
+    start(game);
+    const gff = await exported();
+    const root = gff.RootNode;
+    const members = root.getFieldByLabel('PT_MEMBERS');
+    for(const id of [2, 3]){
+      const member = new GFFStruct();
+      member.addField(new GFFField(GFFDataType.BYTE, 'PT_IS_LEADER')).setValue(0);
+      member.addField(new GFFField(GFFDataType.INT, 'PT_MEMBER_ID')).setValue(id);
+      members.addChildStruct(member);
+    }
+    root.getFieldByLabel('PT_NUM_MEMBERS').setValue(1);
+    const map = root.getFieldByLabel('GlxyMap').getChildStructs()[0];
+    map.getFieldByLabel('GlxyMapPlntMsk').setValue(2);
+    GameState.time = 90;
+    PartyManager.SetPlayedSeconds(90);
+    await PartyManager.Load(gff);
+    expect(PartyManager.CurrentMembers).toEqual([{ isLeader: false, memberID: 2 }]);
+    expect([GameState.time, PartyManager.GetPlayedSeconds()]).toEqual([0, 0]);
+    expect(Planetary.planets[1].enabled).toBe(true);
+
+    Planetary.planets[1].enabled = false;
+    map.getFieldByLabel('GlxyMapNumPnts').setValue(8);
+    root.removeFieldByLabel('PT_PLAYEDSECONDS');
+    root.addField(new GFFField(GFFDataType.DWORD, 'PT_PLAYEDMINUTES')).setValue(3);
+    await PartyManager.Load(gff);
+    expect([GameState.time, PartyManager.GetPlayedSeconds()]).toEqual([180, 180]);
+    expect(Planetary.planets[1].enabled).toBe(false);
+  });
+
+  test('the time played is real time, rounded, and carries on from what the save holds', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    start(TSL);
+    PartyManager.SetPlayedSeconds(100);
+    clock.mockReturnValue(1_000_000 + 60_600);
+    const gff = await exported();
+    expect(gff.RootNode.getFieldByLabel('PT_PLAYEDSECONDS').getValue()).toBe(161);
+    clock.mockReturnValue(5_000_000);
+    await PartyManager.Load(gff);
+    clock.mockReturnValue(5_010_000);
+    expect(PartyManager.GetPlayedSeconds()).toBe(171);
+    clock.mockReturnValue(0);
+    expect(PartyManager.GetPlayedSeconds()).toBe(0);
+    clock.mockRestore();
+  });
+
+  test("a TSL save keeps the party's puppets", async () => {
+    jest.spyOn(PartyManager, 'ExportPuppetTemplate').mockResolvedValue(undefined);
+    start(TSL);
+    PartyManager.CurrentPuppets = [];
+    PartyManager.Puppets[0] = { available: false, select: true };
+    const side: any = { id: 0, addMember: jest.fn() };
+    PartyManager.Player = { faction: side } as any;
+    const remote = creature();
+    PartyManager.AddAvailablePUPByObject(0, remote);
+    expect([remote.faction, remote.walkRate]).toEqual([side, 6]);
+    PartyManager.Player = undefined as any;
+    expect(PartyManager.AddPartyPuppet(0, creature())).toBe(true);
+    expect(PartyManager.AddPartyPuppet(0, creature())).toBe(false);
+    const gff = await exported();
+    expect(entries(gff, 'PT_PUPPETS').map((s: any) => s.getFieldByLabel('PT_PUPPET_ID').getValue())).toEqual([0]);
+
+    start(TSL);
+    PartyManager.CurrentPuppets = [];
+    PartyManager.Puppets[0] = { available: false, select: true };
+    await PartyManager.Load(gff);
+    expect(PartyManager.CurrentPuppets).toEqual([{ puppetID: 0 }]);
+    expect(PartyManager.Puppets[0].available).toBe(true);
   });
 
   test.each([['K1', KOTOR, 18], ['TSL', TSL, 23]] as const)('%s ends the Pazaak cards with the cheats-used flag', async (_n, game, cards) => {

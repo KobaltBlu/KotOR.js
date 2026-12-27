@@ -38,11 +38,13 @@ import {
 } from "@engine/gui/guiVoid";
 import { getSpaceMenus } from "@engine/gui/spaceMenuOption";
 import { keyTokenText } from "@engine/controls/padKeyName";
+import { expandGameTokens, stripTextNotes } from "@engine/dialog/gameTextTokens";
 import { Color, Vector2 } from "@math";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
+import { screenTextScale } from "@engine/gui/screenTextScale";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 
 /** Names each menu's void target uniquely. */
@@ -126,6 +128,8 @@ export class GameMenu {
    * Screen-anchored overlays (HUD, dialog bars, barks, tooltips) set false.
    */
   scaleToViewport: boolean | null = null;
+  /** Grow with the size TSL draws its text at (screen-anchored panels). */
+  scaleWithText: boolean = false;
   enablePositionScaling: boolean = false;
   isOverlayGUI: boolean = false;
   /**
@@ -181,6 +185,8 @@ export class GameMenu {
   };
 
   engineMode: EngineMode = EngineMode.GUI;
+  /** The area's music plays on while this menu is over the game. */
+  keepsGameSound: boolean = false;
 
   eventListenters: Map<String, Function[]> = new Map<String, Function[]>();
   context: any = GameState;
@@ -503,17 +509,39 @@ export class GameMenu {
     this.manager.syncGuiRenderOrderLayers();
   }
 
+  /** One of the in-game menu's screens, with the shared tab bar. */
+  isTabScreen(): boolean {
+    return !!this.childMenu && this.childMenu === this.manager?.MenuTop;
+  }
+
+  /** Whether the menu sounds play when this screen comes up over the game and leaves it. */
+  protected hasMenuSounds(): boolean {
+    return this.isTabScreen() && !this.manager.MenuTop.changingTab;
+  }
+
+  protected playGuiSound(name: string){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.(name);
+  }
+
   close(){
+    const sounds = this.manager?.activeMenus?.includes(this) && this.hasMenuSounds();
     this.hide();
     this.manager.Remove(this);
+    if(sounds) this.playGuiSound('gui_close');
     // if(!this.isOverlayGUI){
     // EngineModeController.RestoreEnginePlayMode;
     // }
   }
 
   open(){
+    const sounds = !this.manager.activeMenus?.includes(this) && this.hasMenuSounds();
+    if(this.isTabScreen() && !this.manager.MenuTop.changingTab && !this.manager.activeMenus?.some((menu) => menu.isTabScreen())){
+      this.manager.MenuTop.onMenuOpening?.();
+    }
     this.manager.Add(this);
     this.show();
+    if(this.isTabScreen()) this.manager.MenuTop.onTabOpened();
+    if(sounds) this.playGuiSound('gui_open');
   }
 
   remove(){
@@ -528,6 +556,8 @@ export class GameMenu {
     //Only update if the Menu is visible
     if(!this.bVisible)
       return;
+
+    if(this.isTabScreen()) this.manager.MenuTop.onTabUpdate?.(delta);
 
     if(this.voidFill && this.backgroundVoidSprite){
       const viewportWidth = ResolutionManager.getViewportWidth();
@@ -729,6 +759,16 @@ export class GameMenu {
     return [overlay.scrim];
   }
 
+  /** The right mouse button was released over the menu. */
+  onRightClick(): void {}
+
+  /** Is the cursor over `control`, whether or not it can be clicked or is showing? */
+  isCursorOver(control: GUIControl | undefined): boolean {
+    if(!control) return false;
+    const local = control.getPanelLocalMouse();
+    return control.hitCheckMouse(local.x, local.y);
+  }
+
   setScale(scale = 1.0){
 
     this.scale = scale;
@@ -764,14 +804,25 @@ export class GameMenu {
     ]);
   }
 
+  /** Viewport width in the panel's own units. */
+  protected get viewWidth(): number {
+    return ResolutionManager.getViewportWidth() / (this.scale || 1);
+  }
+
+  /** Viewport height in the panel's own units. */
+  protected get viewHeight(): number {
+    return ResolutionManager.getViewportHeight() / (this.scale || 1);
+  }
+
   shouldScaleToViewport(): boolean {
     return this.scaleToViewport ?? GameState.GameKey == GameEngineType.TSL;
   }
 
   /** Set the panel's viewport scale; true when it changed. */
   applyViewportScale(): boolean {
-    if(!this.tGuiPanel?.widget || !this.shouldScaleToViewport()) return false;
-    const scale = getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
+    if(!this.tGuiPanel?.widget || !(this.scaleWithText || this.shouldScaleToViewport())) return false;
+    const scale = this.scaleWithText ? screenTextScale()
+      : getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
     if(scale === this.scale) return false;
     this.scale = scale;
     this.tGuiPanel.widget.scale.set(scale, scale, 1.0);
@@ -912,6 +963,12 @@ export class GameMenu {
     return true;
   }
 
+  /** Light the control a screen opens on, without a sound. */
+  protected openOnControl(control: GUIControl | undefined){
+    this.setActiveControl(undefined, false);
+    this.setActiveControl(control, false);
+  }
+
   setPadFocus(control: GUIControl | undefined){
     if(!control) return;
     this.setActiveControl(control);
@@ -944,13 +1001,9 @@ export class GameMenu {
 
     if(this.isPadSlider(current)){
       const horizontal = current.direction !== GUISliderDirection.Vertical;
-      const step = (horizontal ? (dir === 'right' ? 1 : dir === 'left' ? -1 : 0) : (dir === 'up' ? 1 : dir === 'down' ? -1 : 0)) * 0.05;
+      const step = (horizontal ? (dir === 'right' ? 1 : dir === 'left' ? -1 : 0) : (dir === 'up' ? 1 : dir === 'down' ? -1 : 0));
       if(step){
-        const value = Math.max(0, Math.min(1, (Number(current.value) || 0) + step));
-        if(value !== current.value){
-          current.setValue(value);
-          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
-        }
+        current.stepValue(step);
         return;
       }
     }
@@ -1008,7 +1061,8 @@ export class GameMenu {
       return;
     }
     if(this.isPadSlider(control)) return;
-    this.pressControl(control);
+    const isCheckBox = BitWise.InstanceOfObject(control, GUIControlTypeMask.GUICheckBox);
+    this.pressControl(control, isCheckBox ? control.clickSound : undefined);
   }
 
   /** Back / close button for B when the menu does not name one. */
@@ -1081,14 +1135,13 @@ export class GameMenu {
 
   /** Sound of backing out with B or Escape; nothing plays for an empty name. */
   protected getBackSound(): string {
-    // The in-game tab screens (map, journal, inventory, ...) have a closing sound of their own.
-    const isTab = !!this.childMenu && this.childMenu === this.manager?.MenuTop;
-    return isTab ? 'gui_close' : 'gui_click';
+    // The in-game tab screens (map, journal, inventory, ...) play their own sound as they close.
+    return this.isTabScreen() ? '' : 'gui_click';
   }
 
   protected playBackSound(){
     const sound = this.getBackSound();
-    if(sound) GameState.guiAudioEmitter?.playSoundFireAndForget?.(sound);
+    if(sound) this.playGuiSound(sound);
   }
 
   triggerControllerXPress(){
@@ -1361,10 +1414,8 @@ export class GameMenu {
   }
 
   gameStringParse(text: string){
-    text = text.split('##')[0].replaceAll(/\{.*?\}/ig, '').trim();
-    text = text.replace(/<FullName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-    text = text.replace(/<FirstName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('FirstName')?.getValue());
-    text = text.replace(/<LastName>/gm, GameState.PartyManager.ActualPlayerTemplate?.getFieldByLabel('LastName')?.getValue());
+    text = stripTextNotes(text.split('##')[0]).trim();
+    if(!text.includes('<')) return text;
 
     // Token substitution has one token per name. keymap.2da can share names
     // (Pause = PauseKey non-remappable + Space remappable); remappable wins.
@@ -1381,12 +1432,7 @@ export class GameMenu {
       text = text.replace(keymap.tokenRegEx, keyTokenText(keymap));
     });
 
-    // Menus load before any module exists; an unset token reads as empty.
-    text = text.replace(/<CUSTOM(\d+)>/gm, function(match, p1, offset, string){
-      return GameState.module?.getCustomToken(parseInt(p1)) ?? '';
-    });
-
-    return text;
+    return expandGameTokens(text);
   }
 
 }

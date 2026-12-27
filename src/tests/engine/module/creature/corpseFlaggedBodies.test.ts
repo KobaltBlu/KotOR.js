@@ -16,6 +16,7 @@ jest.mock('@engine/module/creature/deathExperience', () => ({ applyDeathExperien
 
 import { CorpseCache } from '@engine/module/creature/CorpseCache';
 import { CreatureDeathCorpseService } from '@engine/module/creature/CreatureDeathCorpseService';
+import { GameState } from '@engine/runtime/GameState';
 
 function body(id: number){
   return {
@@ -40,6 +41,21 @@ describe('CorpseCache kept bodies', () => {
     expect(cache.size).toBe(3);
     expect(cache.has(krayt)).toBe(true);
     expect(cache.hasSourceCreatureId(1)).toBe(true);
+  });
+
+  it('leaves a body it lets go of for a second before it fades', () => {
+    const cache = new CorpseCache();
+    const bodies = [1, 2, 3, 4].map((id) => body(id));
+    bodies.forEach((one) => cache.add(one));
+    expect(bodies[0].beginRetainedCorpseFadeOut).toHaveBeenCalledWith(2, 1);
+
+    const host: any = { isRetainedCorpse: true, equipment: {}, setOpacity: jest.fn(), updateAnimationState: jest.fn(),
+      getBodyBagPlaceable: (): undefined => undefined, disposeRetainedCorpse: jest.fn() };
+    const service = new CreatureDeathCorpseService(host, {} as any);
+    service.beginRetainedCorpseFadeOut(2, 1);
+    for(const step of [0.5, 0.5, 1, 1]) service.updateRetainedCorpse(step);
+    expect(host.setOpacity.mock.calls.map(([opacity]: number[]) => opacity)).toEqual([1, 1, 0.5, 0, 0]);
+    expect(host.disposeRetainedCorpse).toHaveBeenCalledWith(false);
   });
 
   it('disposes kept bodies when the area unloads', () => {
@@ -67,6 +83,7 @@ function deadCreature(bagIsCorpse: boolean){
     animationState: { index: 0 },
     getBodyBagPlaceable: () => bag,
     setOpacity: jest.fn(),
+    disposeEndingVisuals: jest.fn(),
     setAnimationState: jest.fn(),
   };
   const runtime: any = {
@@ -88,6 +105,28 @@ describe('KeepCorpse with a corpse-flagged bag', () => {
     expect(area.corpseCache.keptBodies).toContain(host);
     expect(area.corpseCache.size).toBe(0);
     expect(bag.setBodyBagVisible).not.toHaveBeenCalledWith(false);
+  });
+
+  it('lets go of its weapons, whether they can be looted or not', () => {
+    const { host, service } = deadCreature(false);
+    const [blaster, saber] = [{ model: {} }, { model: {} }];
+    host.bodyBagObjectId = undefined;
+    host.equipment = { RIGHTHAND: blaster, LEFTHAND: saber };
+    host.model = { detachFromHook: jest.fn() };
+    service.onServerDestroyEvent();
+    expect(host.model.detachFromHook.mock.calls).toEqual([[blaster.model], [saber.model]]);
+  });
+
+  // The body stays, so waiting for it to go would leave a paused talk open for good.
+  it.each([true, false])('closes the conversation it owned at once (body kept: %s)', (kept) => {
+    const { host, service } = deadCreature(false);
+    host.keepCorpseOnDestroy = kept;
+    const onObjectDestroyed = jest.fn();
+    (GameState as any).CutsceneManager = { onObjectDestroyed };
+    try {
+      service.onServerDestroyEvent();
+    } finally { delete (GameState as any).CutsceneManager; }
+    expect(onObjectDestroyed).toHaveBeenCalledWith(host);
   });
 
   it('puts an ordinary body in the ring and hides its bag behind it', () => {

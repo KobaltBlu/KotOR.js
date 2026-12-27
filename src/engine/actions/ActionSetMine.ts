@@ -3,14 +3,17 @@ import { ModuleCreatureAnimState, ModuleItemProperty } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
+import { MineSkillResult, reportMineCheck, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { startMineFuse } from "@engine/actions/minedObject";
 import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mineItem";
 
@@ -68,6 +71,11 @@ export class ActionSetMine extends Action {
     }
 
     const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
+    if(this.owner.area && !this.owner.area.canPartySetMines()){
+      stopBar();
+      return ActionStatus.FAILED;
+    }
+
     const hasTarget = isGameObject(this.target);
     // A door or placeable is mined from where it is used, not from its centre:
     // the use point of a wide door can be further than arm's reach from it.
@@ -99,9 +107,14 @@ export class ActionSetMine extends Action {
         this.owner.setFacingObject(this.target);
       }
       const action = new GameState.ActionFactory.ActionPlayAnimation();
-      action.setParameter(0, ActionParameterType.INT, ModuleCreatureAnimState.SET_MINE);
+      // K1 works on a door or placeable at chest height; TSL always kneels.
+      const animation = hasTarget && GameState.GameKey !== GameEngineType.TSL
+        ? ModuleCreatureAnimState.GET_MID
+        : ModuleCreatureAnimState.SET_MINE;
+      action.setParameter(0, ActionParameterType.INT, animation);
       action.setParameter(1, ActionParameterType.FLOAT, 1);
       action.setParameter(2, ActionParameterType.FLOAT, 2.0);
+      action.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(action);
       // SetMine uses a shorter bar (~2s) vs Flag/Disarm 4500 ms
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
@@ -126,6 +139,8 @@ export class ActionSetMine extends Action {
       }
 
       const check = resolveMineSetCheck(this.owner, property.subType | 0, hasTarget);
+      reportMineCheck(this.owner, SkillCheckName.SET_MINE, check, hasTarget ? this.target : undefined);
+      this.owner.playSoundSet(check.result === MineSkillResult.SUCCESS ? SSFType.LAY_MINE : SSFType.UNLOCK_FAIL);
       if(check.result === MineSkillResult.FAIL){
         stopBar();
         return ActionStatus.FAILED;
@@ -141,20 +156,26 @@ export class ActionSetMine extends Action {
         (isDoor(this.target) ||
           isPlaceable(this.target))
       ){
-        this.target.addTrap(trapSubtype, this.owner);
+        // TSL: a second mine on the same thing is used up, and the first one stays.
+        const mined = GameState.GameKey === GameEngineType.TSL && !!this.target.trapFlag;
+        if(!mined) this.target.addTrap(trapSubtype, this.owner, check.roll + check.skill);
         plantedTrigger = this.target;
         planted = true;
-        if(!shouldTrigger){
+        if(!shouldTrigger && !mined){
           startMineFuse(this.target, this.owner, trapSubtype);
         }
       }else{
         // Free-ground: both games place the mine where the setter stands
         // (they walk to within reach of the chosen point first).
         const area = this.owner.area;
-        plantedTrigger = GameObject.plantGroundTrap(area, trapSubtype, this.owner.position, this.owner);
+        plantedTrigger = GameObject.plantGroundTrap(
+          area, trapSubtype, this.owner.position, this.owner, check.roll + check.skill
+        );
         planted = !!plantedTrigger;
       }
-      if(shouldTrigger && plantedTrigger){
+      // In K1 a mine botched on the ground stays there without going off.
+      const goesOff = hasTarget || GameState.GameKey === GameEngineType.TSL;
+      if(shouldTrigger && goesOff && plantedTrigger){
         signalTrapTriggered(plantedTrigger, this.owner);
       }
       break;

@@ -23,14 +23,13 @@ import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimat
 const DEG = Math.PI / 180;
 
 class Host {
-  static HEAD_TRACKING_H_SPEED = Math.PI * 2;
-  static HEAD_TRACKING_V_SPEED = Math.PI / 4;
   headTrackingEnabled = true;
   headTrackingAngle = 0;
   headTrackingPitch = 0;
   headMaxHorizontalAngle = 30 * DEG;
   headMaxVerticalAngle = 15 * DEG;
   rotation = { z: 0 };
+  position = new Vector3();
   lookAtPosition = new Vector3();
   lookAtObject: any;
   model: GpuOdysseyModel;
@@ -70,16 +69,16 @@ function look(host: Host, degrees: number, frames: number){
 
 describe("head look at the edge of its reach", () => {
   it("follows a target within reach", () => {
-    expect(look(new Host(), -26, 60).at(-1)).toBeCloseTo(-26);
+    expect(look(new Host(), -26, 240).at(-1)).toBeCloseTo(-26);
   });
 
   it.each([-31, 31, -90, 90, -170, 170])("holds at the limit for a target %d degrees round", (degrees) => {
-    expect(look(new Host(), degrees, 60).at(-1)).toBeCloseTo(Math.sign(degrees) * 30);
+    expect(look(new Host(), degrees, 240).at(-1)).toBeCloseTo(Math.sign(degrees) * 30);
   });
 
   it("stays on a partner who drifts back and forth across the limit", () => {
     const host = new Host();
-    look(host, -29.5, 60);
+    look(host, -29.5, 240);
     for(const degrees of [-30.1, -29.8, -30.4, -29.1]){
       for(const yaw of look(host, degrees, 30)) expect(yaw).toBeLessThan(-29);
     }

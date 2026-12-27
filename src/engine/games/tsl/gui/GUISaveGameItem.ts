@@ -4,11 +4,21 @@ import { GUIProtoItem } from "@engine/gui";
 import type { GameMenu, GUIControl } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
+import { rgbArgs, TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
+import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
+import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
+import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { GFFStruct } from "@core/resource/GFFStruct";
 
-const toPaddedDigit = (num: number, len = 2) => {
-  return new String(num).padStart(len, '0');
-}
+const TLK_AUTO_SAVE = 1593;
+const TLK_QUICK_SAVE = 48752;
+/** "<CUSTOM0> : <CUSTOM1>", number and name, then the time on its own line. */
+const TLK_SAVE_ROW = 48753;
+/** "<CUSTOM0> <CUSTOM1>, <CUSTOM2> - <CUSTOM3>:<CUSTOM4>:<CUSTOM5>": month, day, year, hour, minute, second. */
+const TLK_SAVE_TIME = 49126;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const twoDigits = (num: number) => String(num).padStart(2, '0');
 
 /**
  * GUISaveGameItem class.
@@ -40,22 +50,29 @@ export class GUISaveGameItem extends GUIProtoItem {
   }
 
   getNodeName(){
-    const saveTimeString = `${toPaddedDigit(this.node.TIMESTAMP.getHours())}:${toPaddedDigit(this.node.TIMESTAMP.getMinutes())}:${toPaddedDigit(this.node.TIMESTAMP.getSeconds())} - ${toPaddedDigit(this.node.TIMESTAMP.getDate())}, ${toPaddedDigit(this.node.TIMESTAMP.getMonth() + 1)}, ${toPaddedDigit(this.node.TIMESTAMP.getFullYear(), 4)}`;
-    if(this.node.isNewSave){
-      return this.node.getFullName();
-    }else if(this.node.getIsAutoSave()){
-      return GameState.TLKManager.GetStringById(1593).Value + "\n" + saveTimeString;
-    }else if(this.node.getIsQuickSave()){
-      return GameState.TLKManager.GetStringById(47991).Value + "\n" + saveTimeString;
-    }else{
-      return this.node.getSaveNumber() + " : " + this.node.getSaveName() + "\n" + saveTimeString;
-    }
+    if(this.node.isNewSave) return this.node.getFullName();
+    const at = this.node.getShownTime();
+    const time = !at ? '' : formatTlkWithCustoms(TLK_SAVE_TIME, [
+      MONTHS[at.getUTCMonth()], twoDigits(at.getUTCDate()), String(at.getUTCFullYear()),
+      twoDigits(at.getUTCHours()), twoDigits(at.getUTCMinutes()), twoDigits(at.getUTCSeconds()),
+    ]);
+    if(this.node.getIsAutoSave()) return tlkText(TLK_AUTO_SAVE) + "\n" + time;
+    if(this.node.getIsQuickSave()) return tlkText(TLK_QUICK_SAVE) + "\n" + time;
+    return formatTlkWithCustoms(TLK_SAVE_ROW, [String(this.node.SAVENUMBER), this.node.getSaveName(), time]);
+  }
+
+  /** Made with override files in use when the game now has none, or the other way round. */
+  isModdedMismatch(): boolean {
+    if(this.node.isNewSave) return false;
+    return this.node.MODDED !== isDialogGameModded(GameState.Flags?.EnableOverride, !!ConfigClient.get('look_in_override'));
   }
 
   createControl(){
     try{
+      if(this.isModdedMismatch()) this.defaultColor.setRGB(...rgbArgs(TSL_TEXT_PALETTE.disabled));
       super.createControl();
-      this.setText(this.getNodeName());
+      const modded = !this.node.isNewSave && this.node.MODDED;
+      this.setText((modded ? '[Modded] ' : '') + this.getNodeName());
     }catch(e){
       console.error(e);
     }

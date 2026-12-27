@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import { DefensePart, logSavingThrow, type LogPart } from "@engine/combat/combatLog";
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
@@ -57,6 +58,11 @@ import { isCreature } from '@engine/module/guards/isCreature';
 import { isDoor } from '@engine/module/guards/isDoor';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import type { GameObject as GameObjectType } from '@engine/module/game-object/GameObject';
+import { findItemForPower, listItemPowers } from '@engine/combat/itemForPower';
+import { canUseForcePowersByAIState } from '@engine/module/creature/aiState';
+import { CUSTOM_PORTRAIT_ID } from '@engine/module/creature/customPortrait';
+import { SPECIAL_ABILITY_CLASS, type SpecialAbility } from '@engine/module/creature/specialAbilities';
+import { isTSLJediClass } from '@engine/rules/levelUp';
 import { armourDexLimit } from '@engine/items/armourDexLimit';
 import {
   getDefaultRuntimeContext,
@@ -290,10 +296,12 @@ export class CreatureStatsService {
     return blueprintMaxHitPoints(this.host.hitPoints, level, this.host.getCON(), hasFeat, GameState.GameKey);
   }
 
-  /** Script SetMaxHitPoints: replaces the base vitality and sets current vitality to it. */
+  /** Script SetMaxHitPoints: replaces the base vitality and leaves the creature at its new maximum. */
   setMaxHP(nAmount = 0){
     this.host.hitPoints = nAmount;
-    this.setHP(nAmount);
+    this.host.currentHitPoints = nAmount;
+    if(this.host.min1HP && this.host.getHP() < 1)
+      this.host.setHP(1);
     return nAmount;
   }
 
@@ -493,6 +501,11 @@ export class CreatureStatsService {
     return this.host.getFP() >= fp && this.host.getHP() - hp > 1;
   }
 
+  /** GetHasSpell for scripts: a class knows the power and its Force cost can be paid now. */
+  canCastKnownSpell(id = 0): boolean {
+    return this.isClassSpell(id) && this.host.getFP() >= this.host.getAdjustedForcePointCost(this.host.getSpell(id));
+  }
+
   /** True when one of the creature's classes knows the power. */
   isClassSpell(id = 0): boolean {
     for(let i = 0; i < this.host.classes.length; i++){
@@ -543,6 +556,27 @@ export class CreatureStatsService {
     return -1;
   }
 
+  /** The next special ability (SpecAbilityList) of that power left to use; each entry works once. */
+  getReadySpecialAbility(spellId: number): SpecialAbility | undefined {
+    return this.host.specialAbilities?.find((ability) => ability?.spell === spellId && ability.spellFlags === 1);
+  }
+
+  /** Uses up a special ability, which costs no Force points. False when none is left. */
+  spendSpecialAbility(spellId: number): boolean {
+    const ability = this.getReadySpecialAbility(spellId);
+    if(!ability) return false;
+    ability.spellFlags = 0;
+    this.host.abilityCasterLevel = ability.spellCasterLevel | 0;
+    return true;
+  }
+
+  /** The class a power is cast through, or SPECIAL_ABILITY_CLASS when only a special ability gives it. */
+  getSpellClassIndex(spellId: number): number {
+    const castable = this.isClassSpell(spellId) && this.hasForcePointsFor(this.host.getSpell(spellId));
+    if(!castable && this.getReadySpecialAbility(spellId)) return SPECIAL_ABILITY_CLASS;
+    return this.getForceSpellClassIndex();
+  }
+
   getForceSpellClassIndex(): number {
     const limit = Math.min(2, this.host.classes?.length || 0);
     for(let i = 0; i < limit; i++){
@@ -554,12 +588,14 @@ export class CreatureStatsService {
     return 0;
   }
 
+  /** How far above its feet the camera looks at it: at its hook, else its head, else as tall as its appearance says. */
   getCameraHeight(){
-    if(this.host.model && this.host.model.camerahook){
-      return this.host.model.camerahook.position.z;
-    }else{
-      return 1.5;
-    }
+    const { model } = this.host;
+    if(!model) return 1.5;
+    if(model.camerahook) return model.camerahook.position.z;
+    const head = this.host.getModelNodeByName('head_g')?.getWorldPosition(new Vector3());
+    const height = head ? head.z - this.host.position.z : 0;
+    return height > 0 ? height : this.host.creatureAppearance?.height || 0;
   }
 
   /** Defense as the character screen shows it: against no one in particular. */
@@ -863,7 +899,7 @@ export class CreatureStatsService {
     const base = this.getCreatureSavingThrowBase(kind);
     const effectBonus = this.addRoomForceRating(getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus));
     const d20 = Dice.roll(1, DiceType.d20);
-    logSavingThrow(this.host, versus, { kind, roll: d20, base, modifier: effectBonus, dc: nDC });
+    logSavingThrow(this.host, versus, { kind, against: nSaveType | 0, roll: d20, base, modifier: effectBonus, dc: nDC });
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
     }
@@ -922,6 +958,7 @@ export class CreatureStatsService {
   }
 
   getPortraitResRef(){
+    if(this.host.portraitId >= CUSTOM_PORTRAIT_ID && this.host.portraitResRef) return this.host.portraitResRef;
     if(!this.host.portrait) return '';
     return this.host.portrait.getPortraitGoodEvil(this.host.goodEvil);
   }
@@ -1028,6 +1065,7 @@ export class CreatureStatsService {
   }
 
   canLevelUp(){
+    if(this.host.isDead()) return false;
     let level = this.host.getTotalClassLevel();
     const xp = this.runtime.getSWRuleSet?.()?.expTable?.expList?.[level];
     if(typeof xp === 'number'){
@@ -1142,7 +1180,7 @@ export class CreatureStatsService {
   }
 
   /** TSL: Force Camouflage and the Personal Cloaking Shield open Stealth to anyone. */
-  private canAlwaysSneak(): boolean {
+  canAlwaysSneak(): boolean {
     if(GameState.GameKey !== GameEngineType.TSL) return false;
     return FORCE_CAMOUFLAGE.some((id) => this.host.getHasSpell?.(id))
       || !!this.host.getHasFeat?.(CombatFeatType.PERSONAL_CLOAKING_SHIELD);
@@ -1332,18 +1370,33 @@ export class CreatureStatsService {
   }
 
   hasTalent(talent: TalentObject){
-    if(typeof talent == 'undefined') return false;
+    if(typeof talent == 'undefined' || this.host.isDead()) return false;
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
-      const spell = this.host.getSpell(talent.id);
-      return spell instanceof TalentSpell && this.canAffordSpell(spell);
+      return this.hasPowerTalent(talent.id);
     }
     if((talent.objectType & TalentObjectType.TalentFeat) !== 0){
-      return this.host.getHasFeat(talent.id) ? true : false;
+      return this.host.getFeatRemainingUses(talent.id) !== 0;
     }
     if((talent.objectType & TalentObjectType.TalentSkill) !== 0){
-      return this.host.getHasSkill(talent.id) ? true : false;
+      if(this.host.getSkillRank(talent.id) > 0) return true;
+      return !!this.host.skills[talent.id]?.isUntrained() && this.getCanUseSkill(talent.id);
     }
     return false;
+  }
+
+  /**
+   * A power the creature can use now: known to one of its classes with the
+   * Force points to pay, or, through a class that isn't a Jedi one, a special
+   * ability or an item. None while its AI state rules powers out.
+   */
+  private hasPowerTalent(spellId: number): boolean {
+    if(!canUseForcePowersByAIState(this.host)) return false;
+    return this.host.classes.some((cls) => {
+      const spell = cls.getSpells().find((known: TalentSpell) => known.id === spellId);
+      if(spell && this.hasForcePointsFor(spell)) return true;
+      if(isTSLJediClass(cls.id)) return false;
+      return !!this.getReadySpecialAbility(spellId) || !!findItemForPower(this.host, spellId);
+    });
   }
 
   getTalents(){
@@ -1413,7 +1466,8 @@ export class CreatureStatsService {
 
   /**
    * A coin flip picks whether powers or feats are tried first; the other kind
-   * is the fallback. Known powers come before those of worn items.
+   * is the fallback. Special abilities come before known powers, and those
+   * before the powers of items.
    */
   private pickTalent(
     category: number, best: boolean, excludeType = -1, excludeId = -1
@@ -1427,17 +1481,29 @@ export class CreatureStatsService {
     const powers = () => {
       const suitable = (spells: TalentSpell[]) => spells.filter((spell) =>
         fits(spell) && !isExcluded(EXCLUDE_POWER, spell.id) && this.canPickSpell(spell));
+      const abilities = (this.host.specialAbilities ?? [])
+        .filter((ability) => ability?.spellFlags === 1 && !isExcluded(EXCLUDE_POWER, ability.spell))
+        .map((ability) => new TalentSpell(ability.spell))
+        .filter((spell) => fits(spell) && !spell.exclusion && this.hasPowerTalent(spell.id));
+      if(abilities.length) return pickOne(best ? highestRated(abilities) : abilities);
       // The first class with a match decides, and its best is simply the last
       // one learned.
       for(const cls of this.host.classes){
         const known = suitable(cls.getSpells());
         if(known.length) return best ? known[known.length - 1] : pickOne(known);
       }
-      const worn = suitable([
-        ...(this.host.equipment.RIGHTARMBAND?.getSpells() ?? []),
-        ...(this.host.equipment.LEFTARMBAND?.getSpells() ?? []),
-      ]).filter((spell) => !spell.exclusion);
-      return pickOne(best ? highestRated(worn) : worn);
+      // What is left out only goes for worn items, not for the ones carried.
+      const items = listItemPowers(this.host)
+        .map(({ item, propertyIndex, spellId, equipped }) => {
+          const spell = new TalentSpell(spellId);
+          spell.setItem(item);
+          spell.setItemPropertyIndex(propertyIndex);
+          return { spell, equipped };
+        })
+        .filter(({ spell, equipped }) =>
+          fits(spell) && (!equipped || (!spell.exclusion && !isExcluded(EXCLUDE_POWER, spell.id))))
+        .map(({ spell }) => spell);
+      return pickOne(best ? highestRated(items) : items);
     };
     const feats = () => {
       const usable = this.host.feats.filter((feat) =>
@@ -1473,7 +1539,7 @@ export class CreatureStatsService {
   }
 
   getSubRace(){
-    return this.host.subraceIndex;
+    return this.host.subraceIndex | 0;
   }
 
   getGender(){

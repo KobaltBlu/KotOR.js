@@ -37,6 +37,9 @@ export class GUISaveGameItem extends GUIProtoItem {
   createControl(){
     try{
       super.createControl();
+      // The layout's frame is white; KotOR draws it in the menu's blue, and yellow when selected.
+      this.setBorderColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
+      this.setHighlightColor(this.defaultHighlightColor.r, this.defaultHighlightColor.g, this.defaultHighlightColor.b);
       this.setText(this.node.getFullName());
     }catch(e){
       console.error(e);

@@ -3,6 +3,11 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
+/** "This object cannot be opened through conventional means." */
+export const FEEDBACK_KEY_REQUIRED = 0xf;
+/** "You used a key." */
+export const FEEDBACK_KEY_USED = 0x10;
+
 function isPartyMember(obj: any): boolean {
   return !!obj && (GameState.PartyManager?.party?.indexOf(obj) ?? -1) >= 0;
 }

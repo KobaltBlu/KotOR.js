@@ -1,5 +1,6 @@
 import { logPowerUsed, sendFeedbackTo } from "@engine/combat/combatLog";
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -359,7 +360,8 @@ export class ActionItemCastSpell extends Action {
       modeltype,
       distanceSq,
       ActionItemCastSpell.parseSpellCastTimeMs(this.spell),
-      isCreature(this.owner) && hasWristLauncher(this.owner)
+      isCreature(this.owner) && hasWristLauncher(this.owner),
+      GameState.GameKey === GameEngineType.TSL && isCreature(this.target) && this.target !== this.owner
     );
     // Droid utility: gate = animation length minus a short lead-in.
     if(timing.postImpactAnim){
@@ -370,6 +372,25 @@ export class ActionItemCastSpell extends Action {
   }
 
   /** Parse spell casttime the same way SpellCastInstance does (ms, or seconds if < 20). */
+  /** The creature aimed at has died or gone down or, in TSL, whatever was aimed at is gone. */
+  private hasLostTarget(targetId: number | undefined): boolean {
+    if(isCreature(this.target)) return this.target.isDead() || this.target.getDeadTemp();
+    return GameState.GameKey === GameEngineType.TSL &&
+      !this.target && !!targetId && targetId !== GameObjectConstant.OBJECT_INVALID;
+  }
+
+  /** Give the cast up. An item already on its way flies on. */
+  private dropCast(owner: Creature): ActionStatus {
+    if(!this.castStarted && this.spellCastInstance && !this.spellCastInstance.completed){
+      this.spellCastInstance.interrupt();
+    }
+    this.spellCastInstance = undefined;
+    owner.setAnimationState(ModuleCreatureAnimState.READY);
+    owner.combatRound?.removeSpellActionFromRound();
+    owner.combatRound?.processPendingCombatActions();
+    return ActionStatus.FAILED;
+  }
+
   private static parseSpellCastTimeMs(spell: any): number {
     const value = spell?.getCastTime?.() ?? spell?.casttime;
     const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
@@ -445,7 +466,7 @@ export class ActionItemCastSpell extends Action {
       return ActionStatus.FAILED;
     }
 
-    if(this.owner.isDead() || this.owner.isDebilitated()){
+    if(this.owner.isDead() || this.owner.getDeadTemp()){
       if(
         !this.castStarted &&
         this.spellCastInstance &&
@@ -456,6 +477,12 @@ export class ActionItemCastSpell extends Action {
       this.spellCastInstance = undefined;
       return ActionStatus.ERROR;
     }
+
+    if(this.hasLostTarget(rawTargetId)){
+      return this.dropCast(this.owner);
+    }
+
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
 
     if(this.spellCastInstance){
       if(this.spellCastInstance.interrupted){
@@ -482,7 +509,8 @@ export class ActionItemCastSpell extends Action {
       : isWithinSpellCastRange(
           this.spell.range,
           this.owner.position.distanceTo(targetPosition),
-          false
+          false,
+          this.owner
         );
     if(!this.castStarted && !inRange){
       const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(-1, this.groupId);
@@ -492,10 +520,11 @@ export class ActionItemCastSpell extends Action {
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target?.area?.id ?? 0);
       actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target ? this.target.id : GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange());
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange(this.owner, this.target));
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
+      noteCombatApproach(this.owner, targetPosition);
       return ActionStatus.IN_PROGRESS;
     }
 
@@ -531,6 +560,8 @@ export class ActionItemCastSpell extends Action {
       // Non-hostile → activity mode 2; hostile → mode 1 + combat state.
       // Grenades force an engaged combat round start.
       const hostile = (this.spell.hostilesetting | 0) === 1;
+      // Once it is being used, new orders no longer take it back.
+      this.clearable = false;
       this.owner.activityManager(hostile ? 1 : 2);
       if(hostile){
         this.owner.setCombatState(true, ExcitedDurationRow.SpellCast);

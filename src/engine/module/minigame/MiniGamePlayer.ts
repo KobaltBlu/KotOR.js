@@ -1,3 +1,4 @@
+import { readMiniGameAnimEvent } from "@engine/module/minigame/miniGameAnimEvent";
 import { Group, Node } from "@gpu/scene/Node";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -10,7 +11,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { Utility } from "@core/utility/Utility";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { removeModelOverlay, removeOverlays } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -140,14 +141,14 @@ export class MiniGamePlayer extends GameObject {
    * Applied to container local position for type 1.
    */
   playerOffset: Vector3;
-  hit_points: any;
+  hit_points: number = 100;
   max_hps: any;
   onCreateRun: boolean;
   sphere_radius: number;
   invince_period: number;
   bump_damage: any;
   cameraRotate: any;
-  num_loops: any;
+  num_loops: number = 1;
   /** Last HP delta for SWMG_GetLastHPChange / OnDamage. */
   lastHPChange: number = 0;
   /** AdjustPosition bank level −10..10 for BankL/R_## anims. */
@@ -176,6 +177,7 @@ export class MiniGamePlayer extends GameObject {
   private inertiaHookCurr: Vector3 = new Vector3();
   private inertiaHookQuat: Quaternion = new Quaternion();
   private inertiaScratch: Vector3 = new Vector3();
+  private inertiaInverse: Quaternion = new Quaternion();
   private inertiaPlane: Vector3 = new Vector3();
   private inertiaOut: Vector3 = new Vector3();
   private inertiaReady: boolean = false;
@@ -375,13 +377,23 @@ export class MiniGamePlayer extends GameObject {
       this.track.odysseyAnimations?.[0];
     if(!want){ return; }
     if(!cur || cur !== want){
-      this.track.playAnimation(want, true);
+      // On its last loop the track plays once and stops at the end.
+      this.track.playAnimation(want, this.num_loops !== 1);
     }
   }
 
+  /** Where the player's model is: what enemy guns turn to. */
+  getTargetPosition(out: Vector3 = new Vector3()): Vector3 {
+    const model = this.models?.[0] || (this.container as Node);
+    if(model && typeof (model as any).getWorldPosition === 'function'){
+      return (model as Node).getWorldPosition(out);
+    }
+    return out.copy(this.sphere?.center || this.position);
+  }
+
   /**
-   * Target_Offset aim point — model world position + local offset rotated
-   * by model world orientation (BehaviorTrack / the fire callback).
+   * Where enemy shots go: the model's world position + Target_Offset, turned
+   * the opposite way to the model.
    */
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
@@ -393,6 +405,7 @@ export class MiniGamePlayer extends GameObject {
       if(this.targetOffset.lengthSq() > 0){
         const q = MiniGamePlayer._aimQuatScratch;
         (model as Node).getWorldQuaternion(q);
+        q.invert();
         MiniGamePlayer._aimOffScratch
           .copy(this.targetOffset)
           .applyQuaternion(q);
@@ -439,16 +452,6 @@ export class MiniGamePlayer extends GameObject {
     // Sphere/audio use world pose; container.position is KeepInTunnel local offset.
     this.syncWorldSphereAndAudio();
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      const aManager = this.animationManagers[i];
-      if(
-        aManager.currentAnimationState.loop ||
-        ( !aManager.currentAnimationState.loop && !aManager.currentAnimationState.elapsedCount )
-      ){
-        aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
-      }
-    }
-
     for(let i = 0; i < this.container.children.length; i++){
       const model = this.container.children[i] as GpuOdysseyModel;
       if(!model){
@@ -458,6 +461,7 @@ export class MiniGamePlayer extends GameObject {
         model.update(delta);
       }
     }
+    updateOverlays(this.animationManagers, delta);
 
     // TrackFollowerPartDie / donedie — purge follower models when die ends.
     if(!this.alive){
@@ -513,7 +517,8 @@ export class MiniGamePlayer extends GameObject {
             ? animState.lastTime
             : (typeof animState?.elapsed === 'number' ? Math.max(0, animState.elapsed - delta * rate) : 0);
           this.track.update(delta * rate);
-          if(miniGame.useInertia && this.running){
+          // Only K1 swoops are thrown outward on bends; TSL has no inertia.
+          if(miniGame.useInertia && this.running && GameState.GameKey != GameEngineType.TSL){
             this.emitInertiaKeysFromTrackAnim();
             this.applyInertia(delta);
           }
@@ -687,7 +692,7 @@ export class MiniGamePlayer extends GameObject {
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(model instanceof GpuOdysseyModel && model.bonesInitialized){
-        model.playAnimation('Ready_01', false);
+        model.playAnimation('Ready_01', true);
       }
     }
 
@@ -720,6 +725,20 @@ export class MiniGamePlayer extends GameObject {
     }
     this.running = false;
     this.trackFollowerAudio.stop();
+  }
+
+  /**
+   * SWMG_SetFollowerPosition (TSL): back to the start of the track with no
+   * motion, whatever position the script gives.
+   */
+  resetToTrackStart(){
+    if(this.track instanceof GpuOdysseyModel){
+      this.track.playAnimation('track', true);
+    }
+    this.trackAnimRate = 0;
+    getDefaultRuntimeContext().getModule()?.area?.miniGame?.clearAxisPhysics?.();
+    this.playerOffset.set(0, 0, 0);
+    this.applySwoopTunnelOffset();
   }
 
   /**
@@ -800,7 +819,7 @@ export class MiniGamePlayer extends GameObject {
     if(adjust < 0){
       if(hp > 0){
         this.playAnimation('damage', 0, 0, 0);
-        this.playAnimation('Ready_01', 0, 0, 1);
+        this.playAnimation('Ready_01', 1, 1, 0);
       }else if(this.alive){
         this.die(false);
       }
@@ -898,6 +917,10 @@ export class MiniGamePlayer extends GameObject {
         this.bankMagnitude = 0;
       }
     }
+
+    // A TSL swoop stays level while its steering is switched off, as before the start.
+    const miniGame = getDefaultRuntimeContext().getModule()?.area?.miniGame;
+    if(GameState.GameKey == GameEngineType.TSL && miniGame?.type === MiniGameType.SWOOPRACE && miniGame.lateralAccel === 0){ return; }
 
     const level = MiniGamePlayer.bankMagnitudeToLevel(this.bankMagnitude);
     if(level === this.bankLevel){ return; }
@@ -1236,8 +1259,8 @@ export class MiniGamePlayer extends GameObject {
     out.z -= this.inertiaPlane.z * along;
     this.inertiaVelocity.copy(this.inertiaScratch);
     // Inverse(quat) * tangential — FLOAT scale is 1.0.
-    this.inertiaHookQuat.copy(quat).invert();
-    out.applyQuaternion(this.inertiaHookQuat);
+    this.inertiaInverse.copy(quat).invert();
+    out.applyQuaternion(this.inertiaInverse);
     return out;
   }
 
@@ -1257,7 +1280,8 @@ export class MiniGamePlayer extends GameObject {
 
   /**
    * KeepInTunnel / TSL.
-   * Type 1: clamp offset to origin±tunnel. Type 2 infinite: wrap degrees 0–360.
+   * Type 1: clamp offset to origin±tunnel. Type 2 infinite: degrees past 359 lose a full turn,
+   * those below 0 gain one.
    */
   keepInTunnel(offset: Vector3){
     const type = getDefaultRuntimeContext().getModule()?.area?.miniGame?.type;
@@ -1278,7 +1302,7 @@ export class MiniGamePlayer extends GameObject {
       }
       if(type === MiniGameType.TURRET){
         if(value < 0){ return value + 360; }
-        if(value >= 360){ return value - 360; }
+        if(value > 359){ return value - 360; }
       }
       return value;
     };
@@ -1394,6 +1418,25 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
+  /** Place the player in the tunnel: metres in a race, degrees in a turret. */
+  setOffset(offset: { x: number; y: number; z: number }){
+    this.playerOffset.set(offset.x, offset.y, offset.z);
+    this.keepInTunnel(this.playerOffset);
+    if(getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.TURRET){
+      this.applyTurretOffsetRotation();
+    }else{
+      this.applySwoopTunnelOffset();
+    }
+  }
+
+  /** The centre of the tunnel. Until the player starts moving, they sit on it. */
+  setOrigin(origin: { x: number; y: number; z: number }){
+    this.origin.x = origin.x;
+    this.origin.y = origin.y;
+    this.origin.z = origin.z;
+    if(!this.running){ this.playerOffset.set(origin.x, origin.y, origin.z); }
+  }
+
   /**
    * Turret aim: playerOffset is degrees (ori controllers 0x3ea/0x3eb).
    * Sync container.rotation (radians) from offset after KeepInTunnel.
@@ -1473,27 +1516,10 @@ export class MiniGamePlayer extends GameObject {
   }
 
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
-    // const padding = ' ';
-    //console.log(`play: ${name}${padding}`.substring(0, 20), `bLooping: ${bLooping ? 'true': 'false'}${padding}`.substring(0, 20), `bQueue: ${bQueue ? 'true': 'false'}${padding}`.substring(0, 20), `bOverlay: ${bOverlay ? 'true': 'false'}${padding}`.substring(0, 20));
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      const anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
-      if(anim){
-
-        // Replace only this model's copy — the bike and the HUD camera both carry gearN.
-        removeModelOverlay(this.animationManagers, model, name);
-
-        if(bOverlay){
-          const animManager = new OdysseyModelAnimationManager(model);
-          const state = animManager.createAnimationState();
-          state.loop = bLooping ? true : false;
-          animManager.setCurrentAnimation(anim, state);
-          this.animationManagers.push(animManager);
-        }else{
-          model.playAnimation(anim, false);
-        }
-      }
-    }
+    // A turret's camera is a model of its own and plays the same clips, such as the HUD's.
+    const camera = this.camera;
+    const models = camera instanceof GpuOdysseyModel && !this.models.includes(camera) ? [...this.models, camera] : this.models;
+    playMiniGameAnimation(this.animationManagers, models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   removeAnimation(name = ''){
@@ -1933,19 +1959,16 @@ export class MiniGamePlayer extends GameObject {
    * custom_* → lastEvent = suffix + OnAnimEvent script; loop → Num_Loops + OnTrackLoop.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
-    const raw = String(e?.event ?? '');
-    if(!raw){ return; }
-    const lower = raw.toLowerCase();
+    const { custom, loop } = readMiniGameAnimEvent(e?.event, getDefaultRuntimeContext().getGameKey());
     const modelName = e?.target?.name || this.models?.[0]?.name || this.name || '';
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
 
-    if(lower.startsWith('custom_')){
-      // stores arg2+7 (suffix after "custom_").
-      mg?.recordAnimEvent?.(raw.substring(7), modelName, this);
+    if(custom !== undefined){
+      mg?.recordAnimEvent?.(custom, modelName, this);
       this.onAnimEvent();
       return;
     }
-    if(lower === 'loop'){
+    if(loop){
       // : if looping != -1, decrement + SetSpeed, then OnTrackLoop script.
       if(typeof this.num_loops === 'number' && this.num_loops !== -1){
         this.num_loops = this.num_loops - 1;
@@ -2050,8 +2073,8 @@ export class MiniGamePlayer extends GameObject {
       }
     }
     const info = this.lastBulletHit;
-    if((info.targetType & MG_TARGET_PLAYER) !== 0 && info.damage){
-      this.adjustHitPoints(-info.damage, 0);
+    if((info.targetType & MG_TARGET_PLAYER) !== 0){
+      this.adjustHitPoints(-info.damage || 0, 0);
     }
     void playMG3DOneShot(info.collisionSound, info.point, true);
   }
@@ -2101,7 +2124,41 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
+   * Shortest distance between the segments p0→p1 and q0→q1. Either may be a
+   * single point.
+   */
+  static distanceBetweenSegments(p0: Vector3, p1: Vector3, q0: Vector3, q1: Vector3): number {
+    const ux = p1.x - p0.x, uy = p1.y - p0.y, uz = p1.z - p0.z;
+    const vx = q1.x - q0.x, vy = q1.y - q0.y, vz = q1.z - q0.z;
+    const wx = p0.x - q0.x, wy = p0.y - q0.y, wz = p0.z - q0.z;
+    const a = ux * ux + uy * uy + uz * uz;
+    const b = ux * vx + uy * vy + uz * vz;
+    const c = vx * vx + vy * vy + vz * vz;
+    const d = ux * wx + uy * wy + uz * wz;
+    const e = vx * wx + vy * wy + vz * wz;
+    const clamp = (n: number) => Math.min(Math.max(n, 0), 1);
+    const tiny = 1e-9;
+    let s = 0;
+    let t = 0;
+    if(a <= tiny){
+      t = c <= tiny ? 0 : clamp(e / c);
+    }else if(c <= tiny){
+      s = clamp(-d / a);
+    }else{
+      const denom = a * c - b * b;
+      s = denom > tiny ? clamp((b * e - c * d) / denom) : 0;
+      t = (b * s + e) / c;
+      if(t < 0){ t = 0; s = clamp(-d / a); }
+      else if(t > 1){ t = 1; s = clamp((b - d) / a); }
+    }
+    return Math.hypot(wx + ux * s - vx * t, wy + uy * s - vy * t, wz + uz * s - vz * t);
+  }
+
+  /**
    * Player follower hit check — one pass.
+   * TSL differs from K1: it compares the two paths rather than the relative
+   * path, pushes straight away from the enemy and 1.1 clear of it, keeps the
+   * swoop's speed, and protects it for twice the period.
    * Events (damage, OnHitFollower) only when `firstPass`.
    * Returns the number of non-trigger enemies that pushed the player.
    */
@@ -2109,6 +2166,7 @@ export class MiniGamePlayer extends GameObject {
     const model = this.models?.[0];
     if(!model){ return 0; }
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
 
     const pCur = this.getHitModelWorld(MiniGamePlayer._bumpPlayerCur);
     const pPrev = this.getPreviousHitModelWorld(MiniGamePlayer._bumpPlayerPrev);
@@ -2131,9 +2189,13 @@ export class MiniGamePlayer extends GameObject {
       const eCur = enemy.getHitModelWorld(MiniGamePlayer._bumpEnemyCur);
       const ePrev = enemy.getPreviousHitModelWorld(MiniGamePlayer._bumpEnemyPrev);
       const rSum = (enemy.sphere_radius || 0) + (this.sphere_radius || 0);
-      const relPrev = MiniGamePlayer._bumpRelPrev.copy(pPrev).sub(ePrev);
-      const relCur = MiniGamePlayer._bumpRelCur.copy(pCur).sub(eCur);
-      if(!MiniGamePlayer.sphereIntersectSegment(relPrev, relCur, rSum)){ continue; }
+      if(isTSL){
+        if(!(MiniGamePlayer.distanceBetweenSegments(pPrev, pCur, ePrev, eCur) < rSum)){ continue; }
+      }else{
+        const relPrev = MiniGamePlayer._bumpRelPrev.copy(pPrev).sub(ePrev);
+        const relCur = MiniGamePlayer._bumpRelCur.copy(pCur).sub(eCur);
+        if(!MiniGamePlayer.sphereIntersectSegment(relPrev, relCur, rSum)){ continue; }
+      }
 
       if(enemy.isTrigger){
         if(firstPass){
@@ -2146,12 +2208,12 @@ export class MiniGamePlayer extends GameObject {
         continue;
       }
 
-      // planeproject: enemy position onto the bump plane through the player.
-      const dist = normal.dot(eCur) + planeD;
-      const proj = MiniGamePlayer._bumpProj.copy(eCur).addScaledVector(normal, -dist);
+      // K1 pushes along the bump plane: the enemy position is moved onto it first.
+      const proj = MiniGamePlayer._bumpProj.copy(eCur);
+      if(!isTSL){ proj.addScaledVector(normal, -(normal.dot(eCur) + planeD)); }
       const dir = MiniGamePlayer._bumpDir.copy(pCur).sub(proj);
       if(dir.lengthSq() > 0){ dir.normalize(); }
-      const push = MiniGamePlayer._bumpPush.copy(proj).addScaledVector(dir, rSum + 0.1).sub(pCur);
+      const push = MiniGamePlayer._bumpPush.copy(proj).addScaledVector(dir, rSum + (isTSL ? 1.1 : 0.1)).sub(pCur);
       sum.add(push);
 
       if(firstPass){
@@ -2174,8 +2236,9 @@ export class MiniGamePlayer extends GameObject {
 
     sum.divideScalar(count);
     // World push → offset space (container parent / modelhook local frame).
+    // TSL adds the world push to the offset as it is.
     const parent = this.container.parent;
-    if(parent){
+    if(parent && !isTSL){
       parent.getWorldQuaternion(MiniGamePlayer._bumpParentQuat).invert();
       sum.applyQuaternion(MiniGamePlayer._bumpParentQuat);
     }
@@ -2188,8 +2251,8 @@ export class MiniGamePlayer extends GameObject {
     }
 
     if(!(this.invince > 0)){
-      this.setFollowerSpeed(this.speed_min);
-      this.invince = this.invince_period || 0;
+      if(!isTSL){ this.setFollowerSpeed(this.speed_min); }
+      this.invince = (this.invince_period || 0) * (isTSL ? 2 : 1);
       if(firstPass){
         this.hit();
         this.lastHPChange = -maxBumpDamage;
@@ -2205,7 +2268,7 @@ export class MiniGamePlayer extends GameObject {
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
-    this.playAnimation('Ready_01', 0, 0, 1);
+    this.playAnimation('Ready_01', 1, 1, 0);
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i]?.hit?.();
     }
@@ -2225,6 +2288,8 @@ export class MiniGamePlayer extends GameObject {
         return;
       }
     }
+    // Without a script, an obstacle does nothing in a TSL race.
+    if(GameState.GameKey == GameEngineType.TSL && getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){ return; }
     if(this.alive){
       this.die(false);
     }
@@ -2299,25 +2364,19 @@ export class MiniGamePlayer extends GameObject {
     if(this.template.RootNode.hasField('Models')){
       let models = this.template.getFieldByLabel('Models').getChildStructs();
       for(let i = 0; i < models.length; i++){
-        let modelStruct = models[i];
+        const modelStruct = models[i];
+        const model = String(modelStruct.getFieldByLabel('Model')?.getValue() ?? '');
+        if(!model.replace(/\0[\s\S]*$/g, '').trim()){ continue; }
         this.modelProps.push({
-          model: modelStruct.getFieldByLabel('Model').getValue(),
-          rotating: !!modelStruct.getFieldByLabel('RotatingModel').getValue()
+          model,
+          rotating: !!(modelStruct.getFieldByLabel('RotatingModel')?.getValue() ?? 1)
         });
       }
     }
 
     if(this.template.RootNode.hasField('Gun_Banks')){
       const gun_banks = this.template.getFieldByLabel('Gun_Banks').getChildStructs();
-      for(let i = 0; i < gun_banks.length; i++){
-        this.gunBanks.push(
-          new MiniGameGunBank(
-            GFFObject.FromStruct(gun_banks[i]),
-            this,
-            true
-          )
-        );
-      }
+      this.gunBanks.push(...MiniGameGunBank.fromStructs(gun_banks, this, true));
     }
 
     this.hydrateScriptResRefsFromStruct(

@@ -1,6 +1,7 @@
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
+import { isOwnerDown } from "@engine/actions/ownerDown";
 
 /**
  * ActionWait class.
@@ -32,6 +33,7 @@ export class ActionWait extends Action {
    * @returns {ActionStatus} COMPLETE when wait time is finished, IN_PROGRESS otherwise
    */
   update(delta: number = 0): ActionStatus {
+    if(isOwnerDown(this.owner)) return ActionStatus.FAILED;
     if( this.setParameter<number>(0, 1, this.getParameter<number>(0) - delta) <= 0 ){
       return ActionStatus.COMPLETE;
     }

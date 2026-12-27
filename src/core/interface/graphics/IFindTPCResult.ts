@@ -11,4 +11,6 @@
 export interface IFindTPCResult {
   pack: number;
   buffer: Uint8Array;
+  /** The picture was a .dds or .4pc, so it has no settings text of its own. */
+  converted?: boolean;
 };

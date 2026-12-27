@@ -1,5 +1,6 @@
 import { ScriptHook, SignalEventType, SkillType } from "@core/enums";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
@@ -34,9 +35,9 @@ export const BLAST_OPEN_SECONDS = 1;
 /** An attack from further away than this doesn't set the mine off. */
 const ATTACK_TRIGGER_RANGE = 4;
 /** Reputation from which the object counts as friendly. */
-const FRIENDLY_REPUTATION = 90;
+export const FRIENDLY_REPUTATION = 90;
 const IMMUNITY_TRAP = 5;
-const FEEDBACK_MINE_TRIGGERED = 0x52;
+export const FEEDBACK_MINE_TRIGGERED = 0x52;
 const TLK_BLAST_FAILED = 128533;
 const TLK_BLAST_SUCCEEDED = 128534;
 const TLK_BLAST_ATTEMPT = 128535;
@@ -83,6 +84,20 @@ export function signalTrapTriggered(target: GameObject, triggerer: GameObject){
     (target as any).trapTriggered = true;
   }
   queueMineEvent(target, triggerer, [1]);
+}
+
+/**
+ * True for a creature no mine on the ground goes off for: one immune to traps,
+ * and in TSL one with Mine Immunity or, in the party, one led by a character
+ * with Point Guard.
+ */
+export function isSafeFromGroundMines(creature: GameObject): boolean {
+  if(!isCreature(creature)) return false;
+  if(hasImmunityType(creature, IMMUNITY_TRAP)) return true;
+  if(GameState.GameKey !== GameEngineType.TSL) return false;
+  if(creature.getHasFeat(CombatFeatType.MINE_IMMUNITY)) return true;
+  return !!creature.isPartyMember() &&
+    !!GameState.PartyManager.getCurrentPlayer()?.getHasFeat(CombatFeatType.POINT_GUARD);
 }
 
 /** Lock blasting bonus for a mine, by its traps.2da row (TSL). */
@@ -159,6 +174,7 @@ export function runMineEvent(target: MinedObject, causedBy: GameObject | undefin
     isDoor(target) ? ScriptHook.DoorOnTrapTriggered : ScriptHook.PlaceableOnTrapTriggered
   );
   if(instance){
+    target.lastEnteringObject = causedBy;
     instance.enteringObject = causedBy;
     instance.run(target);
   }
@@ -168,20 +184,13 @@ export function runMineEvent(target: MinedObject, causedBy: GameObject | undefin
   removeMine(target);
 }
 
-/** Schedule trap destruction: destroy event now, 2 ms wait, then the fade. */
-export function fadeDestroyTrap(target: GameObject){
-  target.setFadeOutTime(0.002);
-  target.setDelayUntilDestroy(0);
-  target.setWillDestroy(true);
-}
-
 /** A door's or placeable's mine has been disarmed: it can no longer go off. */
 export function disarmMinedObject(target: MinedObject){
   if(!target.trapFlag) return;
   target.trapFlag = false;
   const mine = target.linkedToObject;
   target.linkedToObject = undefined;
-  if(isTrigger(mine)) fadeDestroyTrap(mine);
+  if(isTrigger(mine)) mine.shutDown();
   target.getScriptInstance(
     isDoor(target) ? ScriptHook.DoorOnDisarm : ScriptHook.PlaceableOnDisarm
   )?.run(target);

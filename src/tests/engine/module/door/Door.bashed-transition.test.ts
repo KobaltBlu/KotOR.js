@@ -26,7 +26,7 @@ describe('Door transition when walked through', () => {
   let load: jest.SpiedFunction<typeof ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade>;
 
   function arrange(){
-    (GameState as any).PartyManager = { getCurrentPlayer: () => leader };
+    (GameState as any).PartyManager = { getCurrentPlayer: () => leader, CanPartyTravel: () => true };
     (GameState as any).Mode = EngineMode.INGAME;
     load = jest.spyOn(ModuleLoadCoordinator, 'LoadModuleWithAreaTransitionFade').mockImplementation((() => {}) as any);
   }
@@ -40,7 +40,7 @@ describe('Door transition when walked through', () => {
   ])('moves the leader through a %s linked door', (_label, state) => {
     arrange();
     makeDoor(state).transitNPC(leader);
-    expect(load).toHaveBeenCalledWith('lev_m40ad', 'lev40_sw40ad20');
+    expect(load).toHaveBeenCalledWith('lev_m40ad', 'lev40_sw40ad20', expect.anything());
   });
 
   it('does nothing for a closed linked door', () => {

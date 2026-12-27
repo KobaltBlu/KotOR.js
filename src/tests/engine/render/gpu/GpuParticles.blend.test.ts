@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { createShaderComposer, Material } from "@gpu";
+import { createShaderComposer, DrawLayer, Material } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
@@ -147,12 +147,12 @@ describe("emitter header draw values", () => {
     const e = new OdysseyParticleEmitter(emitterNode());
     e.tick(0.05, at(0));
     const full = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
-    expect(full[3]).toBeCloseTo(e.step.alpha);
+    expect(full[3]).toBe(1);
     expect(full[11]).toBe(0);
     const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 0.25, alphaRef: 0.35 });
-    expect(faded[3]).toBeCloseTo(e.step.alpha * 0.25);
+    expect(faded[3]).toBeCloseTo(0.25);
     expect(faded[11]).toBeCloseTo(0.35);
-    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
+    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBe(1);
   });
 });
 
@@ -200,10 +200,10 @@ describe("GpuEmitter draws", () => {
     const alpha = headers.at(-1)![3];
     expect(alpha).toBeGreaterThan(0);
     const count = headers.length;
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
     expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.5);
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
   });
 
@@ -231,9 +231,9 @@ describe("GpuEmitter draws", () => {
   it("fades a bolt with the model it belongs to", () => {
     const { system, headers } = fakeSystem();
     const bolt = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', updateMode: 'Lightning' }, [[OdysseyModelControllerType.LightningSubDiv, 2]]), textureCache(), []) as GpuEmitter;
-    bolt.update(0.05, at(0), undefined, at(5), 1);
+    bolt.update(0.05, at(0), at(5), 1);
     const alpha = headers.at(-1)![3];
-    bolt.update(0.05, at(0), undefined, at(5), 0.25);
+    bolt.update(0.05, at(0), at(5), 0.25);
     expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.25);
     expect(bolt.mesh.instances!.count).toBe(bolt.control.liveCount - 1);
     expect(bolt.takeStep()).toBe(0);
@@ -260,6 +260,20 @@ describe("GpuEmitter draws", () => {
   });
 });
 
+describe("particle draw order", () => {
+  it("sorts an object's emitters by where it stands, a room's by their own place", () => {
+    const { system } = fakeSystem();
+    const emitter = new GpuEmitter(system, emitterNode({ renderOrder: 3, blendMode: 'Lighten' }, FOUNTAIN), textureCache(), []);
+    expect(emitter.mesh.renderOrder).toBe(0);
+    expect(emitter.mesh.order).toMatchObject({ layer: DrawLayer.PARTICLES, late: true, rank: 3 });
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(5);
+    emitter.order.group = {};
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(2);
+  });
+});
+
 describe("particle shaders", () => {
   const composer = createShaderComposer();
   composer.register('odyssey_soft_particles', softParticlesSource);
@@ -272,6 +286,13 @@ describe("particle shaders", () => {
     const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
     expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
     expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
+  });
+
+  it("turn grey under Force Sight, before the fog", () => {
+    const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true });
+    const grey = full.indexOf("dot(rgb, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z");
+    expect(grey).toBeGreaterThan(0);
+    expect(full.indexOf("rgb = apply_fog(rgb, input")).toBeGreaterThan(grey);
   });
 
   it("weights the frame-blend passes", () => {

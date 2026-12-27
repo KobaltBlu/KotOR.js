@@ -60,6 +60,21 @@ describe('ActionEquipItem with weapons', () => {
     expect(off.setPowered.mock.invocationCallOrder[0]).toBeLessThan(owner.unequipSlot.mock.invocationCallOrder[0]);
   });
 
+  it('goes by the same rules for the second weapon set', () => {
+    const { RIGHTHAND2, LEFTHAND2 } = ModuleCreatureArmorSlot;
+    const sword = weapon(WeaponWield.ONE_HANDED_SWORD, false);
+    run(sword, LEFTHAND2);
+    expect(owner.equipItem).toHaveBeenLastCalledWith(RIGHTHAND2, sword);
+    owner.equipment.RIGHTHAND2 = weapon(WeaponWield.ONE_HANDED_SWORD, false);
+    run(sword, LEFTHAND2);
+    expect(owner.equipItem).toHaveBeenLastCalledWith(LEFTHAND2, sword);
+    owner.equipment.LEFTHAND2 = sword;
+    const rifle = weapon(WeaponWield.BLASTER_RIFLE, true, MAIN);
+    run(rifle, LEFTHAND2);
+    expect(owner.unequipSlot).toHaveBeenCalledWith(LEFTHAND2, false);
+    expect(owner.equipItem).toHaveBeenLastCalledWith(RIGHTHAND2, rifle);
+  });
+
   it('sends an off-hand order to the empty main hand', () => {
     const sword = weapon(WeaponWield.ONE_HANDED_SWORD, false);
     run(sword, OFF);

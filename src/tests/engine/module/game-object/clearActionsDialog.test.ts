@@ -1,22 +1,25 @@
 /**
  * Clicking an NPC queues a clearable conversation, and the next click clears
  * it before queueing its own. Clicking twice must not line up two
- * conversations that play back to back. Conversations queued as unclearable
- * (scripts, the default) stay.
+ * conversations that play back to back. Conversations queued by scripts go
+ * the same way, as do waits. Only what is marked unclearable stays, and only
+ * creatures have such orders.
  * @jest-environment node
  */
 import { describe, expect, it } from '@jest/globals';
 import { ActionType } from '@core/enums/actions/ActionType';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { ActionDialogObject } from '@engine/actions/ActionDialogObject';
 import { GameObjectActionService } from '@engine/module/game-object/GameObjectActionService';
 
 function action(type: number, clearable: boolean): any {
   return { type, clearable, dispose: () => {} };
 }
 
-function makeHost(queue: any[]): any {
+function makeHost(queue: any[], objectType = GameObjectType.GameObject | GameObjectType.Creature): any {
   const actionQueue: any = queue;
   actionQueue.clear = () => { actionQueue.length = 0; };
-  return { actionQueue, setComputedPath: () => {} };
+  return { objectType, actionQueue, setComputedPath: () => {} };
 }
 
 describe('clearAllActions(skipUnclearable)', () => {
@@ -27,13 +30,17 @@ describe('clearAllActions(skipUnclearable)', () => {
     expect([...host.actionQueue]).toEqual([]);
   });
 
-  it('keeps unclearable conversation actions and waits', () => {
-    const scripted = action(ActionType.ActionDialogObject, false);
-    const pause = action(ActionType.ActionPauseDialog, false);
+  it('removes waits and scripted conversations, and keeps an entrance', () => {
+    const entrance = action(ActionType.ActionAppear, false);
     const wait = action(ActionType.ActionWait, true);
-    const move = action(ActionType.ActionMoveToPoint, true);
-    const host = makeHost([scripted, pause, wait, move]);
+    const host = makeHost([entrance, new ActionDialogObject(), wait]);
     new GameObjectActionService(host, {} as any).clearAllActions(true);
-    expect([...host.actionQueue]).toEqual([scripted, pause, wait]);
+    expect([...host.actionQueue]).toEqual([entrance]);
+  });
+
+  it('removes everything from an object that is not a creature', () => {
+    const host = makeHost([action(ActionType.ActionAppear, false)], GameObjectType.GameObject | GameObjectType.Placeable);
+    new GameObjectActionService(host, {} as any).clearAllActions(true);
+    expect([...host.actionQueue]).toEqual([]);
   });
 });

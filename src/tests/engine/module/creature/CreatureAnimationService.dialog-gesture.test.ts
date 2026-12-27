@@ -65,6 +65,7 @@ describe("gestures on a conversation line", () => {
     host.isDebilitated = () => false;
     host.animationConstantToAnimation = (id: number) => ROWS[id];
     host.syncAnimationFlagSideEffects = () => {};
+    host.isSimpleCreature = () => false;
     host.animationService = new CreatureAnimationService(host);
     host.resetOverlayAnimationState();
   });

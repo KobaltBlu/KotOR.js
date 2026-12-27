@@ -62,7 +62,7 @@ export class ModulePlayEntrySequence {
     if(options.movies){
       VideoManager.playMovieQueue(async () => {
         await execute();
-      });
+      }, false);
       return Promise.resolve();
     }
 

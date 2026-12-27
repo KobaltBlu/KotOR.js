@@ -12,7 +12,8 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { disarmMinedObject, runMineEvent } from "@engine/actions/minedObject";
+import { disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
+import { runTriggerOnDisarmScript, setOffGroundMine } from "@engine/actions/mineSkill";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -22,6 +23,7 @@ import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
 /**
@@ -121,7 +123,9 @@ export class EventSignalEvent extends GameEvent {
         if(this.event.type === NWScriptEventType.EventUserDefined){
           const onUserDefined = mod.scripts[ScriptHook.ModuleOnUserDefined];
           if(onUserDefined){
-            onUserDefined.run(mod.area ?? obj, parseInt(this.event.getInt(0)));
+            const caller = mod.area ?? obj;
+            if(caller) caller.userDefinedEventNumber = this.event.getInt(0) | 0;
+            onUserDefined.run(caller, 0);
           }
           return;
         }
@@ -144,6 +148,13 @@ export class EventSignalEvent extends GameEvent {
         }
       }
       if(isGameObject(obj)){
+        if(GameState.GameKey === GameEngineType.KOTOR && isTrigger(obj) && this.event.type === NWScriptEventType.EventUserDefined){
+          // In KotOR the sender of the event runs a trigger's script; the trigger keeps the number.
+          const sender = this.getCaller();
+          obj.userDefinedEventNumber = this.event.getInt(0) | 0;
+          obj.getScriptInstance(ScriptHook.TriggerOnUserDefined)?.run(isGameObject(sender) ? sender : obj);
+          return;
+        }
         obj.scriptEventHandler(this.event);
       }
       return;
@@ -243,13 +254,13 @@ export class EventSignalEvent extends GameEvent {
       break;
       case SignalEventType.OnDisarm:
         if(isPlaceable(obj) || isDoor(obj)) disarmMinedObject(obj);
+        else if(isTrigger(obj)) runTriggerOnDisarmScript(obj);
+        obj.trapDetectedByIds.length = 0;
+        obj.trapDetected = false;
       break;
       case SignalEventType.OnFailToOpen:
         if(isDoor(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.DoorOnFailToOpen);
-          if(instance){
-            instance.run(obj);
-          }
+          obj.failToOpen(this.getCaller());
         }else if(isPlaceable(obj)){
           // TSL containers have this script too.
           const instance = obj.getScriptInstance(ScriptHook.PlaceableOnFailToOpen);
@@ -272,6 +283,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnObjectEnter:
+        obj.lastEnteringObject = this.getCaller();
         if(isTrigger(obj)){
           const onEnter = obj.getScriptInstance(ScriptHook.TriggerOnEnter);
           if(onEnter){
@@ -287,6 +299,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnObjectExit:
+        obj.lastExitingObject = this.getCaller();
         if(isTrigger(obj)){
           const onExit = obj.getScriptInstance(ScriptHook.TriggerOnExit);
           if(onExit){
@@ -305,12 +318,12 @@ export class EventSignalEvent extends GameEvent {
         if(isDoor(obj) || isPlaceable(obj)){
           runMineEvent(obj, this.getCaller(), this.ints);
         }else if(isTrigger(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
-          if(instance){
-            instance.enteringObject = this.getCaller();
-            instance.run(obj);
+          // Even a botched disarm doesn't set it off for someone mines spare.
+          if(isSafeFromGroundMines(this.getCaller())){
+            obj.trapTriggered = false;
+            break;
           }
-          obj.detonate();
+          setOffGroundMine(obj, this.getCaller());
         }
       break;
     }

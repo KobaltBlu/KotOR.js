@@ -104,4 +104,12 @@ describe('TriggerSerializer', () => {
     expect(verts[0].getFieldByLabel('PointZ').getValue()).toBeCloseTo(7, 5);
     expect(out.RootNode.getFieldByLabel(ScriptHook.TriggerOnEnter).getValue()).toBe('tr_enter2');
   });
+
+  it.each([[0, 0.1], [-1, 0.1], [3, 3]])('reads a highlight height of %d as %d', (stored, height) => {
+    const template = makeTemplate();
+    template.RootNode.addField(new GFFField(GFFDataType.FLOAT, 'HighlightHeight')).setValue(stored);
+    const trig = new Trigger(template);
+    triggerSerializer.deserialize(trig, template);
+    expect(trig.highlightHeight).toBeCloseTo(height, 5);
+  });
 });

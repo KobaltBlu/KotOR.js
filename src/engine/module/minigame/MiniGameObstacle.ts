@@ -1,3 +1,4 @@
+import { readMiniGameAnimEvent } from "@engine/module/minigame/miniGameAnimEvent";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -8,11 +9,12 @@ import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
+import { scriptModelName } from "@engine/module/minigame/swoopScriptPhysics";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { removeModelOverlay } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { MDLLoader } from "@engine/loaders";
 import { Group, Node } from "@gpu/scene/Node";
 import {
@@ -86,12 +88,10 @@ export class MiniGameObstacle extends GameObject {
     this.invince -= delta;
     if(this.invince < 0) this.invince = 0;
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      this.animationManagers[i]?.update?.(delta);
-    }
     for(let i = 0; i < this.models.length; i++){
       this.models[i]?.update?.(delta);
     }
+    updateOverlays(this.animationManagers, delta);
 
     // Update — OnHeartbeat every frame.
     if(GameState.module){
@@ -170,6 +170,7 @@ export class MiniGameObstacle extends GameObject {
         receiveShadow: true,
       });
       model.name = resref;
+      this.name = scriptModelName(model) || resref;
       // Single SetPosition on the container (this.position === container.position).
       // Do not also offset the child model — that doubled LYT coords past Far_Clip.
       if(this.layout?.position){
@@ -185,7 +186,7 @@ export class MiniGameObstacle extends GameObject {
 
       const ready = model.odysseyAnimationMap?.get?.('ready');
       if(ready){
-        model.playAnimation(ready, false);
+        model.playAnimation(ready, true);
       }
     }catch(e){
       console.warn(`MiniGameObstacle.loadModel: failed to load [${resref}]`, e);
@@ -196,11 +197,10 @@ export class MiniGameObstacle extends GameObject {
    * OnAnimKeyEvent custom_* path — record suffix for SWMG_GetLastEvent, run OnAnimEvent.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
-    const raw = String(e?.event ?? '');
-    if(!raw){ return; }
-    if(!raw.toLowerCase().startsWith('custom_')){ return; }
+    const { custom } = readMiniGameAnimEvent(e?.event, getDefaultRuntimeContext().getGameKey());
+    if(custom === undefined){ return; }
     const modelName = e?.target?.name || this.models?.[0]?.name || this.name || '';
-    getDefaultRuntimeContext().getModule()?.area?.miniGame?.recordAnimEvent?.(raw.substring(7), modelName, this);
+    getDefaultRuntimeContext().getModule()?.area?.miniGame?.recordAnimEvent?.(custom, modelName, this);
     this.onAnimEvent();
   }
 
@@ -226,24 +226,11 @@ export class MiniGameObstacle extends GameObject {
    * loop/queue/overlay flags match player path.
    */
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      if(!model){ continue; }
-      const anim = model.odysseyAnimationMap?.get?.(name.toLowerCase().trim());
-      if(!anim){ continue; }
+    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
+  }
 
-      removeModelOverlay(this.animationManagers, model, name);
-
-      if(bOverlay){
-        const animManager = new OdysseyModelAnimationManager(model);
-        const state = animManager.createAnimationState();
-        state.loop = !!bLooping;
-        animManager.setCurrentAnimation(anim, state);
-        this.animationManagers.push(animManager);
-      }else{
-        model.playAnimation(anim, !!bLooping);
-      }
-    }
+  removeAnimation(name = ''){
+    removeOverlays(this.animationManagers, name);
   }
 
   onAnimEvent(){
@@ -252,11 +239,9 @@ export class MiniGameObstacle extends GameObject {
     onAnimEvent.run(this, 0);
   }
 
+  /** The games read an obstacle's OnCreate script but never run it. */
   onCreate(){
     this.spawned = true;
-    const onCreate = this.scripts[ScriptHook.MGObstacleOnCreate];
-    if(!onCreate){ return; }
-    onCreate.run(this, 0);
   }
 
   override triggerHeartbeat(){

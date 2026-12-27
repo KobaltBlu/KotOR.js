@@ -203,7 +203,7 @@ function effectCountsAgainst(effect: GameEffect, versus: Versus): boolean {
  * Attack bonus from effects. int[0]=bonus, int[1]=kind of attack it is limited
  * to (0 = any), int[2]=race (race count = any), int[4]=alignment (0 = any).
  * Bonuses limited to one hand all add up; of the others, only the highest from
- * each spell counts.
+ * each spell counts. Bonuses and penalties are limited before they are combined.
  */
 export function getAttackEffectBonus(
   object: GameObject,
@@ -215,7 +215,8 @@ export function getAttackEffectBonus(
   const versus = describeVersus(options.versus);
   const bestUp = new Map<number, number>();
   const bestDown = new Map<number, number>();
-  let total = 0;
+  let up = 0;
+  let down = 0;
   for(let i = 0; i < effects.length; i++){
     const e = effects[i];
     const increase = e?.type === GameEffectType.EffectAttackIncrease;
@@ -229,11 +230,13 @@ export function getAttackEffectBonus(
       best.set(spellId, Math.max(best.get(spellId) ?? 0, amount));
       continue;
     }
-    total += increase ? amount : -amount;
+    if(increase) up += amount;
+    else down += amount;
   }
-  for(const amount of bestUp.values()) total += amount;
-  for(const amount of bestDown.values()) total -= amount;
-  return total;
+  for(const amount of bestUp.values()) up += amount;
+  for(const amount of bestDown.values()) down += amount;
+  const limits = getLimits({ increase: 20, decrease: 20 }, { increase: 60, decrease: 60 });
+  return Math.min(up, limits.increase) - Math.min(down, limits.decrease);
 }
 
 const MAX_FORCE_RESISTANCE = 128;
@@ -250,13 +253,26 @@ export function getForceResistanceBonus(object: GameObject): number {
   return Math.max(0, bonus - penalty);
 }
 
+const sumOf = (amounts: number[]) => amounts.reduce((total, amount) => total + amount, 0);
+
+/** Damage bonuses less penalties, each limited first. Attacks themselves have no such limit. */
+export function limitDamageBonus(increase: number, decrease: number): number {
+  const limits = getLimits({ increase: 36, decrease: 36 }, { increase: 108, decrease: 108 });
+  return Math.min(increase, limits.increase) - Math.min(decrease, limits.decrease);
+}
+
 /**
- * Sum DamageIncrease / DamageDecrease effects.
+ * All damage bonuses and penalties from effects as the equipment screen counts them.
  * int[0] = DAMAGE_BONUS_* (iprp_damagecost row); int[1] = DAMAGE_TYPE_* flags.
- * Returns total flat-equivalent for BASE packaging (legacy callers).
  */
 export function getDamageIncreaseBonus(object: GameObject, options: DamageBonusOptions = {}): number {
-  return getDamageIncreaseBonusesByChannel(object, options).reduce((a, b) => a + b, 0);
+  const { increases, decreases } = getDamageBonusParts(object, options);
+  const increase = sumOf(increases);
+  if(!options.minimize) return limitDamageBonus(increase, sumOf(decreases));
+  // The least is the limited most, less what the dice can fall short of it.
+  const most = getDamageBonusParts(object, { ...options, minimize: false, maximize: true });
+  const highest = sumOf(most.increases);
+  return limitDamageBonus(highest, sumOf(decreases)) - (highest - increase);
 }
 
 export type DamageBonusOptions = {
@@ -299,21 +315,31 @@ export function getDamageIncreaseBonusesByChannel(
   object: GameObject,
   options: DamageBonusOptions = {}
 ): number[] {
-  const channels = new Array(16).fill(0);
+  const { increases, decreases } = getDamageBonusParts(object, options);
+  return increases.map((amount, channel) => amount - decreases[channel]);
+}
+
+/** The same with bonuses and penalties apart, both as positive amounts. */
+export function getDamageBonusParts(
+  object: GameObject,
+  options: DamageBonusOptions = {}
+): { increases: number[]; decreases: number[] } {
+  const increases: number[] = new Array(16).fill(0);
+  const decreases: number[] = new Array(16).fill(0);
   const effects = object?.effects;
-  if(!effects?.length) return channels;
+  if(!effects?.length) return { increases, decreases };
   const versus = describeVersus(options.versus);
   // Effects of which only the highest code counts, by the group they compete in.
   const highest = new Map<string, { code: number; channel: number; increase: boolean; tied: boolean }>();
   const untiedMultiplies = GameState.GameKey !== GameEngineType.TSL;
   const add = (code: number, channel: number, increase: boolean, tied: boolean) => {
     if(tied && !increase){
-      channels[channel] -= code;
+      decreases[channel] += code;
       return;
     }
     const multiplies = tied ? code >= 6 : untiedMultiplies;
     const amount = resolveDamageBonusCode(code, multiplies ? options : { ...options, critMultiplier: 1 });
-    channels[channel] += increase ? amount : -amount;
+    (increase ? increases : decreases)[channel] += amount;
   };
 
   for(let i = 0; i < effects.length; i++){
@@ -348,7 +374,7 @@ export function getDamageIncreaseBonusesByChannel(
     }
   }
   for(const best of highest.values()) add(best.code, best.channel, best.increase, best.tied);
-  return channels;
+  return { increases, decreases };
 }
 
 /** Detect flags: See Invisible = 0x01, Ultra = 0x02, True Seeing = 0x04. */

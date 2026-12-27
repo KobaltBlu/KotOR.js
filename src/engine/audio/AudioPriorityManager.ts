@@ -10,10 +10,17 @@ export interface AudioPriorityAcquireOptions {
   /** Squared distance to listener (reserved; same-group preempt is list-order). */
   distanceSq?: number;
   /**
-   * GetFree3DVoice vs GetFree2DVoice pool selection.
+   * Placed in the world, or flat: each kind has its own voices.
    * Positional emitters → true; globals / streaming → false.
    */
   is3D?: boolean;
+  /** Streamed: music, area ambience, voices and looping placed sounds. */
+  stream?: boolean;
+  looping?: boolean;
+  /** Plays once and is done, so the rest of its group never cuts it off. */
+  oneShot?: boolean;
+  /** A loop trying again: it only takes a free place in its group. */
+  waiting?: boolean;
   /** Called when this voice is stolen to make room for a new request. */
   onStolen: () => void;
 }
@@ -21,6 +28,8 @@ export interface AudioPriorityAcquireOptions {
 export interface AudioPriorityAcquireResult {
   allowed: boolean;
   voiceId?: number;
+  /** Refused, but a loop may try again. */
+  waits?: boolean;
 }
 
 export interface AudioPriorityVoice {
@@ -30,28 +39,28 @@ export interface AudioPriorityVoice {
   startTime: number;
   distanceSq: number;
   is3D: boolean;
+  stream: boolean;
+  looping: boolean;
+  oneShot: boolean;
   onStolen: () => void;
 }
 
-/**
- * Soft DIG mixer channel total (_AIL_set_preference(3, 0x40) → 64).
- * Split evenly across GetFree2DVoice / GetFree3DVoice pools.
- */
-export const SOFT_GLOBAL_VOICE_BUDGET = 64;
-export const SOFT_2D_VOICE_BUDGET = 32;
-export const SOFT_3D_VOICE_BUDGET = 32;
+/** The "Number 2D Voices" and "Number 3D Voices" sound settings: what they are when not set, which is also the least they can be. */
+export const DEFAULT_2D_VOICES = 24;
+export const DEFAULT_3D_VOICES = 16;
+export const MAX_VOICES = 64;
 
 /**
  * prioritygroups.2da voice allocator.
  *
  * Behavior:
  * - LoadPriorityGroups — 2DA → priority group table
- * - Play — if count >= maxplaying: interrupt==0 deny, else InterruptPlayingSound
- * - InterruptPlayingSound — shut down first same-group voice in playing list
- * (AddToPlayingList uses AddHead → first = newest)
+ * - A group at maxplaying: interrupt==0 deny, else the newest of its sounds makes
+ * way. One that plays only once is never cut off for that: it plays out beside the new one.
  * - AddToPlayingList / RemoveFromPlayingList — group count ±1
- * - GetFree2DVoice / GetFree3DVoice — Miles HW slot steal by
- * priority rank (lower better); soft-budgeted here via separate 2D/3D pools
+ * - Flat sounds, sounds in the world and streams have separate voices. When they
+ * run out, the sound of the worst priority (highest number) makes way; among
+ * streams only a looping one does.
  * - GetPriorityGroup — invalid id clamps to row 0x17 (DEFAULT)
  *
  * Volume: source copies group volume byte at construct; emitters multiply
@@ -62,10 +71,21 @@ export class AudioPriorityManager {
   private voices = new Map<number, AudioPriorityVoice>();
   /** Insertion-ordered ids per group (newest at end). */
   private byGroup = new Map<number, number[]>();
-  /** Soft Miles-like 2D pool size (override in tests). */
-  max2DVoices: number = SOFT_2D_VOICE_BUDGET;
-  /** Soft Miles-like 3D pool size (override in tests). */
-  max3DVoices: number = SOFT_3D_VOICE_BUDGET;
+  /** Flat sounds at once. */
+  max2DVoices: number = DEFAULT_2D_VOICES >> 1;
+  /** Sounds in the world at once. */
+  max3DVoices: number = DEFAULT_3D_VOICES;
+  /** Streams at once: music, area ambience, voices and looping placed sounds. */
+  maxStreams: number = DEFAULT_2D_VOICES - (DEFAULT_2D_VOICES >> 1);
+
+  /** Take the voice settings. Flat sounds get half of the 2D voices, streams the rest. */
+  setVoiceCounts(voices2D: number, voices3D: number): void {
+    const within = (count: number, least: number) => Number.isFinite(count) ? Math.max(least, Math.min(MAX_VOICES, Math.trunc(count))) : least;
+    const flat = within(voices2D, DEFAULT_2D_VOICES);
+    this.max2DVoices = flat >> 1;
+    this.maxStreams = flat - (flat >> 1);
+    this.max3DVoices = within(voices3D, DEFAULT_3D_VOICES);
+  }
 
   /**
    * Combined soft budget (tests / legacy). Setting splits evenly across 2D/3D.
@@ -91,7 +111,15 @@ export class AudioPriorityManager {
   getPoolVoiceCount(is3D: boolean): number {
     let n = 0;
     for(const voice of this.voices.values()){
-      if(voice.is3D === is3D) n++;
+      if(!voice.stream && voice.is3D === is3D) n++;
+    }
+    return n;
+  }
+
+  getStreamCount(): number {
+    let n = 0;
+    for(const voice of this.voices.values()){
+      if(voice.stream) n++;
     }
     return n;
   }
@@ -111,29 +139,29 @@ export class AudioPriorityManager {
     const unlimited = !group || group.isUnlimited() || maxPlaying >= 255;
     const distanceSq = Number.isFinite(options.distanceSq) ? options.distanceSq as number : 0;
     const is3D = !!options.is3D;
+    const stream = !!options.stream;
     const ids = this.byGroup.get(groupId);
 
     if(!unlimited && ids && ids.length >= maxPlaying){
-      // Play: interrupt==0 → deny; else InterruptPlayingSound then continue.
-      if(!group.canPreemptSameGroup()){
-        return { allowed: false };
+      if(options.waiting || !group.canPreemptSameGroup()){
+        return { allowed: false, waits: true };
       }
-      const victim = this.pickNewestVictim(ids);
-      if(!victim){
-        return { allowed: false };
-      }
-      this.stealVoice(victim);
+      const newest = this.pickNewest(ids, stream);
+      if(newest && !newest.oneShot) this.stealVoice(newest);
     }
 
-    // Soft GetFree2D/3DVoice: steal only within the matching DIG pool.
-    const poolMax = is3D ? this.max3DVoices : this.max2DVoices;
-    if(this.getPoolVoiceCount(is3D) >= poolMax){
-      const requesterPriority = group?.priority ?? 255;
-      const hwVictim = this.pickHwStealVictim(requesterPriority, is3D);
-      if(!hwVictim){
-        return { allowed: false };
+    const full = stream ? this.getStreamCount() >= this.maxStreams
+      : this.getPoolVoiceCount(is3D) >= (is3D ? this.max3DVoices : this.max2DVoices);
+    if(full){
+      if(stream && options.waiting){
+        return { allowed: false, waits: true };
       }
-      this.stealVoice(hwVictim);
+      const requesterPriority = group?.priority ?? 255;
+      const victim = this.pickWorstPriority(requesterPriority, is3D, stream);
+      if(!victim){
+        return { allowed: false, waits: !stream };
+      }
+      this.stealVoice(victim);
     }
 
     const voiceId = this.nextId++;
@@ -144,6 +172,9 @@ export class AudioPriorityManager {
       startTime: AudioClock.nowMs(),
       distanceSq,
       is3D,
+      stream,
+      looping: !!options.looping,
+      oneShot: !!options.oneShot,
       onStolen: options.onStolen,
     };
     this.voices.set(voiceId, voice);
@@ -196,29 +227,23 @@ export class AudioPriorityManager {
     this.byGroup.clear();
   }
 
-  /**
-   * InterruptPlayingSound: first match from playing-list head.
-   * We append on acquire (AddHead analogue) so newest is at the end — steal from end.
-   */
-  private pickNewestVictim(ids: number[]): AudioPriorityVoice | undefined {
+  /** The sound of a group that started last. Streams only make way for streams. */
+  private pickNewest(ids: number[], stream: boolean): AudioPriorityVoice | undefined {
     for(let i = ids.length - 1; i >= 0; i--){
       const voice = this.voices.get(ids[i]);
-      if(voice){
+      if(voice && voice.stream === stream){
         return voice;
       }
     }
     return undefined;
   }
 
-  /**
-   * GetFree*Voice victim pick: among voices in the same 2D/3D pool with
-   * priority > requesterPriority, choose the highest (worst) priority value.
-   */
-  private pickHwStealVictim(requesterPriority: number, is3D: boolean): AudioPriorityVoice | undefined {
+  /** Of the voices of the same kind with a worse priority than the new sound's, the worst. */
+  private pickWorstPriority(requesterPriority: number, is3D: boolean, stream: boolean): AudioPriorityVoice | undefined {
     let best: AudioPriorityVoice | undefined;
     let bestPriority = 0;
     for(const voice of this.voices.values()){
-      if(voice.is3D !== is3D) continue;
+      if(voice.stream !== stream || (stream ? !voice.looping : voice.is3D !== is3D)) continue;
       const g = this.getGroup(voice.groupId);
       const p = g?.priority ?? 255;
       if(requesterPriority < p && bestPriority < p){

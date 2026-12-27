@@ -1,18 +1,35 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
-import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
+import type { GUILabel, GUIButton, GUIListBox, GUIControl } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { MenuEquipment as K1_MenuEquipment } from "@engine/games/kotor/menu/MenuEquipment";
+import { takeFromSlot } from "@engine/items/takeFromSlot";
+import { MenuEquipment as K1_MenuEquipment, type EquipListNode } from "@engine/games/kotor/menu/MenuEquipment";
+import type { MenuTop } from "@engine/games/tsl/menu/MenuTop";
 import { GameState } from "@engine/runtime/GameState";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
+import { GUIItemNone } from "@engine/gui/proto-item/GUIItemNone";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   equipStandardColor,
-  getEmptySlotIcon,
+  getOffHandSlotForMain,
+  isLargeWeapon,
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
-import { rgbArgs } from "@engine/gui/guiTextPalette";
+import { leaveInventoryRow } from "@engine/games/inventoryMenu";
+import { rgbArgs, TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
+
+/** The frame of a slot that can't be used; the others have the dark teal one. */
+const LOCKED_SLOT_BORDER = { r: 0.74, g: 0.11, b: 0 };
+/** Seconds before the weapons can be switched again. */
+const SWAP_WEAPONS_DELAY = 1;
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.
+
+/** The Ebon Hawk, where the screen goes through every companion aboard. */
+const CREW_MODULE = '003ebo';
+const CREW_SLOTS = 12;
+/** The leader rather than a companion. */
+const LEADER = -1;
 
 /**
  * MenuEquipment class.
@@ -84,10 +101,6 @@ export class MenuEquipment extends K1_MenuEquipment {
     this.voidFill = true;
   }
 
-  protected getActiveCreature(): Creature {
-    return GameState.PartyManager.party[this.currentNPCIndex];
-  }
-
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
@@ -121,8 +134,6 @@ export class MenuEquipment extends K1_MenuEquipment {
         }
       });
       this._button_b = this.BTN_BACK;
-      this._button_x = this.BTN_SWAPWEAPONS;
-      this._button_y = this.BTN_NEXTNPC;
 
       this.bindLockedSlotButton(this.BTN_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT);
       this.bindLockedSlotButton(this.BTN_INV_HEAD, ModuleCreatureArmorSlot.HEAD);
@@ -143,22 +154,21 @@ export class MenuEquipment extends K1_MenuEquipment {
 
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
       // leaves GFF PADDING (equip_p.gui LB_ITEMS); do not force 2.
-      this.LB_ITEMS.onSelected = (item: Item | any) => {
+      this.LB_ITEMS.onSelected = (item: Item | any, row: GUIControl) => {
+        if(this.activeRow !== row) leaveInventoryRow(this.LB_ITEMS, this.activeRow);
+        this.activeRow = row;
         this.updateSelected(item);
       };
+      this.LB_ITEMS.onActivated = () => this.commitEquipmentSelection();
 
       this.BTN_PREVNPC.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.party.length > 1){
-          GameState.PartyManager.SwitchLeaderAtIndex(GameState.PartyManager.party.length - 1);
-        }
+        this.stepCrew(-1);
       });
 
       this.BTN_NEXTNPC.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.party.length > 1){
-          GameState.PartyManager.SwitchLeaderAtIndex(1);
-        }
+        this.stepCrew(1);
       });
 
       this.BTN_SWAPWEAPONS.addEventListener('click', (e) => {
@@ -169,11 +179,58 @@ export class MenuEquipment extends K1_MenuEquipment {
       GameState.PartyManager.AddEventListener('change', () => {
         if(!this.isVisible()) return;
         this.currentNPCIndex = 0;
+        this.showCompanion(LEADER);
         this.updateCharacterStats();
       });
 
       resolve();
     });
+  }
+
+  /** The companion on show aboard the Ebon Hawk, or the leader. */
+  private shownNPC = LEADER;
+
+  protected isCrewArea(): boolean {
+    return String(GameState.module?.filename ?? '').toLowerCase() === CREW_MODULE;
+  }
+
+  private companionOf(npcId: number): Creature | undefined {
+    const manager = GameState.PartyManager;
+    if(npcId === LEADER || !manager.IsAvailable(npcId)) return undefined;
+    return manager.GetPartyMemberByNPCId(npcId) ?? manager.findSpawnedNPC(npcId);
+  }
+
+  protected getActiveCreature(): Creature {
+    return this.companionOf(this.shownNPC) ?? GameState.PartyManager.party[this.currentNPCIndex];
+  }
+
+  /** Put a companion on the screen and the menu bar; their gear trades with the party's items. */
+  private showCompanion(npcId: number) {
+    this.shownNPC = npcId;
+    const companion = this.companionOf(npcId);
+    GameState.PartyManager.equippingCrew = companion;
+    (this.manager?.MenuTop as MenuTop | undefined)?.showCompanion(companion);
+  }
+
+  /** The next companion here in that direction, with the leader between the last and the first. */
+  private stepCrew(step: 1 | -1) {
+    if(this.equipmentSelectionActive || !this.isCrewArea()) return;
+    let npcId = this.shownNPC;
+    do{
+      npcId += step;
+      if(npcId >= CREW_SLOTS) npcId = LEADER;
+      else if(npcId < LEADER) npcId = CREW_SLOTS - 1;
+    }while(npcId !== LEADER && !this.companionOf(npcId));
+    this.showCompanion(npcId);
+    this.updateCharacterStats();
+  }
+
+  nextCrewMember(): boolean {
+    if(this.equipmentSelectionActive) return true;
+    if(!this.isCrewArea()) return false;
+    this.stepCrew(1);
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    return true;
   }
 
   private bindLockedSlotButton(btn: GUIButton, slot: ModuleCreatureArmorSlot) {
@@ -193,19 +250,25 @@ export class MenuEquipment extends K1_MenuEquipment {
   /**
    * BTN_SWAPWEAPONS: swap weapon sets 1 and 2 without destroying items.
    */
+  private swapDelay = 0;
+
+  update(delta = 0) {
+    super.update(delta);
+    if(this.swapDelay <= 0) return;
+    this.swapDelay -= delta;
+    if(this.swapDelay <= 0) this.BTN_SWAPWEAPONS.disableSelection = false;
+  }
+
   private async swapWeaponConfigs() {
     const currentPC = this.getActiveCreature();
-    if(!currentPC) return;
+    if(!currentPC || this.swapDelay > 0) return;
+    this.swapDelay = SWAP_WEAPONS_DELAY;
+    this.BTN_SWAPWEAPONS.disableSelection = true;
 
-    const right1 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-    const right2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    const left1 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    const left2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND2);
-
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
-    currentPC.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND2);
+    const right1 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.RIGHTHAND);
+    const right2 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.RIGHTHAND2);
+    const left1 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.LEFTHAND);
+    const left2 = takeFromSlot(currentPC, ModuleCreatureArmorSlot.LEFTHAND2);
 
     if(right2) await currentPC.equipItem(ModuleCreatureArmorSlot.RIGHTHAND, right2);
     if(right1) await currentPC.equipItem(ModuleCreatureArmorSlot.RIGHTHAND2, right1);
@@ -213,6 +276,43 @@ export class MenuEquipment extends K1_MenuEquipment {
     if(left1) await currentPC.equipItem(ModuleCreatureArmorSlot.LEFTHAND2, left1);
 
     this.updateInventoryDisplay(true);
+  }
+
+  /**
+   * The Ebon Hawk has the companion arrows, everywhere else the weapon swap.
+   * Both, and the change buttons on the menu bar, are away while an item is chosen.
+   */
+  updatePartyMemberButtons() {
+    const show = !this.equipmentSelectionActive;
+    const crew = this.isCrewArea();
+    const toggle = (button: GUIButton | undefined, visible: boolean) => {
+      if(visible) button?.show();
+      else button?.hide();
+    };
+    toggle(this.BTN_PREVNPC, show && crew);
+    toggle(this.BTN_NEXTNPC, show && crew);
+    toggle(this.BTN_SWAPWEAPONS, show && !crew);
+    this._button_x = crew ? undefined : this.BTN_SWAPWEAPONS;
+    this._button_y = crew ? this.BTN_NEXTNPC : undefined;
+    (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(show);
+  }
+
+  private activeRow: GUIControl | undefined;
+
+  hide() {
+    super.hide();
+    leaveInventoryRow(this.LB_ITEMS, this.activeRow);
+    this.activeRow = undefined;
+    if(this.shownNPC !== LEADER) this.showCompanion(LEADER);
+    (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(true);
+  }
+
+  /** A two-handed weapon needs the left hand, which some bodies have locked. */
+  protected needsLockedOffHand(node: EquipListNode): boolean {
+    const offSlot = getOffHandSlotForMain(this.slot);
+    if(!offSlot || node instanceof GUIItemNone) return false;
+    const item = node instanceof GUIItemEquipped ? node.node : node;
+    return isLargeWeapon(item) && this.isSlotLocked(offSlot);
   }
 
   updateList() {
@@ -238,7 +338,6 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.LBL_INV_WEAP_R2?.show();
       this.BTN_INV_WEAP_L2?.show();
       this.BTN_INV_WEAP_R2?.show();
-      this.BTN_SWAPWEAPONS?.show();
       this.updateSlotLock();
     }else{
       this.LBL_BACK1?.hide();
@@ -261,7 +360,6 @@ export class MenuEquipment extends K1_MenuEquipment {
       this.LBL_INV_WEAP_R2?.hide();
       this.BTN_INV_WEAP_L2?.hide();
       this.BTN_INV_WEAP_R2?.hide();
-      this.BTN_SWAPWEAPONS?.hide();
     }
   }
 
@@ -331,50 +429,16 @@ export class MenuEquipment extends K1_MenuEquipment {
     ];
 
     for(const [slot, lbl] of slots){
-      if(!lbl) continue;
-      const item = currentPC.GetItemInSlot(slot);
-      let icon: string;
-      if(item){
-        icon = 'i' + item.baseItem.itemClass + '_' + ('000' + item.getModelVariation()).slice(-3);
-      }else{
-        icon = getEmptySlotIcon(slot, race);
-      }
-      if(force || lbl.getFillTextureName() != icon){
-        lbl.setFillTextureName(icon);
-      }
-    }
-
-    if(!isTwoHandedWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND))){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L, 1);
-    }
-    if(!isTwoHandedWeapon(currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2))){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 1);
-    }
-  }
-
-  protected updateWeaponStatLabels(currentPC: Creature) {
-    super.updateWeaponStatLabels(currentPC);
-
-    // Config-2 two-hand dimming
-    const rWeap2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
-    if(isTwoHandedWeapon(rWeap2)){
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 0.25);
-    }else{
-      this.setSlotIconAlpha(this.LBL_INV_WEAP_L2, 1);
+      this.drawSlotIcon(slot, lbl, currentPC, force);
     }
   }
 
   updateCharacterStats() {
     this.selectedControl = this.defaultControl;
     if(this.equipmentSelectionActive && this.previewActive){
-      void this.revertPreview().then(() => {
-        this.clearPreviewSnapshot();
-        this.equipmentSelectionActive = false;
-        this.previewActive = false;
-        this.refreshCharacterPanel();
-      });
-      return;
+      void this.revertPreview();
     }
+    this.previewActive = false;
     this.equipmentSelectionActive = false;
     this.clearPreviewSnapshot();
     this.refreshCharacterPanel();
@@ -386,9 +450,9 @@ export class MenuEquipment extends K1_MenuEquipment {
 
     this.LB_DESC?.setItem(null);
     this.LB_ITEMS?.setItems([]);
-    this.LBL_TITLE?.setText(currentPC.getName());
     this.updateInventoryDisplay(true);
     this.updateList();
+    this.updateListHover(this.activeSlot);
   }
 
   private isSlotLocked(slot: ModuleCreatureArmorSlot): boolean {
@@ -408,38 +472,28 @@ export class MenuEquipment extends K1_MenuEquipment {
   }
 
   private updateSlotLock() {
-    const slots: [GUIButton, GUILabel, ModuleCreatureArmorSlot][] = [
-      [this.BTN_INV_IMPLANT, this.LBL_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT],
-      [this.BTN_INV_HEAD,    this.LBL_INV_HEAD,    ModuleCreatureArmorSlot.HEAD],
-      [this.BTN_INV_HANDS,   this.LBL_INV_HANDS,   ModuleCreatureArmorSlot.ARMS],
-      [this.BTN_INV_ARM_L,   this.LBL_INV_ARM_L,   ModuleCreatureArmorSlot.LEFTARMBAND],
-      [this.BTN_INV_BODY,    this.LBL_INV_BODY,     ModuleCreatureArmorSlot.ARMOR],
-      [this.BTN_INV_ARM_R,   this.LBL_INV_ARM_R,   ModuleCreatureArmorSlot.RIGHTARMBAND],
-      [this.BTN_INV_WEAP_L,  this.LBL_INV_WEAP_L,  ModuleCreatureArmorSlot.LEFTHAND],
-      [this.BTN_INV_BELT,    this.LBL_INV_BELT,    ModuleCreatureArmorSlot.BELT],
-      [this.BTN_INV_WEAP_R,  this.LBL_INV_WEAP_R,  ModuleCreatureArmorSlot.RIGHTHAND],
-      [this.BTN_INV_WEAP_L2, this.LBL_INV_WEAP_L2, ModuleCreatureArmorSlot.LEFTHAND2],
-      [this.BTN_INV_WEAP_R2, this.LBL_INV_WEAP_R2, ModuleCreatureArmorSlot.RIGHTHAND2],
+    const slots: [GUIButton, ModuleCreatureArmorSlot][] = [
+      [this.BTN_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT],
+      [this.BTN_INV_HEAD, ModuleCreatureArmorSlot.HEAD],
+      [this.BTN_INV_HANDS, ModuleCreatureArmorSlot.ARMS],
+      [this.BTN_INV_ARM_L, ModuleCreatureArmorSlot.LEFTARMBAND],
+      [this.BTN_INV_BODY, ModuleCreatureArmorSlot.ARMOR],
+      [this.BTN_INV_ARM_R, ModuleCreatureArmorSlot.RIGHTARMBAND],
+      [this.BTN_INV_WEAP_L, ModuleCreatureArmorSlot.LEFTHAND],
+      [this.BTN_INV_BELT, ModuleCreatureArmorSlot.BELT],
+      [this.BTN_INV_WEAP_R, ModuleCreatureArmorSlot.RIGHTHAND],
+      [this.BTN_INV_WEAP_L2, ModuleCreatureArmorSlot.LEFTHAND2],
+      [this.BTN_INV_WEAP_R2, ModuleCreatureArmorSlot.RIGHTHAND2],
     ];
 
-    for(const [btn, lbl, slot] of slots){
-      if(!btn || !lbl) continue;
-      if(this.isSlotLocked(slot)){
-        btn.setBorderColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        btn.setHighlightColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        lbl.setBorderColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        lbl.setHighlightColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-      }else{
-        btn.setBorderColor(btn.defaultColor.r, btn.defaultColor.g, btn.defaultColor.b);
-        btn.setHighlightColor(btn.defaultHighlightColor.r, btn.defaultHighlightColor.g, btn.defaultHighlightColor.b);
-        lbl.setBorderColor(btn.defaultColor.r, btn.defaultColor.g, btn.defaultColor.b);
-        lbl.setHighlightColor(btn.defaultHighlightColor.r, btn.defaultHighlightColor.g, btn.defaultHighlightColor.b);
-      }
+    for(const [btn, slot] of slots){
+      btn?.setBorderColor(...rgbArgs(this.isSlotLocked(slot) ? LOCKED_SLOT_BORDER : TSL_TEXT_PALETTE.selectBorder));
     }
   }
 
   show() {
     this.currentNPCIndex = 0;
+    this.shownNPC = LEADER;
     super.show();
   }
 

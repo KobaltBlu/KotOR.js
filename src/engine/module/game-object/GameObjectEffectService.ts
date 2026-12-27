@@ -1,9 +1,12 @@
 import { DiceType } from '@core/enums/combat/DiceType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { TwoDAManager } from '@core/managers/TwoDAManager';
 import { Dice } from '@core/utility/Dice';
+import { logForceResisted } from '@engine/combat/combatLog';
 import type { EffectLink } from '@engine/effects';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
+import { getEffectTypeConstant } from '@engine/effects/effectTypeConstant';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -11,6 +14,9 @@ import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+/** The script name of a beam in removefxondeath.2da. */
+const EFFECT_TYPE_BEAM = 21;
 
 export class GameObjectEffectService {
   constructor(
@@ -25,7 +31,8 @@ export class GameObjectEffectService {
         this.host.effects.splice(i, 1);
       }
     }
-    for(const effect of this.host.effects){
+    // A copy: applying one effect can put another ahead of it.
+    for(const effect of this.host.effects.slice()){
       if(!effect) continue;
       effect.initialize();
       effect.setAttachedObject(this.host);
@@ -53,15 +60,11 @@ export class GameObjectEffectService {
       if(!linked.id && this.runtime.getModule()){
         linked.setId(this.runtime.nextEffectId());
       }
+      linked.setDurationType(type);
+      linked.setDuration(duration);
+      linked.updateLinked();
       for(const child of [linked.effect1, linked.effect2]){
-        if(!child) continue;
-        if(linked.id) child.setId(linked.id);
-        child.setDurationType(type);
-        child.setDuration(duration);
-        // Children share the link's expiry; without it a temporary child never counts down.
-        child.setExpireDay(linked.expireDay);
-        child.setExpireTime(linked.expireTime);
-        this.host.addEffect(child, type, duration);
+        if(child) this.host.addEffect(child, type, duration);
       }
       return;
     }
@@ -80,7 +83,15 @@ export class GameObjectEffectService {
       effect.type === GameEffectType.EffectResurrection ||
       effect.type === GameEffectType.EffectHeal
     ) return;
-    this.host.effects.push(effect);
+    this.insertInOrder(effect);
+  }
+
+  /** The list is kept in order of effect type, the newest last among its own kind. */
+  private insertInOrder(effect: GameEffect){
+    const effects = this.host.effects;
+    let at = effects.length;
+    while(at > 0 && effects[at - 1]?.type > effect.type) at--;
+    effects.splice(at, 0, effect);
   }
 
   /**
@@ -144,12 +155,16 @@ export class GameObjectEffectService {
     }
   }
 
+  /** Effects a body keeps, as removefxondeath.2da lists them; a beam there covers beam visuals too. */
   isEffectToIgnoreOnDeath(effect: GameEffect): boolean {
     if(!effect) return false;
-    if(effect.type === GameEffectType.EffectDisguise) return true;
-    if(effect.type === GameEffectType.EffectBeam) return true;
-    return effect.type === GameEffectType.EffectVisualEffect &&
-      (effect as any).visualEffect?.type_fd === 'B';
+    const isBeamVisual = effect.type === GameEffectType.EffectVisualEffect && (effect as any).visualEffect?.type_fd === 'B';
+    const constant = getEffectTypeConstant(effect);
+    const rows: any[] = Object.values(TwoDAManager.datatables.get('removefxondeath')?.rows ?? {});
+    return rows.some((row) => {
+      const kept = Number(row.effecttype);
+      return kept > 0 && (kept === constant || (kept === EFFECT_TYPE_BEAM && isBeamVisual));
+    });
   }
 
   removeEffectsByType(type: number = -1){
@@ -220,6 +235,8 @@ export class GameObjectEffectService {
       ? ((caster as any).getTotalClassLevel?.() | 0)
       : (spell.inate | 0) * 2 - 1;
     const roll = Dice.roll(1, DiceType.d20);
-    return roll + casterLevel < resistance ? 1 : 0;
+    if(roll + casterLevel >= resistance) return 0;
+    logForceResisted(this.host, caster, { roll, level: casterLevel, resistance });
+    return 1;
   }
 }

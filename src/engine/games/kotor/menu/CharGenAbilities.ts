@@ -23,6 +23,14 @@ const TLK_ATTRIBUTE_AT_MINIMUM = 42180;
 /** "Attribute scores cannot be raised above 18 during character generation." */
 const TLK_ATTRIBUTE_AT_MAXIMUM = 42181;
 
+/** The tutorial window about attributes. */
+const TUTORIAL_ATTRIBUTES = 0x10;
+
+/** KotOR writes this one label in English in every language while levelling up. */
+const K1_LEVEL_UP_POINTS_TEXT = 'Points Remaining';
+/** The same label's text during character creation. */
+const TLK_SELECTIONS_REMAINING = 210;
+
 const ATTRIBUTES: CharGenAttribute[] = [
   CharGenAttribute.STR, CharGenAttribute.DEX, CharGenAttribute.CON,
   CharGenAttribute.WIS, CharGenAttribute.INT, CharGenAttribute.CHA,
@@ -87,6 +95,8 @@ export class CharGenAbilities extends GameMenu {
   levelUpPick: number = -1;
   /** Level up: the attribute Recommended picks. */
   levelUpRecommended: number = 0;
+  /** The attribute whose name and score pulse, or -1. */
+  private pulsingAttribute: number = -1;
 
   /** The ability descriptions in dialog.tlk. */
   private static readonly ABILITY_DESC_STRREF: Record<number, number> = {
@@ -240,19 +250,23 @@ export class CharGenAbilities extends GameMenu {
           this.creature.cha = GameState.CharGenManager.cha;
         }
 
-        this.manager.CharGenMain.updateAttributes();
+        // The character screen shows the numbers once this step is behind.
         this.manager.CharGenCustomPanel?.abilityCreationCompleted?.();
+        this.manager.CharGenMain.updateAttributes();
         this.close();
       });
 
       this.BTN_RECOMMENDED.addEventListener('click', (e) => {
         e.stopPropagation();
         if(this.levelUpMode){
+          if(this.levelUpPick >= 0) return;
           this.levelUpPick = this.levelUpRecommended;
-          this.selectedAttribute = this.levelUpRecommended;
           this.updateButtonStates();
+          this.pulseAttribute(this.selectedAttribute);
           return;
         }
+        // KotOR only takes the recommended scores while points are left.
+        if(GameState.GameKey !== GameEngineType.TSL && GameState.CharGenManager.availPoints <= 0) return;
         GameState.CharGenManager.availPoints = 0;
         if(this.creature?.classes?.[0]){
           const cls = this.creature.classes[0];
@@ -264,6 +278,7 @@ export class CharGenAbilities extends GameMenu {
           GameState.CharGenManager.cha = cls.cha | 0;
         }
         this.updateButtonStates();
+        this.pulseAttribute(this.selectedAttribute);
       });
 
       const bindSelect = (btn: GUIButton, attr: CharGenAttribute) => {
@@ -280,28 +295,36 @@ export class CharGenAbilities extends GameMenu {
       bindSelect(this.INT_POINTS_BTN, CharGenAttribute.INT);
       bindSelect(this.CHA_POINTS_BTN, CharGenAttribute.CHA);
 
-      // Pointing at a score picks that ability.
+      // Pointing at a score picks that ability, whose name and score pulse meanwhile.
       this.pointButtons().forEach((btn, attr) => {
         btn?.addEventListener('hover', () => {
           this.selectedAttribute = attr;
           this.updateFocusedAbilityLabels();
+          this.pulseAttribute(attr);
+        });
+        btn?.addEventListener('mouseOut', () => {
+          if(this.pulsingAttribute === attr) this.pulseAttribute(-1);
         });
       });
 
       const bindMinus = (btn: GUIButton, attr: CharGenAttribute) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
+          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
           this.selectedAttribute = attr;
           this.tryDecrease(attr);
           this.updateButtonStates();
+          this.pulseAttribute(attr);
         });
       };
       const bindPlus = (btn: GUIButton, attr: CharGenAttribute) => {
         btn.addEventListener('click', (e) => {
           e.stopPropagation();
+          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
           this.selectedAttribute = attr;
           this.tryIncrease(attr);
           this.updateButtonStates();
+          this.pulseAttribute(attr);
         });
       };
 
@@ -329,7 +352,26 @@ export class CharGenAbilities extends GameMenu {
     if(!this.creature){
       this.creature = GameState.CharGenManager.selectedCreature;
     }
+    if(GameState.GameKey !== GameEngineType.TSL){
+      this.SELECTIONS_REMAINING_LBL?.setText(this.levelUpMode
+        ? K1_LEVEL_UP_POINTS_TEXT
+        : GameState.TLKManager.GetStringById(TLK_SELECTIONS_REMAINING)?.Value ?? '');
+    }
+    this.selectedAttribute = CharGenAttribute.STR;
     this.updateButtonStates();
+    this.openOnControl(this.STR_POINTS_BTN);
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_ATTRIBUTES);
+  }
+
+  /** Pulse one attribute's name and score, and no other's. */
+  private pulseAttribute(pulsing: number){
+    this.pulsingAttribute = pulsing;
+    const points = this.pointButtons();
+    const names = this.nameLabels();
+    for(const attr of ATTRIBUTES){
+      points[attr]?.setTextPulsing(attr === pulsing);
+      names[attr]?.setTextPulsing(attr === pulsing);
+    }
   }
 
   setCreature(creature: Creature){
@@ -375,7 +417,6 @@ export class CharGenAbilities extends GameMenu {
       plus[attr]?.show();
       if(this.levelUpMode){
         if(this.levelUpPick !== attr) minus[attr]?.hide();
-        if(this.levelUpPick >= 0) plus[attr]?.hide();
       }else{
         // Minus works above 8 and plus below 18; plus does nothing when the
         // points left cannot pay for the next step.

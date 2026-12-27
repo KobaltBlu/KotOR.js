@@ -55,6 +55,25 @@ describe('ItemProperty Useable / UsesPerDay defaults', () => {
     }
   });
 
+  it('fills in the daily uses a power is sold with, and readies it', () => {
+    const uses = [8, 9, 10, 11, 12, 6].map((CostValue) =>
+      load({ PropertyName: 10, CostValue, Useable: 0, UsesPerDay: 255 }));
+    expect(uses.map((prop) => prop.usesPerDay)).toEqual([1, 2, 3, 4, 5, 255]);
+    expect(uses.every((prop) => prop.useable === 1)).toBe(true);
+    expect(load({ PropertyName: 37, CostValue: 8, Useable: 0, UsesPerDay: 255 }).useable).toBe(0);
+  });
+
+  it('is worth nothing on the first row of its cost table', () => {
+    const worth = (costTable: number, row: Record<string, string>) => {
+      const prop = load({ PropertyName: 1, CostTable: costTable, CostValue: 0 });
+      prop.costTableDefinition = { rows: [row, { value: '4', amount: '4', label: '4' }] };
+      return prop.getValue();
+    };
+    expect(worth(1, { value: '0' })).toBe(0);
+    expect(worth(4, { label: 'Random', numdice: '****', die: '****' })).toBe(0);
+    expect(worth(6, { amount: '****' })).toBe(0);
+  });
+
   it('keeps explicit values from the row', () => {
     const prop = load({ PropertyName: 10, Useable: 0, UsesPerDay: 3 });
     expect(prop.useable).toBe(0);

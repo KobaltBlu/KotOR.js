@@ -33,7 +33,22 @@ export class GameObjectDestructionService {
       ? 0
       : this.getFadeStart() + DESTROY_FADE_LENGTH;
     if(this.host.timeSinceDestroyStarted >= Math.max(this.host.delayUntilDestroy, fadeEnd)){
+      this.tellOthersItIsGone();
       this.host.destroy();
+    }
+  }
+
+  /** Creatures that saw or heard this one notice it vanish, then forget it. */
+  private tellOthersItIsGone(){
+    if(!isCreature(this.host)) return;
+    for(const other of (this.host.area?.creatures ?? []).slice()){
+      if(other === this.host || !other.perceptionList?.some((entry) => entry.object === this.host)) continue;
+      if(!other.isDead()){
+        other.notifyPerceptionHeardObject(this.host, false);
+        other.notifyPerceptionSeenObject(this.host, false);
+      }
+      const index = other.perceptionList.findIndex((entry) => entry.object === this.host);
+      if(index >= 0) other.perceptionList.splice(index, 1);
     }
   }
 
@@ -101,6 +116,7 @@ export class GameObjectDestructionService {
         this.host.model.dispose();
         this.host.model = undefined;
       }
+      this.host.disposeEndingVisuals();
       this.host.audioEmitter?.destroy();
       this.host.audioEmitter = undefined;
       this.host.footstepEmitter?.destroy();
@@ -114,7 +130,6 @@ export class GameObjectDestructionService {
       });
       this.host.scripts = {};
       this.host.actionQueue?.clear();
-      this.host.actionQueue = undefined;
       this.host.setComputedPath(undefined);
       if(this.host.perceptionList) this.host.perceptionList.length = 0;
       if(this.host.inventory){

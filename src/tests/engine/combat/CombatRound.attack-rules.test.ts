@@ -75,9 +75,11 @@ import { DamageType } from '@core/enums/combat/DamageType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
+import { SSFType } from '@core/enums/resource/SSFType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameState } from '@engine/runtime/GameState';
+import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
 import { mitigateDamageAmount } from '@engine/combat/damageMitigation';
 
 type WeaponOpts = {
@@ -150,6 +152,51 @@ describe('combat retail rules', () => {
   beforeEach(() => {
     (GameState as any).GameKey = 'KOTOR';
     effectChannels.value = [];
+  });
+
+  it('gives an off-hand attack by the weapons held, whatever the body', () => {
+    const droid = makeCreature({ right: makeWeapon(), left: makeWeapon() });
+    droid.isSimpleCreature = () => true;
+    expect(new CombatRound(droid).calculateOffHandAttacks(droid)).toBe(1);
+  });
+
+  describe('bare hands', () => {
+    const versusShooter = (feats: number[] = []) => {
+      const brawler = makeCreature();
+      const target = makeCreature({ right: makeWeapon({ ranged: true }), feats });
+      return new CombatRound(brawler).getAttackModifierVersus(brawler, undefined, ModuleCreatureArmorSlot.RIGHTHAND, { target } as any);
+    };
+
+    it('hit someone holding a gun more easily', () => {
+      expect(versusShooter()).toBe(10);
+      GameState.GameKey = 'TSL' as any;
+      try{
+        expect(versusShooter()).toBe(6);
+        expect(versusShooter([CombatFeatType.CLOSE_COMBAT, CombatFeatType.IMPROVED_CLOSE_COMBAT])).toBe(2);
+      }finally{
+        GameState.GameKey = 'KOTOR' as any;
+      }
+    });
+
+    it('threaten wider with Critical Strike', () => {
+      const brawler = makeCreature();
+      const round = new CombatRound(brawler);
+      const feat = (id: number) => ({ id }) as any;
+      expect(round.getCriticalThreatRoll(undefined, undefined, brawler)).toBe(20);
+      expect(round.getCriticalThreatRoll(undefined, feat(CombatFeatType.CRITICAL_STRIKE), brawler)).toBe(19);
+      expect(round.getCriticalThreatRoll(undefined, feat(CombatFeatType.MASTER_CRITICAL_STRIKE), brawler)).toBe(17);
+      expect(round.isCriticalThreat(17, undefined, feat(CombatFeatType.MASTER_CRITICAL_STRIKE), brawler)).toBe(true);
+    });
+
+    it('take the range of the gloves worn, which have none', () => {
+      const brawler = makeCreature();
+      const round = new CombatRound(brawler);
+      const strike = { id: CombatFeatType.MASTER_CRITICAL_STRIKE } as any;
+      brawler.equipment.ARMS = { baseItem: { criticalThreat: 0 }, hasKeen: () => false };
+      expect(round.isCriticalThreat(20, undefined, strike, brawler)).toBe(false);
+      brawler.equipment.ARMS = { baseItem: { criticalThreat: 2 }, hasKeen: () => true };
+      expect(round.getCriticalThreatRoll(undefined, undefined, brawler)).toBe(17);
+    });
   });
 
   describe('to-hit modifiers', () => {
@@ -462,6 +509,17 @@ describe('combat retail rules', () => {
       expect(log?.damage.channels[DamageType.SLASHING]).toBe(5);
     });
 
+    it('has the attacker call out a critical hit, but not on a plot target', () => {
+      const shouts = (opts: { roll: number; defense?: number; plot?: boolean }) => {
+        const fighter = { ...makeCreature({ right: { ...makeWeapon(), hasKeen: () => false, properties: [] as any[] } }), playSoundSet: jest.fn() };
+        swing({ ...opts, weapon: fighter.equipment.RIGHTHAND, fighter });
+        return fighter.playSoundSet.mock.calls;
+      };
+      expect(shouts({ roll: 20 })).toEqual([[SSFType.CRITICAL_HIT]]);
+      expect(shouts({ roll: 20, plot: true })).toEqual([]);
+      expect(shouts({ roll: 19 })).toEqual([]);
+    });
+
     it('marks a natural 1, a natural 20 and its confirmed critical', () => {
       expect(swing({ roll: 1, defense: 0 }).attack.log?.natural1).toBe(true);
       const { log } = swing({ roll: 20 }).attack;
@@ -474,6 +532,7 @@ describe('combat retail rules', () => {
       const landed = swing({ roll: 14 });
       expect(landed.attack.log).toBeDefined();
       landed.attack.applyDamageEffectToCreature = jest.fn() as any;
+      (landed.combat.owner as any).combatData ??= {};
       landed.combat.signalAttackResult(landed.attack);
       expect(landed.attack.log).toBeUndefined();
 
@@ -514,5 +573,20 @@ describe('combat retail rules', () => {
     expect(new CombatRound(jedi).getAttackModifierVersus(
       jedi, saber as any, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target)
     )).toBe(4);
+  });
+});
+
+describe('a weapon with the No Damage property', () => {
+  it('adds nothing of its own to a hit', () => {
+    const roll = (properties: any[]) => {
+      const attack = new CombatAttackData();
+      attack.attackWeapon = { ...makeWeapon({ damage: 5 }), properties };
+      attack.reactObject = makeCreature();
+      attack.calculateDamage(makeCreature({ right: attack.attackWeapon }));
+      return attack.damageList[DamageType.SLASHING].damageValue;
+    };
+    expect(roll([])).toBe(5);
+    // -1: no damage of that kind at all
+    expect(roll([{ isUseable: () => true, is: (p: number) => p === ModuleItemProperty.DamageNone }])).toBe(-1);
   });
 });

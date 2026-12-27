@@ -84,7 +84,7 @@ describe('doors and death effects', () => {
     const door: any = Object.create(Door.prototype);
     Object.assign(door, {
       objectType: GameObjectType.GameObject | GameObjectType.Door,
-      linkedToFlags, linkedTo, plot: false, min1HP: false, deathApplied: false,
+      linkedToFlags, linkedTo, combatData: {}, plot: false, min1HP: false, deathApplied: false,
       clearAllActions: jest.fn(), destroyDoor: jest.fn(), setHP: jest.fn(),
     });
     door.addEffect = (effect: EffectDeath) => { effect.setAttachedObject(door); effect.onApply(); };

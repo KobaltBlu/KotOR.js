@@ -1,6 +1,7 @@
 // Odyssey convolution bloom (FrameBufferModifications bit 0x02):
-// bright-extract the scene into 512², filter down to 256², spread with the
-// 5×5 bloom kernel, then add it back over the scene at ×0.35.
+// bright-extract the scene into 512², shrink it to 256², 128² and 64², spread
+// that over 256² with the 5×5 bloom kernel in steps of a 64th of the screen,
+// then add it back over the scene at ×0.35.
 //
 // The bright-extract table zeroes a channel below its cutoff and ramps above
 // it (red from 234, green and blue from 216, so near-white greys bloom cyan),
@@ -46,14 +47,15 @@ const KERNEL = array<f32, 25>(BLOOM_KERNEL);
 
 @compute @workgroup_size(8, 8)
 fn spread(@builtin(global_invocation_id) id: vec3<u32>) {
-  let size = vec2<i32>(textureDimensions(dst));
-  let p = vec2<i32>(id.xy);
-  if (p.x >= size.x || p.y >= size.y) { return; }
+  let size = textureDimensions(dst);
+  if (id.x >= size.x || id.y >= size.y) { return; }
+  let uv = dst_uv(id.xy);
+  let texel = 1.0 / vec2<f32>(textureDimensions(src));
   var sum = vec3<f32>(0.0);
   for (var y = 0; y < 5; y++) {
     for (var x = 0; x < 5; x++) {
-      let q = clamp(p + vec2<i32>(x - 2, y - 2), vec2<i32>(0), size - 1);
-      sum += textureLoad(src, q, 0).rgb * KERNEL[y * 5 + x];
+      let offset = vec2<f32>(vec2<i32>(x - 2, y - 2)) * texel;
+      sum += textureSampleLevel(src, srcSampler, uv + offset, 0.0).rgb * KERNEL[y * 5 + x];
     }
   }
   textureStore(dst, id.xy, vec4<f32>(sum, 1.0));

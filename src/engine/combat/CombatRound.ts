@@ -19,13 +19,12 @@ import { WeaponType } from "@core/enums/combat/WeaponType";
 import { DamageType } from "@core/enums/combat/DamageType";
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
-import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import type { LastRound } from "@engine/combat/CombatData";
-import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
+import { CombatRoundAction as CombatRoundActionClass, rangedAttackClipName } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/attackActionQueue";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
 import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combatDueling";
@@ -41,11 +40,14 @@ import {
   spawnWorldImpactVfx,
   VFX_COM_BLASTER_IMPACT_GROUND,
 } from "@engine/combat/rangedImpactVfx";
-import { playHitSparks } from "@engine/combat/hitSparks";
+import { playHitFlinch, playHitSparks } from "@engine/combat/hitSparks";
+import { showsNumbersFor } from "@engine/combat/floatingNumbers";
 import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
 import { getAttackEffectBonus } from "@engine/effects/effectBonuses";
+import { SSFType } from "@core/enums/resource/SSFType";
+import type { SWAnimation } from "@engine/rules/SWAnimation";
 import { BLASTER_DAMAGE_FLAG, isUnableToDeflect } from "@engine/combat/deflectionRules";
 import { getSlotAttackType } from "@engine/items/equippedItemEffects";
 import {
@@ -70,7 +72,9 @@ import {
   createAttackLog,
   duringAttack,
   logAttack,
+  queueWaitingFeedback,
   sendFeedbackTo,
+  sendFeedbackToBoth,
   type LogPart,
 } from "@engine/combat/combatLog";
 import { wouldHurt } from "@engine/combat/damageMitigation";
@@ -85,7 +89,7 @@ import {
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { isAttackAnimation, isParryAnimation } from "@engine/module/animation/animation2daFlag";
+import { isAttackAnimation } from "@engine/module/animation/animation2daFlag";
 import { isItem } from "@engine/module/guards/isItem";
 
 /** reaxn_delay ≈ distance * (1000/42) ms. */
@@ -186,15 +190,7 @@ export class CombatRound {
    * DEBUG_COMBAT_FLOATY_ALL_ATTACKERS restores pre-alignment (any attacker).
    */
   static shouldShowCombatFloaty(attacker: GameObject | undefined): boolean {
-    if(!attacker) return false;
-    if(!GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.FloatingNumbers)){
-      return false;
-    }
-    if(GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS){
-      return true;
-    }
-    const player = GameState.PartyManager.getCurrentPlayer();
-    return !!player && attacker === player;
+    return showsNumbersFor(attacker);
   }
 
   /**
@@ -611,9 +607,11 @@ export class CombatRound {
 
     const target = attack.reactObject;
     const ranged = !!attack.rangedAttack;
+    // Something that can't be hurt shows no wound and turns nothing back.
+    const visible = !!target && !target.plot;
 
     // Per damage channel (skip physical 0..2) — VisualEffect / RangedEffect
-    if(target){
+    if(visible){
       for(let i = 0; i < CombatRound.DAMAGE_HIT_VISUAL_TYPE_COUNT; i++){
         if(i === 0 || i === 1 || i === 2) continue;
         const amount = attack.damageList[i]?.damageValue ?? -1;
@@ -626,9 +624,8 @@ export class CombatRound {
       }
     }
 
-    // attack_result 8..10 → VFX 0xFB7 (PARRIED / DEFLECTED / REFLECTED)
-    const result = attack.attackResult as number;
-    if(target && result >= AttackResult.PARRIED && result <= AttackResult.REFLECTED){
+    // Only a bolt sent back at the shooter flashes, not one merely blocked.
+    if(visible && attack.attackResult === AttackResult.DEFLECTED){
       CombatRound.applyInstantVisualEffect(target, VFX_COM_PARRY_DEFLECT, target);
     }
 
@@ -677,6 +674,8 @@ export class CombatRound {
   disengaged: boolean = false;
   /** Saved NewAttackTarget DWORD for deferred resolve. */
   newAttackTargetObjectId: number = 0;
+  /** Swing used for the last melee attack, so a duel doesn't repeat it. */
+  lastSwing: number = -1;
   engaged: boolean = false; // ResolveEngagedState / StartCombatRound
   master: boolean = false; // ResolveMasterState — drives duel pair
   masterID: GameObject; // creature that owns this duel group
@@ -717,6 +716,8 @@ export class CombatRound {
    * Heavy / rifle weapondischarge rows fire Shots > attack count.
    */
   pendingDischargeVisuals: PendingDischargeVisual[] = [];
+  /** Where those bolts will strike the ground, and when. */
+  private pendingGroundImpacts: { remainingMs: number, position: Vector3 }[] = [];
   /** @deprecated Prefer onHandAttacks (CalculateOnHandAttacks). Kept for save compat. */
   additionalAttacks: number = 0;
   effectAttacks: number = 0;
@@ -793,6 +794,9 @@ export class CombatRound {
    * Master releases duel slave — clears infinitePause / engaged link.
    * Shared by endCombatRound and startCombatRound role changes so a stolen
    * master cannot leave a prior slave paused forever.
+   *
+   * By now the slave may be leading a duel of its own. It keeps that role, or
+   * the fighter it holds would never be let go.
    */
   releaseDuelSlave(){
     if(!this.master || !this.duelPartner?.combatRound){
@@ -806,8 +810,7 @@ export class CombatRound {
     slave.pauseTimer = 0;
     slave.engaged = false;
     slave.masterID = undefined;
-    slave.duelPartner = undefined;
-    slave.master = false;
+    if(!slave.master) slave.duelPartner = undefined;
   }
 
   /**
@@ -827,13 +830,18 @@ export class CombatRound {
 
     const owner: Creature = this.owner as any;
     this.disengaged = false;
+    if(target) owner.setFacingLock?.(target);
 
     // Release any prior duel slave before overwriting master/engaged.
     // Otherwise becoming someone else's slave clears master first and
     // endCombatRound skips release — orphaning infinitePause on the old slave.
     // Skip when duelPartner already is the new target: either the same duel
-    // restart, or a new master already linked us (and released our old slave).
-    if(this.master && this.duelPartner?.combatRound && this.duelPartner !== target){
+    // restart, or that partner has just taken the lead. A round that neither
+    // leads nor joins a duel lets even that partner go.
+    if(
+      this.master && this.duelPartner?.combatRound &&
+      (this.duelPartner !== target || (!engaged && !master))
+    ){
       this.releaseDuelSlave();
       this.duelPartner = undefined;
     }
@@ -877,13 +885,13 @@ export class CombatRound {
           partnerRound.duelPartner !== owner
         ){
           partnerRound.releaseDuelSlave();
-          partnerRound.duelPartner = undefined;
         }
         this.duelPartner = target;
         if(partnerRound){
           partnerRound.masterID = this.masterID;
-          // Slave's partner is the master (owner), not the slave themselves.
-          partnerRound.duelPartner = owner;
+          // Slave's partner is the master (owner), not the slave themselves. One
+          // still leading (a grenade doesn't change that) has nobody to let go.
+          partnerRound.duelPartner = partnerRound.master ? undefined : owner;
           partnerRound.timer = 0;
         }
       }
@@ -975,7 +983,7 @@ export class CombatRound {
     if(
       GameState.GameKey == GameEngineType.TSL &&
       isCreature(this.owner) &&
-      this.isLightsaberEquipped(this.owner) &&
+      this.isWieldingLightsaber(this.owner) &&
       this.owner.getCurrentForm() == LightsaberForm.JUYO
     ){
       count += 1;
@@ -992,11 +1000,7 @@ export class CombatRound {
    */
   calculateOffHandAttacks(creature: Creature): number {
     this.offHandAttacks = 0;
-    if(!creature || creature.isSimpleCreature()){
-      return 0;
-    }
-
-    const mainHand = creature.equipment.RIGHTHAND;
+    const mainHand = creature?.equipment.RIGHTHAND;
     if(!mainHand){
       return 0;
     }
@@ -1101,6 +1105,8 @@ export class CombatRound {
       }
     }
 
+    this.forgetVanishedTargets();
+
     // Master ends → release duel slave
     this.releaseDuelSlave();
 
@@ -1191,9 +1197,21 @@ export class CombatRound {
         GameState.PartyManager.getCurrentPlayer() === creature &&
         !creature.isDead()
       ){
-        queueAttackActions(creature, { forceNearest });
+        queueAttackActions(creature, { forceNearest, fallen: forceNearest ? sticky : undefined });
       }
     }
+  }
+
+  /** Someone who left the game alive is no target any more. */
+  forgetVanishedTargets(){
+    const gone = (target: GameObject | undefined) =>
+      !!target && (target.destroyed || !!(target as Creature).serverDestroyed);
+    if(gone(this.attackTarget)) this.attackTarget = undefined;
+    const data = this.owner.combatData;
+    if(gone(data.lastAttemptedAttackTarget)) data.lastAttemptedAttackTarget = undefined;
+    if(gone(data.lastAttackTarget)) data.lastAttackTarget = undefined;
+    if(gone(data.lastAttemptedSpellTarget)) data.lastAttemptedSpellTarget = undefined;
+    if(gone(data.lastSpellTarget)) data.lastSpellTarget = undefined;
   }
 
   /**
@@ -1227,11 +1245,13 @@ export class CombatRound {
     if(!this.roundStarted && !this.roundPaused) return;
 
     if(this.roundPaused){
-      // Engaged slave whose master object is gone: end the round
-      // (pause tick still runs under infinitePause; missing master expires it).
+      // Whoever the round waits on is gone: end it. That is the duel's leader,
+      // or the target of a round fought outside a duel. The tick that uses up
+      // the pause doesn't look.
       if(
-        this.engaged &&
+        (this.roundStarted || this.engaged) &&
         !this.master &&
+        (this.infinitePause || this.pauseTimer > deltaMs) &&
         this.isDuelMasterMissing()
       ){
         this.flushPendingDamage();
@@ -1246,7 +1266,7 @@ export class CombatRound {
         this.flushPendingDamage();
         // UpdateCombatRoundTimer — the expired pause resets the
         // combat animations (both duel partners when master) and the round keeps
-        // running until the timer reaches roundLength. Only a dead/invalid target
+        // running until the timer reaches roundLength. Only a dead target
         // ends the round early.
         const overshoot = Math.max(0, deltaMs - pauseTimerBefore);
         this.resetCombatAnimations(overshoot);
@@ -1254,14 +1274,10 @@ export class CombatRound {
           this.duelPartner.combatRound.resetCombatAnimations(overshoot);
         }
         const target = this.attackTarget || this.dodgeTarget || this.action?.target;
-        // Outside a started round only a target that is still there and dead
-        // ends it.
-        const targetInvalid = this.roundStarted
-          ? shouldEndRoundOnPauseExpiry({
-            hasTarget: !!target,
-            targetDead: !!target?.isDead?.(),
-          })
-          : !!target?.isDead?.();
+        const targetInvalid = shouldEndRoundOnPauseExpiry({
+          hasTarget: !!target,
+          targetDead: !!target?.isDead?.() || (isCreature(target) && !!target.getDeadTemp?.()),
+        });
         duelLog(this.owner, 'round:pause-expired', {
           overshoot,
           target: duelWho(target),
@@ -1286,7 +1302,7 @@ export class CombatRound {
   }
 
   /**
-   * Engaged slave with no resolvable master object (destroyed / invalid id).
+   * The object that sets this round's pace no longer exists.
    */
   isDuelMasterMissing(): boolean {
     if(!this.masterID){
@@ -1314,7 +1330,7 @@ export class CombatRound {
         !attack.projectileSpawned &&
         after <= (attack.reaxnDelay || 0)
       ){
-        this.launchBolt(attack);
+        this.launchBolt(attack, after);
       }
 
       attack.damageApplyDelay = after;
@@ -1323,6 +1339,7 @@ export class CombatRound {
       }
     }
 
+    this.processPendingGroundImpacts(deltaMs);
     this.processPendingDischargeVisuals(deltaMs);
   }
 
@@ -1353,14 +1370,35 @@ export class CombatRound {
     fake.attackResult = shot.attackResult;
     fake.projectileVariant = shot.projectileVariant;
     this.launchBolt(fake);
+    const stopped = shot.attackResult === AttackResult.PARRIED ||
+      shot.attackResult === AttackResult.DEFLECTED ||
+      shot.attackResult === AttackResult.REFLECTED;
+    if(!stopped){
+      this.pendingGroundImpacts.push({
+        remainingMs: shot.travelMs,
+        position: new Vector3(shot.rangedTargetX, shot.rangedTargetY, shot.rangedTargetZ),
+      });
+    }
+  }
+
+  /** Bolts fired for show strike the ground once they have flown there. */
+  private processPendingGroundImpacts(deltaMs: number = 0){
+    for(let i = this.pendingGroundImpacts.length - 1; i >= 0; i--){
+      const impact = this.pendingGroundImpacts[i];
+      impact.remainingMs -= deltaMs;
+      if(impact.remainingMs > 0) continue;
+      this.pendingGroundImpacts.splice(i, 1);
+      spawnWorldImpactVfx(VFX_COM_BLASTER_IMPACT_GROUND, impact.position, this.owner?.context);
+    }
   }
 
   /**
    * Fire an attack's bolt. One that will be parried or reflected first gets the
    * place it flies on to, picked as the defender's own missed shot at the shooter.
+   * @param flightMs how long until it lands
    */
-  launchBolt(attack: CombatAttackData){
-    this.reportAttack(attack);
+  launchBolt(attack: CombatAttackData, flightMs: number = 0){
+    this.reportAttack(attack, flightMs);
     const shooter = this.owner as Creature;
     const defender = attack.reactObject;
     if(
@@ -1395,6 +1433,12 @@ export class CombatRound {
     }
   }
 
+  /** Remember what an attack was made with: the weapon, claw or bite, or the gloves of a bare hand. */
+  private noteWeaponUsed(attack: CombatAttackData){
+    const owner = this.owner as Creature;
+    owner.combatData.lastWeaponUsed = attack.attackWeapon ?? owner.equipment?.ARMS;
+  }
+
   /**
    * Apply one attack's damage and floating-text feedback.
    */
@@ -1404,12 +1448,15 @@ export class CombatRound {
 
     const owner = this.owner as Creature;
     this.reportAttack(attack);
+    this.noteWeaponUsed(attack);
+    if(attack.reactObject?.combatData) attack.reactObject.combatData.lastAttacker = owner;
     const scripted = !!this.resultsCalculated;
     // ResolveOnHitVisuals — skipped on resultsCalculated (ResolveDamage scripted)
     if(!scripted){
       CombatRound.resolveOnHitVisuals(attack, owner);
     }
     playHitSparks(attack, owner);
+    playHitFlinch(attack);
 
     // Melee damage — floaty only for player attacker
     const showFloaty = CombatRound.shouldShowCombatFloaty(owner);
@@ -1429,9 +1476,6 @@ export class CombatRound {
         attack.reactObject as Creature,
         { scriptedResults: scripted }
       );
-      if(attack.reactObject && showFloaty){
-        TextSprite3D.CreateOnObject(attack.reactObject, attack.getTotalDamage().toString(), TextSprite3DType.HOSTILE, 1500);
-      }
     }else if(
       (attack.attackResult == AttackResult.MISS || attack.attackResult == AttackResult.REFLECTED) &&
       attack.reactObject
@@ -1672,6 +1716,7 @@ export class CombatRound {
     action.animationTime = 1500;
     action.item = item;
     action.inventorySlot = slot | 0;
+    action.iconResRef = 'i_equip';
     action.equipInstant = !!instant;
     this.scheduledActionList.unshift(action);
   }
@@ -1688,8 +1733,19 @@ export class CombatRound {
     action.animationTime = 1500;
     action.item = item;
     action.target = item;
+    action.iconResRef = 'i_unequip';
     action.equipInstant = !!instant;
     this.scheduledActionList.unshift(action);
+  }
+
+  /** TSL: change over to the other weapon set once the orders before it are done. */
+  addSwitchWeaponsAction(){
+    const action = new CombatRoundActionClass(this.owner);
+    action.actionType = CombatActionType.SWITCH_WEAPONS;
+    action.actionTimer = 0;
+    action.animationTime = 1000;
+    action.iconResRef = 'i_equip';
+    this.addAction(action);
   }
 
   /**
@@ -1852,11 +1908,7 @@ export class CombatRound {
     if(combatAction.target){
       creature.combatData.lastAttackTarget = combatAction.target;
     }
-    // GetLastWeaponUsed / GetLastAttackType / GetLastAttackMode writers
-    creature.combatData.lastWeaponUsed =
-      creature.equipment?.RIGHTHAND ||
-      creature.equipment?.CLAW1 ||
-      undefined;
+    // GetLastAttackType / GetLastAttackMode writers
     creature.combatData.lastAttackType = combatAction.feat?.id ?? combatAction.featId ?? 0;
     if(creature.combatData.lastAttackType < 0){
       creature.combatData.lastAttackType = 0;
@@ -1887,6 +1939,7 @@ export class CombatRound {
 
     if(combatAction.target){
       combatAction.target.combatData.lastAttacker = creature;
+      if(this.currentAttack > 0) this.noteWeaponUsed(this.attackList[0]);
       creature.combatData.lastAttackResult = combatAction.attackResult;
       combatAction.target.onAttacked(combatAction.actionType);
     }
@@ -1900,22 +1953,28 @@ export class CombatRound {
 
     this.calculateRoundAnimations(creature, combatAction);
 
-    let attackAnimation = creature.model?.odysseyAnimationMap?.get?.(
-      (combatAction.animationName || '').toLowerCase().trim()
-    );
-    let attackDamageDelay = attackAnimation?.getDamageDelay?.() || 0;
-
-    // Schedule damage for the animation Hit event instead of applying instantly
-    const damageDelayMs = Math.max(0, (attackDamageDelay || 0.5) * 1000);
-
+    // Each swing lands at its own time in the table, and never before the one
+    // in front of it.
+    const animation = combatAction.swAnimation?.nameLower ? combatAction.swAnimation : this.action?.swAnimation;
+    let landed = 0;
     for(let i = 0; i < this.currentAttack; i++){
       const attack = this.attackList[i];
       if(!attack) continue;
       // Ranged resolveRangedAttack already set discharge + travel delays
       if(attack.damageApplyDelay >= 0) continue;
-      // Stagger multi-attacks slightly (GetWeaponImpactTime per swing)
-      attack.damageApplyDelay = damageDelayMs + (i * 200);
+      landed = Math.max(landed, CombatRound.getSwingImpactMs(animation, i));
+      attack.damageApplyDelay = landed;
     }
+  }
+
+  /** When a swing of an attack animation hits, in milliseconds from its start. */
+  static getSwingImpactMs(animation: SWAnimation | undefined, swing: number): number {
+    // Two rows can share a name (g0a1); the table lists one of them.
+    const row = animation?.combatAnimation ?? GameState.SWRuleSet.combatAnimations?.find(
+      (entry) => !!animation?.nameLower &&
+        GameState.SWRuleSet.animationIdMap.get(entry.animationId)?.nameLower === animation.nameLower
+    );
+    return Math.max(0, row?.getImpactTime(swing) ?? 0);
   }
 
   /**
@@ -2007,7 +2066,7 @@ export class CombatRound {
           attackType = 4;
         }
       }
-      animName = `${attackKey}${weaponWield}a${attackType}`;
+      animName = rangedAttackClipName(attackKey, weaponWield, attackType);
       combatAction.animationName = animName;
     }
 
@@ -2209,8 +2268,8 @@ export class CombatRound {
       }
     }
 
-    // Melee vs a target holding a ranged weapon
-    if(weapon && !ranged && target){
+    // Melee, bare hands included, vs a target holding a ranged weapon
+    if(!ranged && target){
       const targetWeapon = target.equipment?.RIGHTHAND;
       if(targetWeapon?.isRangedWeapon()){
         if(!isTSL){
@@ -2234,7 +2293,7 @@ export class CombatRound {
       attackType: CombatRound.getWeaponAttackType(weapon, weaponSlot),
       versus: target,
     });
-    if(isTSL && this.isLightsaberEquipped(creature)){
+    if(isTSL && this.isWieldingLightsaber(creature)){
       effects += this.getLightsaberFormAttackBonus(creature, target);
     }
 
@@ -2316,7 +2375,7 @@ export class CombatRound {
   getLightsaberFormAttackBonus(creature: Creature, target?: Creature): number {
     switch(creature.getCurrentForm()){
       case LightsaberForm.SHII_CHO: return 1;
-      case LightsaberForm.MAKASHI: return target && this.isLightsaberEquipped(target) ? 3 : 0;
+      case LightsaberForm.MAKASHI: return target && this.isWieldingLightsaber(target) ? 3 : 0;
       case LightsaberForm.SHIEN: return 2;
       case LightsaberForm.NIMAN: return 1;
     }
@@ -2326,15 +2385,20 @@ export class CombatRound {
   /**
    * Minimum natural d20 that threatens a critical.
    * Threat width = base (+Keen) + Critical Strike / Sniper extras.
+   * Bare hands and claws take the width of the gloves worn, or 1 without any.
+   * Gloves have none in the shipped tables, so a gloved fist never threatens.
    */
   getCriticalThreatRoll(
     weapon: Item | undefined = undefined,
     feat?: TalentFeat,
     attacker?: Creature
   ): number {
-    const baseThreat = weapon?.baseItem?.criticalThreat || 1;
-    let width = weapon ? baseThreat : 0;
-    if(weapon?.hasKeen()){
+    const { CLAW1, CLAW2, CLAW3, ARMS } = attacker?.equipment ?? {};
+    const inHand = weapon && weapon !== CLAW1 && weapon !== CLAW2 && weapon !== CLAW3 ? weapon : undefined;
+    const source = inHand ?? ARMS;
+    const baseThreat = source ? source.baseItem?.criticalThreat ?? 0 : 1;
+    let width = baseThreat;
+    if(source?.hasKeen?.()){
       width += baseThreat;
     }
 
@@ -2356,7 +2420,13 @@ export class CombatRound {
       width += baseThreat * 3;
     }
 
-    return 21 - width;
+    const required = 21 - width;
+    if(GameState.GameKey == GameEngineType.TSL && attacker && this.isWieldingLightsaber(attacker)){
+      const form = attacker.getCurrentForm();
+      if(form == LightsaberForm.SORESU && required < 20) return required + 1;
+      if(form == LightsaberForm.ATARU && required > 1) return required - 1;
+    }
+    return required;
   }
 
   /**
@@ -2368,8 +2438,6 @@ export class CombatRound {
     feat?: TalentFeat,
     attacker?: Creature
   ): boolean {
-    if(naturalRoll >= 20) return true;
-    if(!weapon) return false;
     return naturalRoll >= this.getCriticalThreatRoll(weapon, feat, attacker);
   }
 
@@ -2398,7 +2466,7 @@ export class CombatRound {
       }
       if(
         attacker &&
-        this.isLightsaberEquipped(attacker) &&
+        this.isWieldingLightsaber(attacker) &&
         attacker.getCurrentForm() == LightsaberForm.SHIEN
       ){
         mult += 1;
@@ -2498,6 +2566,11 @@ export class CombatRound {
    */
   calculateTwoWeaponPenalty(creature: Creature, offHandSwing: boolean){
     return Math.max(0, -this.calculateTwoWeaponModifier(creature, offHandSwing));
+  }
+
+  /** Lightsaber forms count only with a lightsaber in the main hand. */
+  isWieldingLightsaber(creature: Creature): boolean {
+    return !!creature.equipment?.RIGHTHAND?.isLightsaber();
   }
 
   isLightsaberEquipped(creature: Creature): boolean {
@@ -2627,7 +2700,7 @@ export class CombatRound {
    * TSL lightsaber form deflection modifiers for the defender.
    */
   getLightsaberFormDeflectionBonus(creature: Creature): number {
-    if(!this.isLightsaberEquipped(creature)) return 0;
+    if(!this.isWieldingLightsaber(creature)) return 0;
     switch(creature.getCurrentForm()){
       case LightsaberForm.MAKASHI: return -5;
       case LightsaberForm.SORESU: return 4;
@@ -2651,11 +2724,11 @@ export class CombatRound {
   }
 
   /**
-   * TSL DEFLECT feat (Weapon Master): +(classLevel+1)/2 while lightsaber equipped.
+   * TSL DEFLECT feat (Weapon Master): +(classLevel+1)/2 with a lightsaber in the main hand.
    */
   getWeaponMasterDeflectBonus(creature: Creature): number {
     if(!creature.getHasFeat(CombatFeatType.DEFLECT)) return 0;
-    if(!this.isLightsaberEquipped(creature)) return 0;
+    if(!this.isWieldingLightsaber(creature)) return 0;
     const level = creature.getClassLevel(CLASS_JEDI_WEAPONMASTER);
     if(level <= 0) return 0;
     return Math.floor((level + 1) / 2);
@@ -2811,8 +2884,7 @@ export class CombatRound {
         this.hasEffectImmunity(target, 30, attacker) ||
         this.hasEffectImmunity(target, 31, attacker)
       ){
-        sendFeedbackTo(attacker, FEEDBACK_IMMUNE_SNEAK, [target]);
-        sendFeedbackTo(target, FEEDBACK_IMMUNE_SNEAK, [target]);
+        sendFeedbackToBoth(target, attacker, FEEDBACK_IMMUNE_SNEAK, [target]);
         return false;
       }
       attack.sneakAttack = true;
@@ -2894,6 +2966,7 @@ export class CombatRound {
     attack.reactObject = combatAction.target;
     attack.attackWeapon = weapon;
     attack.attackGroup = this.attackGroup;
+    attack.attackType = Math.max(0, combatAction.featId || 0);
     attack.rangedAttack = !!(weapon?.isRangedWeapon());
     attack.sneakAttack = false;
     attack.coupDeGrace = false;
@@ -2990,14 +3063,14 @@ export class CombatRound {
         // TSL Juyo: +4 on critical confirmation while lightsaber equipped
         if(
           GameState.GameKey == GameEngineType.TSL &&
-          this.isLightsaberEquipped(creature) &&
+          this.isWieldingLightsaber(creature) &&
           creature.getCurrentForm() == LightsaberForm.JUYO
         ){
           confirmRoll += 4;
         }
         const confirmed = (confirmRoll + attackMod) >= targetAC;
         log.threat = {
-          required: weapon ? this.getCriticalThreatRoll(weapon, combatAction.feat, creature) : 20,
+          required: this.getCriticalThreatRoll(weapon, combatAction.feat, creature),
           total: confirmRoll + attackMod,
           confirmed,
         };
@@ -3006,12 +3079,12 @@ export class CombatRound {
         const immune = !!targetCreature && this.hasEffectImmunity(targetCreature, 31, creature);
         isCritical = confirmed && !immune;
         if(confirmed && immune){
-          sendFeedbackTo(creature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
-          sendFeedbackTo(targetCreature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
+          sendFeedbackToBoth(targetCreature, creature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
         }
         combatAction.attackResult = isCritical ? AttackResult.CRITICAL_HIT : AttackResult.HIT_SUCCESSFUL;
         attack.attackResult = combatAction.attackResult;
         attack.calculateDamage(creature, isCritical, combatAction.feat);
+        if(isCritical && !combatAction.target?.plot) creature.playSoundSet?.(SSFType.CRITICAL_HIT);
         if(confirmed) log.damage.critMultiplier = this.getCriticalHitMultiplier(weapon, combatAction.feat, creature);
       }else{
         combatAction.attackResult = AttackResult.HIT_SUCCESSFUL;
@@ -3114,9 +3187,8 @@ export class CombatRound {
   calculateRoundAnimations(creature: Creature, combatAction: CombatRoundAction){
     if(!combatAction) return;
 
-    let attackKey = creature.getCombatAnimationAttackType();
-    let weaponWield = creature.getCombatAnimationWeaponType();
-    let attackType = 1;
+    const attackKey = creature.getCombatAnimationAttackType();
+    const weaponWield = creature.getCombatAnimationWeaponType();
 
     // Engaged melee choreography uses c*aN attack set (duel anims).
     // Do NOT gate on predicted killingBlow — only checks actual death
@@ -3134,28 +3206,23 @@ export class CombatRound {
     // An engaged round only swaps to the duel set when both sides wield
     // choreographed melee weapons (no stun baton, no blaster); otherwise the
     // reactions still sync but each side swings its normal attack.
-    if(!creatureCombatAnim && attackKey == 'm' && this.engaged && resolveChoreographedState(creature, combatAction.target)){
-      attackKey = 'c';
-      attackType = Math.floor(Math.random()*5)+1;
-    }
+    const dueling = this.engaged && resolveChoreographedState(creature, combatAction.target);
 
     // Prefer anim name already chosen by resolveRangedAttack (feat-aware + discharge
     // row), or GetClientMeleeAnimation via calculateAttackAnimation for cutscene
-    // rows / live melee feats (Power Attack → f*a3, Flurry → f*a2, Crit → f*a1).
-    // Basic engaged choreography (c*aN) stays below when no feat stamped a name.
-    // Force Jump picks the f*a4 leap-strike.
+    // rows / live melee feats. A plain swing is picked anew each time.
     if(
       combatAction.resultsCalculated ||
       (!creatureCombatAnim && (combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
     ){
-      combatAction.calculateAttackAnimation();
+      combatAction.calculateAttackAnimation(dueling);
     }
     if(creatureCombatAnim){
       this.action.animationName = creatureCombatAnim;
     }else if(combatAction.animationName){
       this.action.animationName = combatAction.animationName;
     }else{
-      this.action.animationName = attackKey+weaponWield+'a'+attackType;
+      this.action.animationName = combatAction.pickAttackAnimationName(creature, dueling);
     }
     this.action.swAnimation = OdysseyModelAnimation.GetAnimation2DA(this.action.animationName);
     if(combatAction.resultsCalculated && combatAction.swAnimation){
@@ -3264,6 +3331,8 @@ export class CombatRound {
         }
       }
 
+      if(CombatRound.isTooHelplessToReact(target)) shouldReact = false;
+
       if(shouldReact && reaction !== ModuleCreatureAnimState.READY){
         // Prefer combatanimations-mapped clip; if missing, SetAnimation(reaction)
         // so hits never leave a stale ATTACK clip (playTwoDAAnimation no-ops on undefined).
@@ -3287,26 +3356,6 @@ export class CombatRound {
           target.animationState.index = reaction;
         }else{
           target.setAnimationState(reaction);
-        }
-        // Parry-classified defender clip: parry hit-sound path + optional abort of attacker FF.
-        if(
-          reaction === ModuleCreatureAnimState.PARRY &&
-          (
-            isParryAnimation(mapped) ||
-            isParryAnimation(target.animationState?.animation)
-          )
-        ){
-          const swingSounds =
-            creature.equipment?.RIGHTHAND?.weaponSound ||
-            creature.equipment?.LEFTHAND?.weaponSound;
-          const parryResRef = swingSounds?.getHitParryResRef?.() || '';
-          if(parryResRef && creature.audioEmitter){
-            creature.audioEmitter.playSoundFireAndForget(parryResRef);
-          }
-          if(creature.getAppearance?.()?.abortonparry){
-            creature.model?.animationManager?.stopOverlayAnimation?.(0x80);
-            creature.setAnimationState(ModuleCreatureAnimState.READY);
-          }
         }
         // always decrements defender round length when reaction plays
         if(target.combatRound){
@@ -3334,6 +3383,12 @@ export class CombatRound {
       });
     }
 
+  }
+
+  /** Whether a creature is in no state to dodge, parry or flinch. */
+  static isTooHelplessToReact(target: Creature): boolean {
+    if(GameState.GameKey == GameEngineType.TSL) return isUnableToDeflect(target);
+    return !!target.isDebilitated?.() || !!target.getDeadTemp?.();
   }
 
   /**
@@ -3367,10 +3422,6 @@ export class CombatRound {
     struct.addField(new GFFField(GFFDataType.INT, 'Engaged')).setValue(this.engaged ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.INT, 'Master')).setValue(this.master ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'MasterID')).setValue(objId(this.masterID));
-    // DuelPartner is not written by K1 SaveCombatRound 
-    if(GameState.GameKey == GameEngineType.TSL){
-      struct.addField(new GFFField(GFFDataType.DWORD, 'DuelPartner')).setValue(objId(this.duelPartner));
-    }
     struct.addField(new GFFField(GFFDataType.BYTE, 'RoundPaused')).setValue(this.roundPaused ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'RoundPausedBy')).setValue(objId(this.roundPausedBy));
     struct.addField(new GFFField(GFFDataType.BYTE, 'InfinitePause')).setValue(this.infinitePause ? 1 : 0);
@@ -3419,11 +3470,7 @@ export class CombatRound {
     }
 
     const schedList = struct.addField(new GFFField(GFFDataType.LIST, 'SchedActionList'));
-    // actions linked-list includes the in-flight head; JS keeps that on `action`
-    // after ActionCombat.shift — prepend so mid-combat saves do not drop it.
-    if(this.action){
-      schedList.addChildStruct(this.action.toStruct(0xDAEA));
-    }
+    // Only what still waits its turn; the action under way has left the list.
     for(let i = 0; i < this.scheduledActionList.length; i++){
       schedList.addChildStruct(this.scheduledActionList[i].toStruct(0xDAEA));
     }
@@ -3573,7 +3620,7 @@ export class CombatRound {
       this.scheduledActionList[i]?.resolveObjectReferences();
     }
 
-    // K1 does not persist DuelPartner; reconstruct from MasterID / targets when engaged.
+    // Neither game saves the duel partner; reconstruct from MasterID / targets when engaged.
     if(this.engaged && !this.duelPartner){
       if(!this.master && this.masterID){
         this.duelPartner = this.masterID;
@@ -3685,7 +3732,8 @@ export class CombatRound {
         creature.combatData.lastAttemptedAttackTarget = fallback;
         this.attackTarget = fallback;
         this.setAttackTarget(fallback);
-        queueAttackActions(creature);
+        // A round that already had its swing asks for the next one as it ends.
+        if(!this.currentAttack) queueAttackActions(creature);
       }
       return;
     }
@@ -3755,15 +3803,17 @@ export class CombatRound {
 
   /**
    * Tell the player how an attack went. A shot is told when it leaves the
-   * muzzle, a swing when it lands, and each only once.
+   * muzzle, a swing when it lands, and each only once. What a shot caused is
+   * told when it lands, `flightMs` later.
    */
-  reportAttack(attack: CombatAttackData){
+  reportAttack(attack: CombatAttackData, flightMs: number = 0){
     const log = attack?.log;
     if(!log) return;
     attack.log = undefined;
     const owner = this.owner as Creature;
     const target = attack.reactObject;
     const damage = attack.getTotalDamage();
+    queueWaitingFeedback(log, owner, target, flightMs);
     logAttack({
       attacker: owner,
       defender: target,

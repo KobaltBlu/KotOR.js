@@ -8,10 +8,11 @@ import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
  * EffectResurrection — onApply.
- * Clamp HP to ≥1, clear actions, strip HitPointChangeWhenDying (temp), refresh anim.
+ * Only the player character and creatures that may be raised get up.
+ * Fallen: HP to 1, or in TSL to int[0] % of max HP when > 0; the living keep theirs.
+ * Then clear actions, strip HitPointChangeWhenDying (temp), refresh anim.
  * Recompute ambient → PAUSE (10000), never GET_UP_DEAD.
  * Instant apply returns 1 (freed — not kept on EffectList).
- * K2: int[0] may be % of max HP to restore (when > 0).
  *
  * @file EffectResurrection.ts
  */
@@ -30,14 +31,15 @@ export class EffectResurrection extends GameEffect {
       return;
     }
     const creature = this.object as Creature;
+    if(!creature.isRaisable && !creature.isPC){
+      this.refuse();
+      return;
+    }
     resetAIStateMask(creature);
 
-    const pct = this.getInt(0) || 0;
-    if(pct > 0 && creature.getMaxHP()){
-      const targetHp = Math.max(1, Math.floor(creature.getMaxHP() * (pct / 100)));
-      creature.setHP(targetHp);
-    }else if(creature.getHP() < 1){
-      creature.setHP(1);
+    if(creature.getHP() < 1){
+      const pct = this.getInt(0) || 0;
+      creature.setHP(pct > 0 ? Math.max(1, Math.trunc(creature.getMaxHP() * pct / 100)) : 1);
     }
 
     creature.setCommadable?.(1);

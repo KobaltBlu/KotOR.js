@@ -59,9 +59,9 @@ export class NWScriptStack {
       if(type == NWScriptDataType.VECTOR){
         // : X deepest, Z on top (push x, y, z). Matches CONSTF / vector locals.
         if(typeof data == 'object'){
-          this.stack.push( new NWScriptStackVariable({ value: data.x || 0.0, type: NWScriptDataType.FLOAT }) );
-          this.stack.push( new NWScriptStackVariable({ value: data.y || 0.0, type: NWScriptDataType.FLOAT }) );
-          this.stack.push( new NWScriptStackVariable({ value: data.z || 0.0, type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.x || 0.0), type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.y || 0.0), type: NWScriptDataType.FLOAT }) );
+          this.stack.push( new NWScriptStackVariable({ value: Math.fround(data.z || 0.0), type: NWScriptDataType.FLOAT }) );
           //Increase the pointer by 8 to account for Y and Z
           this.pointer += 8;
         }else{
@@ -72,6 +72,8 @@ export class NWScriptStack {
           this.pointer += 8;
         }
       }else{
+        // Floats on the stack are 32-bit, whatever a command worked out.
+        if(type == NWScriptDataType.FLOAT && typeof data == 'number') data = Math.fround(data);
         this.stack.push( new NWScriptStackVariable({ value: data, type: type }) );
       }
     }
@@ -279,6 +281,15 @@ export class NWScriptStack {
     return struct;
   }
 
+  /** Look up the objects that were not loaded yet when a saved stack was read. */
+  resolveObjects(){
+    for(const element of this.stack){
+      if(element.type === NWScriptDataType.OBJECT && typeof element.value === 'number'){
+        element.value = GameState.GameObjectManager.GetObjectById(element.value);
+      }
+    }
+  }
+
   static GameDefinedToStruct( element: NWScriptStackVariable ): GFFStruct | undefined {
     if(!element.value){ return undefined; }
     switch(element.type){
@@ -344,6 +355,8 @@ export class NWScriptStack {
               //0x7f000000 is 2130706432
               if(value == 0x7f000000) //I can confirm that this is INVALID_OBJECT_ID or OBJECT_INVALID as stated in the Bioware_Aurora_Store_Format.pdf on the old nwn.bioware.com site
                 obj = undefined;
+              // Not loaded yet: the id stays until the script runs (see resolveObjects).
+              else obj ??= value;
   
               stack.stack.push( new NWScriptStackVariable({ value: obj, type: NWScriptDataType.OBJECT }) );
             break;

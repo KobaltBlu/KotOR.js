@@ -55,7 +55,7 @@ describe('text pulse', () => {
     const b = control(GUIButton.prototype);
     b.onHoverIn();
     b.disableSelection = true;
-    expect(shown(b).text).toBe(0.5);
+    expect(shown(b)).toEqual({ text: 1, edge: 1, fill: 1 });
   });
 
   it('is left alone by a pulsing border', () => {

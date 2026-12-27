@@ -9,6 +9,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyLightningEmitter } from "@engine/odyssey/emitter/OdysseyLightningEmitter";
+import { Node } from "@gpu";
 import { createGpuEmitter, createParticleQuad, GpuEmitter } from "@engine/render/gpu/GpuParticles";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
@@ -91,11 +92,58 @@ describe("GpuEmitter while paused", () => {
     const bolt = createGpuEmitter(system, node, textures, []) as GpuEmitter;
     expect(bolt.control).toBeInstanceOf(OdysseyLightningEmitter);
     const target = at(5);
-    bolt.update(0.05, at(0), 0, target);
-    bolt.update(0.05, at(0), 0, target);
+    bolt.update(0.05, at(0), target);
+    bolt.update(0.05, at(0), target);
     expect(bolt.control.liveCount).toBeGreaterThan(2);
     const samples = Array.from(bolt.control.writeData);
-    for (let i = 0; i < 10; i++) bolt.update(0, at(0), 0, target);
+    for (let i = 0; i < 10; i++) bolt.update(0, at(0), target);
     expect(Array.from(bolt.control.writeData)).toEqual(samples);
+  });
+});
+
+describe("debris emitters", () => {
+  class FakeModel extends Node {
+    played: string[] = [];
+    updates = 0;
+    disposed = false;
+    lights: number[] | null = null;
+    update() { this.updates++; }
+    prepareFrame() {}
+    playAnimation(name: string) { this.played.push(name); }
+    setLights(indices: number[] | null) { this.lights = indices; }
+    dispose() { this.disposed = true; this.removeFromParent(); }
+  }
+
+  it("gives each particle its own whole model, at the object's scale and upright", async () => {
+    const { system } = fakeSystem();
+    const made: FakeModel[] = [];
+    system.chunkLoader = async () => { const model = new FakeModel(); made.push(model); return model; };
+    const pending: Promise<void>[] = [];
+    const node = emitterNode({ chunkResRef: 'rock' }, [
+      ...FOUNTAIN, [OdysseyModelControllerType.SizeStart, 0.1], [OdysseyModelControllerType.LifeExp, 0.5],
+    ]);
+    const emitter = createGpuEmitter(system, node, textures, pending) as GpuEmitter;
+    await Promise.all(pending);
+    expect(made[0].disposed).toBe(true);
+    emitter.setLights([3]);
+
+    const object = new Matrix4().compose(new Vector3(5, 0, 0), new Quaternion(), new Vector3(2, 2, 2));
+    for (let i = 0; i < 6; i++) { emitter.update(0.05, object, null, 1, object); await Promise.resolve(); await Promise.resolve(); }
+    emitter.update(0.01, object, null, 1, object);
+    const carried = emitter.mesh.children as unknown as FakeModel[];
+    expect(carried.length).toBeGreaterThan(1);
+    expect(carried.length).toBeLessThanOrEqual(emitter.control.liveCount);
+    expect(emitter.mesh.instances!.count).toBe(0);
+    for (const model of carried) {
+      expect(model.played).toEqual(['impact']);
+      expect(model.lights).toEqual([3]);
+    }
+    const first = carried[0];
+    expect(first.updates).toBeGreaterThan(0);
+    expect(first.scale.x).toBeCloseTo(2);
+    expect(Math.abs(first.quaternion.w)).toBeCloseTo(1);
+
+    emitter.dispose();
+    expect(made.every((model) => model.disposed)).toBe(true);
   });
 });

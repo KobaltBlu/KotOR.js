@@ -12,6 +12,16 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
+
+const STRREF_NO_ROOM = 47992;
+const STRREF_NO_ROOM_TSL = 48737;
+
+/** The theme starts this fade when Movies is picked, and is cut off when the list opens. */
+const MOVIES_FADE_SECONDS = 2.5;
+const MOVIES_DELAY_MS = 750;
 
 /** Resolves once no textures are queued or loading. */
 async function waitForTextureQueue(): Promise<void> {
@@ -59,10 +69,11 @@ export class MainMenu extends GameMenu {
   _3dView: LBL_3DView;
   bgMusicBuffer: ArrayBuffer;
   bgMusicResRef: string = 'mus_theme_cult';
+  private openingMovies: boolean = false;
 
   constructor(){
     super();
-    this.gui_resref = 'mainmenu16x12';
+    this.gui_resref = 'mainmenu';
     this.background = '1600x1200back';
     this.voidFill = true;
   }
@@ -120,7 +131,7 @@ export class MainMenu extends GameMenu {
 
       this.BTN_MOVIES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MainMovies.open();
+        void this.openMovies();
       });
 
       this.BTN_OPTIONS.addEventListener('click', (e) => {
@@ -160,6 +171,33 @@ export class MainMenu extends GameMenu {
     });
   }
 
+  /** The theme fades for a moment before the list opens; it starts again on the way back. */
+  protected openMovies(): Promise<void> {
+    return this.fadeThemeThen(() => this.manager.MainMovies.open());
+  }
+
+  protected async fadeThemeThen(open: () => void): Promise<void> {
+    if(this.openingMovies) return;
+    this.openingMovies = true;
+    const music = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
+    void music.fadeOutAndStop(MOVIES_FADE_SECONDS);
+    await new Promise((resolve) => setTimeout(resolve, MOVIES_DELAY_MS));
+    this.openingMovies = false;
+    if(!this.bVisible) return;
+    music.stop(false);
+    open();
+  }
+
+  /** Too little room for saved games: say how much to free, then leave the game. */
+  protected async checkFreeSpace(): Promise<void> {
+    const missing = await SaveSpace.missingMegabytesToPlay();
+    if(!(missing > 0) || !this.bVisible) return;
+    const strRef = GameState.GameKey == GameEngineType.TSL ? STRREF_NO_ROOM_TSL : STRREF_NO_ROOM;
+    const box = this.manager.InGameConfirm;
+    box.fromString(formatTlkWithCustoms(strRef, [missing.toFixed(3)]));
+    box.onOk = () => this.onExitPicked();
+  }
+
   protected onExitPicked() {
     if (ApplicationProfile.ENV === ApplicationEnvironment.ELECTRON) {
       window.close();
@@ -169,8 +207,12 @@ export class MainMenu extends GameMenu {
     }
   }
 
+  /** Get the 3D view ready for a new visit to the title screen. */
+  protected async prepareScene(): Promise<void> {}
+
   async Start(){
     this.manager.ClearMenus();
+    await this.prepareScene().catch((e) => console.error(e));
     const music = AudioLoader.LoadMusic(this.bgMusicResRef);
     // Show the menu whole: its textures finish loading first, then everything
     // appears on the same frame.
@@ -191,7 +233,7 @@ export class MainMenu extends GameMenu {
       this.bgMusicBuffer = data.buffer as ArrayBuffer;
       if(this.isVisible()){
         AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
-        AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
+        AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play(true);
       }
     }catch(e){
       console.error('Background Music not found', this.bgMusicResRef);
@@ -207,14 +249,18 @@ export class MainMenu extends GameMenu {
     }
   }
 
+  playTheme() {
+    if(!this.bgMusicBuffer) return;
+    AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
+    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play(true);
+  }
+
   show() {
     super.show();
-    if(this.bgMusicBuffer){
-      AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.bgMusicBuffer, this.bgMusicResRef);
-      AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
-    }
+    this.playTheme();
     GameState.AlphaTest = 0.5;
     CurrentGame.InitGameInProgressFolder(false).then(() => {});
+    void this.checkFreeSpace();
     if(this.selectedControl){
       this.selectNavButton(this.selectedControl as GUIButton);
     }else{

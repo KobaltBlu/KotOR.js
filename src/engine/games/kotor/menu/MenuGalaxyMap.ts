@@ -151,6 +151,10 @@ export class MenuGalaxyMap extends GameMenu {
     }
   }
 
+  protected hasMenuSounds(): boolean {
+    return true;
+  }
+
   /**
    * Accept plays the click, runs k_sup_galaxymap and closes the map. TSL first
    * checks whether the party is already there or locked out.
@@ -191,15 +195,26 @@ export class MenuGalaxyMap extends GameMenu {
     this.LBL_PLANETNAME.setText(planet.getName());
     this.LBL_DESC.setText(planet.getDescription());
 
+    this.currentPlanet = planetIndex;
+
+    // The planet before goes even when the new one has no model of its own.
+    if(this._3dViewPlanetModel){
+      this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
+      this._3dViewPlanetModel.dispose();
+      this._3dViewPlanetModel = undefined;
+    }
+    if(!planet.model){ return; }
+
     Planetary.getModel(planet.model).then((mdl) => {
       // Still showing this planet once the model is ready?
       if(!mdl || this.currentPlanet !== planetIndex){ return; }
-      this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
-      this._3dViewPlanetModel?.dispose();
-      this._3dViewPlanetModel = undefined;
       GameModels.create(mdl, {
         context: this._3dViewPlanet
       }).then((model: GpuOdysseyModel) => {
+        if(this.currentPlanet !== planetIndex || this._3dViewPlanetModel){
+          model?.dispose();
+          return;
+        }
         this._3dViewPlanetModel = model;
         this._3dViewPlanet.camera.position.copy(model.camerahook.position);
         this._3dViewPlanet.camera.quaternion.copy(model.camerahook.quaternion);
@@ -234,8 +249,6 @@ export class MenuGalaxyMap extends GameMenu {
         TextureLoader.LoadQueue();
       });
     });
-
-    this.currentPlanet = planetIndex;
   }
 
   /** Light or unlight a planet's button. */
@@ -317,7 +330,7 @@ export class MenuGalaxyMap extends GameMenu {
     do {
       if(planetId > 15){ planetId = 0; }
       const planet = Planetary.GetPlanetByIndex(planetId);
-      if(planet?.enabled && planet?.selectable){
+      if(Planetary.CanPick(planet)){
         Planetary.SetSelectedPlanet(planetId);
         break;
       }
@@ -338,7 +351,7 @@ export class MenuGalaxyMap extends GameMenu {
     do {
       if(planetId < 0){ planetId = 15; }
       const planet = Planetary.GetPlanetByIndex(planetId);
-      if(planet?.enabled && planet?.selectable){
+      if(Planetary.CanPick(planet)){
         Planetary.SetSelectedPlanet(planetId);
         break;
       }
@@ -351,6 +364,7 @@ export class MenuGalaxyMap extends GameMenu {
 
   /** Show the planets the party knows of and the selected one. */
   show() {
+    GameState.MenuManager.InGameBark?.close();
     super.show();
 
     // TSL compares against this on Accept.
@@ -397,20 +411,30 @@ export class MenuGalaxyMap extends GameMenu {
     super.hide();
   }
 
+  private stepPlanet(forward: boolean) {
+    this.playGuiSound('gui_scroll');
+    if(forward) this.nextPlanet();
+    else this.prevPlanet();
+  }
+
   triggerControllerDLeftPress() {
-    this.prevPlanet();
+    this.stepPlanet(false);
   }
 
   triggerControllerDRightPress() {
-    this.nextPlanet();
+    this.stepPlanet(true);
+  }
+
+  triggerControllerDUpPress() {
+    this.stepPlanet(false);
+  }
+
+  triggerControllerDDownPress() {
+    this.stepPlanet(true);
   }
 
   triggerControllerLStickXPress(positive = false) {
-    if(positive){
-      this.nextPlanet();
-    }else{
-      this.prevPlanet();
-    }
+    this.stepPlanet(positive);
   }
 
 }

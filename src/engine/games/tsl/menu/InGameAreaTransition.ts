@@ -1,5 +1,13 @@
 import type { GUILabel } from "@engine/gui";
-import { InGameAreaTransition as K1_InGameAreaTransition } from "@engine/games/kotor/menu/InGameAreaTransition";
+import {
+  InGameAreaTransition as K1_InGameAreaTransition,
+  type TransitionPromptColours,
+} from "@engine/games/kotor/menu/InGameAreaTransition";
+
+const DISABLED: TransitionPromptColours = {
+  icon: { r: 0.35, g: 0.35, b: 0.35 },
+  text: { r: 0.4, g: 0.4, b: 0.3 },
+};
 
 /**
  * InGameAreaTransition class.
@@ -27,8 +35,18 @@ export class InGameAreaTransition extends K1_InGameAreaTransition {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
+      const { r, g, b } = this.LBL_ICON.border.color;
+      const text = this.LBL_DESCRIPTION.text.color;
+      this.guiColours = { icon: { r, g, b }, text: { r: text.r, g: text.g, b: text.b } };
       resolve();
     });
+  }
+
+  /** The colours the GUI file gives the prompt, which TSL keeps while the party can travel. */
+  private guiColours: TransitionPromptColours;
+
+  protected promptColours(canTravel: boolean): TransitionPromptColours {
+    return canTravel ? this.guiColours : DISABLED;
   }
   
 }

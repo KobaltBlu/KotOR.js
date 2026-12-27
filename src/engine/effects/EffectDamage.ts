@@ -9,13 +9,17 @@ import {
   reportAbsorptionTo,
   sumDamageChannels,
 } from "@engine/combat/damageMitigation";
+import { floatDamageDone, floatDamageTaken } from "@engine/combat/floatingNumbers";
 import { logDamage } from "@engine/combat/combatLog";
 import { damageTypeFlagToChannel } from "@engine/combat/damageBonus";
 import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import { BitWise } from "@core/utility/BitWise";
 import { DamageType } from "@core/enums/combat/DamageType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /** Bludgeoning, piercing, slashing and untyped weapon damage. */
 const PHYSICAL_DAMAGE_FLAGS = 0x4007;
@@ -62,6 +66,9 @@ export class EffectDamage extends GameEffect {
     }
 
     const channels = this.getChannelArray();
+    const fallen = !!this.object.isDead?.();
+    // Powers, grenades and scripts rattle a closed container, even one they can't hurt. Weapons don't.
+    if(this.getInt(19) !== 1 && isPlaceable(this.object)) this.object.shake?.();
 
     // Plot / immortal: zero damage (zeroes non-negative channels)
     if(this.object.plot){
@@ -71,25 +78,11 @@ export class EffectDamage extends GameEffect {
       this.writeChannels(channels);
       this.resolvedDamage = 0;
       this.logToParty(channels, 0);
+      if(!fallen) floatDamageDone(this.object, this.creator, 0);
       this.object.combatData.lastDamager = this.creator;
-      this.object.combatData.lastAttacker = this.creator;
       this.object.assignHostileActor(this.creator);
       this.rememberAmounts(channels);
       this.object.onDamaged?.(false);
-      return;
-    }
-
-    // invulnerability cheat — party members only
-    if(GameState.cheatInvulnerable && this.object.isPartyMember?.()){
-      for(let i = 0; i < 15; i++){
-        if(channels[i] >= 0) channels[i] = 0;
-      }
-      this.writeChannels(channels);
-      this.resolvedDamage = 0;
-      this.logToParty(channels, 0);
-      this.object.combatData.lastDamager = this.creator;
-      this.object.combatData.lastAttacker = this.creator;
-      this.object.assignHostileActor(this.creator);
       return;
     }
 
@@ -122,6 +115,9 @@ export class EffectDamage extends GameEffect {
     amount = Math.min(Math.max(amount, 0), 10000);
     this.logToParty(channels, amount);
 
+    if(!fallen && (amount > 0 || scriptedHit)) floatDamageDone(this.object, this.creator, amount);
+
+    const reached = amount > 0;
     // Test knob: scale outgoing damage from the PC / party members.
     const scale = GameState.DEBUG_PC_DAMAGE_SCALE;
     if(scale !== 1 && scale >= 0 && this.creator && GameState.PartyManager?.party?.indexOf(this.creator as any) >= 0){
@@ -134,17 +130,44 @@ export class EffectDamage extends GameEffect {
     }
 
     this.resolvedDamage = amount;
+    if(!fallen && reached){
+      const lent = Math.max(0, (this.object as any).temporaryHitPoints | 0);
+      floatDamageTaken(this.object, this.creator, Math.max(0, amount - lent));
+    }
     if(amount > 0){
       this.object.subtractHP(amount);
+      if(!alreadyMitigated) this.showPain(channels);
     }
     this.object.combatData.lastDamager = this.creator;
-    this.object.combatData.lastAttacker = this.creator;
     this.object.assignHostileActor(this.creator);
     this.rememberAmounts(channels);
 
     // Script damage counts as a blow even when protections stopped all of it;
     // a weapon hit that came to nothing doesn't.
     if(amount > 0 || scriptedHit) this.object.onDamaged?.(amount > 0);
+  }
+
+  /**
+   * A creature hurt by anything but a weapon flinches. Electricity and the dark
+   * side make one that is standing by convulse instead, which holds up its round.
+   */
+  private showPain(channels: number[]){
+    if(!isCreature(this.object)) return;
+    const creature = this.object as Creature;
+    if(creature.isDead?.() || creature.isDebilitated?.()) return;
+    if(channels[DamageType.ELECTRICAL] < 1 && channels[DamageType.DARK_SIDE] < 1){
+      creature.playOverlayAnimation?.(ModuleCreatureAnimState.DAMAGED);
+      return;
+    }
+    const stance = creature.animationState?.index;
+    if(stance !== ModuleCreatureAnimState.PAUSE && stance !== ModuleCreatureAnimState.READY) return;
+    const round = creature.combatRound;
+    const length = this.getInt(16);
+    if(round && !round.roundPaused){
+      round.pauseRound?.(this.creator, length);
+      round.decrementRoundLength?.(length);
+    }
+    creature.setAnimationState?.(ModuleCreatureAnimState.SPASM);
   }
 
   /** GetLastDamageAmountByFlags / GetTotalDamageDealt state */

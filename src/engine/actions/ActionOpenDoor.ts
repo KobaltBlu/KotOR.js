@@ -3,6 +3,8 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
+import { queueDoorPause } from "@engine/actions/doorPause";
+import { isOwnerDown } from "@engine/actions/ownerDown";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { setOffMineByUse } from "@engine/actions/minedObject";
 
@@ -31,6 +33,9 @@ export class ActionOpenDoor extends Action {
 
   update(delta: number = 0): ActionStatus {
 
+    if(isOwnerDown(this.owner)) return ActionStatus.FAILED;
+    if(isCreature(this.owner)) this.owner.activityManager?.(2);
+
     this.target = this.getParameter<GameObject>(0);
 
     if(!isDoor(this.target)){
@@ -38,7 +43,7 @@ export class ActionOpenDoor extends Action {
     }
 
     if(this.target.isOpen()){
-      return ActionStatus.FAILED;
+      return ActionStatus.COMPLETE;
     }
 
     if(isCreature(this.owner)){
@@ -54,11 +59,14 @@ export class ActionOpenDoor extends Action {
       }
       this.owner.setFacingObject(this.target);
       this.target.use(this.owner);
+      if(!this.target.isOpen() && !this.target.alsoOpenState) return ActionStatus.FAILED;
+      queueDoorPause(this.owner, this.groupId);
       return ActionStatus.COMPLETE;
     }
 
     // AssignCommand(oDoor, ActionOpenDoor(oDoor)) — open directly (parity with ActionCloseDoor)
     this.target.openDoor(this.owner);
+    queueDoorPause(this.owner, this.groupId);
     return ActionStatus.COMPLETE;
   }
 

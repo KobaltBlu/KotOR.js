@@ -52,6 +52,8 @@ export class AreaGITSerializer {
     for (let i = 0; i < area.creatures.length; i++) {
       const creature = area.creatures[i];
       if (!creature || creature.isRetainedCorpse || creature.serverDestroyed) continue;
+      // The party's puppets travel with the party table.
+      if (creature.isPuppet) continue;
       // Creature.save appends facade-owned party/player fields after base serialization.
       creatureList.addChildStruct(creature.save().RootNode);
     }
@@ -73,7 +75,7 @@ export class AreaGITSerializer {
     for (let i = 0; i < area.items.length; i++) {
       const item = area.items[i];
       if (!item) continue;
-      list.addChildStruct(itemSerializer.serialize(item, { gameKey }));
+      list.addChildStruct(itemSerializer.serializeOnGround(item, { gameKey }));
     }
 
     const placeableList = git.RootNode.addField(new GFFField(GFFDataType.LIST, 'Placeable List'));
@@ -99,7 +101,7 @@ export class AreaGITSerializer {
 
     const triggerList = git.RootNode.addField(new GFFField(GFFDataType.LIST, 'TriggerList'));
     for (let i = 0; i < area.triggers.length; i++) {
-      if (area.triggers[i].detonating) continue;
+      if (area.triggers[i].spent) continue;
       triggerList.addChildStruct(this.serializeObject('TriggerList', area.triggers[i]).RootNode);
     }
 

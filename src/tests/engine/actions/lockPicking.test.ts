@@ -13,7 +13,8 @@ import { SSFType } from '@core/enums/resource/SSFType';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
 import { Dice } from '@core/utility/Dice';
 import { GameState } from '@engine/runtime/GameState';
-import { getOpenLockDC, pickLock, queueUnlockThenOpen, rememberPlayerLevel } from '@engine/actions/lockPicking';
+import { SkillCheckResult } from '@engine/enums/engine/SkillCheck';
+import { getOpenLockDC, pickLock, queueUnlockThenOpen, rememberPlayerLevel, reportLockCheck } from '@engine/actions/lockPicking';
 
 const state = GameState as any;
 const player = { getTotalClassLevel: () => 11 };
@@ -151,5 +152,39 @@ describe('queueUnlockThenOpen', () => {
     expect(queue.map((a) => a.name)).toEqual(['unlock', 'use', 'walk']);
     queueUnlockThenOpen(caller, locked('door'));
     expect(queue.slice(0, 2).map((a) => a.name)).toEqual(['unlock', 'open']);
+  });
+});
+
+describe('what the player is told about a try', () => {
+  const told = () => state.FeedbackMessageManager.BroadcastSkillData.mock.calls.map(([d]: any[]) => [d.creature, d.target, d.result]);
+
+  it('names the picker and the lock, and how it went', () => {
+    const picker = thief(8);
+    const door = locked('door');
+    pickLock(picker, door);
+    const vault = locked('door', { openLockDC: 100 });
+    pickLock(picker, vault);
+    const weak = thief(7);
+    pickLock(weak, door);
+    expect(told()).toEqual([
+      [picker, door, SkillCheckResult.SUCCESS],
+      [picker, vault, SkillCheckResult.IMPOSSIBLE],
+      [weak, door, SkillCheckResult.SKILL_TOO_LOW],
+    ]);
+  });
+
+  it('a roll missed in combat is only a failure', () => {
+    jest.spyOn(Dice, 'roll').mockReturnValue(1);
+    const picker = thief(8, { combatData: { combatState: true } });
+    const door = locked('door');
+    pickLock(picker, door);
+    expect(told()).toEqual([[picker, door, SkillCheckResult.FAILURE]]);
+  });
+
+  it('a lock that takes a key cannot be picked at all', () => {
+    const picker = thief(80);
+    const door = locked('door');
+    reportLockCheck(picker, { roll: 0, rank: 0, dc: 0 }, door);
+    expect(told()).toEqual([[picker, door, SkillCheckResult.IMPOSSIBLE]]);
   });
 });

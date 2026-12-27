@@ -5,7 +5,11 @@ import { Action } from "@engine/actions/Action";
 import { GameState } from "@engine/runtime/GameState";
 import {
   classifyJumpDestination,
+  jumpFacingFromOrientation,
 } from "@engine/movement/jumpDestination";
+import { getDoorNearestActionPoint } from "@engine/combat/nearestActionPoint";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isWaypoint } from "@engine/module/guards/isWaypoint";
 import { applyAddToArea, applyLocalJump } from "@engine/actions/ActionJumpToPoint";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
@@ -33,6 +37,27 @@ export class ActionJumpToObject extends Action {
     //PARAMS
     // 0 - dword: target object id
     // 1 - int: requireLineOfSight for safe-location offsets (default 1)
+  }
+
+  /**
+   * Where to land and which way to face there. A door is jumped to in front of
+   * its use point, facing away from the door; a waypoint gives its own
+   * direction; anything else leaves the creature facing east.
+   */
+  private placeAtTarget(target: GameObject, personalSpace: number, out: Vector3): number {
+    out.copy(target.position);
+    const facing = target.rotation?.z ?? 0;
+    if(isWaypoint(target)) return facing;
+    if(!isDoor(target)) return jumpFacingFromOrientation(0, 0);
+
+    const forwardX = -Math.sin(facing);
+    const forwardY = Math.cos(facing);
+    out.x -= forwardX;
+    out.y -= forwardY;
+    out.copy(getDoorNearestActionPoint(target, out, personalSpace));
+    out.x -= forwardX * personalSpace * 2;
+    out.y -= forwardY * personalSpace * 2;
+    return jumpFacingFromOrientation(out.x - target.position.x, out.y - target.position.y);
   }
 
   update(delta: number = 0): ActionStatus {
@@ -75,7 +100,7 @@ export class ActionJumpToObject extends Action {
     // Default true — offset hits must have a clear line to the center.
     const requireLineOfSight = (this.getParameter<number>(1) ?? 1) !== 0;
     const area = this.owner.area || this.target.area;
-    _jumpCenter.copy(this.target.position);
+    const facing = this.placeAtTarget(this.target, getPathPersonalSpace(this.owner), _jumpCenter);
 
     if(!findOpenWalkLocation(area, _jumpCenter, _jumpSafe, {
       radius: 20,
@@ -92,7 +117,7 @@ export class ActionJumpToObject extends Action {
       _jumpSafe.x,
       _jumpSafe.y,
       _jumpSafe.z,
-      this.target.rotation?.z ?? 0
+      facing
     );
 
     const leader = GameState.PartyManager?.party?.[0];

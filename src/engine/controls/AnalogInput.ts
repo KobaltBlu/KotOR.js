@@ -25,6 +25,12 @@ export class AnalogInput {
   repeatTimer: number;
   repeatPulseTimer: number;
   reapeatSpeed: number;
+  /** Held, but no longer repeating until it is let go. */
+  private repeatStopped: boolean = false;
+  /** Seconds held before it repeats. */
+  repeatDelay: number = AnalogInput.RepeatThreshold;
+  /** Seconds between repeats; unset uses the slower rate that speeds up. */
+  repeatInterval?: number;
 
   constructor( label = 'N/A', deadZone = 0.0, axes = false ){
     //Input label
@@ -111,9 +117,20 @@ export class AnalogInput {
       }
     }else{
       this.pressThresholdActive = false;
+      this.repeatStopped = false;
     }
 
-    if( this.pressThresholdActive && this.repeatEnabled ){
+    if( this.repeatStopped ) return;
+
+    if( this.pressThresholdActive && this.repeatEnabled && this.repeatInterval ){
+      this.repeatTimer += delta;
+      if( this.repeatTimer >= this.repeatDelay ){
+        this.pressed = true;
+        this.repeating = true;
+        // One step a frame at most, however long the frame took.
+        this.repeatTimer = Math.min(this.repeatTimer, this.repeatDelay + this.repeatInterval) - this.repeatInterval;
+      }
+    }else if( this.pressThresholdActive && this.repeatEnabled ){
       this.repeatTimer += delta;
       this.reapeatSpeed = Math.floor(this.repeatTimer / AnalogInput.RepeatThreshold) < 5 ? 1 : 2;
       if( this.repeatTimer >= AnalogInput.RepeatThreshold ){
@@ -134,11 +151,20 @@ export class AnalogInput {
     }
   }
 
+  /** Stop repeating until the input is let go and pressed again. */
+  stopRepeat(){
+    if(!this.pressThresholdActive) return;
+    this.repeatStopped = true;
+    this.repeatTimer = 0;
+    this.repeatPulseTimer = 0;
+  }
+
   /** Release the input (pad disconnected or missing for a frame). */
   reset(){
     this.value = 0;
     this.pressed = false;
     this.pressThresholdActive = false;
+    this.repeatStopped = false;
     this.repeating = false;
     this.repeatTimer = 0;
     this.repeatPulseTimer = 0;

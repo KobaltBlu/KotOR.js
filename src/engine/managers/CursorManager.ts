@@ -8,10 +8,11 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import type { Trigger } from "@engine/module/Trigger";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode } from "@engine/enums/engine";
 import type { MenuManager } from "@engine/managers/MenuManager";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
@@ -26,6 +27,9 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 import { rayHitModel } from "@engine/module/modelPick";
 import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 import { GUINode } from "@engine/gui/GUINode";
+
+/** The overlay's buttons for what can be done to the target. */
+const TARGET_ACTION_CONTROL = /^(LBL|BTN)_TARGET/;
 
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
@@ -189,17 +193,19 @@ export class CursorManager {
 	/**
 	 * pixel size from distance².
 	 * Creatures shrink with ×48 toward min 16; doors/placeables/triggers ×32 toward min 32.
+	 * Both get there at 30 m, but in TSL objects are already at their smallest from 10 m.
 	 */
 	static getReticlePixelSize(distSq: number, kind: ReticleKind): number {
 		const base = 0x40;
-		if(distSq >= RETICLE_MAX_DISTANCE_SQ){
+		const nearObject = kind === 'object' && GameState.GameKey === GameEngineType.TSL;
+		if(distSq >= (nearObject ? 100 : RETICLE_MAX_DISTANCE_SQ)){
 			return kind === 'creature' ? 0x10 : 0x20;
 		}
 		if(distSq > 25){
 			const shrink = kind === 'creature' ? 48 : 32;
 			return Math.max(
 				kind === 'creature' ? 0x10 : 0x20,
-				base - Math.floor((Math.sqrt(distSq) - 5) * 0.04 * shrink)
+				base - Math.floor((Math.sqrt(distSq) - 5) * (nearObject ? 0.2 : 0.04) * shrink)
 			);
 		}
 		return base;
@@ -253,7 +259,7 @@ export class CursorManager {
 		}
 
 		if(isTrigger(object)){
-			return !!object.isHostile?.(viewer);
+			return object.type == ModuleTriggerType.TRAP && CursorManager.isUnfriendlyTrap(object, viewer);
 		}
 
 		return false;
@@ -263,6 +269,10 @@ export class CursorManager {
 	private static hasVisibleHostileTrap(object: Door | Placeable, viewer: GameObject): boolean {
 		if(!object.trapFlag) return false;
 		if(!object.trapDetected && !object.isTrapDetectedBy(viewer as Creature)) return false;
+		return CursorManager.isUnfriendlyTrap(object, viewer);
+	}
+
+	private static isUnfriendlyTrap(object: GameObject, viewer: GameObject): boolean {
 		if(GameState.FactionManager.GetReputation(object, viewer) >= 90) return false;
 		const objectFaction = object.faction?.id ?? object.factionId ?? 0;
 		const viewerFaction = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;
@@ -299,7 +309,6 @@ export class CursorManager {
 	 * Initializes cursor/reticle materials and sprites, and loads textures.
 	 */
 	static async init(){
-		const tsl = ApplicationProfile.GameKey == GameEngineType.TSL;
 		const looks: [string, string][] = [
 			['default', 'gui_mp_defaultU'], ['defaultD', 'gui_mp_defaultD'],
 			['select', 'gui_mp_selectU'], ['selectD', 'gui_mp_selectD'],
@@ -307,7 +316,8 @@ export class CursorManager {
 			['use', 'gui_mp_useU'], ['useD', 'gui_mp_useD'],
 			['talk', 'gui_mp_talkU'], ['talkD', 'gui_mp_talkD'],
 			['trap', 'gui_mp_dismineU'], ['trapD', 'gui_mp_dismineD'],
-			['attack', tsl ? 'gui_mp_killU' : 'gui_mp_attackU'], ['attackD', tsl ? 'gui_mp_killD' : 'gui_mp_attackD'],
+			['recover', 'gui_mp_recmineU'], ['recoverD', 'gui_mp_recmineD'],
+			['attack', 'gui_mp_killU'], ['attackD', 'gui_mp_killD'],
 			['reticleF', 'friendlyreticle'], ['reticleF2', 'friendlyreticle2'],
 			['reticleH', 'hostilereticle'], ['reticleH2', 'hostilereticle2'],
 			['reticleCombat', 'combatreticle'],
@@ -480,36 +490,44 @@ export class CursorManager {
 		}
 
 		if(BitWise.InstanceOf(object?.objectType, GameObjectType.Door)){
-			CursorManager.setCursor(canChangeCursor ? 'door' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Placeable)){
 			if(!object.isUseable()){
 				return;
 			}
-			CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Trigger)){
 			if(!object.isUseable()){
 				return;
 			}
-			CursorManager.setCursor(canChangeCursor ? 'trap' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-			const player = GameState.PartyManager.getCurrentPlayer();
-			const creature = object as Creature;
-			const style = CursorManager.getHoverReticleStyle(creature);
-
-			if(style.hostile){
-				CursorManager.setCursor(canChangeCursor ? 'attack' : 'select');
-			}else if(creature.isDead() && creature.canLootAsCorpse(player)){
-				CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
-			}else if(creature.isDead()){
-				CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
-			}else{
-				CursorManager.setCursor(canChangeCursor ? 'talk' : 'select');
-			}
-			CursorManager.setReticle(style.material);
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
+			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}
+	}
+
+	/** The cursor for what clicking the current target would do; the plain arrow when it does nothing. */
+	static getActionCursor(object: GameObject): string {
+		const player = GameState.PartyManager.getCurrentPlayer();
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Door)){
+			return (object as Door).isOpen() ? 'default' : 'door';
+		}
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Trigger)){
+			const mine = object as Trigger;
+			if(!mine.canBeWorkedOnBy(player)) return 'default';
+			return mine.isHostile(player) ? 'trap' : 'recover';
+		}
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Creature)){
+			if(CursorManager.getHoverReticleStyle(object).hostile){
+				return player?.area?.restrictMode ? 'default' : 'attack';
+			}
+			return object.isDead() ? 'use' : 'talk';
+		}
+		return 'use';
 	}
 
 	/**
@@ -577,7 +595,11 @@ export class CursorManager {
 
 			if(typeof control.isClickable == 'function'){
 				if(control.isClickable()){
-					CursorManager.setCursor('select');
+					// The arrow stays plain over the interface, except over the target's actions.
+					const target = CursorManager.selectedObject;
+					if(target && TARGET_ACTION_CONTROL.test(control.name)){
+						CursorManager.setCursor(CursorManager.getActionCursor(target));
+					}
 					cursorCaptured = true;
 				}
 			}

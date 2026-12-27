@@ -21,6 +21,8 @@ import { AILevel } from '@core/enums/module/AILevel';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { SkillType } from '@core/enums/nwscript/SkillType';
+import { StandardFaction } from '@core/enums/nwscript/StandardFaction';
 import { SSFType } from '@core/enums/resource/SSFType';
 import { BitWise } from '@core/utility/BitWise';
 import type { Action } from '@engine/actions/Action';
@@ -46,19 +48,26 @@ import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
 import { getNearestEnemy } from '@engine/combat/nearestEnemy';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import { getActiveSetStateType } from '@engine/effects/setStateEffect';
+import { isAnimation2DAFlagSet } from '@engine/module/animation/animation2daFlag';
+import { WIELD_GESTURE_LENGTH } from '@engine/module/animation/combatWieldDigit';
+import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
+import type { TalentSkill } from '@engine/talents/TalentSkill';
 import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
+import { EngineMode } from '@engine/enums/engine/EngineMode';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
+import { isDoor } from '@engine/module/guards/isDoor';
 import type { Item } from '@engine/module/Item';
-import { findItemForPower } from '@engine/combat/itemForPower';
+import { itemForTalent, useItemPower } from '@engine/combat/useItemPower';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -68,8 +77,29 @@ import {
 const FEEDBACK_NO_STEALTH_IN_COMBAT = 0x3c;
 /** How near the player must be to hear a battle cry, in metres. */
 const BATTLE_CRY_RANGE = 30;
+/** How near a party member in trouble must be for others to join in, in metres. */
+const PARTY_ALERT_RANGE = 30;
+/** The number TSL scripts keep on a creature about the fight it is in. */
+const TSL_COMBAT_LOCAL_NUMBER = 8;
+/** Seconds before the same creature can flourish again, from a script or (TSL) the player. */
+const FLOURISH_DELAY = 1;
+/** Weapon classes the flourish key works with in K1: one-handed, two-handed and paired melee weapons. */
+const K1_FLOURISH_CLASSES: readonly number[] = [2, 3, 4];
+/** Weapon classes it does nothing with in TSL. */
+const TSL_NO_FLOURISH_CLASSES: readonly number[] = [1, 8];
+
+/** Scripts set this flag on Darth Nihilus while the player may not attack him (TSL). */
+const NIHILUS_OFF_LIMITS_FLAG = 52;
+
+function isOffLimits(target: GameObject): boolean {
+  return GameState.GameKey === GameEngineType.TSL &&
+    target.getTag?.()?.toLowerCase() === 'darthnihilus' &&
+    !!target.getLocalBoolean(NIHILUS_OFF_LIMITS_FLAG);
+}
 
 export class CreatureCombatService {
+  private flourishDelay = 0;
+
   constructor(
     private readonly host: Creature,
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
@@ -129,7 +159,7 @@ export class CreatureCombatService {
     if(this.host.isPlayer || this.host.isPM || this.host.isPartyMember()) return;
 
     if(this.host.combatData?.combatState){
-      if(this.host.aiLevel !== AILevel.NORMAL && this.host.aiLevel !== AILevel.VERY_HIGH){
+      if(this.host.aiLevel < AILevel.NORMAL){
         scheduler.setAILevel(this.host, AILevel.NORMAL);
       }
       return;
@@ -254,13 +284,12 @@ export class CreatureCombatService {
         continue;
       }
 
-      const range = typeof member.getPerceptionRangePrimary === 'function'
-        ? member.getPerceptionRangePrimary()
-        : this.host.getPerceptionRangePrimary();
+      const range = this.host.isPartyMember() ? PARTY_ALERT_RANGE : member.getPerceptionRangePrimary();
       const dx = this.host.position.x - member.position.x;
       const dy = this.host.position.y - member.position.y;
       const dz = this.host.position.z - member.position.z;
-      if(dx * dx + dy * dy + dz * dz > range * range){
+      const heardAnywhere = GameState.GameKey === GameEngineType.TSL && this.host.forceAlwaysUpdate;
+      if(!heardAnywhere && dx * dx + dy * dy + dz * dz > range * range){
         continue;
       }
 
@@ -289,7 +318,13 @@ export class CreatureCombatService {
     this.host.setCombatEngaged(ExcitedDurationRow.Damage);
   }
 
-  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage){
+  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage, fake: boolean = false){
+    // Neutral bystanders never count as fighting.
+    if(this.host.faction?.id === StandardFaction.NEUTRAL) active = false;
+    if(!active && GameState.GameKey === GameEngineType.TSL && this.host.isPartyMember()){
+      this.host.setLocalNumber(TSL_COMBAT_LOCAL_NUMBER, 0);
+    }
+    this.host.fakeCombatState = active && fake;
     // A living creature's weapons follow its combat state: lightsabers ignite
     // when combat starts and power down when it ends, however it ends (the
     // combat timer running out, its target dying, a surrender).
@@ -327,6 +362,11 @@ export class CreatureCombatService {
     ){
       this.playBattleCry();
     }
+    // A fight takes the player out of free look.
+    if(changed && this.host.isPartyMember() && GameState.Mode === EngineMode.FREELOOK){
+      EngineModeController.SetEngineMode(EngineMode.INGAME);
+    }
+    if(changed) this.host.lookAt?.(undefined);
     this.host.combatData.combatState = true;
     this.host.combatStateTimer = COMBAT_STATE_DURATION_MS;
     // : Damage reason (1) sticks; SpellCast (2) does not overwrite it.
@@ -407,6 +447,7 @@ export class CreatureCombatService {
     if(this.host.stealthMode && this.host.combatStateReason === ExcitedDurationRow.Damage){
       this.host.setStealthMode(false);
     }
+    if(this.host.fakeCombatState) return;
     this.host.combatStateTimer -= (1000 * delta);
     if(this.host.combatStateTimer <= 0){
       if(this.host.isActivelyPursuingCombatTarget()){
@@ -473,6 +514,7 @@ export class CreatureCombatService {
   }
 
   updateExcitedDuration(delta = 0){
+    this.flourishDelay = Math.max(0, this.flourishDelay - delta);
     if(this.host.isDead()){
       if(this.host.excitedDuration > 0){
         this.host.excitedDuration = 0;
@@ -512,14 +554,14 @@ export class CreatureCombatService {
   }
 
   /**
-   * Player attack input: queue the attack, then retarget the attempted
-   * attack target when the order is for a different enemy.
+   * Player attack input: queue the attack, then remember the order when it is
+   * for a different enemy.
    */
   playerAttackCreature(target: GameObject, feat?: TalentFeat){
-    if(!target || target.isDead()) return;
+    if(!target || target.isDead() || isOffLimits(target)) return;
     this.attackCreature(target, feat);
     this.joinPlayerAttack(target);
-    this.host.combatData.setAttemptedAttackTargetFromPlayerInput(target);
+    this.host.combatData.setPlayerOrderedTarget(target);
   }
 
   /** TSL: companions with nothing to attack take on the enemy the player picked, unless in solo mode. */
@@ -532,6 +574,7 @@ export class CreatureCombatService {
       const member = party[i];
       if(member === this.host || member.isDead() || member.combatData.lastAttemptedAttackTarget) continue;
       member.attackCreature(target);
+      member.combatData.playerOrderedTarget = target;
     }
   }
 
@@ -565,6 +608,10 @@ export class CreatureCombatService {
     if(target.isDead())
       return;
 
+    // A door that stands open is no longer worth hitting.
+    if(isDoor(target) && target.isPassable())
+      return;
+
     // AddAttackActions — sticky GetAttemptedAttackTarget
     this.host.combatData.setAttemptedAttackTargetIfInvalid(target);
 
@@ -580,6 +627,10 @@ export class CreatureCombatService {
     }
 
     this.host.combatRound.addAction(combatAction);
+
+    if(target === GameState.PartyManager.getCurrentPlayer?.()){
+      (target as Creature).combatData.orderedAttacker = this.host;
+    }
 
     // AddAttackActions → BroadcastCombatStateToParty(this.host, this.host.id)
     this.host.broadcastCombatStateToParty(this.host);
@@ -674,18 +725,16 @@ export class CreatureCombatService {
 
   useTalent(talent: TalentObject, oTarget: GameObject): Action {
     let action: Action;
-    if(!(talent instanceof TalentObject)){
+    if(!(talent instanceof TalentObject) || this.host.getCommadable?.() === false){
       return action;
     }
 
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
       // A power the creature carries as an item (a grenade, a medpac) is
       // used from that item; only otherwise is it cast as a spell.
-      const carried = findItemForPower(this.host, talent.id);
+      const carried = itemForTalent(this.host, talent);
       if(carried){
-        carried.item.scheduleItemCastSpell(this.host, oTarget, talent.id, {
-          activePropertyIndex: carried.propertyIndex,
-        });
+        useItemPower(this.host, carried, talent.id, oTarget);
         return action;
       }
       (talent as TalentSpell).useTalentOnObject(oTarget, this.host);
@@ -705,11 +754,7 @@ export class CreatureCombatService {
     }
 
     if((talent.objectType & TalentObjectType.TalentSkill) !== 0){
-      if(talent.id == 6){ //Security
-        action = getDefaultRuntimeContext().createAction('ActionUnlockObject');
-        action.setParameter(0, ActionParameterType.DWORD, oTarget.id || GameObjectConstant.OBJECT_INVALID);
-        this.host.actionQueue.add(action);
-      }
+      (talent as TalentSkill).useTalentOnObject(oTarget, this.host);
     }
     return action;
   }
@@ -733,6 +778,7 @@ export class CreatureCombatService {
     setClientCombatMode(this.host, false);
     // Stance / CounterSpell activity bits.
     this.host.clearCombatMode();
+    this.host.releaseFacingLock?.();
     this.host.resetOverlayAnimationState();
     if(this.host.animationState.index == ModuleCreatureAnimState.READY){
       this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
@@ -843,6 +889,35 @@ export class CreatureCombatService {
     }
   }
 
+  /**
+   * TSL CreatureFlourishWeapon: ignored for a second after the last one, so
+   * overlapping cutscene scripts don't restart the move.
+   */
+  flourishForScript(){
+    if(this.flourishDelay > 0 || this.host.getHP() <= 0) return;
+    this.flourish();
+    this.flourishDelay = FLOURISH_DELAY;
+  }
+
+  /** The flourish key. Not every weapon answers it, and TSL also refuses it where weapons are put away. */
+  flourishForPlayer(){
+    const weaponClass = this.host.getCombatAnimationWeaponType();
+    if(GameState.GameKey !== GameEngineType.TSL){
+      if(K1_FLOURISH_CLASSES.includes(weaponClass)) this.flourish();
+      return;
+    }
+    if(this.flourishDelay > 0 || this.host.area?.restrictMode || TSL_NO_FLOURISH_CLASSES.includes(weaponClass)) return;
+    this.flourish();
+    this.flourishDelay = FLOURISH_DELAY;
+  }
+
+  /** The same second holds back another weapon swap by the player. False while it runs. */
+  startSwapDelay(): boolean {
+    if(this.flourishDelay > 0) return false;
+    this.flourishDelay = FLOURISH_DELAY;
+    return true;
+  }
+
   flourish(){
     // PlayerFlourishWeapons: PowerItem + SetCombatState(1, 2);
     // moving → SetOverlayAnimation(MELEE_WIELD 0x27ad); standing → InsertFireForget(MELEE_COMBAT_WIELD 0x27ae).
@@ -857,24 +932,17 @@ export class CreatureCombatService {
 
     if(moving){
       // Body/head overlay (G*F1, overlay=1) — drive keeps walk/run on base slot.
-      const wieldOverlay = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_WIELD);
-      if(wieldOverlay?.name){
-        this.host.overlayAnimationState = {
-          animationIndex: ModuleCreatureAnimState.MELEE_WIELD,
-          animationName: wieldOverlay.name.toLowerCase(),
-          animation: wieldOverlay,
-          started: false,
-          speed: 1,
-          stopFlag: resolveOverlayStopFlags(ModuleCreatureAnimState.MELEE_WIELD),
-        };
-      }
+      this.playWieldOverlay();
       // does not play body g*w1 clips on weapon MDLs here — PowerItem only.
       return;
     }
 
     // Standing: fire-forget body gesture (InsertFireForgetAnimation MELEE_COMBAT_WIELD, 0x5dc).
     const combatWield = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
-    const duration = 1.5;
+    // Not every weapon has a flourish; without one only the fighting stance shows.
+    if(!combatWield) return;
+    const duration = WIELD_GESTURE_LENGTH;
+    if(this.queueWieldGesture(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, combatWield)) return;
     this.host.setAnimationState(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
     // Ensure clip resolves even if setAnimationState left animation undefined for edge types.
     if(!this.host.animationState.animation && combatWield){
@@ -890,6 +958,40 @@ export class CreatureCombatService {
     };
   }
 
+  /** Swing the weapon with the upper body only, so the legs go on walking. */
+  private playWieldOverlay(){
+    const wieldOverlay = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_WIELD);
+    if(!wieldOverlay?.name) return;
+    this.host.overlayAnimationState = {
+      animationIndex: ModuleCreatureAnimState.MELEE_WIELD,
+      animationName: wieldOverlay.name.toLowerCase(),
+      animation: wieldOverlay,
+      started: false,
+      speed: 1,
+      stopFlag: resolveOverlayStopFlags(ModuleCreatureAnimState.MELEE_WIELD),
+    };
+  }
+
+  /** Let a swing or other one-shot in progress finish before the weapon is shown off. */
+  private queueWieldGesture(serverId: ModuleCreatureAnimState, clip: SWAnimation): boolean {
+    const current = this.host.animationState;
+    const name = current?.animation?.name;
+    if(
+      !current?.started || !name || this.host.isDebilitated() ||
+      !isAnimation2DAFlagSet(current.animation.fireforget) ||
+      !this.host.model?.animationManager?.isLeadingBaseNamed?.(name)
+    ) return false;
+    current.next = [clip];
+    this.host.gestureState = {
+      serverId,
+      animation: clip,
+      started: false,
+      remaining: WIELD_GESTURE_LENGTH,
+      active: true,
+    };
+    return true;
+  }
+
   playDrawAnimation(){
     if(this.host.isSimpleCreature()){ return; }
     const weaponType = this.host.getCombatAnimationWeaponType();
@@ -899,9 +1001,15 @@ export class CreatureCombatService {
     this.host.setCombatState(true, ExcitedDurationRow.SpellCast);
     this.host.weaponPowered(true);
 
+    if(GameState.GameKey === GameEngineType.TSL && this.host.isFlourishMoving()){
+      this.playWieldOverlay();
+      return;
+    }
+
     const draw = this.host.animationConstantToAnimation(ModuleCreatureAnimState.FLOURISH);
     // PlayDrawAnimation always uses 1500ms (0x5dc), not clip length.
     const duration = 1.5;
+    if(draw && this.queueWieldGesture(ModuleCreatureAnimState.FLOURISH, draw)) return;
     this.host.setAnimationState(ModuleCreatureAnimState.FLOURISH);
     if(!this.host.animationState.animation && draw){
       this.host.animationState.animation = draw;
@@ -947,7 +1055,7 @@ export class CreatureCombatService {
 
   isStealthCapable(): boolean {
     if(this.host.area?.restrictMode) return false;
-    if(this.host.getSkillLevel(2) < 1) return false; // SkillType.STEALTH
+    if(!this.host.getCanUseSkill(SkillType.STEALTH)) return false;
     const belt = this.host.equipment?.BELT;
     const hide = this.host.equipment?.HIDE;
     const isStealthDevice = (item: Item) =>
@@ -957,7 +1065,7 @@ export class CreatureCombatService {
       );
     if(isStealthDevice(belt)) return true;
     if(isStealthDevice(hide)) return true;
-    return false;
+    return this.host.statsService.canAlwaysSneak();
   }
 
   setStealthMode(enabled: boolean){

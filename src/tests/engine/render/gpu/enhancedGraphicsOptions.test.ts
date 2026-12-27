@@ -4,7 +4,8 @@
  * The Enhanced Graphics menu lists every graphics feature the original game
  * does not have, each stored in the INI as the index of its value and off
  * (the original look) by default, and a switch for each of the original's
- * screen effects, on by default.
+ * screen effects, on by default. The minigame side bars are not the
+ * original's, but on by default too.
  */
 import { describe, expect, it } from "@jest/globals";
 import {
@@ -36,6 +37,7 @@ import {
   INI_FILM_GRAIN,
   INI_GRASS,
   INI_LENS_FLARES,
+  INI_MINIGAME_SIDE_BARS,
   iniSwitch,
   screenEffectSwitches,
   enhancedGraphicsOptionAvailable,
@@ -83,6 +85,16 @@ describe("enhanced graphics options", () => {
     // Lens flares are not a frame buffer effect.
     expect(none.lensFlares).toBe(true);
     expect(screenEffectSwitches(ini({ [INI_LENS_FLARES]: 0 }), true).lensFlares).toBe(false);
+  });
+
+  it("keeps minigames at 4:3 unless switched off, and says the original had no bars", () => {
+    const option = findEnhancedGraphicsOption(INI_MINIGAME_SIDE_BARS)!;
+    expect(enhancedGraphicsValue(ini({}), INI_MINIGAME_SIDE_BARS)).toBe(1);
+    expect(enhancedGraphicsValue(ini({ [INI_MINIGAME_SIDE_BARS]: 0 }), INI_MINIGAME_SIDE_BARS)).toBe(0);
+    expect(enhancedGraphicsDetails(option, true)).toContain("Original game: Off");
+    expect(enhancedGraphicsDetails(option, false).some((l) => /Frame Buffer/.test(l))).toBe(false);
+    // Presets never touch it.
+    expect(ENHANCED_GRAPHICS_PRESETS.some((p) => INI_MINIGAME_SIDE_BARS in p.values)).toBe(false);
   });
 
   it("read the original game's on/off switches as on unless set to 0", () => {

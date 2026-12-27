@@ -16,14 +16,31 @@ import {
   featRequirementsMet,
   hasFeatPrereqs,
 } from "@engine/rules/featChoice";
+import { takeRecommendedFeats } from "@engine/rules/recommendedPicks";
 import { buildFeatChart } from "@engine/rules/featChart";
 import { isFeatBarredForCompanion, isHiddenFeat } from "@engine/rules/grantedFeats";
 import {
   SkillFlowStatus,
   getFeatId as resolveFeatId,
 } from "@engine/gui/proto-item/protoItemVisuals";
-import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { TLK_FEAT, showSkillInfo, styleSelectButton } from "@engine/games/kotor/menu/skillFlowScreen";
 import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
+
+/** "You must use Add Feat to select your new feats before continuing." */
+const TLK_FEATS_LEFT = 48215;
+const TLK_FEATS_LEFT_TSL = 48730;
+/** "You cannot deselect a feat you already have." */
+const TLK_FEAT_OWNED = 42182;
+/** "You gain this feat automatically at this level. You cannot deselect it." */
+const TLK_FEAT_GRANTED = 42183;
+/** "You do not yet have the necessary prerequisites to select this feat..." */
+const TLK_FEAT_LOCKED = 42184;
+/** "You have selected all your available feats for this level." */
+const TLK_FEATS_ALL_PICKED = 42530;
+/** "The following feat(s) have been recommended." */
+const TLK_FEATS_RECOMMENDED = 42256;
+/** "You have been granted the following feat(s) this level." */
+const TLK_FEATS_GRANTED = 42258;
 
 /**
  * CharGenFeats class.
@@ -52,7 +69,7 @@ export class CharGenFeats extends GameMenu {
   creature: Creature;
   selectedFeat: any = null;
   chosenFeats: number[] = [];
-  /** Feats granted for the level being taken, shown as owned until the level-up is accepted. */
+  /** Feats granted for the level being taken. A level-up adds them to the character when it is accepted. */
   grantedFeats: number[] = [];
   selectionsRemaining: number = 1;
   levelUpMode: boolean = false;
@@ -84,12 +101,17 @@ export class CharGenFeats extends GameMenu {
           this.manager.MenuLevelUp?.stepCancelled?.();
           return;
         }
+        if(GameState.GameKey === GameEngineType.TSL && this.creature) this.creature.feats = [];
         this.close();
       });
 
       this.BTN_ACCEPT?.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(this.selectionsRemaining > 0) return;
+        if(this.selectionsRemaining > 0 && this.hasFeatToChoose()){
+          const isTSL = GameState.GameKey == GameEngineType.TSL;
+          this.manager.InGameConfirm?.fromStringRef(isTSL ? TLK_FEATS_LEFT_TSL : TLK_FEATS_LEFT);
+          return;
+        }
         if(this.levelUpMode){
           this.levelUpAcceptCallback?.();
           this.levelUpAcceptCallback = undefined;
@@ -124,6 +146,8 @@ export class CharGenFeats extends GameMenu {
       // Taking the step again starts over: last time's picks come off.
       this.revertChosenFeats();
       this.creature = GameState.CharGenManager.selectedCreature || this.creature;
+      // The class's feats are handed out, and listed, afresh each time.
+      if(this.creature) this.creature.feats = [];
     }
     this.chosenFeats = [];
     // InitiateFeats
@@ -131,6 +155,8 @@ export class CharGenFeats extends GameMenu {
     const budget = this.pickBudget();
     this.selectionsRemaining = budget.normal + budget.bonus;
     this.LB_FEATS.setProtoBuilder(this.getFeatItemClass());
+    // The list opens on its first feat.
+    this.selectedFeat = null;
     this.buildFeatList();
     this.updateSelectionsLabel();
 
@@ -187,26 +213,19 @@ export class CharGenFeats extends GameMenu {
     this.grantedFeats = [];
     const mainClass = this.creature.getMainClass();
     if(!mainClass) return [];
-    return GameState.CharGenManager.applyGrantedFeats(this.creature as any, mainClass);
+    this.grantedFeats = GameState.CharGenManager.applyGrantedFeats(this.creature as any, mainClass);
+    return this.grantedFeats.slice();
   }
 
-  /** ShowGranted — TLK 0xa512 (42258). */
+  /** List the feats granted this level. */
   async showGrantedFeats(featIds: number[]): Promise<void> {
-    await GameState.MenuManager.EnsureSkillInfoMenu?.();
-    const skillInfo = GameState.MenuManager.MenuSkillInfo;
-    if(!skillInfo?.openWithContent) return;
-    const message =
-      GameState.TLKManager.GetStringById?.(42258)?.Value
-      ?? GameState.TLKManager.TLKStrings?.[42258]?.Value
-      ?? 'You have been granted the following feats:';
-    // SetSkillList(feats, 1) — skill-entry feat branch.
-    const feats = featIds
-      .filter((id) => !isHiddenFeat(id))
+    await this.showFeatList(TLK_FEATS_GRANTED, featIds.filter((id) => !isHiddenFeat(id)));
+  }
+
+  private showFeatList(messageRef: number, featIds: number[]): Promise<void> {
+    return showSkillInfo(messageRef, featIds
       .map((id) => GameState.SWRuleSet.feats[id])
-      .filter((f): f is NonNullable<typeof f> => !!f);
-    await new Promise<void>((resolve) => {
-      skillInfo.openWithContent(message, feats, () => resolve());
-    });
+      .filter((f): f is NonNullable<typeof f> => !!f));
   }
 
   protected getFeatItemClass(): typeof GUIProtoItem {
@@ -236,46 +255,22 @@ export class CharGenFeats extends GameMenu {
   }
 
   /**
-   * DetermineFeat / BuildButtons:
-   * chosen-this-session → 4 / button Remove;
-   * owned → 1; available (CanChooseFeat) → 0; else locked → 3.
+   * How the chart shows a feat: picked now, granted at this level, owned,
+   * available, or locked. One the character qualifies for stays available
+   * after the last pick is spent.
    */
   getFeatSlotStatus(feat: any): SkillFlowStatus {
     if(!feat || !this.creature) return SkillFlowStatus.Locked;
     const featId = this.getFeatId(feat);
     if(this.chosenFeats.indexOf(featId) >= 0) return SkillFlowStatus.Chosen;
-    if(this.creature.getHasFeat(featId) || this.grantedFeats.indexOf(featId) >= 0) return SkillFlowStatus.Owned;
-    if(this.canChooseFeat(feat)) return SkillFlowStatus.Available;
+    if(this.grantedFeats.indexOf(featId) >= 0) return SkillFlowStatus.Granted;
+    if(this.creature.getHasFeat(featId)) return SkillFlowStatus.Owned;
+    if(this.canChooseFeat(feat, 1)) return SkillFlowStatus.Available;
     return SkillFlowStatus.Locked;
   }
 
-  /**
-   * OnEnterFeat — enable Select for Available (Add Feat) and Chosen (Remove Feat).
-   * TLK 0x9637 "Add" / 0x9638 "Remove" + 0xa5f7 "Feat".
-   */
   updateSelectButtonState(){
-    const btn = this.BTN_SELECT;
-    if(!btn) return;
-    const status = this.getFeatSlotStatus(this.selectedFeat);
-    const enabled = status === SkillFlowStatus.Available || status === SkillFlowStatus.Chosen;
-    // disableSelection removes the control from MenuGetActiveUIElements — use only when disabled.
-    btn.disableSelection = !enabled;
-    const verbRef = status === SkillFlowStatus.Chosen ? 0x9638 : 0x9637;
-    const verb =
-      GameState.TLKManager.GetStringById?.(verbRef)?.Value
-      ?? GameState.TLKManager.TLKStrings?.[verbRef]?.Value
-      ?? (status === SkillFlowStatus.Chosen ? 'Remove' : 'Add');
-    const noun =
-      GameState.TLKManager.GetStringById?.(0xa5f7)?.Value
-      ?? GameState.TLKManager.TLKStrings?.[0xa5f7]?.Value
-      ?? 'Feat';
-    btn.setText?.(`${verb} ${noun}`);
-    if(enabled){
-      btn.setBorderColor?.(...rgbArgs(guiTextPalette().selectBorder));
-      btn.setTextColor?.(...rgbArgs(guiTextPalette().standard));
-    }else{
-      btn.setTextColor?.(0.5, 0.5, 0.5);
-    }
+    styleSelectButton(this.BTN_SELECT, this.getFeatSlotStatus(this.selectedFeat), TLK_FEAT);
   }
 
   refreshFeatSlotVisuals(){
@@ -293,9 +288,7 @@ export class CharGenFeats extends GameMenu {
     return resolveFeatId(feat);
   }
 
-  /**
-   * OnFeatPicked — Add (status 0) or Remove (status 1) chosen feat.
-   */
+  /** Add the highlighted feat or take back one just picked; otherwise say why not. */
   onSelectButton() {
     if(!this.creature || !this.selectedFeat) return;
     const status = this.getFeatSlotStatus(this.selectedFeat);
@@ -303,9 +296,15 @@ export class CharGenFeats extends GameMenu {
       this.removeChosenFeat(this.getFeatId(this.selectedFeat));
       return;
     }
-    if(status === SkillFlowStatus.Available){
+    if(status === SkillFlowStatus.Available && this.canChooseFeat(this.selectedFeat)){
       this.addChosenFeat(this.getFeatId(this.selectedFeat));
+      return;
     }
+    let reason = TLK_FEAT_LOCKED;
+    if(status === SkillFlowStatus.Available) reason = TLK_FEATS_ALL_PICKED;
+    else if(status === SkillFlowStatus.Granted) reason = TLK_FEAT_GRANTED;
+    else if(status === SkillFlowStatus.Owned) reason = TLK_FEAT_OWNED;
+    this.manager.InGameConfirm?.fromStringRef(reason);
   }
 
   /** @deprecated use onSelectButton */
@@ -417,9 +416,10 @@ export class CharGenFeats extends GameMenu {
   /**
    * A feat can be picked when it is on the class list as a normal or bonus feat, not owned or
    * picked, requirements met (level, attack bonus, abilities, prerequisite
-   * feats, skill), and a pick of the right kind left.
+   * feats, skill), and a pick of the right kind left. `spare` counts that many
+   * more picks of each kind the screen hands out.
    */
-  canChooseFeat(feat: any): boolean {
+  canChooseFeat(feat: any, spare: number = 0): boolean {
     if(!this.creature || !feat) return false;
     const cls = this.featClass();
     if(!cls) return false;
@@ -427,15 +427,21 @@ export class CharGenFeats extends GameMenu {
     if(isFeatBarredForCompanion(feat, this.creature.getTag?.() || '')) return false;
     const featId = this.getFeatId(feat);
     if(this.hasFeatOrChosen(featId)) return false;
-    if(this.selectionsRemaining <= 0) return false;
+    if(this.selectionsRemaining + spare <= 0) return false;
     if(!featRequirementsMet(feat, this.chooser())) return false;
     const feats = GameState.SWRuleSet.feats;
     const slots = [...this.chosenFeats, featId].map((id) => featPickSlots(cls.getFeatStatus?.(feats[id])));
     const budget = this.pickBudget();
-    return featPicksFit(slots, budget.normal, budget.bonus);
+    const picks = (count: number) => count > 0 ? count + spare : 0;
+    return featPicksFit(slots, picks(budget.normal), picks(budget.bonus));
   }
 
-  /** Take the class's recommended feats, in recommended order, with the picks left. */
+  /** Whether any feat can still be picked. Picks with nothing left to spend them on are lost. */
+  private hasFeatToChoose(): boolean {
+    return GameState.SWRuleSet.feats.some((feat: any) => !!feat && feat.constant != '****' && this.canChooseFeat(feat));
+  }
+
+  /** Swap the picks for the class's recommended feats, in recommended order, and list them. */
   applyRecommendedFeats() {
     if(!this.creature) return;
     const cls = this.featClass();
@@ -443,23 +449,16 @@ export class CharGenFeats extends GameMenu {
 
     this.revertChosenFeats();
     const feats = GameState.SWRuleSet.feats;
-    const ranked: { id: number; recom: number }[] = [];
-    for(let i = 0; i < feats.length; i++){
-      const feat = feats[i];
-      if(!feat || feat.constant == '****') continue;
-      const recom = feat.getRecom?.(cls) | 0;
-      if(recom > 0) ranked.push({ id: i, recom });
-    }
-    ranked.sort((a, b) => a.recom - b.recom);
-    for(const { id } of ranked){
-      if(this.selectionsRemaining <= 0) break;
-      if(!this.canChooseFeat(feats[id])) continue;
+    takeRecommendedFeats(feats, cls, this.selectionsRemaining, (id) => {
+      if(!this.canChooseFeat(feats[id])) return false;
       this.creature.addFeat(new TalentFeat(id));
       this.chosenFeats.push(id);
       this.selectionsRemaining--;
-    }
+      return true;
+    });
     this.updateSelectionsLabel();
     this.buildFeatList();
+    void this.showFeatList(TLK_FEATS_RECOMMENDED, this.chosenFeats);
   }
 
   revertChosenFeats() {

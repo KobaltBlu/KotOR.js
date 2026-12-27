@@ -238,6 +238,10 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(1.0);
 #else
   var rgb = input.color.rgb * texel.rgb;
+  // Force Sight: luminance times the desaturation factor.
+  if (frame.fogParams.z > 0.0) {
+    rgb = vec3<f32>(dot(rgb, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);
+  }
 #ifdef PARTICLE_FOG
   rgb = apply_fog(rgb, input.position.xy, input.distance);
 #endif

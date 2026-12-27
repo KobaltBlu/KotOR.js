@@ -1,4 +1,6 @@
 import { Vector3 } from "@math";
+import { isHeldForFocus } from "@engine/runtime/focusPause";
+import { ViewWidening } from "@engine/render/ViewWidening";
 import { shouldSkipIntro } from "@engine/runtime/skipIntroOption";
 
 import { GameState } from "@engine/runtime/GameState";
@@ -8,6 +10,7 @@ import { GameEngineType } from "@core/enums/engine";
 import { EngineState, EngineMode } from "@engine/enums/engine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { isSaving } from "@engine/save/saveInProgress";
 import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "@engine/runtime/UpdateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
@@ -15,6 +18,8 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { soundListener } from "@engine/runtime/soundListener";
+import { PointerHold } from "@engine/runtime/pointerHold";
+import { findAreaExitAhead } from "@engine/module/occupancy/areaExitPrompt";
 import { AutoPauseManager } from "@engine/managers";
 import { flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -24,6 +29,8 @@ import { PresentTimings } from "@engine/debug/PresentTimings";
 /** How far ahead of the camera conversations gather their lights (metres). */
 const DIALOG_LIGHT_FOCUS_DISTANCE = 5;
 
+const exitLookDirection = new Vector3();
+
 /**
  * Main update loop, mode ticks, and viewport/shadow prep before render.
  */
@@ -31,6 +38,7 @@ export class GameLoop {
 
   /** Sim time since the last world draw (uncapped ticks may skip drawing). */
   static pendingRenderDelta = 0;
+  private static readonly pointerHold = new PointerHold();
 
   /** This tick submitted a frame to the GPU. */
   private static drewThisTick = false;
@@ -156,14 +164,18 @@ export class GameLoop {
       return;
     }
 
+    GameLoop.updateRealTime(delta);
+
     GameState.controls.Update(delta);
-    // No cursor over movies, the legal screen, or a GUI frame with no menu up
-    // yet (the main menu opening after the intro).
+    // No cursor over load screens and movies nor just after them, over the credits, the legal
+    // screen, or a GUI frame with no menu up yet (the main menu opening after the intro).
+    const pointerHeld = GameLoop.pointerHold.update(delta, GameState.Mode, GameState.VideoManager.isMoviePlaying());
     GameState.scene_cursor_holder.visible =
-      GameState.Mode != EngineMode.MOVIE &&
+      !pointerHeld &&
       GameState.Mode != EngineMode.LEGAL &&
       !(GameState.Mode == EngineMode.GUI && !GameState.MenuManager.hasOpenMenu()) &&
-      !GameState.controls?.controllerHidesCursor;
+      !GameState.MenuManager.MenuCredits?.isVisible() &&
+      !GameState.controls?.isCursorHidden();
 
     // Keep loading queued textures under movies and the legal screen too, so
     // menus built at boot are ready when they first show.
@@ -198,7 +210,8 @@ export class GameLoop {
     if(GameState.MenuManager.InGamePause)
       GameState.MenuManager.InGamePause.hide();
 
-    switch(GameState.Mode){
+    // Nothing moves while a save is written, so all its files tell of the same moment.
+    switch(isSaving() ? EngineMode.LOADING : GameState.Mode){
       case EngineMode.LOADING:
         break;
       case EngineMode.GUI:
@@ -228,8 +241,10 @@ export class GameLoop {
       GameState.FadeOverlayManager.Update(delta);
     }
 
-    if(GameState.MenuManager.InGameAreaTransition)
+    if(GameState.MenuManager.InGameAreaTransition){
+      GameLoop.updateAreaExitPrompt();
       GameState.MenuManager.InGameAreaTransition.updateAreaTransitionGUI();
+    }
 
     const { position, forward, up } = soundListener();
     AudioEngine.GetAudioEngine().update(delta, position, forward, up);
@@ -252,6 +267,19 @@ export class GameLoop {
     if(draw) GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
     }, (workMs) => GameLoop.scheduleNextUpdate(workMs));
+  }
+
+  /**
+   * What runs on real time whatever the game is doing (paused, in a menu, in
+   * a conversation, loading or playing a movie): the wait before a module's
+   * first conversation, the autosave timer and the check on fallen party
+   * members.
+   */
+  static updateRealTime(delta: number): void {
+    if(isSaving() || (!GameState.module && !GameState.loadingModule)) return;
+    GameState.CutsceneManager?.updateDialogSendHold(delta);
+    ModuleSaveTable.updateAutoSaveTimer(delta);
+    GameState.GameOverManager?.TempDeathUpdate(delta);
   }
 
   static UpdateMovie(delta: number = 0): void {
@@ -297,6 +325,17 @@ export class GameLoop {
     //NOP
   }
 
+  /** The prompt names whichever way out the player is looking at. */
+  private static updateAreaExitPrompt(): void {
+    const area = GameState.module?.area;
+    if(!area || !GameState.currentCamera || GameState.Mode !== EngineMode.INGAME) return;
+    const player = GameState.PartyManager.getCurrentPlayer();
+    exitLookDirection.set(0, 0, -1).applyQuaternion(GameState.currentCamera.quaternion);
+    GameState.MenuManager.InGameAreaTransition.setTransitionObject(
+      player ? findAreaExitAhead(area, player, exitLookDirection, GameState.GameKey === GameEngineType.TSL) : undefined
+    );
+  }
+
   static updateViewportFrustum(): void {
     if(!GameState.currentCamera) return;
     GameState.currentCamera.updateMatrixWorld();
@@ -320,6 +359,7 @@ export class GameLoop {
       GameState.module.area.updateRoomVisibility(0);
     }
 
+    AutoPauseManager.UpdatePendingPause(delta);
     GameState.GameObjectManager.TickSelectableObjects(delta);
 
     GameState.CutsceneManager.tickPendingPartyDialogSwitch();
@@ -346,6 +386,7 @@ export class GameLoop {
     const modalPauses = GameState.MenuManager.activeModals.length > 0 &&
       !GameState.GameOverManager.GetGameOver();
     if(GameState.State == EngineState.PAUSED || modalPauses){
+      if(GameState.State == EngineState.PAUSED && !isHeldForFocus()) ViewWidening.stop();
       GameState.module.tickPaused(simDelta);
     }else{
       GameState.module.tick(simDelta);
@@ -355,12 +396,6 @@ export class GameLoop {
       }
     }
 
-    GameState.GameOverManager.TempDeathUpdate(delta);
-
-    // The autosave timer is wall-clock time: it keeps counting while paused.
-    if(!GameState.isLoadingSave){
-      ModuleSaveTable.updateAutoSaveTimer(delta);
-    }
     ModuleSaveTable.processAutoSaveRequest();
 
     GameLoop.updateViewportFrustum();
@@ -381,13 +416,13 @@ export class GameLoop {
       GameState.scene_cursor_holder.visible = false;
     }
     GameLoop.updateLeaderVideoEffect(true);
-    GameState.CutsceneManager.update(delta);
+    if(!isHeldForFocus()) GameState.CutsceneManager.update(delta);
     if(GameState.State == EngineState.PAUSED || GameState.MenuManager.activeModals.length){
       GameState.module.tickPaused(delta);
     }else{
       GameState.module.tick(delta);
     }
-    if(GameState.MenuManager.InGameBark?.bVisible){
+    if(GameState.MenuManager.InGameBark?.bVisible && !isHeldForFocus()){
       GameState.MenuManager.InGameBark.update(delta);
     }
     GameLoop.updateViewportFrustum();
@@ -420,6 +455,10 @@ export class GameLoop {
   }
 
   static UpdateFreeLook(delta: number = 0): void {
+    // Enemies and mines are still spotted, and stop the game, while looking around.
+    AutoPauseManager.UpdatePendingPause(delta);
+    GameState.GameObjectManager.TickSelectableObjects(delta);
+
     GameLoop.updateLeaderVideoEffect(false);
 
     GameState.currentCamera = GameState.camera;
@@ -441,6 +480,8 @@ export class GameLoop {
     GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
+
+    AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
   }
 
   /** Prioritize scene lights around `target` (kept where it was when there is none). */
@@ -467,6 +508,8 @@ export class GameLoop {
   private static updateEnvironmentSim(delta: number, paused: boolean): void {
     const simDelta = paused ? 0 : delta;
     GameState.windManager.update(simDelta);
+    const walker = paused ? undefined : GameState.PartyManager?.getCurrentPlayer?.();
+    if (walker?.position) GameState.windManager.stirAt?.(walker.position);
     GameState.grassManager?.update(simDelta);
   }
 

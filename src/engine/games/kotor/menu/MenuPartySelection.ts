@@ -16,10 +16,14 @@ const TLK_LEVEL = 32154;
 const TLK_CONFIRM_PARTY = 38328;
 const TLK_CONFIRM_PARTY_SINGLE = 38329;
 const TLK_DENY_MODIFY = 108426;
+const TLK_DENY_UNCONSCIOUS = 126693;
+const TLK_DENY_COMBAT = 126692;
 const TLK_DENY_SELECT = 42376;
 const TLK_DENY_REMOVE = 108425;
 const TLK_DENY_FORCED = 42406;
 const TLK_MUST_CHOOSE_PARTY = 42405;
+
+const TUTORIAL_PARTY_SELECTION = 41;
 
 /** The colours of the portrait slots and the Add / Remove button. */
 export interface PartySelectionColours {
@@ -123,6 +127,11 @@ export class MenuPartySelection extends GameMenu {
    * any refusal is the "can't join" message.
    */
   protected readOnlyWhenUnescapable = false;
+  /**
+   * KotOR hands control to the player's own character when the screen opens,
+   * TSL only when accepting takes a companion out of the party.
+   */
+  protected playerLeadsOnOpen = true;
   scriptName: string;
   onCloseScript: NWScriptInstance;
 
@@ -165,7 +174,7 @@ export class MenuPartySelection extends GameMenu {
 
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onBack();
+        this.onBackPressed();
       });
 
       this.BTN_ACCEPT.addEventListener('click', (e) => {
@@ -179,11 +188,21 @@ export class MenuPartySelection extends GameMenu {
   protected wireNpcButton(npcId: number){
     const btn = this.getControlByName('BTN_NPC' + npcId);
     if(!(btn instanceof GUIControl)) return;
-    // Hovering only lights a slot up and never moves the focus.
+    btn.addEventListener('hover', () => this.onHoverNpc(npcId));
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.onClickNpc(npcId);
     });
+  }
+
+  /** Pointing at a portrait shows that member; Add / Remove then acts on them. */
+  onHoverNpc(npcId: number){
+    if(npcId === this.selectedNPC) return;
+    if(!GameState.PartyManager.IsAvailable(npcId)){
+      this.onEnterUnavailable();
+      return;
+    }
+    void this.onEnterNPC(npcId);
   }
 
   /**
@@ -194,6 +213,10 @@ export class MenuPartySelection extends GameMenu {
   onClickNpc(npcId: number){
     if(!GameState.PartyManager.IsAvailable(npcId)){
       this.onEnterUnavailable();
+      this.showDenyMessage(
+        !this.canModify ? this.denyModifyStrRef :
+        this.slotState[npcId]?.forced ? TLK_DENY_FORCED : TLK_DENY_SELECT
+      );
       return;
     }
     void this.onEnterNPC(npcId);
@@ -233,10 +256,11 @@ export class MenuPartySelection extends GameMenu {
     super.show();
     // Before anyone is swapped out, so they come back as they are now.
     void GameState.PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
+    if(this.playerLeadsOnOpen) GameState.PartyManager.HandLeadToPlayer();
     const hasForced = this.forceNPC1 > -1 || this.forceNPC2 > -1;
     this.initSlotState(hasForced);
     this.updateCanModify();
-    this.updateBackButton(hasForced);
+    this.updateBackButton();
     this.selectedCount = this.countPendingSelected();
     await this.initPortraits();
     this.updateCount();
@@ -254,6 +278,7 @@ export class MenuPartySelection extends GameMenu {
     this.onCloseScript = (this.scriptName != '' && this.scriptName != null)
       ? NWScript.Load(this.scriptName)
       : undefined;
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_PARTY_SELECTION);
   }
 
   protected initSlotState(hasForced: boolean){
@@ -310,18 +335,25 @@ export class MenuPartySelection extends GameMenu {
       this.canModify = true;
       return;
     }
-    const unescapable = !!GameState.module?.area?.unescapable;
-    this.canModify = !unescapable || this.ignoreUnescapable || this.requireAccept;
+    // TSL: nor while someone is down or fighting, unless a script opened the screen.
+    this.canModify = true;
     this.denyModifyStrRef = TLK_DENY_MODIFY;
+    if(this.ignoreUnescapable || this.requireAccept) return;
+    if(GameState.module?.area?.unescapable){
+      this.canModify = false;
+    }else if(!GameState.PartyManager.IsPartyHealthy()){
+      this.canModify = false;
+      this.denyModifyStrRef = TLK_DENY_UNCONSCIOUS;
+    }else if(GameState.PartyManager.IsPartyInCombat()){
+      this.canModify = false;
+      this.denyModifyStrRef = TLK_DENY_COMBAT;
+    }
   }
 
-  protected updateBackButton(hasForced: boolean){
-    const showBack = (!hasForced && !this.requireAccept) || this.allowCancel;
-    if(showBack){
-      this.BTN_BACK.show();
-    }else{
-      this.BTN_BACK.hide();
-    }
+  /** Greyed when a party has to be picked, but still pressed to be told so. */
+  protected updateBackButton(){
+    this.BTN_BACK.show();
+    this.paintButton(this.BTN_BACK, this.canBack());
   }
 
   protected findFirstAvailableNPC(): number {
@@ -392,7 +424,6 @@ export class MenuPartySelection extends GameMenu {
       this.LBL_NPC_LEVEL.hide();
       this.LBL_3D.hide();
       this.setAddRemoveLabel(true);
-      this.applyAddRemoveColors(false);
       return;
     }
 
@@ -405,6 +436,9 @@ export class MenuPartySelection extends GameMenu {
     this.LBL_NPC_NAME.show();
     this.LBL_NPC_LEVEL.show();
 
+    const slot = this.slotState[npcId];
+    this.setAddRemoveLabel(!slot?.pendingSelected);
+
     await this.updatePreview(npcId, creature);
 
     // Temp template creatures (not a live companion) must be disposed after use.
@@ -412,17 +446,15 @@ export class MenuPartySelection extends GameMenu {
       this.previewTemps.delete(creature);
       try { creature.destroy(); }catch(e){}
     }
-
-    const slot = this.slotState[npcId];
-    this.setAddRemoveLabel(!slot?.pendingSelected);
   }
 
+  /** Nobody to show, and nobody for Add / Remove to act on. */
   protected onEnterUnavailable(){
+    this.selectedNPC = -1;
     this.LBL_NPC_NAME.hide();
     this.LBL_NPC_LEVEL.hide();
     this.LBL_3D.hide();
     this.setAddRemoveLabel(true);
-    this.applyAddRemoveColors(false);
     this.clearPreview();
   }
 
@@ -445,6 +477,8 @@ export class MenuPartySelection extends GameMenu {
     }
     if(this.LBL_3D.getFillTextureName() != resref){
       await this.LBL_3D.setFillTextureName(resref);
+      // The pointer has moved on to someone else.
+      if(this.selectedNPC !== npcId) return;
     }
     this.LBL_3D.show();
   }
@@ -536,38 +570,29 @@ export class MenuPartySelection extends GameMenu {
    * BTN_ACCEPT — toggle the currently focused NPC.
    */
   onToggleFocused(){
-    if(this.selectedNPC < 0) return;
+    if(this.selectedNPC < 0){
+      if(!this.canModify) this.showDenyMessage(this.denyModifyStrRef);
+      return;
+    }
     this.onToggleNpc(this.selectedNPC);
   }
 
   protected setAddRemoveLabel(showAdd: boolean){
-    const slot = this.selectedNPC >= 0 ? this.slotState[this.selectedNPC] : undefined;
-    const selectable = !!slot?.canToggle;
-    // Add is greyed out when the party is full or the focused slot can't change.
-    const addEnabled = this.selectedCount < GameState.PartyManager.MaxNPCCount && selectable;
-
-    if(showAdd){
-      this.BTN_ACCEPT.setText(GameState.TLKManager.GetStringById(TLK_ADD).Value);
-      this.applyAddRemoveColors(addEnabled);
-      this.BTN_ACCEPT.show();
-    }else{
-      this.BTN_ACCEPT.setText(GameState.TLKManager.GetStringById(TLK_REMOVE).Value);
-      this.applyAddRemoveColors(true);
-      this.BTN_ACCEPT.show();
-    }
-
-    if(this.selectedNPC >= 0 && this.slotState[this.selectedNPC]?.forced){
-      this.BTN_ACCEPT.hide();
-    }
+    this.BTN_ACCEPT.setText(GameState.TLKManager.GetStringById(showAdd ? TLK_ADD : TLK_REMOVE).Value);
+    // Greyed when the party can't change, or has no room for one more.
+    const full = this.selectedCount >= GameState.PartyManager.MaxNPCCount;
+    this.paintButton(this.BTN_ACCEPT, this.canModify && !(showAdd && full));
+    this.BTN_ACCEPT.show();
   }
 
-  /** The Add / Remove button in its normal or greyed-out colours. */
-  protected applyAddRemoveColors(enabled: boolean){
+  /** A button in its normal or greyed-out colours. */
+  protected paintButton(button: GUIButton, enabled: boolean){
     const c = this.partyColours();
     const text = enabled ? c.acceptText : c.disabledText;
     const border = enabled ? c.acceptBorder : c.disabledBorder;
-    this.BTN_ACCEPT.setTextColor(text.r, text.g, text.b);
-    this.BTN_ACCEPT.setBorderColor(border.r, border.g, border.b);
+    button.defaultColor?.setRGB(text.r, text.g, text.b);
+    if(!button.hover) button.setTextColor(text.r, text.g, text.b);
+    button.setBorderColor(border.r, border.g, border.b);
   }
 
   updateSelectionHighlight() {
@@ -587,7 +612,7 @@ export class MenuPartySelection extends GameMenu {
       (btn as GUICheckBox).setValue(false);
 
       if(!available){
-        btn.hideBorder();
+        this.frameUnpicked(btn);
         btn.disableHighlight();
         btn.setPulsingAlpha(false);
         continue;
@@ -600,14 +625,28 @@ export class MenuPartySelection extends GameMenu {
         btn.setBorderColor(colours.selectedBorder.r, colours.selectedBorder.g, colours.selectedBorder.b);
         btn.setHighlightColor(colours.selectedHighlight.r, colours.selectedHighlight.g, colours.selectedHighlight.b);
       }else{
-        btn.hideBorder();
-        btn.setBorderColor(colours.unselectedBorder.r, colours.unselectedBorder.g, colours.unselectedBorder.b);
+        this.frameUnpicked(btn);
         btn.setHighlightColor(colours.unselectedHighlight.r, colours.unselectedHighlight.g, colours.unselectedHighlight.b);
       }
       btn.enableHighlight();
       // Only the edges pulse; the portrait stays solid.
       btn.setPulsingAlpha(true, true, false);
     }
+  }
+
+  /** KotOR frames only the picked portraits; TSL all of them. */
+  protected framesEveryPortrait = false;
+
+  private frameUnpicked(btn: GUIControl){
+    const { r, g, b } = this.partyColours().unselectedBorder;
+    btn.setBorderColor(r, g, b);
+    if(!this.framesEveryPortrait){
+      btn.hideBorder();
+      return;
+    }
+    btn.showBorder();
+    btn.enableBorder();
+    btn.borderAlpha = 1;
   }
 
   /**
@@ -674,16 +713,26 @@ export class MenuPartySelection extends GameMenu {
     return (!hasForced && !this.requireAccept) || this.allowCancel;
   }
 
+  /** A script brings the screen up over the game; in KotOR the player opens it from the map. */
+  protected hasMenuSounds(): boolean {
+    return this.requireAccept || super.hasMenuSounds();
+  }
+
   protected getBackSound(): string {
     return 'gui_click';
   }
 
-  /**
-   * Escape, pad B and pad Back cancel the screen when Back is allowed.
-   * Otherwise the player is told to pick a party and the screen stays open.
-   */
+  /** Escape, pad B and pad Back do what the Back button does. */
   protected onCancelKey(){
     this.playBackSound();
+    this.onBackPressed();
+  }
+
+  /**
+   * Leaves the screen when that is allowed. Otherwise the player is told to
+   * pick a party and it stays open.
+   */
+  protected onBackPressed(){
     if(this.canBack()){
       this.onBack();
       return;
@@ -699,6 +748,7 @@ export class MenuPartySelection extends GameMenu {
       this.onCloseScript = undefined;
       this.close();
       // The script reads FALSE: the player cancelled.
+      GameState.runScriptVar = 0;
       script.run(undefined, 0);
       return;
     }
@@ -713,10 +763,13 @@ export class MenuPartySelection extends GameMenu {
     const max = GameState.PartyManager.MaxPartyCount;
 
     // Removals first
+    let handedOver = this.playerLeadsOnOpen;
     for(let i = 0; i < max; i++){
       const slot = this.slotState[i];
       if(!slot) continue;
       if(slot.partyIndex != -1 && !slot.pendingSelected){
+        if(!handedOver) GameState.PartyManager.HandLeadToPlayer();
+        handedOver = true;
         GameState.PartyManager.RemoveNPCById(i);
         slot.partyIndex = -1;
       }
@@ -747,6 +800,7 @@ export class MenuPartySelection extends GameMenu {
     if(script instanceof NWScriptInstance){
       // A script that opened the screen reads TRUE when the player finished it.
       const scriptVar = (wasRequireAccept && completed) ? 1 : 0;
+      GameState.runScriptVar = scriptVar;
       script.run(undefined, scriptVar);
     }
   }
@@ -819,7 +873,12 @@ export class MenuPartySelection extends GameMenu {
     // Fallback: walk available slots in a fixed 3-column grid when the GUI file gives no neighbours.
     const max = GameState.PartyManager.MaxPartyCount;
     const cols = 3;
-    if(this.selectedNPC < 0 || this.selectedNPC >= max) return;
+    if(this.selectedNPC < 0){
+      const first = this.findFirstAvailableNPC();
+      if(first > -1) void this.onEnterNPC(first);
+      return;
+    }
+    if(this.selectedNPC >= max) return;
     const row = Math.floor(this.selectedNPC / cols);
     const col = this.selectedNPC % cols;
     const candidates: number[] = [];

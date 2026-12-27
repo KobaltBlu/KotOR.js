@@ -1,26 +1,41 @@
-import { Raycaster, Vector3 } from "@math";
+import { Raycaster, Sphere, Vector3 } from "@math";
+import type { Node } from "@gpu/scene/Node";
+import { rayHitModel } from "@engine/module/modelPick";
+import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import type { Area } from "@engine/module/area/Area";
-import type { Door } from "@engine/module/door/Door";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
-import { BitWise } from "@core/utility/BitWise";
-import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameState } from "@engine/runtime/GameState";
 
 const _dir = new Vector3();
+const _sphere = new Sphere();
+
+/** surfacemat.2da row of the surfaces that only mark a trigger. */
+const TRIGGER_SURFACE = 30;
+
+/** Every room surface blocks the line but trigger outlines: floors too. */
+const blocksLine = (face: OdysseyFace3): boolean => face.materialIndex !== TRIGGER_SURFACE;
+
+/** Effect models and rippling (stealthed) ones let the line through. */
+const letsLineThrough = (node: Node): boolean => {
+  const model = node as Node & { modelHeader?: { classification?: unknown }; distortion?: boolean };
+  return !!model.distortion || (Number(model.modelHeader?.classification ?? 0) & (OdysseyModelClass.EFFECT | OdysseyModelClass.TILE)) !== 0;
+};
+
+/** Whether the line comes near an object at all. Poses reach past the resting bounds. */
+function linePassesNear(raycaster: Raycaster, object: GameObject): boolean {
+  const { box } = object;
+  if(!box || box.isEmpty()) return true;
+  const sphere = box.getBoundingSphere(_sphere);
+  const reach = sphere.radius * 1.5 + 0.5;
+  return raycaster.ray.distanceSqToPoint(sphere.center) <= reach * reach;
+}
 
 /**
- * Faces that block line of sight (surfacemat.lineOfSight). Walkable floors
- * typically do not — casting against all faces falsely occludes elevated
- * lights for lens flares.
- */
-const blocksLineOfSight = (face: OdysseyFace3): boolean => !!face.blocksLineOfSight;
-
-/**
- * Walkmesh approximation of for a world segment.
- *
- * Tests LOS-blocking room WOK faces + closed door DWKs.
- * Residual vs full : room model AABB/BSP and placeable
- * gob hits are not tested.
+ * Whether anything stands between two points of the scene, as both games
+ * check it for lens flares: the rooms' walkmeshes and the shapes of every
+ * creature, door (open or not) and placeable. Only faces turned towards
+ * `from` count.
  *
  * @returns true when the segment is occluded
  */
@@ -43,54 +58,22 @@ export function sceneHitCheckSegment(
   raycaster.set(from, _dir);
   raycaster.far = dist;
 
-  const rooms = area.rooms || [];
-  for(let i = 0, il = rooms.length; i < il; i++){
-    const room = rooms[i] as any;
+  for(const room of area.rooms ?? []){
     const wok = room?.collisionManager?.walkmesh;
-    if(!wok?.faces?.length){
-      continue;
-    }
-    // Every face through the walkmesh's AABB tree, LOS blockers only.
-    const hits = wok.raycast(raycaster, wok.faces, blocksLineOfSight) || [];
-    if(hits.length > 0){
-      return true;
-    }
+    if(!wok?.faces?.length) continue;
+    const hits = wok.raycast(raycaster, wok.faces, blocksLine) ?? [];
+    if(hits.some((hit) => ((hit.face as OdysseyFace3 | undefined)?.normal?.dot(_dir) ?? -1) < 0)) return true;
   }
 
-  const doorWoks = area.doorWalkmeshes;
-  if(doorWoks?.length){
-    for(let i = 0, il = doorWoks.length; i < il; i++){
-      const wok = doorWoks[i];
-      if(!wok?.faces?.length){
-        continue;
-      }
-      const door = wok.gameObject;
-      if(
-        door &&
-        BitWise.InstanceOf(door.objectType, GameObjectType.Door) &&
-        (door as Door).isOpen()
-      ){
-        continue;
-      }
-      const hits = wok.raycast(raycaster) || [];
-      if(hits.length > 0){
-        return true;
-      }
-    }
-  }else{
-    const doors = area.doors || [];
-    for(let j = 0, jl = doors.length; j < jl; j++){
-      const door = doors[j];
-      if(!door?.collisionManager?.walkmesh || door.isOpen()){
-        continue;
-      }
-      const wok = door.collisionManager.walkmesh;
-      const hits = wok.raycast(raycaster, wok.faces) || [];
-      if(hits.length > 0){
-        return true;
-      }
-    }
+  const objects = new Set<GameObject>([
+    ...(GameState.PartyManager?.party ?? []),
+    ...(area.creatures ?? []),
+    ...(area.placeables ?? []),
+    ...(area.doors ?? []),
+  ]);
+  for(const object of objects){
+    if(!object?.model || !linePassesNear(raycaster, object)) continue;
+    if(rayHitModel(raycaster.ray, object.model, dist, letsLineThrough) < dist) return true;
   }
-
   return false;
 }

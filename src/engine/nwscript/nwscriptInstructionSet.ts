@@ -12,6 +12,7 @@ import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptSt
 import type { NWScriptInstruction } from "@core/nwscript/NWScriptInstruction";
 import { GameState } from "@engine/runtime/GameState";
 import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
+import EngineLocation from "@engine/runtime/EngineLocation";
 
 function pushVector(script: NWScriptInstance, x: number, y: number, z: number){
   script.stack.push(Math.fround(x), NWScriptDataType.FLOAT);
@@ -28,11 +29,64 @@ function floatBits(value: number): number {
   return f32Bits[0];
 }
 
-/** Whether two stack cells hold equal values, compared the way the retail interpreter does. */
-function cellsEqual(a: any, b: any): boolean {
-  if(a?.type === NWScriptDataType.FLOAT) return floatBits(a.value) === floatBits(b?.value);
-  if(a?.type === NWScriptDataType.STRING) return String(a.value).toLowerCase() === String(b?.value).toLowerCase();
-  return a?.value === b?.value;
+const EVENT_LISTS = ['intList', 'floatList', 'objectList', 'stringList'] as const;
+
+/** Two events are equal when they carry the same values; their type is not looked at. */
+function eventsEqual(a: any, b: any): boolean {
+  if(a === b) return true;
+  return EVENT_LISTS.every((name) => {
+    const left: any[] = a?.[name] ?? [];
+    const right: any[] = b?.[name] ?? [];
+    return left.length === right.length && left.every((value, i) => value === right[i]);
+  });
+}
+
+/** Two locations are equal when position and orientation match; one never set is all zeros. */
+function locationsEqual(a: any, b: any): boolean {
+  if(a === b) return true;
+  const left: EngineLocation = a ?? new EngineLocation();
+  const right: EngineLocation = b ?? new EngineLocation();
+  return (['position', 'rotation'] as const).every((part) =>
+    (['x', 'y', 'z'] as const).every((axis) => Math.fround(left[part][axis]) === Math.fround(right[part][axis])));
+}
+
+/** Two effects are equal when they are the same effect, or copies of it carrying its id. */
+function effectsEqual(a: any, b: any): boolean {
+  return a == b || (!!a?.id && a.id === b?.id);
+}
+
+const TALENT_FIELDS = ['objectType', 'id', 'item', 'itemPropertyIndex', 'casterLevel', 'metaMagic'] as const;
+
+function talentsEqual(a: any, b: any): boolean {
+  return a == b || (!!a && !!b && TALENT_FIELDS.every((name) => a[name] == b[name]));
+}
+
+/** Whether two stack cells hold equal values. The type of the upper one decides how they are compared. */
+function cellsEqual(lower: any, upper: any): boolean {
+  const a = lower?.value;
+  const b = upper?.value;
+  switch(upper?.type){
+    case NWScriptDataType.FLOAT: return floatBits(a) === floatBits(b);
+    case NWScriptDataType.STRING: return String(a ?? '').toLowerCase() === String(b ?? '').toLowerCase();
+    case NWScriptDataType.EFFECT: return effectsEqual(a, b);
+    case NWScriptDataType.EVENT: return eventsEqual(a, b);
+    case NWScriptDataType.LOCATION: return locationsEqual(a, b);
+    case NWScriptDataType.TALENT: return talentsEqual(a, b);
+  }
+  return a == b;
+}
+
+/** Pops the two values (or structures) of an EQUAL or NEQUAL and compares them cell by cell. */
+function popAndCompare(script: NWScriptInstance, instruction: NWScriptInstruction): boolean {
+  const type = instruction.type;
+  const isStructure = type === NWScriptDataType.STRUCTURE;
+  if(!isStructure && !(type >= NWScriptTypes.II && type <= NWScriptTypes.SS) && !(type >= 0x30 && type <= 0x39)){
+    throw new NWScriptVMError('INVALID_INSTRUCTION_TYPE', `equal type ${type}`);
+  }
+  const count = isStructure ? instruction.sizeOfStructure / 4 : 1;
+  const upper = Array.from({ length: count }, () => script.stack.pop());
+  const lower = Array.from({ length: count }, () => script.stack.pop());
+  return upper.every((cell, i) => cellsEqual(lower[i], cell));
 }
 
 /**
@@ -171,15 +225,13 @@ export const CALL_RSADD = function( this: NWScriptInstance, instruction: NWScrip
       this.stack.push(undefined, NWScriptDataType.EVENT);
     break;
     case 18:
-      this.stack.push(undefined, NWScriptDataType.LOCATION);
+      this.stack.push(new EngineLocation(), NWScriptDataType.LOCATION);
     break;
     case 19:
       this.stack.push(undefined, NWScriptDataType.TALENT);
     break;
     default:
-      console.log(instruction);
-      throw 'unknown type '+instruction.type;
-    break;
+      throw new NWScriptVMError('INVALID_INSTRUCTION_TYPE', `reserve type ${instruction.type}`);
   }
 }
 
@@ -197,7 +249,7 @@ export const CALL_CPTOPSP = function( this: NWScriptInstance, instruction: NWScr
     this.stack.stack.push( ...elements );
     this.stack.pointer += instruction.size;
   }else{
-    throw new Error(`CPTOPSP: copy size miss-match, expected: ${instruction.size} | received: ${elements.length*4}`);
+    throw new NWScriptVMError('STACK_POP_ERROR', `CPTOPSP: copy size miss-match, expected: ${instruction.size} | received: ${elements.length*4}`);
   }
 }
 
@@ -262,16 +314,31 @@ export function abortScriptOnBadArgument(script: NWScriptInstance, action: INWSc
   script.running = false;
 }
 
+/** The value of an optional argument the script left out. */
+function defaultArgument(script: NWScriptInstance, type: NWScriptDataType, value: number | string | number[]): any {
+  if(type === NWScriptDataType.OBJECT){
+    return value === 0 ? script.caller : undefined;
+  }
+  if(Array.isArray(value)){
+    return new Vector3(value[0], value[1], value[2]);
+  }
+  return value;
+}
+
 export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
   const action_definition: INWScriptDefAction = instruction.actionDefinition;
+  if(!action_definition) throw new NWScriptVMError('COMMAND_NOT_FOUND', `command ${instruction.action}`);
   const args: any[] = [];
+  const argCount = instruction.argCount ?? action_definition.args.length;
 
-  let argCount = action_definition.args.length;
-  if(action_definition.optionalArgs && instruction.argCount < argCount){
-    argCount = Math.max(instruction.argCount, argCount - action_definition.optionalArgs);
-  }
-
-  for(let i = 0; i < argCount; i++){
+  for(let i = 0, len = action_definition.args.length; i < len; i++){
+    // Scripts compiled with an earlier command list pass fewer arguments. The
+    // optional ones they leave out were never put on the stack.
+    const omitted = i >= argCount ? action_definition.defaults?.[i] : undefined;
+    if(omitted !== undefined && omitted !== null){
+      args.push( defaultArgument(this, action_definition.args[i], omitted) );
+      continue;
+    }
     switch(action_definition.args[i]){
       case NWScriptDataType.OBJECT:
         args.push( this.stack.pop()?.value );
@@ -424,77 +491,8 @@ export const CALL_BOOLANDII = function( this: NWScriptInstance, instruction: NWS
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export const CALL_EQUAL= function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  if(instruction.type == NWScriptDataType.STRUCTURE){
-    this.struct2 = [];
-    this.struct1 = [];
-
-    const count = instruction.sizeOfStructure / 4;
-    //populate structure2's variables
-    for(let i = 0; i < count; i++){
-      this.struct2.push(this.stack.pop());
-    }
-    //populate structure1's variables
-    for(let i = 0; i < count; i++){
-      this.struct1.push(this.stack.pop());
-    }
-
-    let areStructuresEqual = true;
-    //Check for equality between the structures variables
-    for(let i = 0; i < count; i++){
-      if(!cellsEqual(this.struct1[i], this.struct2[i])){
-        areStructuresEqual = false;
-      }
-    }
-
-    // console.log('EQUALTT', areStructuresEqual, this.struct1, this.struct2);
-
-    if(areStructuresEqual)
-      this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-    else
-      this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-
-  }else{
-    this.var2 = this.stack.pop()?.value;
-    this.var1 = this.stack.pop()?.value;
-
-    switch(instruction.type){
-      case NWScriptTypes.II:
-        if(this.var1 == this.var2)
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.FF:
-        if(floatBits(this.var1) === floatBits(this.var2))
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.OO:
-        if(this.var1 == this.var2)
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.SS:
-        if(this.var1.toLowerCase() == this.var2.toLowerCase())
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.LOCLOC:
-        if(this.locationCompare(this.var1, this.var2)){
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        }else{
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//TRUE
-        }
-      break;
-      default:
-        console.warn('EQUAL: Missing Type', instruction.type);
-      break;
-    }
-  }
+export const CALL_EQUAL = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
+  this.stack.push( popAndCompare(this, instruction) ? NW_TRUE : NW_FALSE, NWScriptDataType.INTEGER );
 }
 
 /**
@@ -508,77 +506,7 @@ export const CALL_EQUAL= function( this: NWScriptInstance, instruction: NWScript
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export const CALL_NEQUAL = function( this: NWScriptInstance, instruction: NWScriptInstruction ){
-  if(instruction.type == NWScriptDataType.STRUCTURE){
-    this.struct2 = [];
-    this.struct1 = [];
-
-    const count = instruction.sizeOfStructure / 4;
-
-    //populate structure2's variables
-    for(let i = 0; i < count; i++){
-      this.struct2.push(this.stack.pop());
-    }
-    //populate structure1's variables
-    for(let i = 0; i < count; i++){
-      this.struct1.push(this.stack.pop());
-    }
-
-    let areStructuresEqual = true;
-    //Check for equality between the structures variables
-    for(let i = 0; i < count; i++){
-      if(!cellsEqual(this.struct1[i], this.struct2[i])){
-        areStructuresEqual = false;
-      }
-    }
-
-    // console.log('NEQUALTT', !areStructuresEqual, this.struct1, this.struct2);
-
-    if(!areStructuresEqual)
-      this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-    else
-      this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-
-  }else{
-    this.var2 = this.stack.pop()?.value;
-    this.var1 = this.stack.pop()?.value;
-
-    switch(instruction.type){
-      case NWScriptTypes.II:
-        if(this.var1 != this.var2)
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.FF:
-        if(floatBits(this.var1) !== floatBits(this.var2))
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.OO:
-        if(this.var1 != this.var2)
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.SS:
-        if(this.var1.toLowerCase() != this.var2.toLowerCase())
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        else
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//FALSE
-      break;
-      case NWScriptTypes.LOCLOC:
-        if(!this.locationCompare(this.var1, this.var2)){
-          this.stack.push( NW_TRUE, NWScriptDataType.INTEGER )//TRUE
-        }else{
-          this.stack.push( NW_FALSE, NWScriptDataType.INTEGER )//TRUE
-        }
-      break;
-      default:
-        console.warn('NEQUAL: Missing Type', instruction.type);
-      break;
-    }
-  }
+  this.stack.push( popAndCompare(this, instruction) ? NW_FALSE : NW_TRUE, NWScriptDataType.INTEGER );
 }
 
 /**
@@ -742,7 +670,7 @@ export const CALL_SHRIGHTII = function( this: NWScriptInstance, instruction: NWS
   this.var1 = this.stack.pop()?.value | 0;
   // Negative numbers shift as their magnitude, so the result rounds toward zero: -5 >> 1 is -2.
   const n = this.var2 & 31;
-  this.stack.push( this.var1 < 0 ? (-((-this.var1 | 0) >>> n) | 0) : this.var1 >> n, NWScriptDataType.INTEGER );
+  this.stack.push( this.var1 < 0 ? (-((-this.var1 | 0) >> n) | 0) : this.var1 >> n, NWScriptDataType.INTEGER );
 }
 
 /**
@@ -913,8 +841,7 @@ export const CALL_JSR = function( this: NWScriptInstance, instruction: NWScriptI
   this.subRoutine = new NWScriptSubroutine(instruction.nextInstr.address);
   this.subRoutines.push( this.subRoutine ); //Where to return to after the subRoutine is done
 
-  if(this.subRoutines.length > 1000)
-    throw 'JSR seems to be looping endlessly';
+  if(!this.hasCallStackRoom()) throw new NWScriptVMError('STACK_PUSH_ERROR', 'too many nested function calls');
 }
 
 /**
@@ -1078,7 +1005,7 @@ export const CALL_CPTOPBP = function( this: NWScriptInstance, instruction: NWScr
     this.stack.stack.push( ...elements );
     this.stack.pointer += instruction.size;
   }else{
-    throw new Error(`CPTOPBP: copy size miss-match, expected: ${instruction.size} | received: ${elements.length*4}`);
+    throw new NWScriptVMError('STACK_POP_ERROR', `CPTOPBP: copy size miss-match, expected: ${instruction.size} | received: ${elements.length*4}`);
   }
 }
 

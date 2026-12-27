@@ -4,50 +4,66 @@
 import { describe, expect, it, jest } from "@jest/globals";
 
 const mockParty: unknown[] = [];
+const mockGameState: any = { PartyManager: { party: mockParty } };
 
-jest.mock("@engine/runtime/GameState", () => ({
-  GameState: {
-    PartyManager: {
-      getCurrentPlayer: () => mockParty[0],
-      party: mockParty,
-    },
-  },
-}));
+jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { isCreatureNudgeable } from "@engine/pathfinding/nudgeableCreature";
 import type { Creature } from "@engine/module/creature/Creature";
 
 function creature(options: {
   id: number;
   party?: boolean;
-  queueLength?: number;
+  puppet?: boolean;
 }): Creature {
   return {
     id: options.id,
     isDead: () => false,
     isPartyMember: () => !!options.party,
+    isPuppet: !!options.puppet,
     getReputation: () => 50,
-    actionQueue: Array.from({ length: options.queueLength ?? 0 }),
+    actionQueue: [],
     combatRound: { roundPaused: false },
   } as unknown as Creature;
 }
 
 describe("isCreatureNudgeable", () => {
-  it("does not let party followers bump world creatures", () => {
-    const leader = creature({ id: 1, party: true });
-    const follower = creature({ id: 2, party: true });
-    const ambient = creature({ id: 9 });
-    mockParty.length = 0;
-    mockParty.push(leader, follower);
+  const leader = creature({ id: 1, party: true });
+  const follower = creature({ id: 2, party: true });
+  const puppet = creature({ id: 3, puppet: true });
+  const guard = creature({ id: 9 });
+  const bystander = creature({ id: 10 });
+  mockParty.push(leader, follower);
 
-    expect(isCreatureNudgeable(follower, ambient)).toBe(false);
+  it("pushes nobody in KotOR", () => {
+    mockGameState.GameKey = GameEngineType.KOTOR;
+    for(const mover of [leader, follower, guard]){
+      for(const other of [leader, follower, puppet, bystander]){
+        expect(isCreatureNudgeable(mover, other)).toBe(false);
+      }
+    }
   });
 
-  it("still allows idle non-party friendly NPCs to bump other idle world creatures", () => {
-    const mover = creature({ id: 20 });
-    const ambient = creature({ id: 21 });
-    mockParty.length = 0;
+  it("lets only TSL's leader push, and only its companions and puppets", () => {
+    mockGameState.GameKey = GameEngineType.TSL;
+    expect(isCreatureNudgeable(leader, follower)).toBe(true);
+    expect(isCreatureNudgeable(leader, puppet)).toBe(true);
+    expect(isCreatureNudgeable(leader, bystander)).toBe(false);
+    for(const mover of [follower, guard]){
+      for(const other of [leader, puppet, bystander]){
+        expect(isCreatureNudgeable(mover, other)).toBe(false);
+      }
+    }
+  });
 
-    expect(isCreatureNudgeable(mover, ambient)).toBe(true);
+  it("doesn't let TSL's leader push during a conversation", () => {
+    mockGameState.GameKey = GameEngineType.TSL;
+    mockGameState.Mode = EngineMode.DIALOG;
+    expect(isCreatureNudgeable(leader, follower)).toBe(false);
+    expect(isCreatureNudgeable(leader, puppet)).toBe(false);
+    mockGameState.Mode = EngineMode.INGAME;
+    expect(isCreatureNudgeable(leader, follower)).toBe(true);
   });
 });

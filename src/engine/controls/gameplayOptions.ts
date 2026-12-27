@@ -1,4 +1,5 @@
 import type { INIConfig } from "@engine/runtime/INIConfig";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /**
  * Gameplay options menu settings, read from the INI where they apply.
@@ -42,6 +43,17 @@ export function isCombatMovementBlocked(
   ini: INIReader
 ): boolean {
   return !!creature?.combatData?.combatState && !isCombatMovementEnabled(ini);
+}
+
+/** The screen is dark enough to take the movement input away. */
+const FADE_STOPS_MOVEMENT = 0.01;
+
+/** TSL: movement input counts as zero while the screen is faded. K1 lets the player walk on. */
+export function isFadeStoppingMovement(
+  game: GameEngineType,
+  fade: { visible: boolean; opacity: number } | null | undefined
+): boolean {
+  return game === GameEngineType.TSL && !!fade?.visible && fade.opacity >= FADE_STOPS_MOVEMENT;
 }
 
 /**

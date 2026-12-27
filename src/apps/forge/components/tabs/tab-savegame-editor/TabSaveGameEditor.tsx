@@ -225,7 +225,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             <label>Played</label>
             <span>{formatPlayed(nfo.timePlayed)}</span>
             <label>Timestamp</label>
-            <span>{nfo.timestampMs != null ? new Date(nfo.timestampMs).toLocaleString() : "—"}</span>
+            <span>{nfo.timestampMs != null ? new Date(nfo.timestampMs).toLocaleString(undefined, { timeZone: 'UTC' }) : "—"}</span>
             <label>Portrait 0</label>
             <ForgeInput
               value={nfo.portrait0}

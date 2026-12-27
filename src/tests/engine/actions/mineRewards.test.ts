@@ -34,12 +34,12 @@ beforeEach(() => {
 describe('a disarmed door or placeable', () => {
   it.each(['Door', 'Placeable'])('has no mine left (%s)', (kind) => {
     const run = jest.fn();
-    const shown = { kind: 'Trigger', setFadeOutTime: jest.fn(), setDelayUntilDestroy: jest.fn(), setWillDestroy: jest.fn() };
+    const shown = { kind: 'Trigger', shutDown: jest.fn() };
     const object: any = { kind, trapFlag: true, linkedToObject: shown, getScriptInstance: () => ({ run }) };
     disarmMinedObject(object);
     expect(object.trapFlag).toBe(false);
     expect(object.linkedToObject).toBeUndefined();
-    expect(shown.setWillDestroy).toHaveBeenCalledWith(true);
+    expect(shown.shutDown).toHaveBeenCalledTimes(1);
     expect(run).toHaveBeenCalledTimes(1);
 
     disarmMinedObject(object); // already safe: the script does not run again

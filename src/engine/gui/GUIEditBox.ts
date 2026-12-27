@@ -46,34 +46,40 @@ export class GUIEditBox extends GUIControl {
       this.menu?.openVirtualKeyboard?.(this);
     });
 
-    this.onKeyDown = (e: KeyboardEvent) => {
-      if(!this.isFocused()){
-        return;
-      }
+    this.onKeyDown = (e: KeyboardEvent) => this.typeKey(e);
+  }
 
-      if(e.key === 'Backspace'){
-        this.setText(this.editValue.slice(0, -1));
-        e.preventDefault?.();
-        return;
-      }
+  private typeKey(e: KeyboardEvent): void {
+    if(!this.isFocused()){
+      return;
+    }
 
-      // Enter / Escape are handled by the owning menu (e.g. MenuSaveName).
-      if(e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab'){
-        return;
-      }
+    // Both take the last character off.
+    if(e.key === 'Backspace' || e.key === 'Delete'){
+      this.setValueText(this.editValue.slice(0, -1));
+      e.preventDefault?.();
+      return;
+    }
 
-      if(e.key === ' '){
-        this.setText(this.editValue + ' ');
-        e.preventDefault?.();
-        return;
-      }
+    // Enter / Escape are handled by the owning menu (e.g. MenuSaveName).
+    if(e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab'){
+      return;
+    }
 
-      // Printable single code point — letters/digits (save-name charset).
-      if(e.key.length === 1 && /^[0-9A-Za-z]$/.test(e.key)){
-        this.setText(this.editValue + e.key);
-        e.preventDefault?.();
-      }
-    };
+    // A shortcut is not typing; AltGr comes as Ctrl and Alt together.
+    if(e.metaKey || (e.ctrlKey && !e.altKey)) return;
+
+    if(GUIEditBox.isTypable(e.key)){
+      this.setValueText(this.editValue + e.key);
+      e.preventDefault?.();
+    }
+  }
+
+  /** Any printable character of the game's single-byte character sets. */
+  private static isTypable(key: string): boolean {
+    if(key.length !== 1) return false;
+    const code = key.charCodeAt(0);
+    return code > 0x1f && code !== 0x7f && code <= 0xff;
   }
 
   setMaxLength(length: number): void {
@@ -110,7 +116,12 @@ export class GUIEditBox extends GUIControl {
     const parsed = this.menu ? this.menu.gameStringParse(str) : str;
     // The token parse trims; keep the spaces being typed at the end.
     const trailing = /\s*$/.exec(str)?.[0] ?? '';
-    this.editValue = (parsed.replace(/\s+$/, '') + trailing).substr(0, this.maxLength);
+    this.setValueText(parsed.replace(/\s+$/, '') + trailing);
+  }
+
+  /** Store text as it is: < and { are ordinary characters when typed. */
+  private setValueText(text: string): void {
+    this.editValue = text.substr(0, this.maxLength);
     // Typing resets caret blink so the caret stays visible while editing.
     if(this.isFocused()){
       this.caretVisible = true;

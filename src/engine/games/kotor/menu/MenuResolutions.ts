@@ -2,6 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { IScreenResolution } from "@core/interface/graphics/IScreenResolution";
+import { storeResolution } from "@engine/runtime/iniStartupOptions";
 
 /**
  * MenuResolutions class.
@@ -62,9 +63,11 @@ export class MenuResolutions extends GameMenu {
     });
   }
 
-  /** Switch to the selected resolution and close. */
+  /** Switch to the selected resolution, remember it and close. */
   applyResolution() {
     GameState.ResolutionManager.screenResolution = this.activeResolution;
+    storeResolution(GameState.iniConfig, this.activeResolution);
+    void GameState.iniConfig.save();
     window.dispatchEvent(new Event('resize'));
     this.close();
   }

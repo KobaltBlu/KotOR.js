@@ -8,9 +8,14 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
+import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import { isStealthyPower } from "@engine/combat/spellCastGates";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { signalFailToOpen } from "@engine/actions/lockPicking";
 import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { getActiveSetStateType } from "@engine/effects/setStateEffect";
@@ -28,6 +33,17 @@ function attacksInConfusion(creature: Creature, type: CombatActionType): boolean
   if(type !== CombatActionType.ATTACK && type !== CombatActionType.ATTACK_USE_FEAT) return false;
   const state = getActiveSetStateType(creature);
   return state === GameEffectSetStateType.CONFUSED || state === GameEffectSetStateType.DROID_CONFUSED;
+}
+
+const ACTIVITY_STEALTH = 1;
+
+/** Anything but using a harmless item gives the creature away. TSL has a few powers that don't either. */
+function endsStealth(action: CombatRoundAction): boolean {
+  if(action.actionType === CombatActionType.ITEM_CAST_SPELL){
+    return (Number(action.spell?.hostilesetting) | 0) === 1;
+  }
+  if(GameState.GameKey !== GameEngineType.TSL) return true;
+  return action.actionType !== CombatActionType.CAST_SPELL || !isStealthyPower(action.spell?.id ?? -1);
 }
 
 /**
@@ -94,6 +110,13 @@ export class ActionCombat extends Action {
       combatRound.action = undefined;
       return scheduledActionList.length || combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE;
     }
+    // Nobody uses an item on a creature that has died in the meantime.
+    if(combatAction.actionType === CombatActionType.ITEM_CAST_SPELL && isCreature(combatAction.target) && combatAction.target.isDead()){
+      combatRound.action = undefined;
+      return ActionStatus.IN_PROGRESS;
+    }
+    if(endsStealth(combatAction)) this.owner.setActivity(ACTIVITY_STEALTH, false, 0);
+
     const pauseMs = Math.max(0, combatAction.animationTime || CombatRound.ROUND_LENGTH);
 
     switch(combatAction.actionType){
@@ -105,6 +128,11 @@ export class ActionCombat extends Action {
           return scheduledActionList.length
             ? ActionStatus.IN_PROGRESS
             : (combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE);
+        }
+        // Nothing breaks a door that can't be damaged, nor in TSL a container: each try counts as a failed opening.
+        const struck = combatAction.target;
+        if(struck.plot && (isDoor(struck) || (GameState.GameKey === GameEngineType.TSL && isPlaceable(struck)))){
+          signalFailToOpen(this.owner, struck);
         }
         const attackAction = new GameState.ActionFactory.ActionPhysicalAttacks();
         attackAction.setParameter(0, ActionParameterType.INT, combatAction.resultsCalculated ? 1 : 0);
@@ -173,7 +201,8 @@ export class ActionCombat extends Action {
           !(Number(combatAction.spell?.hostilesetting) | 0) ||
           isThrownOrLaunchedItemType(combatAction.item?.baseItem?.itemType)
         );
-        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsTarget){
+        const spot = combatAction.targetPosition;
+        if(rawTarget && !isSelfTarget && (spot || (forceHostile < 1 && !keepsTarget))){
           itemTargetId = GameObjectConstant.OBJECT_INVALID;
           combatAction.target = undefined;
           // Keep rawTarget position for approach / grenade impact location.
@@ -187,9 +216,9 @@ export class ActionCombat extends Action {
         const itemSpellAction = new GameState.ActionFactory.ActionItemCastSpell();
         itemSpellAction.setParameter(0, ActionParameterType.DWORD, itemTargetId);
         itemSpellAction.setParameter(1, ActionParameterType.DWORD, posSource?.area?.id || this.owner?.area?.id || GameObjectConstant.OBJECT_INVALID);
-        itemSpellAction.setParameter(2, ActionParameterType.FLOAT, posSource?.position?.x || 0);
-        itemSpellAction.setParameter(3, ActionParameterType.FLOAT, posSource?.position?.y || 0);
-        itemSpellAction.setParameter(4, ActionParameterType.FLOAT, posSource?.position?.z || 0);
+        itemSpellAction.setParameter(2, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.x || 0);
+        itemSpellAction.setParameter(3, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.y || 0);
+        itemSpellAction.setParameter(4, ActionParameterType.FLOAT, (spot ?? posSource?.position)?.z || 0);
         itemSpellAction.setParameter(5, ActionParameterType.INT, combatAction.spell ? combatAction.spell.id : 0);
         itemSpellAction.setParameter(6, ActionParameterType.INT, combatAction.domainLevel);
         itemSpellAction.setParameter(7, ActionParameterType.FLOAT, 1.0);
@@ -224,6 +253,14 @@ export class ActionCombat extends Action {
         unequipAction.setParameter(2, ActionParameterType.INT, combatAction.equipInstant ? 1 : 0);
         unequipAction.isUserAction = combatAction.isUserAction;
         this.owner.actionQueue.unshift(unequipAction);
+        return ActionStatus.IN_PROGRESS;
+      }
+
+      case CombatActionType.SWITCH_WEAPONS: {
+        // Changing over takes no time from the round.
+        const switchAction = new GameState.ActionFactory.ActionSwitchWeapons();
+        switchAction.isUserAction = combatAction.isUserAction;
+        this.owner.actionQueue.unshift(switchAction);
         return ActionStatus.IN_PROGRESS;
       }
 

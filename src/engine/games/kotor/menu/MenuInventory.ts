@@ -1,3 +1,4 @@
+import { labelChangeButtons } from "@engine/games/characterMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
@@ -15,7 +16,10 @@ import {
   type InventoryListNode,
   unwrapInventoryListNode,
 } from "@engine/games/inventoryMenu";
+import type { GUIRGB } from "@engine/gui/guiTextPalette";
 import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
+
+const USE_BUTTON_GREY: GUIRGB = { r: 0.5, g: 0.5, b: 0.5 };
 
 /** Tutorial window shown when the inventory opens. */
 const TUTORIAL_INVENTORY = 20;
@@ -64,6 +68,7 @@ export class MenuInventory extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    if(this.LB_DESCRIPTION) this.LB_DESCRIPTION.scrollSound = false;
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve, reject) => {
@@ -84,6 +89,7 @@ export class MenuInventory extends GameMenu {
 
       this.LB_ITEMS.offset.x = 0;
 
+      labelChangeButtons(this);
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();
         if(GameState.PartyManager.party.length > 0){
@@ -149,36 +155,24 @@ export class MenuInventory extends GameMenu {
     const filter = getCurrentInventoryFilter();
     const nodes = collectInventoryListNodes(pc, filter, this.isK2Inventory);
 
-    let selectIndex = 0;
-    if(preserveSelection && this.activatingItem){
-      const idx = nodes.findIndex((n) => unwrapInventoryListNode(n) === this.activatingItem);
-      if(idx >= 0) selectIndex = idx;
-      else if(this.activatedIndex >= 0){
-        selectIndex = Math.min(this.activatedIndex, Math.max(0, nodes.length - 1));
-      }
-    }else if(this.selected){
-      const selectedItem = unwrapInventoryListNode(this.selected);
-      const idx = nodes.findIndex((n) => unwrapInventoryListNode(n) === selectedItem);
-      if(idx >= 0) selectIndex = idx;
-    }
-
-    const savedScroll = preserveSelection ? this.activatedScroll : this.LB_ITEMS.scroll;
+    // Back to the top, unless an item was just used: the list then stays where it was.
+    const used = preserveSelection && !!this.activatingItem;
+    const selectIndex = used ? Math.max(0, Math.min(this.activatedIndex, nodes.length - 1)) : 0;
+    const scroll = used ? Math.max(0, Math.min(this.activatedScroll, nodes.length - 1)) : 0;
 
     this.LB_ITEMS.setItems(nodes, {
       selectIndex: nodes.length ? selectIndex : -1,
     });
 
-    if(nodes.length && typeof savedScroll === 'number'){
-      this.LB_ITEMS.scroll = savedScroll;
+    if(nodes.length){
+      this.LB_ITEMS.scroll = scroll;
       this.LB_ITEMS.updateList?.();
     }
 
     if(!nodes.length){
       this.selected = undefined;
       this.LB_DESCRIPTION?.setItem('');
-      if(this.BTN_USEITEM){
-        this.BTN_USEITEM.disableSelection = true;
-      }
+      this.updateUseButton();
     }else{
       const selectedCtrl = this.LB_ITEMS.children[selectIndex];
       this.selected = (selectedCtrl?.node ?? nodes[selectIndex]) as InventoryListNode;
@@ -204,18 +198,18 @@ export class MenuInventory extends GameMenu {
     const item = unwrapInventoryListNode(this.selected);
     if(!pc || !item) return;
 
-    // In combat each character uses one item a round.
-    if(pc.isHostileCombatEngaged?.() && (pc.instantItemCooldownMs || 0) > 0){
-      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_ITEM_USE_COMBAT_ROUND);
-      return;
-    }
-
     if(!this.canUseSelectedItem()){
       // Why it can't be used (can't equip, not usable, already at full health…).
       const strRef = this.selected.inventoryDenyStrRef | 0;
       if(strRef){
         GameState.MenuManager.InGameConfirm.fromStringRef(strRef);
       }
+      return;
+    }
+
+    // In combat each character uses one item a round.
+    if(pc.isHostileCombatEngaged?.() && (pc.instantItemCooldownMs || 0) > 0){
+      GameState.MenuManager.InGameConfirm.fromStringRef(TLK_ITEM_USE_COMBAT_ROUND);
       return;
     }
 
@@ -240,9 +234,35 @@ export class MenuInventory extends GameMenu {
     }else{
       this.LB_DESCRIPTION?.setItem('');
     }
-    if(this.BTN_USEITEM){
-      this.BTN_USEITEM.disableSelection = !this.canUseSelectedItem();
+    this.updateUseButton();
+  }
+
+  private useButtonColor: GUIRGB | undefined;
+  private waitingToUse = false;
+
+  update(delta: number = 0){
+    super.update(delta);
+    if(this.isItemCoolingDown() !== this.waitingToUse) this.updateUseButton();
+  }
+
+  /** The leader used an item in combat a moment ago. */
+  protected isItemCoolingDown(): boolean {
+    return (this.getActiveCreature()?.instantItemCooldownMs || 0) > 0;
+  }
+
+  /** Greyed for an item that can't be used, or not yet, but still pressed to hear why. */
+  protected updateUseButton(){
+    const button = this.BTN_USEITEM;
+    if(!button) return;
+    button.disableSelection = !this.selected;
+    if(!this.useButtonColor){
+      const { r, g, b } = button.defaultColor;
+      this.useButtonColor = { r, g, b };
     }
+    this.waitingToUse = this.isItemCoolingDown();
+    const { r, g, b } = this.canUseSelectedItem() && !this.waitingToUse ? this.useButtonColor : USE_BUTTON_GREY;
+    button.defaultColor.setRGB(r, g, b);
+    if(!button.hover) button.setTextColor(r, g, b);
   }
 
   updateCharacterStats(){
@@ -287,6 +307,8 @@ export class MenuInventory extends GameMenu {
     super.hide();
     for(const item of this.seenNewItems) clearInventoryItemNewFlag(item);
     this.seenNewItems.clear();
+    this.selected = undefined;
+    this.LB_ITEMS?.setItems([]);
   }
 
   show() {

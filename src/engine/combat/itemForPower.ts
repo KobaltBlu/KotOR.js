@@ -17,21 +17,34 @@ export interface ItemForPower {
   propertyIndex: number;
 }
 
-function castsPower(item: Item, spellId: number, allowCharges: boolean): number {
+/** Indexes of the item's Cast Spell properties that can be used now. */
+function usablePowers(item: Item, allowCharges: boolean): number[] {
   const properties = item?.properties ?? [];
+  const usable: number[] = [];
   for(let i = 0; i < properties.length; i++){
     const property = properties[i];
     if(!property?.is?.(ModuleItemProperty.CastSpell)) continue;
-    if((property.subType | 0) !== spellId) continue;
     const upgradeType = property.upgradeType;
     const upgraded = upgradeType == null || upgradeType < 0 || upgradeType === 255
       || ((item.upgrades | 0) & (1 << upgradeType)) !== 0;
     if(!upgraded) continue;
-    const usable = property.useable !== 0 || (allowCharges && (item.charges | 0) > 0);
-    if(!usable) continue;
-    return i;
+    if(property.useable !== 0 || (allowCharges && (item.charges | 0) > 0)) usable.push(i);
   }
-  return -1;
+  return usable;
+}
+
+function castsPower(item: Item, spellId: number, allowCharges: boolean): number {
+  return usablePowers(item, allowCharges).find((i) => (item.properties[i].subType | 0) === spellId) ?? -1;
+}
+
+/** Every power the creature can use from its items, once for each property that gives it. */
+export function listItemPowers(creature: Creature): (ItemForPower & { spellId: number; equipped: boolean })[] {
+  const powers = (item: Item, equipped: boolean) =>
+    usablePowers(item, !equipped).map((i) => ({ item, propertyIndex: i, spellId: item.properties[i].subType | 0, equipped }));
+  const worn = (Object.values(creature.equipment ?? {}) as (Item | undefined)[]).filter((item): item is Item => !!item);
+  const carried = ((creature.getInventory?.() ?? creature.inventory ?? []) as Item[])
+    .filter((item) => !!item && (item.baseItem?.equipableSlots | 0) === 0);
+  return [...worn.flatMap((item) => powers(item, true)), ...carried.flatMap((item) => powers(item, false))];
 }
 
 export function findItemForPower(creature: Creature | undefined, spellId: number): ItemForPower | undefined {

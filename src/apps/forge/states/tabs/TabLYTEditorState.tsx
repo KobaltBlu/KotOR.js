@@ -454,7 +454,7 @@ export class TabLYTEditorState extends TabState {
     if (this.lyt) {
       return this.lyt.export();
     }
-    return new TextEncoder().encode(this.code);
+    return new TextEncoder().encode(this.code.replace(/\r?\n/g, "\r\n"));
   }
 
   async extractLayoutAssets(): Promise<void> {

@@ -37,6 +37,23 @@ function modules(...paths: string[]) {
   ResourceLoader.ModuleArchives = paths.map(resource_path => ({ resource_path })) as any;
 }
 
+describe('a line without a delay of its own', () => {
+  const load = (waitFlags: number, sound = '') => {
+    const node = new DLGNode({} as any);
+    node.delay = DLGNode.DELAY_UNSET;
+    node.waitFlags = waitFlags;
+    node.sound = sound;
+    node.applyLoadDialogBaseMutations({ delayEntry: 0 } as any);
+    return node;
+  };
+
+  it('has no reading time only when it is silent and has wait flags', () => {
+    expect(load(DLGNode.WAIT_CAMERA).noReadingTime).toBe(true);
+    expect(load(0).noReadingTime).toBe(false);
+    expect(load(DLGNode.WAIT_CAMERA, 'nm_sound').noReadingTime).toBe(false);
+  });
+});
+
 function line(soundExists: number, vo: string, sound = '') {
   const node = new DLGNode({} as any);
   node.soundExists = soundExists;
@@ -76,6 +93,17 @@ describe('DLGNode voice-over', () => {
     node.checkList.voiceOverComplete = false;
     audio.onended!();
     expect(node.checkList.voiceOverComplete).toBe(true);
+  });
+
+  it('keeps the lips still when the voice cannot be played', async () => {
+    const { node, emitter } = line(1, 'n_missing');
+    const resetLIP = jest.spyOn(node, 'resetLIP').mockImplementation(() => {});
+    await node.playVoiceOver(emitter as any);
+    expect(resetLIP).not.toHaveBeenCalled();
+    emitter.playStreamWave.mockResolvedValue(undefined as any);
+    jest.spyOn(node as any, 'onVoiceOverFailed').mockImplementation(() => {});
+    expect(await node.playVoiceOver(emitter as any)).toBe(false);
+    expect(resetLIP).toHaveBeenCalledTimes(1);
   });
 
   it('plays nothing without a sound', async () => {

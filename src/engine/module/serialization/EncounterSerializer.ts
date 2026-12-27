@@ -58,7 +58,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
     if (root.hasField('YPosition')) target.position.y = readFloat(root, 'YPosition');
     if (root.hasField('ZPosition')) target.position.z = readFloat(root, 'ZPosition');
     GeometrySerializer.deserialize(target, root, 'XYZ', target.position);
-    SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
+    SwVarTableSerializer.deserialize(target, root);
 
     if (root.hasField('CreatureList') && !target.creatureList.length) {
       const creatures = root.getFieldByLabel('CreatureList').getChildStructs?.() || [];
@@ -142,6 +142,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
   serialize(source: Encounter, _context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTE ';
+    gff.RootNode.type = 7;
 
     ActionListSerializer.writeField(gff.RootNode, source as any);
     addByte(gff.RootNode, 'Commandable', source.commandable);

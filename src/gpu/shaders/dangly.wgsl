@@ -40,9 +40,12 @@ fn cs_main(@builtin(global_invocation_id) id: vec3<u32>) {
   var p = s.pos.xyz;
   var vel = s.vel.xyz;
 
-  if (mode == 2u || w <= 0.0) {
+  if (w <= 0.0) {
     p = rest;
     vel = vec3<f32>(0.0);
+  } else if (mode == 2u) {
+    // Back in place after a jump, still swinging as it was.
+    p = rest;
   } else if (mode == 1u) {
     let dt = params.parentDelta.w;
     p = rotate(params.deltaQuat, p) + params.parentDelta.xyz;

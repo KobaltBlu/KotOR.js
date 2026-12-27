@@ -2,6 +2,7 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
@@ -9,7 +10,6 @@ import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import type { Creature } from "@engine/module/creature/Creature";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { getUseRange, isInUseRange } from "@engine/actions/useRange";
 import { Action } from "@engine/actions/Action";
 
@@ -34,7 +34,6 @@ export class ActionDialogObject extends Action {
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionDialogObject;
-    this.clearable = false;
 
     //PARAMS
     // 0 - dword: oTarget (speaker / target object id to converse with)
@@ -51,7 +50,8 @@ export class ActionDialogObject extends Action {
     // 11 - string: sNameObjectToIgnore6 (dialog non-dependant list item 6)
     // 12 - float: fBarkScreenX (TSL bark screen coordinate X, -1 default)
     // 13 - float: fBarkScreenY (TSL bark screen coordinate Y, -1 default)
-    // 14 - int: bUseLeader (TSL flag: 1 = route listener to party leader)
+    // 14 - int: bUseLeader (TSL: the party leader is the listener;
+    //      K1: the party leader is shown while the replies are up)
   }
 
   /**
@@ -82,13 +82,23 @@ export class ActionDialogObject extends Action {
     return owner.position.distanceTo(this.target.position) > 10;
   }
 
+  /**
+   * Both games save only the first six and have room for thirteen when loading;
+   * the rest is about the conversation screen and is not kept.
+   */
+  protected getSavedParameters(){
+    return this.parameters.slice(0, 6);
+  }
+
   update(delta: number = 0): ActionStatus {
     this.target = this.getParameter<GameObject>(0);
     const conversation_resref: string = this.getParameter<string>(1) || '';
     const bPrivate = !!this.getParameter<number>(2);
     const ignoreStartRange = this.getParameter<number>(4) || 0;
+    const useLeader = !!this.getParameter<number>(14);
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
     const listenerParam = this.getParameter<GameObject>(5);
-    const listener = isGameObject(listenerParam) &&
+    const listener = (isTSL || !useLeader) && isGameObject(listenerParam) &&
       (listenerParam as any).id !== GameObjectConstant.OBJECT_INVALID
       ? listenerParam
       : this.owner;
@@ -104,9 +114,10 @@ export class ActionDialogObject extends Action {
     const barkY = this.getParameter<number>(13);
     const barkScreenX = typeof barkX === 'number' ? barkX : -1;
     const barkScreenY = typeof barkY === 'number' ? barkY : -1;
-    const bUseLeader = !!this.getParameter<number>(14);
+    const bUseLeader = useLeader && isTSL;
 
     if(!this.target){
+      if(GameState.Mode != EngineMode.DIALOG) GameState.CutsceneManager.releaseWorldFadeHold();
       return ActionStatus.FAILED;
     }
 
@@ -182,6 +193,7 @@ export class ActionDialogObject extends Action {
     // so also watch conversationEpoch for BeginConversation that already barked.
     GameState.CutsceneManager.setDialogNonDependantNames(ignoreNames);
     GameState.CutsceneManager.ignoreBarkRange = !!ignoreStartRange;
+    GameState.CutsceneManager.leaderShownForReplies = useLeader && !isTSL;
     if(typeof this.target.onDialog === 'function'){
       const epoch = GameState.CutsceneManager.conversationEpoch;
       this.target.onDialog(this.owner, -1, this.conversation);

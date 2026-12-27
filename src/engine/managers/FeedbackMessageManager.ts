@@ -9,6 +9,13 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 import { postLogLine, skillCheckLine } from "@engine/combat/combatLog";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
+
+const FEEDBACK_JOURNAL_UPDATED = 0xb8;
+/** A longer text drops the skill's name. */
+const SKILL_FLOATY_MAX_LENGTH = 20;
+/** How long a text takes the place of its object's name in the target menu. */
+const TARGET_TEXT_SECONDS = 5;
 
 /**
  * FeedbackMessageManager class.
@@ -83,9 +90,9 @@ export class FeedbackMessageManager {
 
   /** Talk table text of each numbered message. */
   static readonly FEEDBACK_TLK: Readonly<Record<number, number>> = {
-    0x00: 0x59b, 0x01: 0x59c, 0x06: 0x594, 0x07: 0x595, 0x0b: 0x59e, 0x0d: 0x59f, 0x0e: 0x596, 0x0f: 0x597,
+    0x00: 0x59b, 0x01: 0x59c, 0x06: 0x594, 0x07: 0x595, 0x0b: 0x59e, 0x0d: 0x59d, 0x0e: 0x596, 0x0f: 0x597,
     0x10: 0x598, 0x15: 0x599, 0x17: 0x59a, 0x1f: 0x592, 0x26: 0x591, 0x2c: 0x590,
-    0x32: 0x5a9, 0x33: 0x5aa, 0x3a: 0x5ab, 0x3b: 0x593, 0x3c: 0x5ac, 0x3e: 0x5ad, 0x3f: 0x5ae,
+    0x32: 0x5a9, 0x33: 0x5aa, 0x3a: 0x5ab, 0x3b: 0x593, 0x3c: 0x5ac, 0x3e: 0x5b2, 0x3f: 0x5ae,
     0x40: 0x5af, 0x42: 0x5b0, 0x43: 0x5b1, 0x44: 0x5b2, 0x52: 0x5b5, 0x60: 0x5bc, 0x62: 0x5be, 0x6c: 0x5bf,
     0x75: 0x5c1, 0x77: 0x5c3, 0x79: 0x5c5, 0x7a: 0x5c4, 0x7b: 0x5c6, 0x7d: 0x5c7, 0x7e: 0x5c8,
     0x80: 0x5c9, 0x81: 0x5ca, 0x82: 0x5cb, 0x83: 0x5cc, 0x84: 0x5cd, 0x85: 0x5ce, 0x86: 0x5cf, 0x87: 0x5d0,
@@ -116,25 +123,53 @@ export class FeedbackMessageManager {
       id === 0xdf || id === 0xe3 || id === 0xe4;
   }
 
-  /** A skill check by the creature the player controls. Nobody else's is told. */
+  /**
+   * A skill check by the creature the player controls. Nobody else's is told.
+   * `target` is the lock or mine it was made on: a check on one also shows
+   * its outcome in place of its name.
+   */
   static BroadcastSkillData(data: {
     creature?: GameObject;
+    target?: GameObject;
+    /** Talk table name of the skill behind the rank, when it is not the check's own. */
+    rankName?: number;
     skillBroadcastId: number;
     roll: number;
     rank: number;
     dc: number;
     autoFlag: number;
-    result: number;
+    result: SkillCheckResult;
   }){
     if(!data.creature || data.creature !== GameState.PartyManager.getCurrentPlayer()) return;
-    postLogLine(skillCheckLine(data.creature, {
-      skill: data.skillBroadcastId,
-      rankName: data.skillBroadcastId,
-      roll: data.roll,
-      rank: data.rank,
-      dc: data.dc,
-      succeeded: data.result === 1,
-    }));
+    if(data.result !== SkillCheckResult.IMPOSSIBLE){
+      postLogLine(skillCheckLine(data.creature, {
+        skill: data.skillBroadcastId,
+        rankName: data.rankName ?? data.skillBroadcastId,
+        roll: data.roll,
+        rank: data.rank,
+        dc: data.dc,
+        succeeded: data.result === SkillCheckResult.SUCCESS || data.result === SkillCheckResult.OWN_MINE,
+      }));
+    }
+    const outcome = this.skillCheckFloaty(data.skillBroadcastId, data.result);
+    if(!data.target || !outcome) return;
+    const full = `${tlkText(data.skillBroadcastId)} *${outcome}*`;
+    const text = full.length > SKILL_FLOATY_MAX_LENGTH ? `*${outcome}*` : full;
+    this.setTargetText(data.target, text);
+  }
+
+  /** The word shown for a lock or a mine after a check on it, if any. */
+  private static skillCheckFloaty(skill: number, result: SkillCheckResult): string {
+    const mine = skill === SkillCheckName.DISABLE_MINE || skill === SkillCheckName.RECOVER_MINE;
+    const setMine = skill === SkillCheckName.SET_MINE && GameState.GameKey === GameEngineType.TSL;
+    const lock = skill === SkillCheckName.SECURITY;
+    switch(result){
+      case SkillCheckResult.FAILURE: return lock || mine || setMine ? tlkText(0x571) : '';
+      case SkillCheckResult.SUCCESS: return mine ? tlkText(0x570) : '';
+      case SkillCheckResult.SKILL_TOO_LOW: return lock || mine || setMine ? tlkText(0x5ef) : '';
+      case SkillCheckResult.IMPOSSIBLE: return lock ? tlkText(0x55a) : '';
+      default: return '';
+    }
   }
 
   /**
@@ -148,12 +183,40 @@ export class FeedbackMessageManager {
       if(!this.FEEDBACK_WITHOUT_TEXT.some(([first, last]) => feedbackId >= first && feedbackId <= last)) return;
       strRef = 0;
     }
-    postLogLine(formatTlkWithCustoms(strRef, customs), { combat: this.isCombatFeedback(feedbackId) });
+    let text = formatTlkWithCustoms(strRef, customs);
+    // The quest's name follows the text, which has no blank for it.
+    if(feedbackId === FEEDBACK_JOURNAL_UPDATED && customs[0]) text += ` ${customs[0]}`;
+    postLogLine(text, { combat: this.isCombatFeedback(feedbackId) });
+  }
+
+  static readonly targetTexts = new Map<GameObject, { text: string; seconds: number }>();
+
+  private static setTargetText(target: GameObject, text: string){
+    if(text) this.targetTexts.set(target, { text, seconds: TARGET_TEXT_SECONDS });
+  }
+
+  /** The text shown in place of an object's name, if one is. */
+  static getTargetText(target: GameObject): string | undefined {
+    return this.targetTexts.get(target)?.text;
+  }
+
+  /** Runs with the game's own time, so a pause holds the texts. */
+  static updateTargetTexts(delta: number){
+    for(const [target, entry] of this.targetTexts){
+      entry.seconds -= delta;
+      if(entry.seconds <= 0 || target.destroyed) this.targetTexts.delete(target);
+    }
+  }
+
+  /** "This object is locked." in the log, and "Locked" in place of its name. */
+  static SendLockedMessage(target: GameObject){
+    this.SendFeedbackMessage(0xd);
+    this.setTargetText(target, tlkText(0x59f));
   }
 
   /**
-   * Float a row of feedbacktext.2da over an object: 0 Resisted, 1 Immune,
-   * 2 Saved. It shows even with floating numbers off, and is not logged.
+   * Show a row of feedbacktext.2da in place of an object's name: 0 Resisted,
+   * 1 Immune, 2 Saved. It shows even with floating numbers off, and is not logged.
    */
   static DisplayFeedBackText(target: GameObject | undefined, textConstant: number){
     if(!target) return;
@@ -161,7 +224,7 @@ export class FeedbackMessageManager {
     if(!row) return;
     const strRef = parseInt(String(row.strref ?? ''), 10) || 0;
     const text = strRef > 0 ? tlkText(strRef) : 'BAD STRREF';
-    if(text) TextSprite3D.CreateOnObject(target, text, TextSprite3DType.INFORMATION, 1500);
+    this.setTargetText(target, text);
   }
 
   /**
@@ -252,6 +315,7 @@ export class FeedbackMessageManager {
       break;
       case FeedbackOption.UseSmallFonts:
         this.FeedbackOptions.UseSmallFonts = value;
+        GameState.MenuManager?.updateFontSizes?.();
       break;
       case FeedbackOption.EnableToolTips:
         this.FeedbackOptions.EnableToolTips = value;

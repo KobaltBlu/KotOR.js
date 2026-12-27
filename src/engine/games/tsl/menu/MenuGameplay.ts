@@ -14,8 +14,6 @@ const TLK_DESC_AUTOSAVE = 38038;
 const TLK_DESC_REVERSE = 48699;
 const TLK_DESC_REVERSE_INGAME = 106490;
 const TLK_DESC_DISABLEMOVE = 42484;
-const TLK_DESC_MOUSE = 48720;
-const TLK_DESC_KEYMAP = 48723;
 
 /**
  * MenuGameplay class.
@@ -60,6 +58,7 @@ export class MenuGameplay extends K1_MenuGameplay {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
 
@@ -158,12 +157,6 @@ export class MenuGameplay extends K1_MenuGameplay {
       });
       this.CB_DISABLEMOVE.addEventListener('hover', () => {
         this.setDescription(TLK_DESC_DISABLEMOVE);
-      });
-      this.BTN_MOUSE.addEventListener('hover', () => {
-        this.setDescription(TLK_DESC_MOUSE);
-      });
-      this.BTN_KEYMAP.addEventListener('hover', () => {
-        this.setDescription(TLK_DESC_KEYMAP);
       });
 
       resolve();

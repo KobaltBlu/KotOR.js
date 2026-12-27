@@ -1,4 +1,5 @@
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
+import { GameState } from "@engine/runtime/GameState";
 import { CharGenQuickPanel as K1_CharGenQuickPanel } from "@engine/games/kotor/menu/CharGenQuickPanel";
 
 /**
@@ -37,10 +38,18 @@ export class CharGenQuickPanel extends K1_CharGenQuickPanel {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
     if(skipInit) return;
+    this._button_x = this.BTN_CANCEL;
     // The TSL panel is laid out in place already.
     this.tGuiPanel.offset.x = 0;
     this.tGuiPanel.offset.y = 0;
     this.recalculatePosition();
+  }
+
+  /** Start goes on with the first two steps; on the last it cancels, as the original does. */
+  triggerControllerStartPress() {
+    const step = GameState.CharGenManager.quickStep;
+    const steps = [this.BTN_STEPNAME1, this.BTN_STEPNAME2];
+    (steps[step - 1] ?? this.BTN_CANCEL)?.click();
   }
 
 }

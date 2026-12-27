@@ -150,3 +150,14 @@ describe('getNearestEnemy gap vs raw LOS edge case', () => {
     expect(explain.los).toBe(0);
   });
 });
+
+describe('getNearestEnemy through the eyes of someone else', () => {
+  it('finds an enemy only the fallen one had seen', () => {
+    mockHasCombatLineOfSight.mockImplementation(() => true);
+    const enemy = hostileAt(3);
+    const pc = meleePc({ area: { creatures: [enemy] } });
+    const fallen = { ...hostileAt(1, 400), perceptionList: [{ object: enemy, objectId: enemy.id, data: PerceptionMask.SEEN }] };
+    expect(getNearestEnemy(pc as any, 4.6)).toBeUndefined();
+    expect(getNearestEnemy(pc as any, 4.6, { searcher: fallen as any })).toBe(enemy);
+  });
+});

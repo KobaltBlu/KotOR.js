@@ -71,6 +71,16 @@ describe('AutoPauseManager EnemySighted combat gate', () => {
     expect(gameState).toBe(EngineState.PAUSED);
   });
 
+  it.each([
+    [EngineMode.FREELOOK, true],
+    [EngineMode.DIALOG, false],
+    [EngineMode.GUI, false],
+  ])('in mode %s an enemy coming into view stops the game: %s', (mode, stops) => {
+    engineMode = mode;
+    expect(AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.EnemySighted)).toBe(stops);
+    expect(gameState === EngineState.PAUSED).toBe(stops);
+  });
+
   it('blocks EnemySighted when client combat mode is true', () => {
     combatState = true;
     clientCombatMode = true;

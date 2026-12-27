@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { OverlayCycle, allowedVideoEffect, videoEffectStages } from '@engine/render/gpu/GpuVideoEffects';
+import { OverlayCycle, allowedVideoEffect, splitVideoEffect, videoEffectStages } from '@engine/render/gpu/GpuVideoEffects';
 
 const all = { noise: true, dream: true, fury: true };
 
@@ -43,6 +43,18 @@ describe('allowedVideoEffect', () => {
     const stages = videoEffectStages(allowedVideoEffect(effect, { filmGrain: false, colorTint: false, visionWarp: false, furyOverlay: false }), { noise: true, dream: true, fury: true });
     expect(stages).toEqual({ film: false, noise: false, grade: false, dream: false, fury: false });
     expect(effect.enableScanNoise).toBe(true);
+  });
+});
+
+describe('splitVideoEffect', () => {
+  it('leaves the tint for after the lens flares', () => {
+    const effect = { enableScanNoise: true, enableSaturation: true, saturation: 0.2, modulation: { red: 1, green: 0.5, blue: 0.5 } };
+    const { picture, grade } = splitVideoEffect(effect);
+    expect(videoEffectStages(picture, all)).toMatchObject({ film: true, noise: true, grade: false });
+    expect(videoEffectStages(grade, all)).toMatchObject({ film: true, noise: false, grade: true });
+    expect(grade).toMatchObject({ saturation: 0.2, modulation: effect.modulation });
+    expect(splitVideoEffect({ enableScanNoise: true }).grade).toBeNull();
+    expect(splitVideoEffect(null)).toEqual({ picture: null, grade: null });
   });
 });
 

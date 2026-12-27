@@ -19,4 +19,6 @@ export enum DriveUpdateResult {
   OK = 1,
   ARRIVED = 2,
   BLOCKED = 3,
+  /** Somebody is in the way for good: the walk is over. */
+  SHUT = 4,
 }

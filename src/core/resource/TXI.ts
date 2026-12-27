@@ -37,7 +37,10 @@ export class TXI {
   defaultHeight: number;
   downSampleMin: number;
   downSampleMax: number;
+  /** 0 = only ever the full-size picture, never a smaller copy of it. */
   mipMap: number;
+  /** 1 = the picture stops at its left and right edges, 2 = at its top and bottom, 3 = both; 0 repeats. */
+  clamp: number;
   decal: number;
   numchars: number;
   filter: number;
@@ -93,7 +96,9 @@ export class TXI {
 
     this.downSampleMin = 0;
     this.downSampleMax = 0;
-    this.mipMap = 0;
+    this.mipMap = 1;
+    this.filter = 1;
+    this.clamp = 0;
     this.decal = 0;
 
     this.numchars = 0;
@@ -148,11 +153,7 @@ export class TXI {
       if(typeof args[1] != 'undefined')
         args[1] = args[1].trim();
 
-      // TPC mip leftovers can glue printable junk onto the first TXI line
-      // (e.g. fx_static → "1((blending additive"). Strip to the trailing directive.
-      const rawKey = (args[0] || '').trim().toLowerCase();
-      const keyMatch = rawKey.match(/[a-z][a-z0-9_]*$/i);
-      const key = keyMatch ? keyMatch[0].toLowerCase() : rawKey;
+      const key = args[0] || '';
 
       switch(key){
         /*case 'isbumpmap':
@@ -160,7 +161,7 @@ export class TXI {
             this.textureType = TXITexType.BUMPMAP;
         break;*/
         case 'isbumpmap':
-          this.isbumpmap = parseInt(args[1]) ? true : false;
+          this.isbumpmap = readSwitch(args[1]) ? true : false;
         break;
         case 'isdiffusebumpmap':
           this.isDiffuseBumpMap = parseInt(args[1]) ? true : false;
@@ -181,13 +182,16 @@ export class TXI {
           this.textureType = TXITexType.LIGHTMAP;
         break;
         case 'cube':
-          this.textureType = TXITexType.ENVMAP;
+          if(readSwitch(args[1] ?? '1')) this.textureType = TXITexType.ENVMAP;
         break;
         case 'compresstexture':
           this.isCompressed = parseInt(args[1]) == 1 ? true : false;
         break;
         case 'mipmap':
-          this.mipMap = parseInt(args[1]);
+          this.mipMap = readSwitch(args[1]);
+        break;
+        case 'clamp':
+          this.clamp = parseInt(args[1]) || 0;
         break;
         case 'downsamplemin':
           this.downSampleMin = parseInt(args[1]);
@@ -196,7 +200,7 @@ export class TXI {
           this.downSampleMax = parseInt(args[1]);
         break;
         case 'decal':
-          this.decal = parseInt(args[1]);
+          this.decal = readSwitch(args[1]);
         break;
         case 'defaultwidth':
           this.defaultWidth = parseInt(args[1]);
@@ -205,7 +209,7 @@ export class TXI {
           this.defaultHeight = parseInt(args[1]);
         break;
         case 'filter':
-          this.filter = parseInt(args[1]);
+          this.filter = readSwitch(args[1]);
         break;
         case 'blending':
           switch(args[1]){
@@ -359,35 +363,11 @@ export class TXI {
           this.caretindent = parseFloat(args[1]);
         break;
         case 'upperleftcoords':
-          let _num = parseInt(args[1]);
-
-          let _max = i + 1 + _num;
-          
-          for(let _i = i + 1; _i < _max; _i++){
-            let line = lines[_i];
-            let args = line.split(' ');
-            this.upperleftcoords.push({x: parseFloat(args[0]), y: parseFloat(args[1]), z: parseFloat(args[2])});
-          }
-
-          i += _num-1;
-
+          i += readCoords(lines, i + 1, args[1], this.upperleftcoords);
         break;
         case 'lowerrightcoords':
-          let _num2 = parseInt(args[1]);
-
-          let _max2 = i + 1 + _num2;
-          
-          for(let _i = i + 1; _i < _max2; _i++){
-            let line = lines[_i];
-            let args = line.split(' ');
-            this.lowerrightcoords.push({x: parseFloat(args[0]), y:parseFloat(args[1]), z:parseFloat(args[2])});
-          }
-
-          i += _num2-1;
-
+          i += readCoords(lines, i + 1, args[1], this.lowerrightcoords);
         break;
-
-
       }
 
     }
@@ -395,3 +375,27 @@ export class TXI {
 
 }
 
+/** An on/off setting: a number, or true / false. */
+function readSwitch(value: string | undefined): number {
+  if(value === 'true') return 1;
+  return parseInt(value ?? '') || 0;
+}
+
+/**
+ * A list of letter corners starting at `first`: as many rows as `count` says
+ * or, with no count, up to a line starting with "endlist". Returns how many
+ * lines it took.
+ */
+function readCoords(lines: string[], first: number, count: string | undefined, out: {x: number, y: number, z: number}[]): number {
+  const total = parseInt(count ?? '');
+  const counted = !isNaN(total);
+  let read = 0;
+  while(first + read < lines.length && (!counted || read < total)){
+    const line = lines[first + read].trim();
+    if(!counted && line.startsWith('endlist')) return read + 1;
+    const row = line.split(/\s+/);
+    out.push({x: parseFloat(row[0]), y: parseFloat(row[1]), z: parseFloat(row[2])});
+    read++;
+  }
+  return read;
+}

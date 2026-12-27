@@ -12,6 +12,7 @@ import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from '@core/enums
 import { LIPObject } from '@core/resource/LIPObject';
 import { Utility } from '@core/utility/Utility';
 import { LipSyncPlayer } from '@engine/audio/LipSyncPlayer';
+import { isUnarmedDuelist } from '@engine/combat/combatDueling';
 import { spawnWorldImpactVfx } from '@engine/combat/rangedImpactVfx';
 import { animForSetState, getActiveSetStateType } from '@engine/effects/setStateEffect';
 import {
@@ -47,11 +48,14 @@ import {
 } from '@engine/module/animation/resolvePlaybackMode';
 import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
+import { poseTransitionRows } from '@engine/module/animation/poseTransitions';
 import { holdCorpsePose, isCorpsePose, proneDeathRows, proneGetUpRow } from '@engine/module/creature/deathPose';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
 import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/forcePushLoco';
+import { isLoopingRun } from '@engine/odyssey/AnimRun';
+import { WIELD_GESTURE_LENGTH } from '@engine/module/animation/combatWieldDigit';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
@@ -82,7 +86,37 @@ const TURN_FROM_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
   ...TALK_AND_LISTEN_POSES,
 ]);
 
+/** Metres a creature looks across unless told otherwise. */
+const LOOK_RANGE = 10;
+/** Slower than this share of its run stride, a creature walks when told to run. */
+const SLOW_RUN_SHARE = 0.37;
+/** Seconds the head takes over a turn. */
+const LOOK_BLEND_TIME = 0.25;
+/** No neck turns further than this, whatever its appearance says. */
+const LOOK_MAX_ANGLE = 89 * Math.PI / 180;
+
+const LOCOMOTION_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
+  ModuleCreatureAnimState.WALKING,
+  ModuleCreatureAnimState.WALKING_BACK,
+  ModuleCreatureAnimState.RUNNING,
+  ModuleCreatureAnimState.WALK_INJ,
+  ModuleCreatureAnimState.RUN_INJ,
+  ModuleCreatureAnimState.WALK_STEALTH,
+]);
+
+/** What a roll of the dice makes an idle creature do; higher rolls shift its weight. */
+const IDLE_FIDGETS: readonly ModuleCreatureAnimState[] = [
+  ModuleCreatureAnimState.HEAD_TURN_LEFT,
+  ModuleCreatureAnimState.HEAD_TURN_RIGHT,
+  ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD,
+  ModuleCreatureAnimState.PAUSE_BORED,
+];
+const SIMPLE_FIDGETS: ReadonlySet<ModuleCreatureAnimState> = new Set(IDLE_FIDGETS.slice(0, 2));
+
 export class CreatureAnimationService {
+  /** Seconds spent standing idle, and how many it takes before the next fidget. */
+  private idleTime = 0;
+  private idleWait = 60 + 30 * Math.floor(Math.random() * 4);
   private poseBeforeTurn: ModuleCreatureAnimState = ModuleCreatureAnimState.PAUSE;
 
   /**
@@ -139,6 +173,8 @@ export class CreatureAnimationService {
       !this.host.speed &&
       !this.host.isDebilitated() &&
       !isForcePushRecovering(this.host) &&
+      // Nor does it hold up a pose that starts with a fall, whose clip has the flag too.
+      !this.host.animationState.next?.length &&
       (
         ((getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) && this.host.dialogAnimation) ||
         isDialogAnimation(this.host.animationState.animation)
@@ -184,14 +220,29 @@ export class CreatureAnimationService {
               !this.host.animationState.animation.fireforget &&
               this.host.animationState.animation.looping
             );
-          const speed = this.host.animationState.speed || 1;
-          this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping, speed);
+          const speed = this.host.animationState.reversed
+            ? -Math.abs(this.host.animationState.speed || 1)
+            : this.host.animationState.speed || 1;
+          const startAt = aLooping && speed > 0 ? this.getPoseProgress() : 0;
+          const clipName = this.host.animationState.animation.name?.toLowerCase();
+          if(startAt > 0){
+            this.host.model.playAnimation(clipName, aLooping, speed, startAt);
+          }else{
+            this.host.model.playAnimation(clipName, aLooping, speed);
+          }
           this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, this.host.animationState.index);
         }else if(isForcePushRecovering(this.host) && this.host.fp_land_played){
           // Get-up clip finished a frame ahead of the recovery timer.
           finishForcePushSequence(this.host);
         }else if(this.host.animationState.next?.length){
           this.host.animationState.animation = this.host.animationState.next.shift();
+          this.host.animationState.reversed = false;
+          const gesture = this.host.gestureState;
+          if(gesture?.active && gesture.animation === this.host.animationState.animation){
+            // A flourish that had to wait still ends on time.
+            this.host.animationState.index = gesture.serverId;
+            this.host.animationState.speed = WIELD_GESTURE_LENGTH / Math.max(0.05, gesture.remaining);
+          }
           this.host.animationState.started = false;
         }else if(
           this.host.animationState.index == ModuleCreatureAnimState.TURN_LEFT ||
@@ -359,6 +410,14 @@ export class CreatureAnimationService {
     }
   }
 
+  /** How far through its cycle the looping clip on the model is (0 to 1). The next pose picks up from there. */
+  private getPoseProgress(): number {
+    const run = this.host.model?.animationManager?.getActiveBaseRun?.();
+    const length = run?.animation?.length ?? 0;
+    if(!run || run.fadingOut || !isLoopingRun(run) || !(length > 0)) return 0;
+    return Math.min(1, Math.max(0, (run.state?.elapsed ?? 0) / length));
+  }
+
   updateDebilitatedPose(){
     if(!this.host.isDebilitated()) return;
     this.host.force = 0;
@@ -395,11 +454,17 @@ export class CreatureAnimationService {
     }else if(
       !this.host.combatData.combatState &&
       isPauseAnimation(this.host.animationState.animation) &&
-      this.host.isInjured() &&
+      this.looksInjured() &&
       this.host.animationState.index != ModuleCreatureAnimState.PAUSE_INJ
     ){
       this.host.setAnimationState(ModuleCreatureAnimState.PAUSE_INJ);
     }
+  }
+
+  /** The party leader stands up straight in free look, however hurt. */
+  private looksInjured(): boolean {
+    if(!this.host.isInjured()) return false;
+    return getDefaultRuntimeContext().getMode() != EngineMode.FREELOOK || GameState.PartyManager?.party?.[0] !== this.host;
   }
 
   /**
@@ -546,14 +611,26 @@ export class CreatureAnimationService {
     return this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
   }
 
+  /** Few creatures move this slowly for the length of their stride: small droids, brith, drexl. */
+  private isSlowRunner(): boolean {
+    const stride = this.host.creatureAppearance?.rundist || 0;
+    return stride > 0 && this.host.getRunSpeed() < SLOW_RUN_SHARE * stride;
+  }
+
   private getAnimationResolveContext(): CreatureAnimationContext {
+    const { RIGHTHAND, LEFTHAND } = this.host.equipment ?? {};
+    const held = [RIGHTHAND, LEFTHAND].filter((item) => !!item);
     return {
       simple: this.host.isSimpleCreature(),
-      injured: this.host.isInjured(),
+      injured: this.looksInjured(),
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
+      weaponLit: held.some((item) => !item.isLightsaber?.() || item.poweredDesired),
+      onlyLightsabers: held.length > 0 && held.every((item) => item.isLightsaber?.()),
+      trainedUnarmed: isUnarmedDuelist(this.host),
       stealth: this.host.isSlowedByStealth(),
+      slowRunner: this.isSlowRunner(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
         ? GameEngineType.TSL
         : GameEngineType.KOTOR,
@@ -602,12 +679,16 @@ export class CreatureAnimationService {
 
     const previousAnim = this.host.animationState?.animation;
     const previousIndex = this.host.animationState?.index;
+    // Already on the way into this pose.
+    if(animState === previousIndex && this.host.animationState.next?.length){ return; }
     // A speed (or running backwards) belongs to the animation it was given for.
     if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;
     this.host.animationState.animation = this.host.animationConstantToAnimation(animState);
     this.host.animationState.next = undefined;
+    this.host.animationState.reversed = false;
     this.applyProneDeath(animState, previousIndex);
+    this.applyPoseTransition(animState, previousIndex);
     this.host.animationState.started = false;
     if(this.host.animationState.animation){
       this.host.animationMissingLogged = false;
@@ -628,6 +709,45 @@ export class CreatureAnimationService {
     if(!clips.length){ return; }
     this.host.animationState.animation = clips.shift();
     this.host.animationState.next = clips;
+  }
+
+  /** Kneel, sit or fall into a held pose, and get up out of it. */
+  private applyPoseTransition(index: ModuleCreatureAnimState, previous: ModuleCreatureAnimState | undefined){
+    const state = this.host.animationState;
+    const pose = state.animation;
+    // Only something that lasts waits for it; anyone who has to be off just goes.
+    if(!pose || state.next || isAnimation2DAFlagSet(pose.fireforget) || LOCOMOTION_POSES.has(index)){ return; }
+    const transition = poseTransitionRows(previous, index, this.host.isSimpleCreature());
+    if(!transition){ return; }
+    const animations = getDefaultRuntimeContext().getSWRuleSet?.()?.animations;
+    const clips = transition.rows.map((row) => animations?.[row])
+      .filter((clip) => clip && this.host.model?.odysseyAnimationMap?.has(clip.name?.toLowerCase()));
+    if(!clips.length){ return; }
+    state.animation = clips.shift();
+    state.next = [...clips, pose];
+    state.reversed = transition.reversed;
+  }
+
+  /**
+   * Now and then someone standing about looks round, scratches their head or
+   * shifts their weight.
+   */
+  updateIdleFidget(delta: number){
+    const { animationState } = this.host;
+    if(animationState.index !== ModuleCreatureAnimState.PAUSE || !isPauseAnimation(animationState.animation)){
+      this.idleTime = 0;
+      return;
+    }
+    this.idleTime += delta;
+    if(this.idleTime < this.idleWait || getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) return;
+    this.idleTime = 0;
+    this.idleWait = 15 + 5 * Math.floor(Math.random() * 4);
+    if(this.host.isPoisoned() || this.host.isDiseased() || this.host.isInjured() || this.host.isDebilitated()) return;
+    const simple = this.host.isSimpleCreature();
+    const fidget = IDLE_FIDGETS[Math.floor(Math.random() * (simple ? 5 : 7))];
+    const pose = simple && !SIMPLE_FIDGETS.has(fidget) ? ModuleCreatureAnimState.PAUSE4 : fidget ?? ModuleCreatureAnimState.PAUSE4;
+    const clip = this.host.animationConstantToAnimation(pose)?.name?.toLowerCase();
+    if(clip && this.host.model?.odysseyAnimationMap?.has(clip)) this.host.setAnimationState(pose);
   }
 
   resetAnimationState(){
@@ -909,6 +1029,12 @@ export class CreatureAnimationService {
     return this.host.model.odysseyAnimationMap.get(name.toLowerCase().trim());
   }
 
+  /** Weapon digit for parrying, dodging and being hit: trained unarmed fighters (TSL) have their own set, 10. */
+  private reactionWeaponDigit(): number {
+    const digit = this.host.getCombatAnimationWeaponType();
+    return digit === 8 && isUnarmedDuelist(this.host as unknown as Creature) ? 10 : digit;
+  }
+
   getDamageAnimation( attackAnimName: string ): SWAnimation {
 
     const attackAnimNamel = attackAnimName.toLowerCase().trim();
@@ -916,7 +1042,7 @@ export class CreatureAnimationService {
     let attackAnimIndex = -1;
 
     let modeltype = this.host.creatureAppearance.modeltype;
-    let weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     // Heavy (9) shares g7* clips / combatanimations *7 columns with rifle.
     const clipDigit = combatReactionClipDigit(weaponWield);
     
@@ -968,7 +1094,7 @@ export class CreatureAnimationService {
 
     const modeltype = this.host.creatureAppearance.modeltype;
     const attackKey = this.host.getCombatAnimationAttackType();
-    const weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     const clipDigit = combatReactionClipDigit(weaponWield);
     
     const attackAnim = this.runtime.getSWRuleSet?.().animationNameMap.get(attackAnimNamel);
@@ -1021,7 +1147,7 @@ export class CreatureAnimationService {
 
     const modeltype = this.host.creatureAppearance.modeltype;
     const attackKey = this.host.getCombatAnimationAttackType();
-    const weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     const clipDigit = combatReactionClipDigit(weaponWield);
     
     const attackAnim = this.runtime.getSWRuleSet?.().animationNameMap.get(attackAnimNamel);
@@ -1067,9 +1193,22 @@ export class CreatureAnimationService {
     return combatAnimationWeaponDigit(this.host.equipment, this.host.isSimpleCreature());
   }
 
-  lookAt(oObject: GameObject | undefined){
+  lookAt(oObject: GameObject | undefined, range = LOOK_RANGE){
+    // Nobody looks around in a fight.
+    if(this.host.combatData?.combatState) oObject = undefined;
+    if(oObject && this.host.position.distanceTo(oObject.position) > range){
+      // KotOR looks away from whatever it was watching; TSL keeps watching it.
+      if(GameState.GameKey != GameEngineType.TSL){ this.host.lookAtObject = undefined; }
+      return;
+    }
     this.host.lookAtObject = oObject;
+    this.lookRange = range;
   }
+
+  /** How far away the looked-at object may get before the look ends. */
+  private lookRange = LOOK_RANGE;
+  /** The turn TSL eases back from once a look ends, and the time left for it. */
+  private readonly lookRelease = { yaw: 0, pitch: 0, left: 0 };
 
   /**
    * Face someone in conversation, at once rather than by turning. Close by,
@@ -1080,7 +1219,7 @@ export class CreatureAnimationService {
     const { position } = this.host;
     if(!canFaceToward(position.x, position.y, partner.position.x, partner.position.y)) return;
     const toward = yawToward(position.x, position.y, partner.position.x, partner.position.y);
-    const headFollows = this.host.headTrackingEnabled &&
+    const headFollows = this.host.headTrackingEnabled && !this.host.headLockedInDialog &&
       position.distanceTo(partner.position) <= DIALOG_LOOK_RANGE;
     this.lookAt(headFollows ? partner : undefined);
     this.host.setFacing(
@@ -1092,10 +1231,12 @@ export class CreatureAnimationService {
   /** Where the head looks from (its hturn bone, in the world). */
   private readonly headOrigin = new Vector3();
 
-  private unwindHeadTrackingLook(){
+  private unwindHeadTrackingLook(delta: number){
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g) return;
-    this.host.headTrackingAngle = 0;
-    this.host.headTrackingPitch = 0;
+    const release = this.lookRelease;
+    release.left = GameState.GameKey == GameEngineType.TSL ? Math.max(0, release.left - delta) : 0;
+    this.host.headTrackingAngle = release.yaw * release.left / LOOK_BLEND_TIME;
+    this.host.headTrackingPitch = release.pitch * release.left / LOOK_BLEND_TIME;
     this.applyHeadLook();
   }
 
@@ -1114,19 +1255,22 @@ export class CreatureAnimationService {
 
   updateHeadTracking(delta: number){
     if(!this.host.lookAtObject){
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
-    if(this.host.lookAtObject === this.host || this.host.lookAtObject.isDead()){
+    if(
+      this.host.lookAtObject === this.host || this.host.lookAtObject.isDead() ||
+      this.host.position.distanceTo(this.host.lookAtObject.position) > this.lookRange
+    ){
       this.host.lookAtObject = undefined;
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
     if(!(this.host.model instanceof GpuOdysseyModel) || !this.host.model.hturn_g){
       return;
     }
     if(!this.host.headTrackingEnabled){
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
 
@@ -1140,7 +1284,7 @@ export class CreatureAnimationService {
       this.host.lookAtPosition.copy(target.position);
     }else{
       this.host.lookAtObject = undefined;
-      this.unwindHeadTrackingLook();
+      this.unwindHeadTrackingLook(delta);
       return;
     }
     // Measured from the head itself, as posed.
@@ -1156,28 +1300,18 @@ export class CreatureAnimationService {
     const relativeYaw = Utility.NormalizeRadian(worldAngleToTarget - bodyFacing);
     const elevation = Math.atan2(dz, horizontalDist);
 
-    // Past its reach the head holds at the limit rather than giving up.
-    const reach = this.host.headMaxHorizontalAngle;
-    const targetYaw = Math.max(-reach, Math.min(reach, relativeYaw));
-    const targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), this.host.headMaxVerticalAngle);
+    // Someone further round is still followed, as far as the neck allows.
+    const maxYaw = Math.min(this.host.headMaxHorizontalAngle, LOOK_MAX_ANGLE);
+    const maxPitch = Math.min(this.host.headMaxVerticalAngle, LOOK_MAX_ANGLE);
+    const targetYaw = Math.max(-maxYaw, Math.min(maxYaw, relativeYaw));
+    const targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), maxPitch);
 
-    const CreatureClass = this.host.constructor as any;
-    const stepH = CreatureClass.HEAD_TRACKING_H_SPEED * delta;
-    const stepV = CreatureClass.HEAD_TRACKING_V_SPEED * delta;
-
-    const yawDiff = Utility.NormalizeRadian(targetYaw - this.host.headTrackingAngle);
-    if(Math.abs(yawDiff) <= stepH){
-      this.host.headTrackingAngle = targetYaw;
-    }else{
-      this.host.headTrackingAngle += Math.sign(yawDiff) * stepH;
-    }
-
-    const pitchDiff = targetPitch - this.host.headTrackingPitch;
-    if(Math.abs(pitchDiff) <= stepV){
-      this.host.headTrackingPitch = targetPitch;
-    }else{
-      this.host.headTrackingPitch += Math.sign(pitchDiff) * stepV;
-    }
+    const blend = Math.min(1, delta / LOOK_BLEND_TIME);
+    this.host.headTrackingAngle += (targetYaw - this.host.headTrackingAngle) * blend;
+    this.host.headTrackingPitch += (targetPitch - this.host.headTrackingPitch) * blend;
+    this.lookRelease.yaw = this.host.headTrackingAngle;
+    this.lookRelease.pitch = this.host.headTrackingPitch;
+    this.lookRelease.left = LOOK_BLEND_TIME;
 
     // Do not force idle axes to 0 - that wipes female neck/hturn bind cancel
     // (+/-0.1745) after anim and makes Model B heads look down (p_bastilah).
@@ -1267,9 +1401,8 @@ export class CreatureAnimationService {
 
   showLightSaberContactVisual(): void {
     const position = new Vector3();
-    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)){
-      position.copy(this.host.position);
-    }
+    // Nothing flashes on a body without the hook for it.
+    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)) return;
     spawnWorldImpactVfx(0xfab, position, this.host.context);
   }
 }

@@ -1,4 +1,5 @@
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { CombatRound } from "@engine/combat/CombatRound";
 import {
   desiredAttackRange,
@@ -197,6 +198,7 @@ export class ActionPhysicalAttacks extends Action {
   update(delta: number = 0): ActionStatus {
     
     this.target = this.getParameter<GameObject>(1);
+    if(isCreature(this.owner)) this.owner.attackApproach = undefined;
 
     if(!isGameObject(this.target)){
       return ActionStatus.FAILED;
@@ -209,6 +211,7 @@ export class ActionPhysicalAttacks extends Action {
 
     this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
     this.owner.resetExcitedDuration();
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
 
     // Dazed creatures (e.g. just after Force Push) give up the attack.
     if(!canAttackByAIState(this.owner)){
@@ -350,6 +353,7 @@ export class ActionPhysicalAttacks extends Action {
             this.owner.pathFindIgnoreObjectId = this.target.id;
             this.owner.pathFindApproachPersonalSpace = 0;
           }
+          this.owner.attackApproach = { target: this.target, range: desired };
         }
 
         // Front-queue order → execute: Move → Facing → Check → PhysicalAttacks
@@ -399,6 +403,7 @@ export class ActionPhysicalAttacks extends Action {
         // jumping or teleporting to the goal.
         actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 0);
         this.owner.actionQueue.addFront(actionMoveToTarget);
+        noteCombatApproach(this.owner, target_position);
 
         return ActionStatus.COMPLETE;
       }
@@ -495,6 +500,7 @@ export class ActionPhysicalAttacks extends Action {
 
     if(combatRound.roundStarted){
       combatRound.actionsBegun++;
+      this.owner.combatData.lastAttemptedAttackTarget = this.target;
 
       if(isGameObject(combatRound.newAttackTarget)){
         const retarget = combatRound.newAttackTarget;
@@ -527,7 +533,9 @@ export class ActionPhysicalAttacks extends Action {
         TURN_SPEED_FAST
       );
 
-      const attack_sound = MathUtils.randInt(0, 2);
+      // The player's own character shouts with every attack, anyone else with one in five.
+      const shouts = this.owner === GameState.PartyManager.Player || MathUtils.randInt(0, 4) === 0;
+      const attack_sound = shouts ? MathUtils.randInt(0, 2) : -1;
       switch(attack_sound){
         case 1:
           this.owner.playSoundSet(SSFType.ATTACK_2);

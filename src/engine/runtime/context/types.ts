@@ -58,6 +58,8 @@ export interface PresentationContext {
   cancelTimingBarFor(object: any): void;
   /** All of an object's orders were cleared. */
   onActionsCleared(object: any): void;
+  /** A queued resume of a paused conversation was cleared. */
+  onResumeCleared(object: any): void;
   getAreaTransitionController(): {
     setTransitionObject(object: any): void;
     unsetTransitionObject(object: any): void;

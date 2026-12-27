@@ -118,8 +118,8 @@ export function resolveScriptAnimationConstant(id = -1): number {
       return ModuleCreatureAnimState.VICTORY;
     case 112: //INJECT
       return ModuleCreatureAnimState.INJECT;
-    case 113: //USE_COMPUTER
-      return ModuleCreatureAnimState.USE_COMPUTER;
+    case 113: //USE_COMPUTER, once
+      return ModuleCreatureAnimState.USE_COMPUTER2;
     case 114: //PERSUADE
       return ModuleCreatureAnimState.PERSUADE;
     case 115: //ACTIVATE
@@ -170,4 +170,62 @@ export function resolveScriptAnimationConstant(id = -1): number {
 
   //console.error('Animation case missing', id);
   return ModuleCreatureAnimState.PAUSE;
+}
+
+/** Creature animations only TSL scripts have a number for. */
+const TSL_CREATURE_ANIMATIONS: Record<number, number> = {
+  33: ModuleCreatureAnimState.DISABLE_MINE3,
+  34: ModuleCreatureAnimState.UNLOCK_DOOR,
+  35: ModuleCreatureAnimState.MEDITATE_SIT,
+  36: ModuleCreatureAnimState.SIT_CHAIR,
+  37: ModuleCreatureAnimState.SIT_CHAIR_DRUNK,
+  38: ModuleCreatureAnimState.SIT_CHAIR_PAZAAK,
+  39: ModuleCreatureAnimState.SIT_CHAIR_COMP1,
+  40: ModuleCreatureAnimState.SIT_CHAIR_COMP2,
+  41: ModuleCreatureAnimState.CAST_FURY,
+  42: 42,
+  43: ModuleCreatureAnimState.CLOSED,
+  44: ModuleCreatureAnimState.WALK_STEALTH,
+  45: ModuleCreatureAnimState.CHOKE,
+  46: ModuleCreatureAnimState.MEDITATE_STAND,
+  121: ModuleCreatureAnimState.CASTOUT1_LP,
+  122: ModuleCreatureAnimState.OPEN,
+  124: ModuleCreatureAnimState.CAST_FURY,
+};
+
+export interface ScriptAnimationOwner {
+  creature?: boolean;
+  placeable?: boolean;
+  /** appearance.2da modeltype of a creature. */
+  modelType?: string;
+}
+
+/**
+ * The animation PlayAnimation and ActionPlayAnimation start for a script
+ * number. The two games number some of them differently, and TSL scripts can
+ * name any animations.2da row as 10000 + row.
+ *
+ * @returns Engine animation constant or animations.2da row
+ */
+export function resolveCommandAnimation(id: number, owner: ScriptAnimationOwner, isTSL: boolean): number {
+  if(owner.placeable){
+    if(id >= 200 && id <= 213) return resolveScriptAnimationConstant(id);
+    return ModulePlaceableAnimState.DEFAULT;
+  }
+  if(!owner.creature) return resolveScriptAnimationConstant(id);
+
+  if(isTSL && id > 10000) return id - 10000;
+  if(id >= 200) return ModuleCreatureAnimState.PAUSE;
+
+  // Only the full humanoid models have the self-injection.
+  if(id === 112 && !/^[BF]$/i.test(owner.modelType ?? '')) return ModuleCreatureAnimState.PAUSE;
+
+  if(isTSL){
+    if(TSL_CREATURE_ANIMATIONS[id] !== undefined) return TSL_CREATURE_ANIMATIONS[id];
+    if(id === 116 || id === 123) return ModuleCreatureAnimState.PAUSE;
+  }else{
+    if(id === 19) return ModuleCreatureAnimState.DEACTIVATE;
+    if(id === 35 || id === 123) return ModuleCreatureAnimState.PAUSE;
+  }
+  return resolveScriptAnimationConstant(id);
 }

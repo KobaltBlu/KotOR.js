@@ -1,3 +1,4 @@
+import { sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -7,6 +8,11 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+
+/** IMMUNITY_TYPE_BLINDNESS */
+const IMMUNITY_BLINDNESS = 7;
+/** Message sent to both sides when immunity keeps the target's sight. */
+const FEEDBACK_BLINDNESS_IMMUNE = 0x8b;
 
 /** Vision flags (creature.visionFlags). */
 export const VISION_FLAG_SEE_INVISIBLE = 0x01;
@@ -44,10 +50,13 @@ export class EffectBlindness extends GameEffect {
     if(mode !== VISION_FLAG_BLIND && mode !== VISION_FLAG_DARKNESS_BLIND){
       return;
     }
-    if(creature.plot){
+    const creator = this.getCreator();
+    const versus = isCreature(creator) ? creator as Creature : undefined;
+    if(mode === VISION_FLAG_BLIND && hasImmunityType(creature, IMMUNITY_BLINDNESS, versus)){
+      sendFeedbackToBoth(creature, versus, FEEDBACK_BLINDNESS_IMMUNE, [creature]);
       return;
     }
-    if(mode === VISION_FLAG_BLIND && hasImmunityType(creature, 7)){
+    if(creature.plot){
       return;
     }
     // Darkness-blind blocked by UltraVision / TrueSeeing

@@ -1,7 +1,11 @@
 import { Vector3 } from "@math";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { ActionType } from "@core/enums/actions/ActionType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -15,9 +19,12 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 /**
  * use-range helpers (GetUseRange / GetIsInUseRange).
  *
- * Creature targets: cre_personal_space(self) + cre_personal_space(target) + 0.3
- * Door / placeable: personal_space + 0.75 (+5 for corpse placeables) at nearest action point
- * Trigger: personal_space + 0.5 at the nearest point on its polygon
+ * Creature targets: cre_personal_space(self) + cre_personal_space(target) + 0.3; 1.4 in TSL
+ * Door / placeable: personal_space + 0.75 (+5 for corpse placeables) at nearest action point.
+ * A locked door, or a placeable marked for precise use, is used from the point itself when
+ * there is room to stand on it.
+ * A target being closed in on for an attack: the attack range (K1 creatures 0.3 more)
+ * Trigger: personal_space + 0.5 at its nearest point; an exit: personal_space at its position
  * GetIsInUseRange adds +0.1 slack, visual LOS / hasVisualLos to the use point (not object origin),
  * then compares 2D distance² to that point.
  */
@@ -28,15 +35,35 @@ export type UseRangeResult = {
   range: number;
 };
 
+/** Precise use: how near the use point itself one has to stand. */
+const PRECISE_USE_RANGE = 0.1;
+/** TSL: every creature is used, and duelled, from here whatever its size. */
+const TSL_CREATURE_USE_RANGE = 1.4;
+/** TSL: where a lightsaber is held to a door it cuts. */
+const TSL_DOOR_CUTTING_RANGE = 1.0;
+
+function isCuttingDoor(owner: Creature): boolean {
+  return GameState.GameKey === GameEngineType.TSL &&
+    !!owner.actionQueue?.some?.((action) => action?.type === ActionType.ActionDoorSaber);
+}
+
 export function getUseRange(
   owner: Creature,
   target: GameObject,
-  _attackDoorMode: boolean = false
+  attackDoorMode: boolean = false
 ): UseRangeResult {
   let range = getPathPersonalSpace(owner);
 
+  const approach = owner.attackApproach?.target === target ? owner.attackApproach : undefined;
+
   if(isCreature(target)){
-    range = getCreaturePersonalSpace(owner) + getCreaturePersonalSpace(target) + 0.3;
+    if(GameState.GameKey === GameEngineType.TSL){
+      range = TSL_CREATURE_USE_RANGE;
+    }else if(approach){
+      range = approach.range + 0.3;
+    }else{
+      range = getCreaturePersonalSpace(owner) + getCreaturePersonalSpace(target) + 0.3;
+    }
     return {
       ok: true,
       point: new Vector3(target.position.x, target.position.y, target.position.z),
@@ -45,8 +72,10 @@ export function getUseRange(
   }
 
   if(isTrigger(target)){
-    // The nearest point on the trigger's polygon, so walking up to a mine to
-    // recover or disarm it stops at its edge instead of stepping onto it.
+    // An exit is walked up to at its own position; a mine is worked on from its edge.
+    if(target.type == ModuleTriggerType.TRANSITION){
+      return { ok: true, point: new Vector3(target.position.x, target.position.y, target.position.z), range };
+    }
     range = range + 0.5;
     const point = typeof target.getNearestPoint === 'function'
       ? target.getNearestPoint(owner.position)
@@ -55,24 +84,34 @@ export function getUseRange(
   }
 
   if(isDoor(target)){
-    range = range + 0.75;
-    return {
-      ok: true,
-      point: getNearestActionPoint(target, owner.position, owner),
-      range,
-    };
+    const point = getNearestActionPoint(target, owner.position, owner);
+    if(approach){
+      range = approach.range;
+    }else if(isCuttingDoor(owner)){
+      range = TSL_DOOR_CUTTING_RANGE;
+    }else if(
+      !attackDoorMode &&
+      target.isLocked?.() &&
+      target.getDoorAppearance?.()?.preciseuse &&
+      isSafeWalkPoint(owner.area, point, owner)
+    ){
+      range = PRECISE_USE_RANGE;
+    }else{
+      range = range + 0.75;
+    }
+    return { ok: true, point, range };
   }
 
   if(isPlaceable(target)){
-    range = range + 0.75;
+    const point = getNearestActionPoint(target, owner.position, owner);
+    const precise = !attackDoorMode &&
+      !!target.placeableAppearance?.preciseuse &&
+      isSafeWalkPoint(owner.area, point, owner);
+    range = precise ? PRECISE_USE_RANGE : range + 0.75;
     if(target.isCorpse){
       range = range + 5.0;
     }
-    return {
-      ok: true,
-      point: getNearestActionPoint(target, owner.position, owner),
-      range,
-    };
+    return { ok: true, point, range };
   }
 
   // Item / default: personal space only at object position

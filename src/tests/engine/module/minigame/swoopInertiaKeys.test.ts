@@ -67,6 +67,9 @@ function makePlayer(): MiniGamePlayer {
     inertiaHookQuat: new Quaternion(),
     inertiaSegQuat: new Quaternion(),
     inertiaScratch: new Vector3(),
+    inertiaInverse: new Quaternion(),
+    inertiaPlane: new Vector3(),
+    inertiaVelocity: new Vector3(),
     inertiaLocalMat: new Matrix4(),
     inertiaWorldMat: new Matrix4(),
   });
@@ -93,6 +96,23 @@ function attachTrack(p: MiniGamePlayer, elapsed: number){
     },
   };
 }
+
+describe('swoop inertia step', () => {
+  it('leaves the orientation it is given alone, also when that is the live hook', () => {
+    const p = makePlayer();
+    mockMiniGame.bumpPlaneNormal = (_q: Quaternion, out: Vector3) => out.set(0, 0, 1);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+    (p as any).inertiaHookQuat.copy(turn);
+    const from = new Vector3();
+    // A first segment turned by some other key must not disturb the live hook.
+    p.doInertia(from, new Vector3(0, 1, 0), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 1), 1);
+    expect((p as any).inertiaHookQuat.toArray()).toEqual(turn.toArray());
+    // Slowing from 1 to 0 along world y is a push along x for a hook turned 90 degrees.
+    const out = p.doInertia(from, from, (p as any).inertiaHookQuat, 1);
+    expect(out.x).toBeCloseTo(1, 5);
+    expect(out.y).toBeCloseTo(0, 5);
+  });
+});
 
 describe('swoop inertia keys', () => {
   it('places a crossed hook key at its rest position plus the key, as the hook is drawn', () => {

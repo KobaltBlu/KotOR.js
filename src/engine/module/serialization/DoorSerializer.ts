@@ -8,6 +8,7 @@ import {
   addByte,
   addChar,
   addDword,
+  addInt,
   addFloat,
   addLocString,
   addResRef,
@@ -16,6 +17,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readInt,
   readChar,
   readDword,
   readFloat,
@@ -27,6 +29,7 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { getDefaultRuntimeContext } from '@engine/runtime/context';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { ScriptResRefSerializer } from '@engine/module/serialization/ScriptResRefSerializer';
@@ -91,6 +94,8 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('GenericType')) target.genericType = readByte(root, 'GenericType');
     if (root.hasField('HP')) target.hp = readShort(root, 'HP');
     if (!root.hasField('CurrentHP')) target.currentHP = target.hp;
+    // Most door templates give more than the maximum; a saved door has no template.
+    if (root.hasField('HP') && readResRef(root, 'TemplateResRef') && target.currentHP > target.hp) target.currentHP = target.hp;
 
     if (root.hasField('Hardness')) target.hardness = readByte(root, 'Hardness');
     if (root.hasField('Interruptable')) target.interruptable = readBoolByte(root, 'Interruptable');
@@ -161,9 +166,11 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('TweakColor')) target.tweakColor = readDword(root, 'TweakColor');
     if (root.hasField('UseTweakColor')) target.useTweakColor = readBoolByte(root, 'UseTweakColor');
     if (root.hasField('NotBlastable')) target.notBlastable = readBoolByte(root, 'NotBlastable');
+    if (root.hasField('OwnerDemolitionsSkill')) target.ownerDemolitions = readInt(root, 'OwnerDemolitionsSkill');
+    if (root.hasField('Lockable')) target.lockable = readBoolByte(root, 'Lockable');
 
     ScriptResRefSerializer.deserialize(target, root, DOOR_SCRIPT_KEYS, 'default');
-    SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
+    SwVarTableSerializer.deserialize(target, root);
     NamedVarTableSerializer.deserialize(target, root);
 
     ActionListSerializer.deserializeFromContext(target as any, root, context);
@@ -171,7 +178,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
 
   }
 
-  serialize(source: Door, _context?: SerializeContext): GFFObject {
+  serialize(source: Door, context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTD ';
     gff.RootNode.type = 8;
@@ -189,7 +196,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
       'Description',
       source.description instanceof CExoLocString ? source.description : new CExoLocString(),
     );
-    addByte(gff.RootNode, 'DisarmDC', source.disarmDC);
+    addByte(gff.RootNode, 'DisarmDC', source.trapDisarmDC ?? source.disarmDC);
 
     EffectListSerializer.writeField(gff.RootNode, source.effects);
 
@@ -223,6 +230,12 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (source.openLockDiff !== undefined) {
       addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
       addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
+    }
+    if ((context?.gameKey ?? getDefaultRuntimeContext().getGameKey()) === 'k2') {
+      addByte(gff.RootNode, 'NotBlastable', source.notBlastable ? 1 : 0);
+      addInt(gff.RootNode, 'OwnerDemolitionsSkill', Math.max(0, source.ownerDemolitions | 0));
+      addByte(gff.RootNode, 'UseTweakColor', source.useTweakColor ? 1 : 0);
+      addDword(gff.RootNode, 'TweakColor', source.tweakColor >>> 0);
     }
     if (source.pcLevelAtSpawn) addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn);
     addByte(gff.RootNode, 'OpenState', source.openState);

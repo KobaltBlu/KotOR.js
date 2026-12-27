@@ -48,6 +48,12 @@ import {
   normalizeCombatObjectId,
 } from "@engine/combat/combatObjectId";
 
+/** A weapon with the No Damage property adds only its bonuses, not its own dice. */
+export function doesNoWeaponDamage(weapon: Item | undefined): boolean {
+  return (weapon?.properties ?? []).some((property) =>
+    property?.isUseable?.() && property.is(ModuleItemProperty.DamageNone));
+}
+
 /** Power Attack and its two better ranks. */
 const POWER_ATTACK_FEATS: readonly number[] = [17, 28, 83];
 
@@ -114,9 +120,9 @@ export class CombatAttackData {
   concealment: boolean = false;
 
   /**
-   * Whether the attack is a type attack
+   * The combat feat the attack was made with, 0 for a plain one
    */
-  attackType: boolean = false;
+  attackType: number = 0;
 
   /**
    * The attack mode for the attack
@@ -310,10 +316,11 @@ export class CombatAttackData {
       }
     }else{
       const claws = this.isCreatureWeaponAttack();
+      const harmless = doesNoWeaponDamage(this.attackWeapon);
       const maxDice = this.getWeaponMaxDamage(creature) * diceMultiplier;
       for(let i = 0; i < critMultiplier; i++){
         const baseRoll = claws ? this.attackWeapon.getMonsterDamage() : this.attackWeapon.getBaseDamage();
-        const weighted = weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
+        const weighted = harmless ? 0 : weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
         parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
         parts.dice += weighted;
@@ -636,6 +643,7 @@ export class CombatAttackData {
     this.attackWeapon = undefined;
     this.gloves = undefined;
     this.attackResult = AttackResult.MISS;
+    this.attackType = 0;
     this.rangedAttack = false;
     this.damageApplyDelay = -1;
     this.damageApplied = false;
@@ -669,7 +677,7 @@ export class CombatAttackData {
     struct.addField(new GFFField(GFFDataType.WORD, 'ReaxnAnimation')).setValue(this.reaxnAnimation || 0);
     struct.addField(new GFFField(GFFDataType.WORD, 'ReaxnAnimLength')).setValue(this.reaxnAnimLength || 0);
     struct.addField(new GFFField(GFFDataType.BYTE, 'Concealment')).setValue(this.concealment ? 1 : 0);
-    struct.addField(new GFFField(GFFDataType.WORD, 'AttackType')).setValue(this.attackType ? 1 : 0);
+    struct.addField(new GFFField(GFFDataType.WORD, 'AttackType')).setValue(this.attackType || 0);
     struct.addField(new GFFField(GFFDataType.BYTE, 'AttackMode')).setValue(this.attackMode || 0);
     struct.addField(new GFFField(GFFDataType.INT, 'RangedAttack')).setValue(this.rangedAttack ? 1 : 0);
     struct.addField(new GFFField(GFFDataType.INT, 'SneakAttack')).setValue(this.sneakAttack ? 1 : 0);
@@ -713,7 +721,7 @@ export class CombatAttackData {
     this.reaxnAnimation = get('ReaxnAnimation', 10001);
     this.reaxnAnimLength = get('ReaxnAnimLength');
     this.concealment = !!get('Concealment');
-    this.attackType = !!get('AttackType');
+    this.attackType = get('AttackType');
     this.attackMode = get('AttackMode');
     this.rangedAttack = !!get('RangedAttack');
     this.sneakAttack = !!get('SneakAttack');
@@ -785,22 +793,24 @@ export class CombatAttackData {
     return 0;
   }
 
-  /** Massive Criticals item property (0x31) via iprp_damagecost. */
+  /** Massive Criticals via iprp_damagecost: the first such property in K1, all of them together in TSL. */
   static getMassiveCriticalBonus(weapon: Item | undefined): number {
     if(!weapon?.properties) return 0;
+    let total = 0;
     for(let i = 0; i < weapon.properties.length; i++){
       const property = weapon.properties[i];
       if(!property?.isUseable?.() || !property.is?.(ModuleItemProperty.Massive_Criticals)){
         continue;
       }
-      return resolveDamageBonusCode(property.costValue | 0);
+      total += resolveDamageBonusCode(property.costValue | 0);
+      if(GameState.GameKey !== GameEngineType.TSL) break;
     }
-    return 0;
+    return total;
   }
 
   /** ResolveDamageShields after mitigated combat damage lands. */
   static resolveDamageShields(defender: Creature, attacker: Creature){
-    if(!defender || !attacker || defender === attacker || attacker.plot) return;
+    if(!defender || !attacker || defender === attacker) return;
 
     const effects = defender.effects || [];
     for(let i = 0; i < effects.length; i++){
@@ -813,7 +823,7 @@ export class CombatAttackData {
       if(diceCode > 0){
         amount += resolveDamageBonusCode(diceCode);
       }
-      if(amount < 1) amount = 1;
+      if(amount <= 0) continue;
 
       const typeFlags = shield.getDamageTypeFlags?.() ?? (effect.getInt(2) || 0);
       const damageEffect = new EffectDamage();

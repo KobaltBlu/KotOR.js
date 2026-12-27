@@ -102,13 +102,17 @@ export class GameObjectPerceptionService {
       onNotice = this.host.scripts[ScriptHook.CreatureOnNotice];
     }
 
-    if(triggerOnNotice && onNotice){
-      // sets discrete event flags (0x904 Heard / 0x90c Inaudible) — not cumulative list bits
-      onNotice.lastPerceived = {
+    if(triggerOnNotice){
+      this.host.lastPerceived = {
         object: object,
         objectId: object.id,
         data: heard ? PerceptionMask.HEARD : PerceptionMask.INAUDIBLE
       };
+    }
+
+    if(triggerOnNotice && onNotice){
+      // sets discrete event flags (0x904 Heard / 0x90c Inaudible) — not cumulative list bits
+      onNotice.lastPerceived = this.host.lastPerceived;
       onNotice.run(this.host);
       return true;
     }
@@ -145,13 +149,17 @@ export class GameObjectPerceptionService {
       onNotice = this.host.scripts[ScriptHook.CreatureOnNotice];
     }
 
-    if(triggerOnNotice && onNotice){
-      // sets discrete event flags (0x908 Seen / 0x910 Vanished)
-      onNotice.lastPerceived = {
+    if(triggerOnNotice){
+      this.host.lastPerceived = {
         object: object,
         objectId: object.id,
         data: seen ? PerceptionMask.SEEN : PerceptionMask.INVISIBLE
       };
+    }
+
+    if(triggerOnNotice && onNotice){
+      // sets discrete event flags (0x908 Seen / 0x910 Vanished)
+      onNotice.lastPerceived = this.host.lastPerceived;
       onNotice.run(this.host);
       return true;
     }
@@ -250,6 +258,10 @@ export class GameObjectPerceptionService {
        * false-block short door/placeable interactions.
        */
       skipRoomWalkmesh?: boolean;
+      /** Placeables in between do not block the view. */
+      seePastPlaceables?: boolean;
+      /** Glass and other see-through walls block too. */
+      everySurface?: boolean;
     }
   ){
     if(!this.host.spawned || !this.runtime.isReadyToProcessEvents())
@@ -318,6 +330,8 @@ export class GameObjectPerceptionService {
       eyeHeight,
       ignoreSource: this.host,
       ignoreObject,
+      seePastPlaceables: opts?.seePastPlaceables,
+      everySurface: opts?.everySurface,
     });
   }
 }

@@ -17,7 +17,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walkLineClear";
+import { farthestClearPoint, hasClearWalkLine, hasWalkLineClear, WalkLineHitCode } from "@engine/pathfinding/walkLineClear";
 import { buildGridPath } from "@engine/pathfinding/gridPath";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -28,13 +28,11 @@ import {
   takePathPlanSearchBudgetMs,
 } from "@engine/pathfinding/pathPlanBudget";
 import { ensurePthStaticEdgeTable } from "@engine/pathfinding/pthEdgeClear";
-import { isWalkmeshEdgeWalkClear } from "@engine/pathfinding/pathHopsClear";
+import { isWalkmeshEdgeWalkClear, isWalkmeshLineClear } from "@engine/pathfinding/pathHopsClear";
 
-/**
- * Max PTH nodes walk-line tested per endpoint in getClosestReachablePathPoint
- * (nearest-first; the game's closest-path-point lookup stops at the first in-window hit).
- */
-const CLOSEST_REACHABLE_MAX_TESTS = 32;
+/** The square searched for the closest path point reaches this much farther each time, this many times. */
+const CLOSEST_POINT_SQUARE_STEP = 10;
+const CLOSEST_POINT_SQUARES = 50;
 
 /** Same tolerance ComputedPath.search uses to accept a resume. */
 const DFS_RESUME_ENDPOINT_EPS = 0.01;
@@ -121,7 +119,7 @@ export class AreaPath {
   }
 
   async load(){
-    const buffer = ResourceLoader.loadCachedResource(ResourceTypes['pth'], this.name);
+    const buffer = await ResourceLoader.loadResource(ResourceTypes['pth'], this.name).catch((): undefined => undefined);
     if(buffer){
       this.template = new GFFObject(buffer);
     }else{
@@ -174,12 +172,6 @@ export class AreaPath {
     this.connectionCount = this.points.reduce((sum, p) => {
       return sum + p.connections.length;
     }, 0);
-
-    // Prefetch thin static bits for PTH links (doors may still be loading —
-    // invalidateStaticBlockerGrid rebuilds when open-state changes).
-    if(this.area){
-      ensurePthStaticEdgeTable(this.area, this.points);
-    }
 
     try{
       this.generatePathHelper();
@@ -384,30 +376,29 @@ export class AreaPath {
   }
 
   /**
-   * Closest path point: the nearest PTH point whose
-   * straight line from `point` passes the walkmesh direct-line test
-   * (TestDirectLine ok / creature-only). Nearest-by-distance alone can sit
-   * across a NonWalk void (console, pillar) and poison the first path hop.
-   * Returns undefined when no tested point is reachable (retail → plot fails).
+   * The nearest path point `owner` can walk straight to, looked for in a square
+   * around `point` that grows until it holds one. A point only reached through
+   * a gap too tight for the walker, or a door that still has to be opened,
+   * counts when its square holds nothing better.
    */
   getClosestReachablePathPoint(
     point: Vector3,
     owner?: GameObject
   ): PathPoint | undefined {
-    if(!this.points.length) return undefined;
-    const px = point.x;
-    const py = point.y;
-    const byDist = this.points.slice(0).sort((a, b) => {
-      const da = (a.vector.x - px) * (a.vector.x - px) + (a.vector.y - py) * (a.vector.y - py);
-      const db = (b.vector.x - px) * (b.vector.x - px) + (b.vector.y - py) * (b.vector.y - py);
-      return da - db;
-    });
-    const n = Math.min(byDist.length, CLOSEST_REACHABLE_MAX_TESTS);
-    for(let i = 0; i < n; i++){
-      const p = byDist[i];
-      if(isWalkmeshEdgeWalkClear(this.area, point, p.vector, owner)){
-        return p;
-      }
+    const rest = this.points.map((p) => {
+      const dx = p.vector.x - point.x;
+      const dy = p.vector.y - point.y;
+      return { p, reach: Math.max(Math.abs(dx), Math.abs(dy)), distSq: dx * dx + dy * dy };
+    }).sort((a, b) => a.distSq - b.distSq);
+
+    let last = -1;
+    for(let i = 1; i <= CLOSEST_POINT_SQUARES; i++){
+      const size = i * CLOSEST_POINT_SQUARE_STEP;
+      const inSquare = rest.filter(({ reach }) => reach > last && reach <= size);
+      last = size;
+      const found = inSquare.find(({ p }) => isWalkmeshLineClear(this.area, point, p.vector, owner))
+        ?? inSquare.find(({ p }) => isWalkmeshEdgeWalkClear(this.area, point, p.vector, owner));
+      if(found) return found.p;
     }
     return undefined;
   }
@@ -433,8 +424,10 @@ export class AreaPath {
    * 3. Else buildGridPath / GridDFS when no PTH / DFS fail
    * 4. Else farthestClearPoint partial (no blind through-wall fallback)
    * Empty path = unreachable (caller should ERROR).
+   *
+   * @param closeQuarters Leave the path points out of it: a fighter near its goal.
    */
-  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true): ComputedPath {
+  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true, range: number = 0, closeQuarters: boolean = false): ComputedPath {
     this.reset();
 
     const originPoint = PathPoint.FromVector3(origin);
@@ -447,7 +440,7 @@ export class AreaPath {
     let pendingDfs = ownerId != null ? this.dfsResumeByOwner.get(ownerId) : undefined;
     // A resume only continues a search with the same endpoints; anything else
     // is a fresh plot and must get the direct-line test.
-    if(pendingDfs && !dfsResumeMatches(pendingDfs, origin, dest)){
+    if(pendingDfs && (closeQuarters || !dfsResumeMatches(pendingDfs, origin, dest))){
       this.dfsResumeByOwner.delete(ownerId!);
       pendingDfs = undefined;
     }
@@ -479,14 +472,14 @@ export class AreaPath {
     }
 
     // Stage 2: PTH PathPointDFS when path points exist
-    if(this.points.length){
+    if(this.points.length && !closeQuarters){
       // When the game plots a path: each endpoint joins the PTH graph at its
       // closest path point (nearest walk-line reachable node) — one link, no fan-out.
       const closest_origin_point = this.getClosestReachablePathPoint(origin, owner);
       const closest_destination_point = this.getClosestReachablePathPoint(dest, owner);
       if(!closest_origin_point || !closest_destination_point){
         this.clearSmoothSession(ownerId);
-        const gridNoPth = this.gridPathToComputed(owner, origin, dest, originPoint);
+        const gridNoPth = this.gridPathToComputed(owner, origin, dest, originPoint, range);
         if(gridNoPth){
           return this.finishWithSmoothSelection(gridNoPth, owner, origin, dest, smooth);
         }
@@ -510,7 +503,7 @@ export class AreaPath {
       }
 
       // PTH static edge table backs PathPoint.hasLOS during the DFS.
-      ensurePthStaticEdgeTable(this.area, this.points);
+      ensurePthStaticEdgeTable(this.area, this.points, getPathPersonalSpace(owner));
 
       const remaining = Math.min(
         PATH_PLAN_SEARCH_SLICE_MS,
@@ -566,16 +559,19 @@ export class AreaPath {
       }
 
       this.clearSmoothSession(ownerId);
-      const gridAfterPth = this.gridPathToComputed(owner, origin, dest, originPoint);
+      // Out of time before the first point: the search goes on next tick. It
+      // hasn't shown that there is no way.
+      if(path.incomplete) return path;
+      const gridAfterPth = this.gridPathToComputed(owner, origin, dest, originPoint, range);
       if(gridAfterPth){
         return this.finishWithSmoothSelection(gridAfterPth, owner, origin, dest, smooth);
       }
       return this.partialClearPath(owner, origin, dest, originPoint);
     }
 
-    // Stage 3: no PTH — buildGridPath
+    // Stage 3: no PTH, or a fighter near its goal — buildGridPath
     this.clearSmoothSession(ownerId);
-    const gridPath = this.gridPathToComputed(owner, origin, dest, originPoint);
+    const gridPath = this.gridPathToComputed(owner, origin, dest, originPoint, range);
     if(gridPath){
       return this.finishWithSmoothSelection(gridPath, owner, origin, dest, smooth);
     }
@@ -744,20 +740,16 @@ export class AreaPath {
     owner: GameObject,
     origin: Vector3,
     dest: Vector3,
-    originPoint: PathPoint
+    originPoint: PathPoint,
+    range: number
   ): ComputedPath | undefined {
     const perspace = getPathPersonalSpace(owner as Creature);
     const world = buildGridPath(this.area, origin, dest, {
       owner,
       personalSpace: perspace,
-      checkCreatures: true,
+      range,
     });
     if(!world?.length || world.length < 2){
-      return undefined;
-    }
-    // Must reach near dest (not a stuck partial mid-corridor)
-    const last = world[world.length - 1];
-    if(last.distanceToSquared(dest) > 1.0){
       return undefined;
     }
     const points = world.map((v, idx) => {
@@ -772,8 +764,8 @@ export class AreaPath {
   }
 
   /**
-   * When full path fails: return 2-point path to farthest clear sample, or empty.
-   * Mirrors buildWalkPath (in-area) return-2 partial when binary expand finds a clear point.
+   * No way there: go straight towards it as far as the line is clear. When the
+   * line leaves the walkable ground itself, the walker stays where it is.
    */
   private partialClearPath(
     owner: GameObject,
@@ -781,11 +773,13 @@ export class AreaPath {
     dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath {
-    const clear = farthestClearPoint(this.area, origin, dest, {
+    const options = {
       owner,
       personalSpace: getPathPersonalSpace(owner as Creature),
       checkCreatures: true,
-    });
+    };
+    const leavesGround = hasWalkLineClear(this.area, origin, dest, options).code === WalkLineHitCode.NonWalk;
+    const clear = leavesGround ? origin : farthestClearPoint(this.area, origin, dest, options);
     if(clear.distanceToSquared(origin) < 0.01){
       // Stay-put path — never return empty (buildHelperLine / movers expect points)
       const stay = PathPoint.FromVector3(origin);

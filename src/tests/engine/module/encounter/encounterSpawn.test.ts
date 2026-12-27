@@ -245,6 +245,13 @@ describe("where creatures appear", () => {
     expect(seen).toEqual([110, 110, 140, 140]);
   });
 
+  it("looks for room for the creature that is about to appear", () => {
+    const encounter = withPoints();
+    const owner = creature(0, 0, 5) as any;
+    Encounter.pickSpawnPosition(encounter, owner);
+    expect((openMock.mock.calls[openMock.mock.calls.length - 1] as any[])[3].owner).toBe(owner);
+  });
+
   it("falls back to a hidden spot when the point is blocked", () => {
     const encounter = withPoints();
     openMock.mockReset().mockReturnValue(false);

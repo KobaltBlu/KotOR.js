@@ -21,6 +21,10 @@ export class MenuToolTip extends K1_MenuToolTip {
     this.voidFill = false;
   }
 
+  protected layoutForWidth(): string {
+    return 'tooltip8x6_p';
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;

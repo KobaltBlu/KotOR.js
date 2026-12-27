@@ -55,46 +55,27 @@ export class TPCObject {
     this.pack = options.pack;
     this.header = this.readHeader();
     this.txi = new TXI( this.getTXIData() );
-    if (this.isCycleTexture()) {
-      const cycleTxi = this.getTXIData();
-      if (cycleTxi.trim()) {
-        this.txi = new TXI(cycleTxi);
-      }
-    }
 
   }
 
+  /**
+   * The text after the pictures, a line at a time as both games read it. On
+   * narrow textures the text is taken to start inside the last pictures, so its
+   * first line begins with picture bytes and is lost.
+   */
   getTXIData(): string {
 
-    try{
-      if(!(this.file instanceof Uint8Array) || this.file.length <= TPCHeaderLength){
-        return '';
-      }
-      const headerOffset = this.getTxiOffset();
-      const fromHeader = TPCObject.sanitizeTxiText(this.readTxiStringAt(headerOffset));
-      const leftover = this.file.length - headerOffset;
-      const fromTail = TPCObject.sanitizeTxiText(this.readTxiFromFileTail());
-      const headerTrim = fromHeader.trim();
-      const tailTrim = fromTail.trim();
-      const tailUsable = !!(tailTrim && this.txiTextLooksValid(fromTail, true));
-      if (tailUsable) {
-        if (!headerTrim || (tailTrim.length > headerTrim.length && (
-          tailTrim.endsWith(headerTrim) || !this.txiTextLooksValid(fromHeader, false)
-        ))) {
-          return fromTail;
-        }
-      }
-      if (headerTrim && this.txiTextLooksValid(fromHeader, false)) {
-        return fromHeader;
-      }
-      if (leftover <= 1) {
-        return '';
-      }
-      return tailUsable ? fromTail : fromHeader;
-    }catch(e){
-      console.error('getTXIData', e);
+    if(!(this.file instanceof Uint8Array) || this.file.length <= TPCHeaderLength){
       return '';
     }
+    const reader = new BinaryReader(this.file.slice(this.getTxiOffset()));
+    let text = '';
+    while(reader.tell() < reader.length()) text += reader.readChar();
+    return text.split('\n').map((line) => {
+      const end = line.indexOf('\0');
+      const known = end < 0 ? line : line.slice(0, end);
+      return /^\s*[\x21-\x7e]+(\s|$)/.test(known) ? known : '';
+    }).join('\n').trimEnd();
 
   }
 
@@ -103,111 +84,31 @@ export class TPCObject {
    * is the header's data size (the first mip, or for cycle textures every
    * frame's full chain) plus the header's further mips, per face; computing
    * it from the dimensions lands inside cycle textures whose header says one
-   * mip (tel_force_wall_2 read pixels as its TXI and lost its cycle).
+   * mip (tel_force_wall_2 read pixels as its TXI and lost its cycle). A side
+   * that halves to nothing counts as nothing, in both games.
    */
   getTxiOffset(): number {
-    if (!this.header.compressed || !(this.header.dataSize > 0)) {
-      return TPCHeaderLength + this.getDataLength();
-    }
-    const blockBytes = this.header.encoding == ENCODING.RGB ? 8 : 16;
     let width = this.header.width;
     let height = this.header.height;
+    const faces = Math.max(1, this.header.faces || 1);
+    if (!this.header.compressed) {
+      const bytes = TPCObject.getUncompressedBytesPerPixel(this.header.encoding);
+      let size = 0;
+      for (let i = 0; i < this.header.mipMapCount; i++) {
+        size += width * height * bytes;
+        width >>= 1;
+        height >>= 1;
+      }
+      return TPCHeaderLength + size * faces;
+    }
+    const blockBytes = this.header.encoding == ENCODING.RGB ? 8 : 16;
     let size = this.header.dataSize;
     for (let i = 1; i < this.header.mipMapCount; i++) {
       width >>= 1;
       height >>= 1;
       size += ((width + 3) >> 2) * ((height + 3) >> 2) * blockBytes;
     }
-    return TPCHeaderLength + size * Math.max(1, this.header.faces || 1);
-  }
-
-  private readTxiStringAt(offset: number): string {
-    if(offset < 0 || offset >= this.file.length){
-      return '';
-    }
-    const txiReader = new BinaryReader(this.file.slice(offset, this.file.length));
-    let txiData = '';
-    let ch;
-    while ((ch = txiReader.readChar() || '\0').charCodeAt(0) != 0)
-      txiData = txiData + ch;
-    return txiData;
-  }
-
-  private readTxiFromFileTail(): string {
-    if(!(this.file instanceof Uint8Array) || this.file.length <= TPCHeaderLength){
-      return '';
-    }
-    let end = this.file.length;
-    if (this.file[end - 1] === 0) {
-      end -= 1;
-    }
-    let start = end;
-    while (start > TPCHeaderLength) {
-      const c = this.file[start - 1];
-      if (c === 0) {
-        break;
-      }
-      if (c !== 9 && c !== 10 && c !== 13 && (c < 32 || c >= 127)) {
-        break;
-      }
-      start -= 1;
-    }
-    while (start < end && this.file[start] < 32) {
-      start += 1;
-    }
-    let text = '';
-    for (let i = start; i < end; i++) {
-      text += String.fromCharCode(this.file[i]);
-    }
-    return text;
-  }
-
-  private txiTextLooksValid(text: string, requireKeyword = false): boolean {
-    const trimmed = (text || '').trim();
-    if (!trimmed) {
-      return !requireKeyword;
-    }
-    let printable = 0;
-    for (let i = 0; i < trimmed.length; i++) {
-      const c = trimmed.charCodeAt(i);
-      if (c === 9 || c === 10 || c === 13 || (c >= 32 && c < 127)) {
-        printable += 1;
-      }
-    }
-    if (printable / trimmed.length < 0.85) {
-      return false;
-    }
-    if (requireKeyword) {
-      return /\b(proceduretype|blending|mipmap|bumpmaptexture|bumpyshinytexture|envmaptexture|numx|numy|cube|isbumpmap|compresstexture|filter|clamp|decal|defaultwidth|defaultheight|fps)\b/i.test(trimmed);
-    }
-    return /[a-zA-Z]/.test(trimmed);
-  }
-
-  /**
-   * Drop printable mip leftovers glued ahead of the first TXI directive
-   * (e.g. fx_static TPC → "1((blending additive").
-   */
-  static sanitizeTxiText(text: string): string {
-    if (!text) return '';
-    const keyword =
-      /\b(proceduretype|blending|mipmap|bumpmaptexture|bumpyshinytexture|envmaptexture|numx|numy|cube|isbumpmap|compresstexture|filter|clamp|decal|defaultwidth|defaultheight|fps|islightmap|wateralpha|envmapalpha|bumpmapscaling)\b/i;
-    const match = keyword.exec(text);
-    if (!match || match.index <= 0) {
-      return text;
-    }
-    // Prefer start of the line containing the first keyword
-    let start = match.index;
-    for (let i = match.index - 1; i >= 0; i--) {
-      const c = text.charCodeAt(i);
-      if (c === 10 || c === 13) {
-        start = i + 1;
-        break;
-      }
-      if (i === 0) {
-        start = match.index;
-      }
-    }
-    return text.slice(start);
+    return TPCHeaderLength + size * faces;
   }
 
   private isCycleTexture(): boolean {
@@ -908,6 +809,10 @@ export class TPCObject {
     }
     const txi = (options.txi || "").trim();
     if (txi.length) {
+      // The first line of a narrow texture's text is lost: leave it empty.
+      if (new TPCObject({ file: writer.buffer } as ITPCObjectOptions).getTxiOffset() < writer.tell()) {
+        writer.writeUInt8(10);
+      }
       writer.writeStringNullTerminated(`${txi}\n`);
     }
     return writer.buffer;

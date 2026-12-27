@@ -245,7 +245,7 @@ export async function snapshotAreaMapOverlay(): Promise<AreaMapOverlaySnapshot> 
   const empty = emptyAreaMapOverlay();
   const area = GameState.module?.area;
   const areaMap = area?.areaMap;
-  if(!area || !areaMap || !(areaMap.mapResX > 0)){
+  if(!area || !areaMap || !areaMap.available){
     return empty;
   }
 

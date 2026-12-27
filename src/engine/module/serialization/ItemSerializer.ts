@@ -24,6 +24,10 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
+import { EffectListSerializer } from '@engine/module/serialization/EffectListSerializer';
+import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
+import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
 import { ItemPropertySerializer } from '@engine/module/serialization/ItemPropertySerializer';
 
@@ -57,6 +61,9 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     if (root.hasField('DELETING')) target.deleting = readBoolByte(root, 'DELETING');
     if (root.hasField('DescIdentified')) target.descIdentified = readLocString(root, 'DescIdentified') as any;
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
+    // An item with only one of its two descriptions uses it for both.
+    if (!root.hasField('DescIdentified') && root.hasField('Description')) target.descIdentified = target.description;
+    if (!root.hasField('Description') && root.hasField('DescIdentified')) target.description = target.descIdentified;
 
     if (root.hasField('Dropable')) target.dropable = readByte(root, 'Dropable');
     else if (target.dropable === undefined || target.dropable === null) target.dropable = 0;
@@ -69,8 +76,10 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     // Blueprints only store Charges: a new item starts full. Older saves hold 0.
     const maxCharges = root.hasField('MaxCharges') ? readByte(root, 'MaxCharges') : 0;
     if (maxCharges > 0) target.maxCharges = maxCharges;
-    else if (!target.maxCharges && root.hasField('Charges')) target.maxCharges = target.charges;
+    // The bare reference an item starts from says nothing about its charges yet.
+    else if (!target.maxCharges && (root.hasField('Charges') || root.hasField('BaseItem'))) target.maxCharges = target.charges;
     if (root.hasField('ModelVariation')) target.modelVariation = readByte(root, 'ModelVariation');
+    else if (root.hasField('ModelPart1')) target.modelVariation = readByte(root, 'ModelPart1');
     if (root.hasField('NewItem')) target.newItem = readByte(root, 'NewItem');
     if (root.hasField('NonEquippable')) target.nonEquippable = readByte(root, 'NonEquippable');
     if (root.hasField('Pickpocketable')) target.pickpocketable = readByte(root, 'Pickpocketable');
@@ -114,7 +123,8 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
 
     itemStruct.addField(new GFFField(GFFDataType.INT, 'BaseItem')).setValue(source.getBaseItemId());
     addString(itemStruct, 'Tag', source.tag);
-    addByte(itemStruct, 'Identified', source.identified);
+    // Both games always save an item as identified.
+    addByte(itemStruct, 'Identified', 1);
     addLocString(
       itemStruct,
       'Description',
@@ -178,6 +188,28 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     addByte(itemStruct, 'DELETING', source.deleting ? 1 : 0);
 
     return itemStruct;
+  }
+
+  /** An item lying in an area also keeps its id and what scripts left on it. */
+  serializeOnGround(source: Item, context?: SerializeContext): GFFStruct {
+    const itemStruct = this.serialize(source, context);
+    addDword(itemStruct, 'ObjectId', source.id);
+    EffectListSerializer.writeField(itemStruct, source.effects);
+    NamedVarTableSerializer.writeField(itemStruct, source);
+    SwVarTableSerializer.writeField(itemStruct, source);
+    ActionListSerializer.writeField(itemStruct, source as any);
+    addByte(itemStruct, 'Commandable', source.commandable ? 1 : 0);
+    return itemStruct;
+  }
+
+  /** What serializeOnGround adds; the id is read with the item itself. */
+  deserializeGroundState(target: Item, source: any, context?: DeserializeContext): void {
+    const root = gffRootOf(source);
+    EffectListSerializer.deserializeFromContext(target as any, root, context);
+    NamedVarTableSerializer.deserialize(target, root);
+    SwVarTableSerializer.deserialize(target, root);
+    ActionListSerializer.deserializeFromContext(target as any, root, context);
+    if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable');
   }
 }
 

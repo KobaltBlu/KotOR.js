@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 const mockSpawn = jest.fn();
 jest.mock('@engine/combat/rangedImpactVfx', () => ({ spawnWorldImpactVfx: (...args: unknown[]) => mockSpawn(...args) }));
 
-import { hitSparkOrientation, playHitSparks } from '@engine/combat/hitSparks';
+import { hitSparkOrientation, playHitFlinch, playHitSparks } from '@engine/combat/hitSparks';
 import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { Vector3 } from '@math';
@@ -55,6 +55,29 @@ describe('playHitSparks', () => {
     playHitSparks(blow({ attackResult: AttackResult.CRITICAL_HIT }), attacker);
     playHitSparks(blow({ attackResult: AttackResult.AUTOMATIC_HIT }), attacker);
     expect(shown()).toEqual([4004, 4004]);
+  });
+});
+
+describe('playHitFlinch', () => {
+  const struck = (simple: boolean, debilitated = false) => ({
+    objectType: GameObjectType.Creature, model: {}, isSimpleCreature: () => simple, isDebilitated: () => debilitated,
+    playOverlayAnimation: jest.fn(),
+  });
+  const flinches = (creature: ReturnType<typeof struck>, over: object = {}) => {
+    playHitFlinch(blow({ reactObject: creature, ...over }));
+    return creature.playOverlayAnimation.mock.calls;
+  };
+
+  it('makes a beast or droid flinch from a landed blow', () => {
+    expect(flinches(struck(true))).toEqual([[10302]]);
+    expect(flinches(struck(true), { attackResult: AttackResult.CRITICAL_HIT })).toHaveLength(1);
+  });
+
+  it('leaves people, helpless targets, misses and shots alone', () => {
+    expect(flinches(struck(false))).toHaveLength(0);
+    expect(flinches(struck(true, true))).toHaveLength(0);
+    expect(flinches(struck(true), { attackResult: AttackResult.MISS })).toHaveLength(0);
+    expect(flinches(struck(true), { rangedAttack: true })).toHaveLength(0);
   });
 });
 

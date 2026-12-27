@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import { queueEvent } from "@engine/events/queueEvent";
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -23,12 +24,14 @@ jest.mock("@engine/runtime/GameState", () => ({
 
 jest.mock("@core/utility/BitWise", () => ({
   BitWise: {
-    InstanceOfObject: () => false,
+    InstanceOfObject: (o: any, type: number) => o?.objectType === type,
     InstanceOf: () => false,
   },
 }));
 
 import { AILevel } from "@core/enums/module/AILevel";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
@@ -202,21 +205,25 @@ describe("AIScheduler.drainDueEvents", () => {
   it("runs due events oldest first and keeps the rest", () => {
     const log: string[] = [];
     const later = event(500, log, "later");
-    GameState.module.eventQueue.push(event(100, log, "first"), later, event(100, log, "second"));
+    for(const e of [event(100, log, "first"), later, event(100, log, "second"), event(40, log, "earliest")]){
+      queueEvent(GameState.module.eventQueue, e as any);
+    }
     new AIScheduler().drainDueEvents();
-    expect(log).toEqual(["first", "second"]);
+    expect(log).toEqual(["earliest", "first", "second"]);
     expect(GameState.module.eventQueue).toEqual([later]);
   });
 
-  it("leaves events queued while draining for the next drain", () => {
+  it("runs what a running event queues without a delay straight after the events already due", () => {
     const log: string[] = [];
-    const queued = event(100, log, "queued");
-    GameState.module.eventQueue.push(event(100, log, "outer", () => GameState.module.eventQueue.push(queued)));
-    const scheduler = new AIScheduler();
-    scheduler.drainDueEvents();
-    expect(log).toEqual(["outer"]);
-    scheduler.drainDueEvents();
-    expect(log).toEqual(["outer", "queued"]);
+    const queue = GameState.module.eventQueue;
+    const outer = event(100, log, "outer", () => {
+      queueEvent(queue, event(130, log, "delayed") as any);
+      queueEvent(queue, event(100, log, "queued") as any);
+    });
+    queue.push(outer, event(100, log, "second"));
+    new AIScheduler().drainDueEvents();
+    expect(log).toEqual(["outer", "second", "queued"]);
+    expect(queue).toHaveLength(1);
   });
 
   it("drops a due event whose object has been removed, without running it", () => {
@@ -227,5 +234,32 @@ describe("AIScheduler.drainDueEvents", () => {
     expect(log).toEqual(["still here"]);
     expect(gone.execute).not.toHaveBeenCalled();
     expect(GameState.module.eventQueue).toEqual([]);
+  });
+});
+
+describe("time since an object last ran", () => {
+  it("goes on over midnight when the module's day is shorter than a real one", () => {
+    const { GameState } = jest.requireMock("@engine/runtime/GameState") as any;
+    const time = GameState.module.timeManager;
+    const kept = { ...time };
+    Object.assign(time, { MAX_DAY_TIME: 7200000, pauseDay: 3, pauseTime: 7199800 });
+    const scheduler = new AIScheduler() as any;
+    const obj = makeObj(1);
+    scheduler.computeObjectAIDelta(obj, 0.05);
+    Object.assign(time, { pauseDay: 4, pauseTime: 100 });
+    expect(scheduler.computeObjectAIDelta(obj, 0.05)).toBeCloseTo(0.3);
+    Object.assign(time, kept);
+  });
+});
+
+describe("doors woken when the party enters", () => {
+  const door = (over: any) => ({ objectType: GameObjectType.Door, scripts: {}, static: false, ...over }) as any;
+
+  it("takes only doors with a heartbeat script that are not static", () => {
+    const scheduler = new AIScheduler();
+    const scripts = { [ScriptHook.DoorOnHeartbeat]: {} };
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ scripts }))).toBe(true);
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ scripts, static: true }))).toBe(false);
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ linkedToModule: "tar_m02aa" }))).toBe(false);
   });
 });

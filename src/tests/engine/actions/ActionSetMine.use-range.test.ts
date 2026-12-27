@@ -47,11 +47,15 @@ jest.mock('@engine/combat/nearestActionPoint', () => ({
 jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSetCheck: () => ({ result: 0 }),
+  reportMineCheck: () => {},
   signalTrapTriggered: () => {},
 }));
 jest.mock('@engine/actions/mineItem', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));
 
 import { ActionSetMine } from '@engine/actions/ActionSetMine';
+import { takePlantedMine } from '@engine/actions/mineItem';
+import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 
@@ -63,6 +67,7 @@ function setup(position: { x: number; y: number; z: number }){
     kind: 'creature', position, front,
     actionQueue: { addFront: (a: FakeAction) => { front.unshift(a); } },
     setFacingObject: () => {},
+    playSoundSet: jest.fn(),
     hasLineOfSight: () => true,
   };
   const action = new ActionSetMine(undefined, GROUP);
@@ -89,6 +94,19 @@ describe('ActionSetMine reach', () => {
     expect(front[0]).toBeInstanceOf(FakePlay);
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
     expect(door.addTrap).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[GameEngineType.KOTOR, 1], [GameEngineType.TSL, 0]])('on a door that has one already uses up the mine, and replaces the first in KotOR only (%s)', (game, set) => {
+    const { action } = setup({ x: 0, y: -3, z: 0 });
+    objects.set(3, { ...door, id: 3, trapFlag: true });
+    action.setParameter(1, ActionParameterType.DWORD, 3);
+    (takePlantedMine as jest.Mock).mockClear();
+    (GameState as any).GameKey = game;
+    action.update(0);
+    expect(action.update(0)).toBe(ActionStatus.COMPLETE);
+    (GameState as any).GameKey = undefined;
+    expect(door.addTrap).toHaveBeenCalledTimes(set);
+    expect(takePlantedMine).toHaveBeenCalledTimes(1);
   });
 
   it('walks to the use point first, in the same action group', () => {

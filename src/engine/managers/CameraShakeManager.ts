@@ -41,6 +41,8 @@ export class CameraShakeManager {
   static lsamples: RumbleSample[] = [];
   static rsamples: RumbleSample[] = [];
   static time: number = 0;
+  /** The rumble.2da row playing now. */
+  static pattern: number = -1;
   /** A visual effect's shake: seconds to wait, seconds left and seconds in all. */
   static shakeDelay: number = 0;
   static shakeLeft: number = 0;
@@ -87,6 +89,7 @@ export class CameraShakeManager {
     CameraShakeManager.lsamples = [];
     CameraShakeManager.rsamples = [];
     CameraShakeManager.time = 0;
+    CameraShakeManager.pattern = idx;
     let rumble = TwoDAManager.datatables.get('rumble').rows[idx];
     if(rumble){
       let lsamples = parseInt(rumble.lsamples);
@@ -116,11 +119,14 @@ export class CameraShakeManager {
     }
   }
 
-  static stopRumblePattern(idx: number){
+  /** Stop the rumble if `idx` is the one playing; whether it was. */
+  static stopRumblePattern(idx: number): boolean {
+    if(!CameraShakeManager.active || CameraShakeManager.pattern !== idx) return false;
     CameraShakeManager.lsamples = [];
     CameraShakeManager.rsamples = [];
     CameraShakeManager.time = 0;
     CameraShakeManager.active = false;
+    return true;
   }
 
   static update(delta: number = 0, camera: Camera) {

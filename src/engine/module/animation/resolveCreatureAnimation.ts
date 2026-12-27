@@ -17,6 +17,7 @@ import {
   damagedAnimationRow,
   blasterDeflection1HAnimationRow,
   blasterDeflection2HAnimationRow,
+  tslDeflectionAnimationRow,
   meleeWieldAnimationRow,
   meleeCombatWieldAnimationRow,
   flourishAnimationRow,
@@ -64,7 +65,7 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.WHIRLWIND]: 75,
   [ModuleCreatureAnimState.DEACTIVATE]: 270,
   [ModuleCreatureAnimState.FLIRT]: 32,
-  [ModuleCreatureAnimState.USE_COMPUTER]: 43,
+  [ModuleCreatureAnimState.USE_COMPUTER]: 44,
   [ModuleCreatureAnimState.DANCE]: 53,
   [ModuleCreatureAnimState.DANCE1]: 54,
   [ModuleCreatureAnimState.HORROR]: 74,
@@ -76,7 +77,6 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.THROW_LOW]: 58,
   [ModuleCreatureAnimState.UNLOCK_CONTAINER]: 48,
   [ModuleCreatureAnimState.DISABLE_MINE]: 51,
-  [ModuleCreatureAnimState.WALK_STEALTH]: 5,
   [ModuleCreatureAnimState.UNLOCK_DOOR2]: 47,
   [ModuleCreatureAnimState.UNLOCK_CONTAINER2]: 48,
   [ModuleCreatureAnimState.ACTIVATE_ITEM2]: 38,
@@ -85,6 +85,9 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.PRONE]: 79,
   [ModuleCreatureAnimState.SET_MINE]: 52,
   [ModuleCreatureAnimState.DISABLE_MINE2]: 51,
+  [ModuleCreatureAnimState.DISABLE_MINE3]: 51,
+  [ModuleCreatureAnimState.OPEN]: 310,
+  [ModuleCreatureAnimState.CLOSED]: 333,
   [ModuleCreatureAnimState.CUSTOM01]: 346,
   [ModuleCreatureAnimState.FBLOCK]: 355,
   [ModuleCreatureAnimState.WELD]: 360,
@@ -121,8 +124,10 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.SIT_CHAIR]: 316,
   [ModuleCreatureAnimState.SIT_CHAIR_DRUNK]: 317,
   [ModuleCreatureAnimState.SIT_CHAIR_PAZAAK]: 318,
-  [ModuleCreatureAnimState.SIT_CHAIR_COMP1]: 316,
-  [ModuleCreatureAnimState.SIT_CHAIR_COMP2]: 316,
+  [ModuleCreatureAnimState.SIT_CHAIR_COMP1]: 319,
+  [ModuleCreatureAnimState.SIT_CHAIR_COMP2]: 320,
+  [ModuleCreatureAnimState.MEDITATE_SIT]: 457,
+  [ModuleCreatureAnimState.MEDITATE_STAND]: 458,
   [ModuleCreatureAnimState.CUT_HANDS]: 557,
   [ModuleCreatureAnimState.L_HAND_CHOP]: 558,
   [ModuleCreatureAnimState.COLLAPSE]: 559,
@@ -137,11 +142,51 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   // END TSL ANIMATIONS
 };
 
+/** Creatures without the human moves (beasts, droids) have their own clips for these. */
+const SIMPLE_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = {
+  [ModuleCreatureAnimState.PAUSE]: 256,
+  [ModuleCreatureAnimState.PAUSE_ALT]: 256,
+  [ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD]: 256,
+  [ModuleCreatureAnimState.PAUSE_BORED]: 256,
+  [ModuleCreatureAnimState.PAUSE_TIRED]: 256,
+  [ModuleCreatureAnimState.PAUSE_DRUNK]: 256,
+  [ModuleCreatureAnimState.PAUSE_INJ]: 256,
+  [ModuleCreatureAnimState.PAUSE2]: 257,
+  [ModuleCreatureAnimState.PAUSE4]: 358,
+  [ModuleCreatureAnimState.RUN_INJ]: 255,
+  [ModuleCreatureAnimState.LISTEN_INJURED]: 18,
+  [ModuleCreatureAnimState.TALK_NORMAL]: 261,
+  [ModuleCreatureAnimState.TALK_PLEADING]: 261,
+  [ModuleCreatureAnimState.TALK_FORCEFUL]: 261,
+  [ModuleCreatureAnimState.TALK_LAUGHING]: 261,
+  [ModuleCreatureAnimState.TALK_SAD]: 261,
+  [ModuleCreatureAnimState.TALK_INJURED]: 372,
+  [ModuleCreatureAnimState.DAMAGE]: 280,
+  [ModuleCreatureAnimState.DAMAGE2]: 280,
+  [ModuleCreatureAnimState.CASTOUT1]: 379,
+  [ModuleCreatureAnimState.CASTOUT2]: 379,
+  [ModuleCreatureAnimState.CASTOUT3]: 380,
+  [ModuleCreatureAnimState.WHIRLWIND]: 266,
+  [ModuleCreatureAnimState.SLEEP]: 267,
+  [ModuleCreatureAnimState.PARALYZED]: 269,
+  [ModuleCreatureAnimState.WELD]: 369,
+  [ModuleCreatureAnimState.KNOCKED_DOWN]: 272,
+  [ModuleCreatureAnimState.KNOCKED_DOWN2]: 272,
+  [ModuleCreatureAnimState.KNOCKED_DOWN_LP]: 271,
+  [ModuleCreatureAnimState.KNOCKED_DOWN2_LP]: 271,
+};
+
 /**
  * Stealth walk (WALK_STEALTH). In stealth, forward walking and running both
  * use it; an injured creature keeps its injured walk and run.
  */
 const STEALTH_WALK_ROW = 5;
+
+/** Melee weapons only change the walk and run while they are drawn or lit. */
+function locomotionWeapon(context: CreatureAnimationContext): number {
+  const melee = context.weaponType >= 2 && context.weaponType <= 4;
+  return melee && context.weaponLit === false ? 0 : context.weaponType;
+}
 
 function resolveWeaponWalkRow(weaponType: number): number {
   switch(weaponType){
@@ -176,7 +221,8 @@ export function resolveCreatureAnimation(
   context: CreatureAnimationContext,
   animations: readonly SWAnimation[],
 ): SWAnimation | undefined {
-  const directRow = DIRECT_ANIMATION_ROWS[animationConstant as ModuleCreatureAnimState];
+  const state = animationConstant as ModuleCreatureAnimState;
+  const directRow = (context.simple ? SIMPLE_ANIMATION_ROWS[state] : undefined) ?? DIRECT_ANIMATION_ROWS[state];
   if(directRow !== undefined){
     return animations[directRow];
   }
@@ -185,16 +231,10 @@ export function resolveCreatureAnimation(
     case ModuleCreatureAnimState.PAUSE:
     case ModuleCreatureAnimState.PAUSE_ALT:
       if(context.poisoned || context.diseased) return animations[15];
-      if(context.simple){
-        return animations[256];
-      }
       return context.injured ? animations[8] : animations[6];
 
     case ModuleCreatureAnimState.PAUSE2:
       if(context.poisoned || context.diseased) return animations[15];
-      if(context.simple){
-        return animations[257];
-      }
       return context.injured ? animations[8] : animations[7];
 
     case ModuleCreatureAnimState.PAUSE3:
@@ -207,10 +247,7 @@ export function resolveCreatureAnimation(
 
     case ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD:
       if(context.poisoned) return animations[15];
-      if(context.simple){
-        return animations[12];
-      }
-      return context.injured ? animations[8] : animations[7];
+      return context.injured ? animations[8] : animations[12];
 
     case ModuleCreatureAnimState.DEAD:
       return context.simple ? animations[275] : animations[81];
@@ -244,7 +281,7 @@ export function resolveCreatureAnimation(
         return animations[STEALTH_WALK_ROW];
       }
       if(!context.injured){
-        return animations[resolveWeaponWalkRow(context.weaponType)];
+        return animations[resolveWeaponWalkRow(locomotionWeapon(context))];
       }
       return animations[1];
 
@@ -254,11 +291,14 @@ export function resolveCreatureAnimation(
         return animations[253];
       }
       if(!context.injured){
-        return animations[resolveWeaponWalkRow(context.weaponType)];
+        return animations[resolveWeaponWalkRow(locomotionWeapon(context))];
       }
       return animations[1];
 
     case ModuleCreatureAnimState.RUNNING:
+      if(context.slowRunner){
+        return resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, context, animations);
+      }
       if(context.simple){
         return animations[255];
       }
@@ -266,9 +306,12 @@ export function resolveCreatureAnimation(
         return animations[STEALTH_WALK_ROW];
       }
       if(!context.injured){
-        return animations[resolveWeaponRunRow(context.weaponType)];
+        return animations[resolveWeaponRunRow(locomotionWeapon(context))];
       }
       return animations[4];
+
+    case ModuleCreatureAnimState.WALK_STEALTH:
+      return animations[context.simple ? 253 : STEALTH_WALK_ROW];
 
     // COMBAT READY
     case ModuleCreatureAnimState.READY:
@@ -276,7 +319,7 @@ export function resolveCreatureAnimation(
       if(context.simple){
         return animations[278];
       }
-      return animations[readyAnimationRow(context.weaponType)];
+      return animations[readyAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     case ModuleCreatureAnimState.SPASM:
       return context.simple ? animations[268] : animations[77];
@@ -300,27 +343,31 @@ export function resolveCreatureAnimation(
       return context.simple ? animations[253] : animations[291];
 
     case ModuleCreatureAnimState.DAMAGED:
-      return animations[damagedAnimationRow(context.weaponType)];
+      return context.simple ? animations[280] : animations[damagedAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     case ModuleCreatureAnimState.BLASTER_DEFLECTION_1H:
-      return animations[blasterDeflection1HAnimationRow(context.weaponType)];
+      return animations[context.gameKey == GameEngineType.TSL
+        ? tslDeflectionAnimationRow(false, context.weaponType, context.onlyLightsabers, context.trainedUnarmed)
+        : blasterDeflection1HAnimationRow(context.weaponType)];
 
     case ModuleCreatureAnimState.BLASTER_DEFLECTION_2H:
-      return animations[blasterDeflection2HAnimationRow(context.weaponType)];
+      return animations[context.gameKey == GameEngineType.TSL
+        ? tslDeflectionAnimationRow(true, context.weaponType, context.onlyLightsabers, context.trainedUnarmed)
+        : blasterDeflection2HAnimationRow(context.weaponType)];
 
     case ModuleCreatureAnimState.CHOKE:
       return context.simple ? animations[264] : animations[72];
 
     // MELEE_WIELD (10157 / 0x27ad) — SetOverlayAnimation while moving (PlayerFlourishWeapons).
     case ModuleCreatureAnimState.MELEE_WIELD:
-      return animations[meleeWieldAnimationRow(context.weaponType)];
+      return animations[meleeWieldAnimationRow(context.weaponType, context.gameKey == GameEngineType.TSL)!];
 
     // MELEE_COMBAT_WIELD (10158 / 0x27ae) — standing InsertFireForgetAnimation path.
     case ModuleCreatureAnimState.MELEE_COMBAT_WIELD:
-      return animations[meleeCombatWieldAnimationRow(context.weaponType)];
+      return animations[meleeCombatWieldAnimationRow(context.weaponType, context.gameKey == GameEngineType.TSL)!];
 
     case ModuleCreatureAnimState.FLOURISH:
-      return animations[flourishAnimationRow(context.weaponType)];
+      return animations[flourishAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     // TSL Force cast clips (fury / crush / monster fury).
     case ModuleCreatureAnimState.CAST_FURY:
@@ -338,6 +385,11 @@ export function resolveCreatureAnimation(
 
     case ModuleCreatureAnimState.DROID_UTILITY_USE_LP:
       return animations[context.gameKey == GameEngineType.TSL ? 538 : 393];
+  }
+
+  // Anything below the engine constants is an animations.2da row number.
+  if(animationConstant > 0 && animationConstant < 10000){
+    return animations[animationConstant];
   }
 
   console.warn(`resolveCreatureAnimation: Unhandled animation constant ${animationConstant}`);

@@ -5,10 +5,11 @@ import { BitWise } from "@core/utility/BitWise";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { spawnWorldImpactVfx } from "@engine/combat/rangedImpactVfx";
 
 /**
- * The sparks a melee blow throws off whatever it hits.
+ * What a melee blow does to whatever it hits: sparks, and beasts and droids flinch.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -27,7 +28,7 @@ const UNARMED = 7;
 /** How far the sparks lean over, in radians. */
 const SPARK_TILT = 1;
 
-const SPARKING_RESULTS: readonly number[] = [
+const LANDED_RESULTS: readonly number[] = [
   AttackResult.HIT_SUCCESSFUL,
   AttackResult.CRITICAL_HIT,
   AttackResult.AUTOMATIC_HIT,
@@ -51,10 +52,26 @@ export function hitSparkOrientation(attacker: Vector3, target: Vector3, targetFa
     .multiply(new Quaternion().setFromAxisAngle(X_AXIS, SPARK_TILT));
 }
 
+function meleeBlowLanded(attack: CombatAttackData): boolean {
+  return !attack.rangedAttack && LANDED_RESULTS.includes(attack.attackResult);
+}
+
+/**
+ * A melee blow landed on a creature with a simple model (beasts, most droids):
+ * it flinches over whatever it is doing. People don't.
+ */
+export function playHitFlinch(attack: CombatAttackData): void {
+  const target = attack.reactObject as GameObject | undefined;
+  if(!target?.model || !meleeBlowLanded(attack) || !BitWise.InstanceOf(target.objectType, GameObjectType.Creature)) return;
+  const creature = target as Creature;
+  if(!creature.isSimpleCreature() || creature.isDebilitated()) return;
+  creature.playOverlayAnimation(ModuleCreatureAnimState.DAMAGED);
+}
+
 /** A melee blow landed: sparks at a creature's impact node, or on a door. */
 export function playHitSparks(attack: CombatAttackData, attacker: Creature): void {
   const target = attack.reactObject as GameObject | undefined;
-  if(!target?.model || attack.rangedAttack || !SPARKING_RESULTS.includes(attack.attackResult)) return;
+  if(!target?.model || !meleeBlowLanded(attack)) return;
 
   if(BitWise.InstanceOf(target.objectType, GameObjectType.Creature)){
     const position = nodePosition(target, 'impact');

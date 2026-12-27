@@ -28,6 +28,8 @@ export class VideoEffectManager {
   static videoEffects: VideoEffect[] = [];
   static videoEffect: VideoEffect;
   static videoEffectId: number = -1;
+  /** A script switched the current effect on, and none has switched it off since. */
+  static setByScript: boolean = false;
   /** Debug: run the overbrighten frame buffer pass (off in shipping). */
   static debugVisualizeOverbrighten: boolean = false;
 

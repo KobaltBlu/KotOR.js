@@ -8,7 +8,7 @@ jest.mock('@engine/runtime/GameState', () => {
   const GameState: any = { GameKey: 'KOTOR', SWRuleSet: { racialTypeCount: 8 }, GameEffectFactory: {} };
   return { GameState };
 });
-jest.mock('@engine/combat/combatLog', () => ({ sendFeedbackTo: jest.fn(), sendFeedbackToBoth: jest.fn() }));
+jest.mock('@engine/combat/combatLog', () => ({ sendFeedbackTo: jest.fn(), sendFeedbackToBoth: jest.fn(), damageWord: () => 'poison' }));
 
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
@@ -20,11 +20,13 @@ import { EffectACDecrease } from '@engine/effects/EffectACDecrease';
 import { EffectACIncrease } from '@engine/effects/EffectACIncrease';
 import { EffectAttackDecrease } from '@engine/effects/EffectAttackDecrease';
 import { EffectAttackIncrease } from '@engine/effects/EffectAttackIncrease';
+import { EffectBlindness } from '@engine/effects/EffectBlindness';
 import { EffectDamageDecrease } from '@engine/effects/EffectDamageDecrease';
 import { EffectDamageImmunityDecrease } from '@engine/effects/EffectDamageImmunityDecrease';
 import { EffectEntangle } from '@engine/effects/EffectEntangle';
 import { EffectForceResistanceDecrease } from '@engine/effects/EffectForceResistanceDecrease';
 import { EffectMissChance } from '@engine/effects/EffectMissChance';
+import { EffectPoison } from '@engine/effects/EffectPoison';
 import { EffectMovementSpeedDecrease } from '@engine/effects/EffectMovementSpeedDecrease';
 import { EffectSavingThrowDecrease } from '@engine/effects/EffectSavingThrowDecrease';
 import { EffectSetAIState } from '@engine/effects/EffectSetAIState';
@@ -41,7 +43,7 @@ function creature(extra: Record<string, unknown> = {}): any {
   return {
     objectType: GameObjectType.Creature, effects: [], immunities, aiStateMask: 0xffff,
     combatRound: { hasEffectImmunity: (_: unknown, type: number) => immunities.includes(type) },
-    isDead: () => false, getDeadTemp: () => false, updateMovementSpeed: jest.fn(), clearAllActions: jest.fn(),
+    isDead: () => false, getDeadTemp: () => false, multiplyMovementRate: jest.fn(), rebuildMovementRate: jest.fn(), clearAllActions: jest.fn(),
     addEffect(e: any){ e.setAttachedObject(this); e.onApply(this); if(e.applied) this.effects.push(e); },
     removeEffect(e: any){ if(!this.effects.includes(e)) return; this.effects = this.effects.filter((o: any) => o !== e); e.onRemove(); },
     ...extra,
@@ -107,6 +109,33 @@ describe('penalties', () => {
     expect(give(creature(), EffectMissChance, 0)).toBe(false);
     expect(give(creature(), EffectMissChance, 101)).toBe(false);
     expect(give(creature(), EffectMissChance, 50)).toBe(true);
+  });
+});
+
+describe('blindness', () => {
+  it('is announced to both sides when immunity stops it, even on those who cannot be hurt', () => {
+    const immune = creature({ plot: true });
+    immune.immunities.push(7);
+    const foe = creature();
+    const effect = new EffectBlindness();
+    effect.setInt(0, 0x10);
+    effect.setCreator(foe);
+    immune.addEffect(effect);
+    expect(immune.effects).toEqual([]);
+    expect(sendFeedbackToBoth).toHaveBeenCalledWith(immune, foe, 0x8b, [immune]);
+  });
+});
+
+describe('poison', () => {
+  it('is announced to both sides as stopped when the target is immune', () => {
+    const immune = creature();
+    immune.immunities.push(2);
+    const foe = creature();
+    const effect = new EffectPoison();
+    effect.setCreator(foe);
+    immune.addEffect(effect);
+    expect(effect.pendingRemoval).toBe(true);
+    expect(sendFeedbackToBoth).toHaveBeenCalledWith(immune, foe, 0x3e, [immune, 0, 'poison']);
   });
 });
 

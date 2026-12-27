@@ -1,3 +1,4 @@
+import { replaceUnwearableArmor } from "@engine/managers/partyClothes";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { Area } from "@engine/module/area/Area";
 import { Creature } from "@engine/module/creature/Creature";
@@ -85,6 +86,7 @@ export class AreaPartyBootstrap {
         partyManager.Player.collisionManager.lastGroundFace = undefined;
         partyManager.Player.load();
         partyManager.NotePlayerAlignment?.(partyManager.Player);
+        await replaceUnwearableArmor(partyManager.Player);
         try{
           const model = await partyManager.Player.loadModel();
           partyManager.Player.model = model;
@@ -119,6 +121,7 @@ export class AreaPartyBootstrap {
         }
 
         area.assignArea(player);
+        await replaceUnwearableArmor(player);
 
         try{
           const model = await player.loadModel();
@@ -163,6 +166,25 @@ export class AreaPartyBootstrap {
     return partyManager.CurrentMembers.find(
       (m) => m.memberID == npcId && partyManager.IsAvailable(npcId)
     );
+  }
+
+  /**
+   * Nobody in the area wears the player's face: whoever has the same head gets
+   * the spare one from their appearance row. Someone in disguise counts by the
+   * appearance underneath.
+   */
+  static async replaceSharedHeads(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const playerHead = context.getPartyManager().Player?.creatureAppearance?.normalhead ?? -1;
+    if(playerHead < 0) return;
+    for(const creature of area.creatures){
+      const own = creature.pm_IsDisguised ? creature.pm_Appearance : creature.appearance;
+      if(creature.useBackupHead || context.getCreatureAppearance(own)?.normalhead !== playerHead) continue;
+      creature.useBackupHead = 1;
+      await creature.loadHead();
+    }
   }
 
   /**
@@ -256,5 +278,19 @@ export class AreaPartyBootstrap {
     }
     // CombatRound fromStruct may run before partners are registered — re-resolve now.
     area.resolveCombatRoundObjectReferences();
+  }
+
+  /**
+   * Once the party stands in the area: its puppets join it, and unless a save
+   * is being loaded nobody arrives sneaking or in solo mode.
+   */
+  static async settleArrival(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const partyManager = context.getPartyManager();
+    const isLoadingSave = context.isLoadingSave();
+    if(!isLoadingSave) partyManager.LeaveStealthAndSolo();
+    if(!area.miniGame) await partyManager.LoadPuppets(area, isLoadingSave);
   }
 }

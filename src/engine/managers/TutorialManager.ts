@@ -1,6 +1,12 @@
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
 import { GameState } from "@engine/runtime/GameState";
 
+/** tutorial.2da rows shown in place of the player's first attack, and of one ordered too soon after it. */
+const TUTORIAL_ATTACK = 34;
+const TUTORIAL_ATTACK_MASH = 35;
+/** A second attack order within this time brings up the button mash tutorial. */
+const ATTACK_MASH_MS = 3000;
+
 /**
  * TutorialManager — global tutorial.2da / NWScript path.
  *
@@ -22,12 +28,15 @@ export class TutorialManager {
   /** Opcodes 267/268 — Endar Spire combat tutorial mash gate. */
   static buttonMashCheck = false;
 
+  static #attackMashUntil = 0;
+
   /** @deprecated unused shell; prefer hasSeen/markSeen + TutorialWindowTracker */
   static state: boolean[] = [];
 
   static reset(){
     this.windowsEnabled = true;
     this.buttonMashCheck = false;
+    this.#attackMashUntil = 0;
   }
 
   /**
@@ -73,9 +82,10 @@ export class TutorialManager {
 
   /**
    * ShowTutorialWindow — show tutorial.2da row `id` once if allowed.
+   * `perform` is what the box interrupted; it runs once the last page is closed.
    * @returns true if a dialog was opened
    */
-  static showWindow(id: number): boolean {
+  static showWindow(id: number, perform?: () => void): boolean {
     if(!this.isPopupAllowed() || this.hasSeen(id)){
       return false;
     }
@@ -83,7 +93,20 @@ export class TutorialManager {
     if(!confirm?.ShowTutorialMessage){
       return false;
     }
-    return confirm.ShowTutorialMessage(id, 0) === true;
+    return confirm.ShowTutorialMessage(id, 0, perform) === true;
+  }
+
+  /**
+   * The attack tutorials. The first one carries out the attack when it closes;
+   * the button mash one drops the order that brought it up.
+   * @returns true if a box opened, so the attack must not go ahead now
+   */
+  static interruptAttack(attack: () => void): boolean {
+    const now = Date.now();
+    if(now < this.#attackMashUntil && this.showWindow(TUTORIAL_ATTACK_MASH)) return true;
+    if(this.showWindow(TUTORIAL_ATTACK, attack)) return true;
+    this.#attackMashUntil = now + ATTACK_MASH_MS;
+    return false;
   }
 
 }

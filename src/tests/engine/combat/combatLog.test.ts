@@ -5,7 +5,8 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const TLK: Record<number, string> = {
-  0: 'Bad StrRef', 0x289: 'Other', 0x14a: 'Treat Injury',
+  0: 'Bad StrRef', 0x289: 'Other', 0x144: 'Demolitions', 0x149: 'Security', 0x14a: 'Treat Injury',
+  0x55a: 'Impossible', 0x5ef: 'Skill Too Low', 0x5f9: 'Disable Mine', 0x5fa: 'Set Mine', 0x7e28: 'Journal Updated:',
   0x55f: 'Fortitude Save', 0x570: 'success', 0x571: 'failure',
   0x57a: '<CUSTOM0> damaged: <CUSTOM2>', 0x57b: '<CUSTOM0> damages <CUSTOM1> for <CUSTOM2> damage',
   0x57e: '<CUSTOM0> <CUSTOM1>. <CUSTOM2>! <CUSTOM3> (roll <CUSTOM4><CUSTOM5>) vs. DC <CUSTOM6>',
@@ -18,6 +19,13 @@ const TLK: Record<number, string> = {
   0xa42e: '<CUSTOM0> <CUSTOM1>', 0xa430: 'is stunned', 0xa459: 'is not stunned',
   0xa43a: '<CUSTOM0> <CUSTOM1> with attack on <CUSTOM2>', 0xa43b: 'succeeds', 0xa43c: 'fails',
   0xa487: '<CUSTOM0> with <CUSTOM1> vs. Defense <CUSTOM2> for damage <CUSTOM3>. ', 0xa495: 'Hit', 0xa496: 'Miss',
+  0x9487: '<CUSTOM0> successfully detects <CUSTOM1>: awareness <CUSTOM2> vs. stealth <CUSTOM3>',
+  0xa48a: '<CUSTOM0> Stealth Breakdown: <CUSTOM1> = roll <CUSTOM2> + stealth skill rank <CUSTOM3>',
+  0xa48b: '<CUSTOM0> Awareness Breakdown: <CUSTOM1> = roll <CUSTOM2> + awareness skill rank <CUSTOM3>',
+  0xa48d: 'standing still modifier <CUSTOM0>', 0xa48e: 'distance modifier <CUSTOM0>',
+  0xa48f: 'rear arc modifier <CUSTOM0>', 0xa491: 'combat modifier <CUSTOM0>',
+  0x96c6: '<CUSTOM0> Force Resisted!', 0xa423: '<CUSTOM0> (roll <CUSTOM1> + level <CUSTOM2> vs. <CUSTOM3> Force Resistance <CUSTOM4>',
+  0xa494: '<CUSTOM0> successfully detects <CUSTOM1>: awareness <CUSTOM2> vs. DC <CUSTOM3>',
   0xa4a2: 'Attack Breakdown: <CUSTOM0> <CUSTOM1> =',
   0xa4a4: 'Threat Breakdown: Roll <CUSTOM0> vs. required <CUSTOM1> - 20, threat <CUSTOM2> with Attack <CUSTOM3> vs. Defense <CUSTOM4>.',
   0xa4a5: 'Defense Breakdown: <CUSTOM0> = base 10', 0xa4a6: 'Damage Breakdown: <CUSTOM0> = <CUSTOM1>',
@@ -45,7 +53,8 @@ import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import {
-  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logKill, logPowerUsed, logSavingThrow,
+  AttackPart, DefensePart, createAttackLog, duringAttack, logAttack, logDamage, logForceResisted, logKill, logMineSpotted, logPowerUsed,
+  logSavingThrow, logStealthSpotted,
   sendFeedbackTo, sendFeedbackToBoth,
 } from '@engine/combat/combatLog';
 import { formatAttackSummaryFeedback } from '@engine/combat/attackSummaryFeedback';
@@ -68,6 +77,54 @@ beforeEach(() => {
   combatList.length = 0;
   [revan, bastila, sith] = [creature('Revan'), creature('Bastila', 10), creature('Sith', 5)];
   state.PartyManager.party = [revan, bastila];
+});
+
+describe('a resisted power', () => {
+  it('names the one who resisted, then the roll, to the player as caster or target only', () => {
+    const check = { roll: 7, level: 5, resistance: 15 };
+    logForceResisted(sith, revan, check);
+    expect(lines()).toEqual(['Sith Force Resisted!', 'Revan (roll 7 + level 5 vs. Sith Force Resistance 15']);
+    logForceResisted(revan, sith, check);
+    expect(lines()).toHaveLength(4);
+    logForceResisted(sith, bastila, check);
+    expect(lines()).toHaveLength(4);
+  });
+});
+
+describe('spotting things', () => {
+  const check = {
+    roll: 15, awareness: 4, standingStill: 5, distance: -1, behind: 0, combat: -10,
+    hideRoll: 3, stealth: 6, targetStandingStill: 5,
+  };
+
+  it('tells of a mine any companion in the area finds, however far off', () => {
+    const mine = creature('Frag Mine');
+    logMineSpotted(creature('Stranger'), mine, { roll: 12, skill: 9, dc: 20 });
+    expect(lines()).toEqual([]);
+    bastila.position.x = 500;
+    logMineSpotted(bastila, mine, { roll: 12, skill: 9, dc: 20 });
+    expect(lines()).toEqual([
+      'Bastila successfully detects Frag Mine: awareness 21 vs. DC 20',
+      'Bastila Awareness Breakdown: 21 = roll 12 + awareness skill rank 9',
+    ]);
+  });
+
+  it('shows both sides of seeing someone in stealth', () => {
+    logStealthSpotted(sith, revan, { ...check, awareness: 14 });
+    expect(lines()).toEqual([
+      'Sith successfully detects Revan: awareness 23 vs. stealth 14',
+      'Sith Awareness Breakdown: 23 = roll 15 + awareness skill rank 14 + standing still modifier 5'
+        + ' + distance modifier -1 + combat modifier -10',
+      'Revan Stealth Breakdown: 14 = roll 3 + stealth skill rank 6 + standing still modifier 5',
+    ]);
+  });
+
+  it('says nothing when only a companion is seen, or in TSL', () => {
+    logStealthSpotted(sith, bastila, check);
+    state.GameKey = GameEngineType.TSL;
+    logStealthSpotted(sith, revan, check);
+    expect(lines()).toEqual([]);
+  });
 });
 
 const swing = (log = createAttackLog(), attacker = revan, defender = sith, damage = 14) => logAttack({
@@ -277,13 +334,45 @@ describe('message list', () => {
     expect(lines()).toEqual(['Revan success Treat Injury: 20 (roll 14 + Treat Injury 6) vs. DC 15']);
   });
 
-  it('a feedback text only floats, whatever the floating number setting', () => {
+  it('shows the outcome of a check on a lock or a mine in place of its name', () => {
+    const lock: any = {};
+    const check = { creature: revan, target: lock, roll: 20, rank: 1, dc: 30, autoFlag: 1 };
+    const floated = (skillBroadcastId: number, result: number) => {
+      FeedbackMessageManager.targetTexts.clear();
+      FeedbackMessageManager.BroadcastSkillData({ ...check, skillBroadcastId, rankName: 0x144, result });
+      return [...FeedbackMessageManager.targetTexts.values()].map((entry) => entry.text);
+    };
+    expect(floated(0x149, 0)).toEqual(['Security *failure*']);
+    expect(floated(0x149, 1)).toEqual([]);
+    expect(floated(0x149, 3)).toEqual(['*Skill Too Low*']);
+    expect(floated(0x5f9, 1)).toEqual(['*success*']);
+    expect(floated(0x5fa, 3)).toEqual([]);
+    expect(lines()).toHaveLength(5);
+    expect(lines()[3]).toBe('Revan success Disable Mine: 21 (roll 20 + Demolitions 1) vs. DC 30');
+    // Nothing was rolled, so there is nothing to log.
+    expect(floated(0x149, 5)).toEqual(['*Impossible*']);
+    expect(lines()).toHaveLength(5);
+    state.GameKey = GameEngineType.TSL;
+    expect(floated(0x5fa, 3)).toEqual(['*Skill Too Low*']);
+  });
+
+  it('a journal update names the quest', () => {
+    FeedbackMessageManager.SendFeedbackMessage(0xb8, ['The Hidden Bek Base']);
+    expect(lines()).toEqual(['Journal Updated: The Hidden Bek Base']);
+  });
+
+  it('a feedback text takes the place of the name for five seconds, whatever the floating number setting', () => {
     state.TwoDAManager = { datatables: new Map([['feedbacktext', { rows: [{ strref: '32' }, { strref: '0' }] }]]) };
     FeedbackMessageManager.FeedbackOptions.FloatingNumbers = false;
     FeedbackMessageManager.DisplayFeedBackText(sith, 0);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBe('Stun');
     FeedbackMessageManager.DisplayFeedBackText(sith, 1);
     FeedbackMessageManager.FeedbackOptions.FloatingNumbers = true;
-    expect((TextSprite3D.CreateOnObject as jest.Mock).mock.calls.map((call) => call[1])).toEqual(['Stun', 'BAD STRREF']);
+    FeedbackMessageManager.updateTargetTexts(4.9);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBe('BAD STRREF');
+    FeedbackMessageManager.updateTargetTexts(0.2);
+    expect(FeedbackMessageManager.getTargetText(sith)).toBeUndefined();
+    expect(TextSprite3D.CreateOnObject).not.toHaveBeenCalled();
     expect(lines()).toEqual([]);
   });
 });

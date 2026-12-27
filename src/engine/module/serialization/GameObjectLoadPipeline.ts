@@ -24,6 +24,8 @@ export interface BlueprintMergeOptions {
   resourceKey: BlueprintResourceKey;
   /** Prefer this runtime property when already seeded. */
   runtimeResRef?: string;
+  /** Fields the blueprint decides whenever it has them, whatever the instance says. */
+  blueprintWins?: readonly string[];
 }
 
 /**
@@ -62,6 +64,9 @@ export class GameObjectLoadPipeline {
     const buffer = ResourceLoader.loadCachedResource(ResourceTypes[options.resourceKey], resRef);
     if (!buffer) return false;
     const gff = new GFFObject(buffer);
+    for (const label of options.blueprintWins ?? []) {
+      if (gff.RootNode.hasField(label)) template.RootNode.removeFieldByLabel(label);
+    }
     template.merge(gff);
     return true;
   }

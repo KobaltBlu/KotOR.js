@@ -9,6 +9,11 @@ import { isItem } from "@engine/module/guards/isItem";
 import { canCreatureEquipItem, reportEquipRefusal } from "@engine/menu/actionMenuUsable";
 import { planHandEquip } from "@engine/combat/weaponHands";
 
+const WEAPON_SETS = [
+  { main: ModuleCreatureArmorSlot.RIGHTHAND, off: ModuleCreatureArmorSlot.LEFTHAND, mainName: 'RIGHTHAND', offName: 'LEFTHAND' },
+  { main: ModuleCreatureArmorSlot.RIGHTHAND2, off: ModuleCreatureArmorSlot.LEFTHAND2, mainName: 'RIGHTHAND2', offName: 'LEFTHAND2' },
+] as const;
+
 /**
  * ActionEquipItem class.
  * 
@@ -44,16 +49,20 @@ export class ActionEquipItem extends Action {
         reportEquipRefusal(this.owner, item);
         return ActionStatus.FAILED;
       }
-      if(slot === ModuleCreatureArmorSlot.RIGHTHAND || slot === ModuleCreatureArmorSlot.LEFTHAND){
-        const { RIGHTHAND, LEFTHAND } = this.owner.equipment;
-        const plan = planHandEquip(RIGHTHAND, LEFTHAND, item, slot);
+      // TSL's second weapon set follows the same rules as the first.
+      const hands = WEAPON_SETS.find(({ main, off }) => slot === main || slot === off);
+      if(hands){
+        const mainHand = this.owner.equipment[hands.mainName];
+        const offHand = this.owner.equipment[hands.offName];
+        const wanted = slot === hands.main ? ModuleCreatureArmorSlot.RIGHTHAND : ModuleCreatureArmorSlot.LEFTHAND;
+        const plan = planHandEquip(mainHand, offHand, item, wanted);
         if(!plan || !((item.baseItem?.equipableSlots | 0) & plan.slot)){
           return ActionStatus.FAILED;
         }
-        slot = plan.slot;
+        slot = plan.slot === ModuleCreatureArmorSlot.RIGHTHAND ? hands.main : hands.off;
         if(plan.clearOffHand){
-          LEFTHAND?.setPowered?.(false, !instant);
-          this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND, false);
+          offHand?.setPowered?.(false, !instant);
+          this.owner.unequipSlot(hands.off, false);
         }
       }
       // The weapon being put away is turned off first, with its sound.

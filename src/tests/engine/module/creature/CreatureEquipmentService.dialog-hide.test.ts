@@ -7,6 +7,8 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { GameState } from '@engine/runtime/GameState';
 import { CreatureEquipmentService } from '@engine/module/creature/CreatureEquipmentService';
 import { GpuOdysseyModel } from '@engine/render/gpu/GpuOdysseyModel';
 import { createTestRuntimeContext } from '@engine/runtime/context';
@@ -71,5 +73,22 @@ describe('CreatureEquipmentService dialog item hiding', () => {
     host.animationHideEquippedItemsActive = true;
     service.showEquippedItemsAfterDialog();
     expect(host.equipment.RIGHTHAND.model.visible).toBe(false);
+  });
+});
+
+describe('headgear that is worn but not drawn', () => {
+  const hidden = (tag: string, appearance: number, game = GameEngineType.TSL) => {
+    (GameState as any).GameKey = game;
+    const host = { getTag: () => tag, appearance };
+    return new CreatureEquipmentService(host as any, createTestRuntimeContext()).hidesHeadgear();
+  };
+
+  it('is for Kreia, Visas and the hooded Handmaiden', () => {
+    expect(hidden('Kreia', 455)).toBe(true);
+    expect(hidden('VisasMarr', 463)).toBe(true);
+    expect(hidden('Handmaiden', 454)).toBe(true);
+    expect(hidden('Handmaiden', 638)).toBe(false);
+    expect(hidden('Atton', 452)).toBe(false);
+    expect(hidden('kreia', 455, GameEngineType.KOTOR)).toBe(false);
   });
 });

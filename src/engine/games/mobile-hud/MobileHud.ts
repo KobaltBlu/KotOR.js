@@ -43,6 +43,8 @@ const FONT_ROW = 'dialogfont16x16';
 const MENU_BAR = ['BTN_MSG', 'BTN_JOU', 'BTN_MAP', 'BTN_OPT', 'BTN_CHAR', 'BTN_ABI', 'BTN_INV', 'LBL_MENUBG'];
 const ALWAYS_HIDDEN = [
   ...MENU_BAR, 'LBL_MOULDING2', 'LBL_MOULDING3', 'LBL_ARROW_MARGIN',
+  // The touch layout has no place for the combat status line.
+  'LBL_CMBTMODEMSG', 'LBL_CMBTMSGBG',
 ];
 const COMBAT_NAMES = [
   'LBL_COMBATBG1', 'LBL_COMBATBG2', 'LBL_COMBATBG3', 'LBL_QUEUE0', 'LBL_QUEUE1', 'LBL_QUEUE2', 'LBL_QUEUE3',
@@ -376,6 +378,7 @@ export class MobileHud {
       const index = this.popupRows.length;
       const row = this.makeControl('MHUD_POPUP_ROW' + index, this.#nextPopupId++);
       this.setArt(row, 'row');
+      row.clickSound = '';
       row.addEventListener('click', (e) => {
         e.stopPropagation();
         this.chooseRow(index);
@@ -629,6 +632,11 @@ export class MobileHud {
   afterUpdate(){
     for(const name of ALWAYS_HIDDEN) this.ctl(name)?.hide();
     this.ctl('LBL_MOULDING1')?.hide();
+    // The rings come and go with the party mode and stealth buttons they frame.
+    for(const [name, ring] of [['TB_SOLO', this.rings[1]], ['TB_STEALTH', this.rings[2]]] as const){
+      if(this.ctl(name)?.isVisible()) ring?.show();
+      else ring?.hide();
+    }
     const panels = GameState.ActionMenuManager?.ActionPanels?.selfPanels ?? [];
     for(let i = 0; i < this.selfCount; i++){
       this.ctl('BTN_ACTIONUP' + i)?.hide();
@@ -783,7 +791,8 @@ export class MobileHud {
     }else{
       const panel = manager.ActionPanels.targetPanels[slot];
       if(!panel) return;
-      panel.selectedIndex = Math.min(entry.index, Math.max(0, panel.actions.length - 1));
+      if(typeof entry.id === 'number') panel.selectId(entry.id);
+      else panel.selectedIndex = Math.min(entry.index, Math.max(0, panel.actions.length - 1));
       this.host.UpdateTargetUIIcon?.(slot);
       manager.onTargetMenuAction(slot);
     }

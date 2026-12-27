@@ -119,7 +119,8 @@ export class MenuJournal extends GameMenu {
         e.stopPropagation();
         this.swapQuestList();
         this.updateList();
-        this.UpdateLabels();
+        // The sort button keeps its words until it is next pressed.
+        this.updateListLabels();
       });
 
       // Quest items open over the journal.
@@ -143,11 +144,15 @@ export class MenuJournal extends GameMenu {
     super.hide();
   }
 
-  /** Switch between active and completed quests; the other list's sort becomes the saved one. */
+  /**
+   * Switch between active and completed quests. The list coming up keeps its
+   * own sort, but the saved one, which the title names, is that of the list left.
+   */
   protected swapQuestList(){
     this.clearSeenNew();
+    const left = this.sort;
     this.mode = this.mode === JournalQuestMode.ACTIVE ? JournalQuestMode.COMPLETED : JournalQuestMode.ACTIVE;
-    GameState.JournalManager.SortOrder = this.sort;
+    GameState.JournalManager.SortOrder = left;
   }
 
   protected noteSeen(entry: JournalEntry){
@@ -206,11 +211,12 @@ export class MenuJournal extends GameMenu {
       this.mode == JournalQuestMode.ACTIVE ? GameState.TLKManager.GetStringById(STRREF_MODE_ACTIVE).Value :
       this.mode == JournalQuestMode.COMPLETED ? GameState.TLKManager.GetStringById(STRREF_MODE_COMPLETED).Value : ''
     );
+    const sort = GameState.JournalManager.SortOrder as JournalSort;
     let sortModeLabel = (
-      this.sort == JournalSort.RECIEVED ? GameState.TLKManager.GetStringById(STRREF_BY_RECIEVED).Value :
-      this.sort == JournalSort.NAME ? GameState.TLKManager.GetStringById(STRREF_BY_NAME).Value :
-      this.sort == JournalSort.PRIORITY ? GameState.TLKManager.GetStringById(STRREF_BY_PRIORITY).Value :
-      this.sort == JournalSort.PLANET ? GameState.TLKManager.GetStringById(STRREF_BY_PLANET).Value : ''
+      sort == JournalSort.RECIEVED ? GameState.TLKManager.GetStringById(STRREF_BY_RECIEVED).Value :
+      sort == JournalSort.NAME ? GameState.TLKManager.GetStringById(STRREF_BY_NAME).Value :
+      sort == JournalSort.PRIORITY ? GameState.TLKManager.GetStringById(STRREF_BY_PRIORITY).Value :
+      sort == JournalSort.PLANET ? GameState.TLKManager.GetStringById(STRREF_BY_PLANET).Value : ''
     );
 
     return `${questModeLabel} - ${sortModeLabel}`;
@@ -218,6 +224,10 @@ export class MenuJournal extends GameMenu {
 
   UpdateLabels(){
     this.BTN_SORT.setText(this.GetSortModeBTNLabel());
+    this.updateListLabels();
+  }
+
+  private updateListLabels(){
     this.BTN_SWAPTEXT.setText(this.GetQuestModeBTNLabel());
     this.LBL_TITLE.setText(this.GetMenuTitle());
   }
@@ -252,6 +262,7 @@ export class MenuJournal extends GameMenu {
     this.markNewQuests();
     if(entries.length){
       this.selected = entries[0];
+      this.noteSeen(this.selected);
       this.UpdateSelected();
     }else{
       this.LBL_ITEM_DESCRIPTION.setItem(null);
@@ -279,42 +290,28 @@ export class MenuJournal extends GameMenu {
       return this.mode === JournalQuestMode.COMPLETED ? complete : !complete;
     });
 
-    return entries.sort( (a, b) => {
-      if(this.sort == JournalSort.NAME){
-        let nameA = a.category?.name?.getTLKValue?.()?.toLocaleLowerCase?.() ?? '';
-        let nameB = b.category?.name?.getTLKValue?.()?.toLocaleLowerCase?.() ?? '';
-        if (nameA < nameB) {
-          return -1;
-        }
-        if (nameA > nameB) {
-          return 1;
-        }
-        
-        return 0;
-      }else if(this.sort == JournalSort.RECIEVED){
-        return GameState.JournalManager.compareReceived(a, b);
-      }else if(this.sort == JournalSort.PRIORITY){
-        if ((a.category?.priority ?? 0) < (b.category?.priority ?? 0)) {
-          return -1;
-        }
-        if ((a.category?.priority ?? 0) > (b.category?.priority ?? 0)) {
-          return 1;
-        }
-        
-        return 0;
-      }else if(this.sort == JournalSort.PLANET){
-        if ((a.category?.planet_id ?? 0) < (b.category?.planet_id ?? 0)) {
-          return -1;
-        }
-        if ((a.category?.planet_id ?? 0) > (b.category?.planet_id ?? 0)) {
-          return 1;
-        }
-        
-        return 0;
-      }
+    return entries.sort((a, b) => this.compareEntries(a, b));
+  }
 
-      return 0;
-    });
+  /**
+   * Names run A to Z, capitals first. The other orders put the newest quest
+   * first: on its own, among quests of one priority (lowest number first), or
+   * among quests of one planet (highest planet first).
+   */
+  protected compareEntries(a: JournalEntry, b: JournalEntry): number {
+    if(this.sort == JournalSort.NAME){
+      const nameA = a.category?.name?.getValue() ?? '';
+      const nameB = b.category?.name?.getValue() ?? '';
+      return nameA < nameB ? -1 : nameA > nameB ? 1 : 0;
+    }
+    const newestFirst = GameState.JournalManager.compareReceived(b, a);
+    if(this.sort == JournalSort.PRIORITY){
+      return ((a.category?.priority ?? 0) - (b.category?.priority ?? 0)) || newestFirst;
+    }
+    if(this.sort == JournalSort.PLANET){
+      return ((b.category?.planet_id ?? 0) - (a.category?.planet_id ?? 0)) || newestFirst;
+    }
+    return newestFirst;
   }
 
   triggerControllerBumperLPress() {

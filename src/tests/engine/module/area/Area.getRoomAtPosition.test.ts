@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * GetRoomIndex(pos, 0): vertical segment (x,y,z±1000) vs room AABB.
+ * The room at a point is the first with walkable floor under or over it.
  */
 import { describe, expect, test, jest } from '@jest/globals';
 import { Box3, Vector3 } from "@math";
@@ -14,30 +14,19 @@ jest.mock("@engine/render/FollowerCamera", () => ({ FollowerCamera: {} }));
 
 import { Area } from '@engine/module/area/Area';
 
-function makeRoom(opts: {
-  name: string;
-  min: [number, number, number];
-  max: [number, number, number];
-  walkmesh?: { min: [number, number, number]; max: [number, number, number] };
-}) {
-  const box = new Box3(
-    new Vector3(...opts.min),
-    new Vector3(...opts.max),
-  );
-  const room: any = {
-    roomName: opts.name,
-    box,
-    collisionManager: {},
-  };
-  if(opts.walkmesh){
-    room.collisionManager.walkmesh = {
-      box: new Box3(
-        new Vector3(...opts.walkmesh.min),
-        new Vector3(...opts.walkmesh.max),
-      ),
-    };
+type Rect = [number, number, number, number];
+
+/** A room whose floor covers the given x/y rectangles; its box spans them all. */
+function makeRoom(name: string, floors: Rect[], z = 0): any {
+  const box = new Box3();
+  for(const [x0, y0, x1, y1] of floors){
+    box.expandByPoint(new Vector3(x0, y0, z));
+    box.expandByPoint(new Vector3(x1, y1, z));
   }
-  return room;
+  const walkableFaces = floors.map(([x0, y0, x1, y1]) => ({
+    pointInFace2d: (p: Vector3) => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1,
+  }));
+  return { roomName: name, box, collisionManager: { walkmesh: { box, walkableFaces } } };
 }
 
 function makeArea(rooms: any[]): Area {
@@ -46,68 +35,29 @@ function makeArea(rooms: any[]): Area {
   return area;
 }
 
-describe('Area.getRoomAtPosition (engine GetRoomIndex)', () => {
-  test('camera above room still hits via vertical ±1000 probe', () => {
-    const room = makeRoom({
-      name: 'm01aa_01a',
-      min: [0, 0, 0],
-      max: [10, 10, 4],
-    });
+describe('Area.getRoomAtPosition', () => {
+  test('finds the floor far below a camera, but not beyond 1000 m', () => {
+    const room = makeRoom('a', [[0, 0, 10, 10]]);
     const area = makeArea([room]);
-    // Camera sits well above the room AABB (common dialog shot).
-    const hit = area.getRoomAtPosition(new Vector3(5, 5, 50));
-    expect(hit).toBe(room);
+    expect(area.getRoomAtPosition(new Vector3(5, 5, 50))).toBe(room);
+    expect(area.getRoomAtPosition(new Vector3(5, 5, Area.ROOM_PROBE_HALF_HEIGHT + 5))).toBeUndefined();
   });
 
-  test('camera outside Z±1000 misses', () => {
-    const room = makeRoom({
-      name: 'm01aa_01a',
-      min: [0, 0, 0],
-      max: [10, 10, 4],
-    });
-    const area = makeArea([room]);
-    const half = Area.ROOM_PROBE_HALF_HEIGHT;
-    // Room max.z=4; probe [z-1000, z+1000] must not overlap room Z.
-    const hit = area.getRoomAtPosition(new Vector3(5, 5, half + 5));
-    expect(hit).toBeUndefined();
+  test('a point over no floor has no room, even inside a room box', () => {
+    const area = makeArea([makeRoom('a', [[0, 0, 10, 10], [20, 20, 30, 30]])]);
+    expect(area.getRoomAtPosition(new Vector3(15, 15, 1))).toBeUndefined();
+    expect(area.getRoomAtPosition(new Vector3(100, 100, 1))).toBeUndefined();
   });
 
-  test('XY miss returns undefined', () => {
-    const room = makeRoom({
-      name: 'm01aa_01a',
-      min: [0, 0, 0],
-      max: [10, 10, 4],
-    });
-    const area = makeArea([room]);
-    const hit = area.getRoomAtPosition(new Vector3(100, 100, 2));
-    expect(hit).toBeUndefined();
+  test('where boxes overlap, the room whose floor is there wins', () => {
+    const lShaped = makeRoom('a', [[0, 0, 30, 5], [0, 0, 5, 30]]);
+    const inner = makeRoom('b', [[10, 10, 20, 20]]);
+    expect(makeArea([lShaped, inner]).getRoomAtPosition(new Vector3(15, 15, 1))).toBe(inner);
   });
 
-  test('prefers walkmesh AABB over room.box', () => {
-    const room = makeRoom({
-      name: 'm01aa_01a',
-      min: [0, 0, 0],
-      max: [100, 100, 20],
-      walkmesh: { min: [0, 0, 0], max: [10, 10, 2] },
-    });
-    const area = makeArea([room]);
-    // Inside model box but outside walkmesh XY → miss (CheckAABBWalkable).
-    expect(area.getRoomAtPosition(new Vector3(50, 50, 1))).toBeUndefined();
-    expect(area.getRoomAtPosition(new Vector3(5, 5, 1))).toBe(room);
-  });
-
-  test('returns first matching room in array order', () => {
-    const roomA = makeRoom({
-      name: 'a',
-      min: [0, 0, 0],
-      max: [10, 10, 4],
-    });
-    const roomB = makeRoom({
-      name: 'b',
-      min: [0, 0, 0],
-      max: [10, 10, 4],
-    });
-    const area = makeArea([roomA, roomB]);
-    expect(area.getRoomAtPosition(new Vector3(5, 5, 2))).toBe(roomA);
+  test('takes the first of two rooms sharing the floor', () => {
+    const a = makeRoom('a', [[0, 0, 10, 10]]);
+    const b = makeRoom('b', [[0, 0, 10, 10]]);
+    expect(makeArea([a, b]).getRoomAtPosition(new Vector3(5, 5, 2))).toBe(a);
   });
 });

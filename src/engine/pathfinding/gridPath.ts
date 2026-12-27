@@ -2,88 +2,89 @@ import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { getPathPersonalSpace } from "@engine/combat/attackRange";
+import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
+import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { hasClearWalkLine, hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
-import { smoothSelection } from "@engine/pathfinding/smoothNodeSelection";
-import { getPathStepTolerance } from "@engine/pathfinding/pathPointCreatureDetour";
+import { DENSIFY_MIN_FINE, smoothSelection } from "@engine/pathfinding/smoothNodeSelection";
 
 /**
- * buildGridPath + grid DFS search.
+ * Finds a way on a grid of cells one personal space wide, for areas without
+ * path points and for ends the path points can't reach.
  *
- * Corridor grid along start→end (cell ≈ personal_space), then DFS with
- * Moore successors + TransTable prune + expanding lateral budget.
+ * The grid is centred on the destination, with one axis pointing back at the
+ * walker. The search goes from the walker to the destination, always trying
+ * the neighbour closest to the destination first, on a step budget that grows
+ * until a way is found.
  *
  * @file gridPath.ts
  */
 
-const MAX_ALONG = 96;
-/** buildGridPath expands DFS budget up to along + 0x24 (36). */
-const MAX_LATERAL = 36;
-/** abort after 0x3f recursive frames. */
-const MAX_DFS_DEPTH = 64;
-const MAX_NODES = 12000;
+/** The step budget grows from the straight distance + 4 to the straight distance + 36. */
+const MAX_EXTRA_STEPS = 36;
+/** One pass gives up after looking at this many cells. */
+const MAX_CELLS_PER_PASS = 64;
+/** Cells remembered between visits. */
+const VISITED_SLOTS = 256;
 
-type GridCell = {
-  along: number;
-  lateral: number;
-  parent?: GridCell;
-};
+const _beside = new Vector3();
 
-/** TransTable for grid DFS, keyed by gridCellKey. */
-class GridDfsTransTable {
-  private readonly g = new Map<number, number>();
-  private readonly rem = new Map<number, number>();
+type Successor = { cost: number; side: number; along: number };
 
-  reset(){
-    this.g.clear();
-    this.rem.clear();
+/** Cells to either side of the destination a key has room for. */
+const KEY_REACH = 4096;
+const CELL_KEYS = (2 * KEY_REACH) ** 2;
+const cellKey = (side: number, along: number): number => (side + KEY_REACH) * 2 * KEY_REACH + along + KEY_REACH;
+
+const manhattan = (side: number, along: number): number => Math.abs(side) + Math.abs(along);
+
+/** What earlier visits spent and had left. A newer cell takes over the slot of an older one. */
+class VisitedCells {
+  private readonly slots = new Array<{ side: number; along: number; spent: number; remaining: number } | undefined>(VISITED_SLOTS);
+
+  private slot(side: number, along: number): number {
+    return (((side * 17 + along * 23 + 6000) % VISITED_SLOTS) + VISITED_SLOTS) % VISITED_SLOTS;
   }
 
-  has(along: number, lateral: number): boolean {
-    return this.g.has(gridCellKey(along, lateral));
+  /** True when an earlier visit got here more cheaply or with as much budget left. */
+  makesPointless(side: number, along: number, spent: number, remaining: number): boolean {
+    const seen = this.slots[this.slot(side, along)];
+    if(!seen || seen.side !== side || seen.along !== along) return false;
+    return seen.spent < spent || remaining <= seen.remaining;
   }
 
-  shouldPrune(along: number, lateral: number, gCost: number, remaining: number): boolean {
-    const k = gridCellKey(along, lateral);
-    const prevG = this.g.get(k);
-    if(prevG === undefined) return false;
-    const prevRem = this.rem.get(k) ?? 0;
-    return prevG < gCost || remaining <= prevRem;
+  put(side: number, along: number, spent: number, remaining: number){
+    this.slots[this.slot(side, along)] = { side, along, spent, remaining };
   }
-
-  put(along: number, lateral: number, gCost: number, remaining: number){
-    const k = gridCellKey(along, lateral);
-    this.g.set(k, gCost);
-    this.rem.set(k, remaining);
-  }
-}
-
-/** Cell ids: along in [0, MAX_ALONG], lateral in [-MAX_LATERAL, MAX_LATERAL]. */
-const GRID_KEY_SPAN = (MAX_ALONG + 1) * (2 * MAX_LATERAL + 1);
-
-function gridCellKey(along: number, lateral: number): number {
-  return along * (2 * MAX_LATERAL + 1) + lateral + MAX_LATERAL;
-}
-
-function cellPosition(
-  origin: Vector3,
-  forward: Vector3,
-  right: Vector3,
-  cell: number,
-  along: number,
-  lateral: number,
-  out: Vector3
-): Vector3 {
-  return out.set(
-    origin.x + forward.x * cell * along + right.x * cell * lateral,
-    origin.y + forward.y * cell * along + right.y * cell * lateral,
-    origin.z
-  );
 }
 
 /**
- * Plot a path on a personal-space corridor grid (no PTH required).
- * Returns world waypoints including origin and dest, or undefined if unreachable.
+ * How many cells short of the destination a grid path may end: the move's
+ * arrival distance in whole personal spaces.
+ */
+export function getGridStepTolerance(range: number, personalSpace: number): number {
+  return Math.trunc(personalSpace !== 0 ? range / personalSpace : range);
+}
+
+/**
+ * Somebody stands so close to the destination that no step onto it can be
+ * clear. Only a walker who already starts inside that person's space gets
+ * through it, so then the search has to find out.
+ */
+function isDestinationTaken(area: Area, origin: Vector3, dest: Vector3, creatureSpace: number, tolerance: number, owner?: GameObject): boolean {
+  if(tolerance >= 1) return false;
+  const beside = _beside.set(dest.x + 1e-4, dest.y, dest.z);
+  const { clear, blockingCreatureId } = isCreatureCapsuleClear(area, beside, dest, { owner, crePersonalSpace: creatureSpace, softClearStartOverlap: false });
+  if(clear) return false;
+  const blocker = area.creatures?.find((creature) => creature.id === blockingCreatureId);
+  if(!blocker?.position) return false;
+  const reach = creatureSpace + getCreaturePersonalSpace(blocker) + 0.01;
+  return Math.hypot(blocker.position.x - dest.x, blocker.position.y - dest.y) < reach - 0.01
+    && Math.hypot(blocker.position.x - origin.x, blocker.position.y - origin.y) > reach + 0.01;
+}
+
+/**
+ * World points from origin to dest, or to a cell within the arrival distance
+ * of it. Undefined if there is no way.
  */
 export function buildGridPath(
   area: Area | undefined,
@@ -93,285 +94,141 @@ export function buildGridPath(
     owner?: GameObject;
     personalSpace?: number;
     checkCreatures?: boolean;
-    maxLateral?: number;
+    /** Arrival distance of the move. */
+    range?: number;
   } = {}
 ): Vector3[] | undefined {
   if(!area) return undefined;
 
-  const dx = dest.x - origin.x;
-  const dy = dest.y - origin.y;
-  const dist = Math.sqrt(dx * dx + dy * dy);
-  if(dist < 0.05){
+  const dist = Math.hypot(dest.x - origin.x, dest.y - origin.y);
+  if(dist < 0.05 || hasClearWalkLine(area, origin, dest, options.owner)){
     return [origin.clone(), dest.clone()];
   }
 
-  if(hasClearWalkLine(area, origin, dest, options.owner)){
-    return [origin.clone(), dest.clone()];
-  }
+  const personalSpace = options.personalSpace
+    ?? (options.owner ? getPathPersonalSpace(options.owner as Creature) : 0.5);
+  const creatureSpace = options.owner ? getCreaturePersonalSpace(options.owner as Creature) : personalSpace;
+  const checkCreatures = options.checkCreatures !== false;
+  const tolerance = getGridStepTolerance(options.range ?? 0, personalSpace);
+  const cell = Math.max(0.1, personalSpace);
+  const alongX = (origin.x - dest.x) / dist * cell;
+  const alongY = (origin.y - dest.y) / dist * cell;
+  const startAlong = Math.trunc(dist / cell + 0.5);
+  const startsOnCell = Math.abs(dist - startAlong * cell) < 1e-6;
 
-  const perspace = Math.max(
-    0.1,
-    options.personalSpace
-      ?? (options.owner ? getPathPersonalSpace(options.owner as Creature) : 0.5)
-  );
-  const cell = perspace;
-  const alongCount = Math.min(MAX_ALONG, Math.max(1, Math.round(dist / cell)));
-  const maxLateralCap = Math.min(
-    MAX_LATERAL,
-    options.maxLateral ?? Math.min(MAX_LATERAL, alongCount + 36)
-  );
-
-  const forward = new Vector3(dx / dist, dy / dist, 0);
-  const right = new Vector3(-forward.y, forward.x, 0);
-  const tmpA = new Vector3();
-  const tmpB = new Vector3();
-
-  // Results are fixed for one plot: every lateral pass re-asks the same
-  // cells and steps, so each geometry query runs once per plot.
-  const cellMemo = new Map<number, boolean>();
-  const stepMemo = new Map<number, boolean>();
-  const snapMemo = new Map<number, boolean>();
-
-  const isWalkableCell = (along: number, lateral: number): boolean => {
-    const key = gridCellKey(along, lateral);
-    let ok = cellMemo.get(key);
-    if(ok === undefined){
-      ok = testWalkableCell(along, lateral);
-      cellMemo.set(key, ok);
-    }
-    return ok;
-  };
-
-  const testWalkableCell = (along: number, lateral: number): boolean => {
-    cellPosition(origin, forward, right, cell, along, lateral, tmpA);
-    if(along >= alongCount){
-      tmpA.copy(dest);
-    }
-    if(typeof area.isPointWalkable === 'function' && !area.isPointWalkable(tmpA)){
-      return false;
-    }
-    return true;
-  };
-
-  const canStep = (a0: number, l0: number, a1: number, l1: number): boolean => {
-    const key = gridCellKey(a0, l0) * GRID_KEY_SPAN + gridCellKey(a1, l1);
-    let ok = stepMemo.get(key);
-    if(ok === undefined){
-      ok = testStep(a0, l0, a1, l1);
-      stepMemo.set(key, ok);
-    }
-    return ok;
-  };
-
-  const canSnap = (along: number, lateral: number, from: Vector3): boolean => {
-    const key = gridCellKey(along, lateral);
-    let ok = snapMemo.get(key);
-    if(ok === undefined){
-      ok = hasClearWalkLine(area, from, dest, options.owner);
-      snapMemo.set(key, ok);
-    }
-    return ok;
-  };
-
-  const testStep = (a0: number, l0: number, a1: number, l1: number): boolean => {
-    cellPosition(origin, forward, right, cell, a0, l0, tmpA);
-    if(a0 === 0 && l0 === 0) tmpA.copy(origin);
-    cellPosition(origin, forward, right, cell, a1, l1, tmpB);
-    if(a1 >= alongCount) tmpB.copy(dest);
-
-    if(typeof area.isPointWalkable === 'function' && !area.isPointWalkable(tmpB)){
-      return false;
-    }
-    const hit = hasWalkLineClear(area, tmpA, tmpB, {
-      owner: options.owner,
-      personalSpace: perspace,
-      checkCreatures: false,
-      skipRoomCheck: true,
-      steps: 6,
-    });
-    // Require a fully clear micro-step — partial clearT must not chord NonWalk voids.
-    return hit.ok;
-  };
-
-  // widens: along+2 … along+36
-  const lateralPasses = [8, 16, maxLateralCap].filter(
-    (v, i, arr) => v > 0 && v <= maxLateralCap && arr.indexOf(v) === i
-  );
-  if(lateralPasses[lateralPasses.length - 1] !== maxLateralCap){
-    lateralPasses.push(maxLateralCap);
-  }
-
-  for(let pass = 0; pass < lateralPasses.length; pass++){
-    const maxLateral = lateralPasses[pass];
-    const result = searchGridDfs(
-      origin,
-      dest,
-      forward,
-      right,
-      cell,
-      alongCount,
-      maxLateral,
-      isWalkableCell,
-      canStep,
-      canSnap,
-      area,
-      options.owner,
-      perspace,
-      tmpA
+  /** The walker starts from its own position, not from the cell it stands in. */
+  const position = (side: number, along: number, isStart: boolean, out: Vector3): Vector3 => isStart
+    ? out.copy(origin)
+    : out.set(
+      dest.x + alongY * side + alongX * along,
+      dest.y - alongX * side + alongY * along,
+      dest.z + (origin.z - dest.z) * Math.min(1, Math.max(0, along / startAlong))
     );
-    if(result) return result;
-  }
 
-  return undefined;
-}
-
-function searchGridDfs(
-  origin: Vector3,
-  dest: Vector3,
-  forward: Vector3,
-  right: Vector3,
-  cell: number,
-  alongCount: number,
-  maxLateral: number,
-  isWalkableCell: (along: number, lateral: number) => boolean,
-  canStep: (a0: number, l0: number, a1: number, l1: number) => boolean,
-  canSnap: (along: number, lateral: number, from: Vector3) => boolean,
-  area: Area,
-  owner: GameObject | undefined,
-  perspace: number,
-  tmpA: Vector3
-): Vector3[] | undefined {
-  const table = new GridDfsTransTable();
-  table.reset();
-
-  // Moore 3×3 + forward leaps (GridDFSGenerateSuccessors)
-  const neighbors: number[][] = [];
-  for(let da = -1; da <= 1; da++){
-    for(let dl = -1; dl <= 1; dl++){
-      if(da === 0 && dl === 0) continue;
-      neighbors.push([da, dl]);
+  // Every pass asks about the same steps, so each is tested once per plot.
+  const tested = new Map<number, boolean>();
+  const testedFromOrigin = new Map<number, boolean>();
+  const creatureSpaces = new Map<Creature, number>();
+  const from = new Vector3();
+  const to = new Vector3();
+  const isClear = (side: number, along: number, isStart: boolean, toSide: number, toAlong: number): boolean => {
+    const known = isStart ? testedFromOrigin : tested;
+    const key = cellKey(side, along) * CELL_KEYS + cellKey(toSide, toAlong);
+    let clear = known.get(key);
+    if(clear === undefined){
+      position(side, along, isStart, from);
+      position(toSide, toAlong, false, to);
+      const isStep = Math.abs(toSide - side) <= 1 && Math.abs(toAlong - along) <= 1;
+      clear = (!checkCreatures || isCreatureCapsuleClear(area, from, to, { owner: options.owner, crePersonalSpace: creatureSpace, creatureSpaces }).clear)
+        && hasWalkLineClear(area, from, to, {
+          owner: options.owner,
+          personalSpace,
+          checkCreatures: false,
+          onlyWhetherClear: true,
+          ...(isStep ? { skipRoomCheck: true, steps: 6 } : undefined),
+        }).ok;
+      known.set(key, clear);
     }
-  }
-  const stepTol = getPathStepTolerance(owner);
-  for(let leap = 2; leap <= stepTol; leap++){
-    neighbors.push([leap, 0], [leap, 1], [leap, -1]);
-  }
-  neighbors.sort((a, b) => (Math.abs(a[0]) + Math.abs(a[1])) - (Math.abs(b[0]) + Math.abs(b[1])));
+    return clear;
+  };
 
-  let visited = 0;
-  let aborted = false;
-  let bestGoal: GridCell | undefined;
-  let bestManhattan = Infinity;
-
-  const remainingBudget = (along: number, lateral: number) =>
-    (alongCount - along) + Math.abs(lateral);
-
-  const dfs = (
-    along: number,
-    lateral: number,
-    gCost: number,
-    depth: number,
-    parent: GridCell | undefined
-  ): boolean => {
-    if(aborted || visited >= MAX_NODES) return false;
-    visited++;
-
-    if(depth > MAX_DFS_DEPTH){
-      aborted = true;
-      return false;
+  /** One long stride towards the destination, as far as it is clear. */
+  const findStride = (side: number, along: number, isStart: boolean): Successor | undefined => {
+    let goalSide = 0;
+    let goalAlong = 0;
+    if(tolerance >= 2){
+      const cells = Math.hypot(side, along);
+      goalSide = Math.trunc(side / cells * tolerance * 0.8333333);
+      goalAlong = Math.trunc(along / cells * tolerance * 0.8333333);
     }
-
-    const rem = remainingBudget(along, lateral);
-    if(table.shouldPrune(along, lateral, gCost, rem)){
-      return false;
+    if((tolerance < 2 || tolerance * tolerance <= side * side + along * along) && isClear(side, along, isStart, goalSide, goalAlong)){
+      return { cost: manhattan(side - goalSide, along - goalAlong), side: goalSide, along: goalAlong };
     }
-    table.put(along, lateral, gCost, rem);
-
-    const cellNode: GridCell = { along, lateral, parent };
-    const manh = Math.abs(alongCount - along) + Math.abs(lateral);
-    if(manh < bestManhattan){
-      bestManhattan = manh;
-      bestGoal = cellNode;
-    }
-
-    // Goal / step_tolerance early-out
-    if(along >= alongCount && Math.abs(lateral) === 0){
-      bestGoal = cellNode;
-      return true;
-    }
-    if(along >= alongCount && Math.abs(lateral) <= stepTol){
-      bestGoal = cellNode;
-      return true;
-    }
-
-    cellPosition(origin, forward, right, cell, along, lateral, tmpA);
-    if(along === 0 && lateral === 0) tmpA.copy(origin);
-
-    // Periodic / near-goal snap to dest
-    const trySnap =
-      along >= alongCount - 1 ||
-      depth % 6 === 4 ||
-      along >= Math.floor(alongCount * 0.75);
-    if(trySnap && canSnap(along, lateral, tmpA)){
-      bestGoal = { along: alongCount, lateral: 0, parent: cellNode };
-      return true;
-    }
-
-    for(let i = 0; i < neighbors.length; i++){
-      if(aborted) break;
-      const da = neighbors[i][0];
-      const dl = neighbors[i][1];
-      const na = along + da;
-      const nl = lateral + dl;
-      if(na < 0 || na > alongCount) continue;
-      if(Math.abs(nl) > maxLateral) continue;
-      // The remaining budget depends only on the cell, so a visited cell is
-      // always pruned on re-entry: skip its walk tests.
-      if(table.has(na, nl)) continue;
-      if(na < alongCount && !isWalkableCell(na, nl)) continue;
-      if(!canStep(along, lateral, na, nl)) continue;
-
-      const stepCost = Math.abs(da) + Math.abs(dl);
-      if(dfs(na, nl, gCost + stepCost, depth + 1, cellNode)){
-        return true;
+    let found: Successor | undefined;
+    let fraction = 0.5;
+    for(let step = 0.25; step > 0.005; step *= 0.5){
+      const toSide = Math.trunc(fraction * (goalSide - side)) + side;
+      const toAlong = Math.trunc(fraction * (goalAlong - along)) + along;
+      if(toSide === side && toAlong === along) continue;
+      if(isClear(side, along, isStart, toSide, toAlong)){
+        found = { cost: manhattan(side - toSide, along - toAlong), side: toSide, along: toAlong };
+        fraction += step;
+      }else{
+        fraction -= step;
       }
     }
-    return false;
+    return found;
   };
 
-  dfs(0, 0, 0, 0, undefined);
-
-  // Reject if we never progressed ~halfway along the corridor
-  if(!bestGoal || bestGoal.along < Math.max(1, Math.floor(alongCount * 0.5))){
-    return undefined;
-  }
-
-  const cells: GridCell[] = [];
-  let curr: GridCell | undefined = bestGoal;
-  while(curr){
-    cells.push(curr);
-    curr = curr.parent;
-  }
-  cells.reverse();
-
-  const world: Vector3[] = [origin.clone()];
-  for(let i = 1; i < cells.length; i++){
-    const c = cells[i];
-    if(c.along >= alongCount){
-      world.push(dest.clone());
-      break;
+  const getSuccessors = (side: number, along: number, spent: number, remaining: number): Successor[] => {
+    const isStart = spent === 0 && !startsOnCell;
+    if(remaining === 4 || (remaining > 4 && spent % 6 === 4)){
+      const stride = findStride(side, along, isStart);
+      if(stride) return [stride];
     }
-    cellPosition(origin, forward, right, cell, c.along, c.lateral, tmpA);
-    if(typeof area.getNearestWalkablePoint === 'function'){
-      world.push(area.getNearestWalkablePoint(tmpA, perspace * 0.5));
-    }else{
-      world.push(tmpA.clone());
+    const successors: Successor[] = [];
+    for(let dAlong = -1; dAlong <= 1; dAlong++){
+      for(let dSide = -1; dSide <= 1; dSide++){
+        if((!dAlong && !dSide) || !isClear(side, along, isStart, side + dSide, along + dAlong)) continue;
+        const next = { cost: manhattan(dSide, dAlong), side: side + dSide, along: along + dAlong };
+        // Closest to the destination first; of two equally close, the later one.
+        const at = successors.findIndex((other) => manhattan(next.side, next.along) <= manhattan(other.side, other.along));
+        successors.splice(at < 0 ? successors.length : at, 0, next);
+      }
     }
-  }
-  const last = world[world.length - 1];
-  if(!last || last.distanceToSquared(dest) > 0.01){
-    world.push(dest.clone());
-  }
+    return successors;
+  };
 
-  return smoothSelection(area, world, owner);
+  if(checkCreatures && isDestinationTaken(area, origin, dest, creatureSpace, tolerance, options.owner)) return undefined;
+
+  const visited = new VisitedCells();
+  const route: { side: number; along: number }[] = [];
+  let cellsLeft = 0;
+
+  const search = (depth: number, spent: number, remaining: number, side: number, along: number): boolean => {
+    route.length = depth;
+    route.push({ side, along });
+    if(!side && !along) return true;
+    if(depth > 0 && side * side + along * along <= tolerance * tolerance) return true;
+    if(remaining < manhattan(side, along) - tolerance) return false;
+    if(visited.makesPointless(side, along, spent, remaining)) return false;
+    cellsLeft--;
+    let found = false;
+    if(cellsLeft > 0){
+      for(const next of getSuccessors(side, along, spent, remaining)){
+        found = search(depth + 1, spent + next.cost, remaining - next.cost, next.side, next.along);
+        if(found || cellsLeft <= 0) break;
+      }
+    }
+    visited.put(side, along, spent, remaining);
+    return found;
+  };
+
+  for(let extra = 4; extra <= MAX_EXTRA_STEPS; extra += 2){
+    cellsLeft = MAX_CELLS_PER_PASS;
+    if(!search(0, 0, startAlong + extra, 0, startAlong)) continue;
+    const world = route.map((step, index) => position(step.side, step.along, index === 0, new Vector3()));
+    return smoothSelection(area, world, options.owner, { coarseMinLength: DENSIFY_MIN_FINE });
+  }
+  return undefined;
 }

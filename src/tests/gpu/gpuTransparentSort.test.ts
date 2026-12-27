@@ -8,7 +8,7 @@
  * sorts by its far side so it draws first.
  */
 import { describe, expect, it } from "@jest/globals";
-import { boundsSortDepth, compareTransparent } from "@gpu/render/RenderList";
+import { boundsSortDepth, compareTransparent, DrawLayer, sortTransparent, type DrawOrder } from "@gpu/render/RenderList";
 
 const item = (depth: number, materialId: number) => ({ renderOrder: 0, pipelineId: 0, materialId, depth });
 
@@ -27,5 +27,41 @@ describe("boundsSortDepth", () => {
     const window = item(boundsSortDepth(6, 4), 3);
     const sorted = [window, ship, dome].sort(compareTransparent);
     expect(sorted.map((i) => i.materialId)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("sortTransparent", () => {
+  const draw = (name: string, depth: number, order: Partial<DrawOrder> | null = {}) => ({
+    ...item(depth, 0), name, order: order && { layer: DrawLayer.SCENE, fade: 1, late: false, group: null as object | null, rank: 0, ...order },
+  });
+  const names = (...draws: ReturnType<typeof draw>[]) => sortTransparent(draws).map((d) => d.name);
+
+  it("draws the scene, then all particles, then blades, whatever their distance", () => {
+    expect(names(
+      draw("blade", 50, { layer: DrawLayer.BLADES }),
+      draw("smoke", 40, { layer: DrawLayer.PARTICLES }),
+      draw("glass", 1, null),
+      draw("hair", 5),
+    )).toEqual(["hair", "glass", "smoke", "blade"]);
+  });
+
+  it("draws solid objects before fading ones, and effect models after the rest of either", () => {
+    expect(names(
+      draw("fading corpse", 30, { fade: 0.5 }),
+      draw("effect", 20, { late: true }),
+      draw("near", 2),
+      draw("far", 9),
+    )).toEqual(["far", "near", "effect", "fading corpse"]);
+  });
+
+  it("orders an object's own particles by rank, and others by distance with glowing ones last", () => {
+    const fire = {}, steam = {};
+    const particles = (name: string, depth: number, group: object, rank: number, late: boolean) =>
+      draw(name, depth, { layer: DrawLayer.PARTICLES, group, rank, late });
+    expect(names(
+      particles("fire smoke", 10, fire, 2, false),
+      particles("fire glow", 10, fire, 1, true),
+      particles("near steam", 4, steam, 9, false),
+    )).toEqual(["fire glow", "near steam", "fire smoke"]);
   });
 });

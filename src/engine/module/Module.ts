@@ -5,6 +5,7 @@ import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameEffect } from "@engine/effects";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { isCreature } from "@engine/module/guards/isCreature";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import { CExoLocString } from "@core/resource/CExoLocString";
@@ -32,18 +33,21 @@ import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ModuleTimeManager } from "@engine/module/ModuleTimeManager";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { IPCMessageType } from "@engine/enums/server/ipc/IPCMessageType";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ScriptVarTable } from "@engine/world/ScriptVarTable";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
+import { queueEvent } from "@engine/events/queueEvent";
+import { readFloat, readInt, readResRef, readString, readTag } from "@engine/module/serialization/gffFields";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import type { EffectAreaOfEffect } from "@engine/effects/EffectAreaOfEffect";
 import type { EffectLink } from "@engine/effects/EffectLink";
 import { ModuleIFOSerializer } from "@engine/module/serialization/ModuleIFOSerializer";
 import { EventQueueSerializer } from "@engine/module/serialization/EventQueueSerializer";
-import { SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
+import { isLocalBooleanIndex, SwVarTableSerializer } from "@engine/module/serialization/SwVarTableSerializer";
 
 export interface ModuleExpansionEntry {
   name: CExoLocString;
@@ -55,7 +59,25 @@ export interface ModuleCutSceneEntry {
   id: number;
 }
 
-type ModuleScriptKeys = 'Mod_OnAcquirItem'|'Mod_OnActvtItem'|'Mod_OnClientEntr'|'Mod_OnClientLeav'|'Mod_OnHeartbeat'|'Mod_OnModLoad'|'Mod_OnModStart'|'Mod_OnPlrDeath'|'Mod_OnPlrDying'|'Mod_OnPlrLvlUp'|'Mod_OnPlrRest'|'Mod_OnSpawnBtnDn'|'Mod_OnUnAqreItem'|'Mod_OnUsrDefined';
+type ModuleScriptKeys = 'Mod_OnAcquirItem'|'Mod_OnActvtItem'|'Mod_OnClientEntr'|'Mod_OnClientLeav'|'Mod_OnHeartbeat'|'Mod_OnModLoad'|'Mod_OnModStart'|'Mod_OnPlrDeath'|'Mod_OnPlrDying'|'Mod_OnPlrLvlUp'|'Mod_OnPlrRest'|'Mod_OnSpawnBtnDn'|'Mod_OnUnAqreItem'|'Mod_OnUsrDefined'|'Mod_OnEquipItem';
+
+const MODULE_SCRIPT_HOOKS: readonly ModuleScriptKeys[] = [
+  ScriptHook.ModuleOnPlayerAcquireItem,
+  ScriptHook.ModuleOnPlayerActivateItem,
+  ScriptHook.ModuleOnPlayerClientEnter,
+  ScriptHook.ModuleOnPlayerClientLeave,
+  ScriptHook.ModuleOnHeartbeat,
+  ScriptHook.ModuleOnLoad,
+  ScriptHook.ModuleOnStart,
+  ScriptHook.ModuleOnPlayerDeath,
+  ScriptHook.ModuleOnPlayerDying,
+  ScriptHook.ModuleOnPlayerLevelUp,
+  ScriptHook.ModuleOnPlayerRest,
+  ScriptHook.ModuleOnSpawnButtonDown,
+  ScriptHook.ModuleOnUnAcquireItem,
+  ScriptHook.ModuleOnUserDefined,
+  ScriptHook.ModuleOnEquipItem,
+];
 
 /**
  * Module class.
@@ -249,7 +271,9 @@ export class Module {
    */
   _doUpdateFlip: number = 1;
   /** Elapsed ms since last module heartbeat (5999ms threshold). */
-  _moduleHeartbeatElapsedMs: number = 0;
+  /** World time of the last heartbeat; unset until the module's first turn. */
+  _moduleHeartbeatDay: number = 0;
+  _moduleHeartbeatTime: number = 0;
   _moduleHeartbeatInitialized: boolean = false;
 
   constructor(){
@@ -302,15 +326,17 @@ export class Module {
   setFromIFO( ifo: GFFObject, isLoadingSave = false ){
     if(!(ifo instanceof GFFObject)){ return; }
     this.ifo = ifo;
+    const root = ifo.RootNode;
+    // A module the party has been in before comes back from its stored copy.
+    this.isSaveGame = isLoadingSave || !!readInt(root, 'Mod_IsSaveGame');
 
     //Setup Module Calendar
     this.timeManager.setFromIFO(ifo, isLoadingSave);
     
     const areaList = ifo.getFieldByLabel('Mod_Area_list');
-    const areaCount = areaList.getChildStructs().length;
-    let Mod_Area = areaList.childStructs[0];
+    const areaCount = areaList?.getChildStructs().length ?? 0;
 
-    this.areaName = ifo.getFieldByLabel('Area_Name', Mod_Area.getFields()).getValue();
+    this.areaName = areaCount ? readResRef(areaList.childStructs[0], 'Area_Name') : '';
 
     this.areaList = [];
     //KOTOR modules should only ever have one area. But just incase lets loop through the list
@@ -334,22 +360,25 @@ export class Module {
       this.expansionPack = 0;
     }
 
-    this.creatorId = ifo.getFieldByLabel('Mod_Creator_ID').getValue();
-    this.description = ifo.getFieldByLabel('Mod_Description').getCExoLocString();
+    // What a module leaves out has a default.
+    this.creatorId = readInt(root, 'Mod_Creator_ID');
+    this.description = root.hasField('Mod_Description') ? ifo.getFieldByLabel('Mod_Description').getCExoLocString() : new CExoLocString();
 
-    this.entryArea = ifo.getFieldByLabel('Mod_Entry_Area').getValue();
-    this.entryDirectionX = ifo.getFieldByLabel('Mod_Entry_Dir_X').getValue();
-    this.entryDirectionY = ifo.getFieldByLabel('Mod_Entry_Dir_Y').getValue();
-    this.entryX = ifo.getFieldByLabel('Mod_Entry_X').getValue();
-    this.entryY = ifo.getFieldByLabel('Mod_Entry_Y').getValue();
-    this.entryZ = ifo.getFieldByLabel('Mod_Entry_Z').getValue();
+    this.entryArea = readResRef(root, 'Mod_Entry_Area');
+    // Without the second half of the direction the party faces east.
+    const hasDirection = root.hasField('Mod_Entry_Dir_Y');
+    this.entryDirectionX = hasDirection ? readFloat(root, 'Mod_Entry_Dir_X') : 1;
+    this.entryDirectionY = readFloat(root, 'Mod_Entry_Dir_Y');
+    this.entryX = readFloat(root, 'Mod_Entry_X');
+    this.entryY = readFloat(root, 'Mod_Entry_Y');
+    this.entryZ = readFloat(root, 'Mod_Entry_Z');
 
-    this.hak = ifo.getFieldByLabel('Mod_Hak').getValue();
-    this.id = ifo.getFieldByLabel('Mod_ID').getVoid(); //Generated by the toolset (Not sure if it is used in game)
-    this.name = ifo.getFieldByLabel('Mod_Name').getCExoLocString();
+    this.hak = readString(root, 'Mod_Hak');
+    this.id = ifo.getFieldByLabel('Mod_ID')?.getVoid(); //Generated by the toolset (Not sure if it is used in game)
+    this.name = root.hasField('Mod_Name') ? ifo.getFieldByLabel('Mod_Name').getCExoLocString() : new CExoLocString();
 
     //Mod_Tokens
-    if(ifo.RootNode.hasField('Mod_Tokens') && isLoadingSave){
+    if(this.isSaveGame && root.hasField('Mod_Tokens')){
       const tokenList = ifo.getFieldByLabel('Mod_Tokens').getChildStructs();
       for(let i = 0, len = tokenList.length; i < len; i++){
         this.setCustomToken(
@@ -382,20 +411,9 @@ export class Module {
     }
 
     //Scripts
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerAcquireItem,  ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerAcquireItem).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerActivateItem,   ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerActivateItem).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerClientEnter,  ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerClientEnter).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerClientLeave,  ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerClientLeave).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnHeartbeat,   ifo.getFieldByLabel(ScriptHook.ModuleOnHeartbeat).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnLoad,     ifo.getFieldByLabel(ScriptHook.ModuleOnLoad).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnStart,    ifo.getFieldByLabel(ScriptHook.ModuleOnStart).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerDeath,    ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerDeath).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerDying,    ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerDying).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerLevelUp,    ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerLevelUp).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnPlayerRest,     ifo.getFieldByLabel(ScriptHook.ModuleOnPlayerRest).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnSpawnButtonDown,  ifo.getFieldByLabel(ScriptHook.ModuleOnSpawnButtonDown).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnUnAcquireItem,  ifo.getFieldByLabel(ScriptHook.ModuleOnUnAcquireItem).getValue());
-    this.scriptResRefs.set(ScriptHook.ModuleOnUserDefined,  ifo.getFieldByLabel(ScriptHook.ModuleOnUserDefined).getValue());
+    for(const hook of MODULE_SCRIPT_HOOKS){
+      this.scriptResRefs.set(hook, readResRef(ifo.RootNode, hook));
+    }
 
     if(ifo.RootNode.hasField('Mod_StartMovie')){
       this.startMovie = ifo.getFieldByLabel('Mod_StartMovie').getValue();
@@ -404,14 +422,14 @@ export class Module {
     }
 
     // The game lowercases the module tag on load, as it does every object tag.
-    this.tag = String(ifo.getFieldByLabel('Mod_Tag').getValue() ?? '').toLowerCase();
+    this.tag = readTag(root, 'Mod_Tag');
 
     if(ifo.RootNode.hasField('Mod_VO_ID')){
       this.voId = ifo.getFieldByLabel('Mod_VO_ID').getValue();
     }
 
-    this.version = ifo.getFieldByLabel('Mod_Version').getValue();
-    this.xpScale = ifo.getFieldByLabel('Mod_XPScale').getValue();
+    this.version = readInt(root, 'Mod_Version');
+    this.xpScale = readInt(root, 'Mod_XPScale', 10);
 
     if(ifo.RootNode.hasField('Mod_NextCharId0'))
       this.nextCharId0 = ifo.getFieldByLabel('Mod_NextCharId0').getValue();
@@ -425,6 +443,12 @@ export class Module {
     if(ifo.RootNode.hasField('Mod_NextObjId1'))
       this.nextObjId1 = ifo.getFieldByLabel('Mod_NextObjId1').getValue();
 
+    // New objects get ids after the last one given out here before, which
+    // something no longer around may still be known by.
+    if(this.isSaveGame && this.nextObjId0){
+      GameState.GameObjectManager.reserveObjectId(this.nextObjId0 - 1);
+    }
+
     if(ifo.RootNode.hasField('Mod_Effect_NxtId')){
       const nxt = ifo.getFieldByLabel('Mod_Effect_NxtId').getValue();
       this.effectNextId = typeof nxt === 'bigint' ? Number(nxt) : (nxt || 1);
@@ -434,7 +458,7 @@ export class Module {
 
     // Limbo creatures (LoadLimboCreatures)
     this.limboCreatures = [];
-    if(isLoadingSave && ifo.RootNode.hasField('Creature List')){
+    if(ifo.RootNode.hasField('Creature List')){
       const limboList = ifo.getFieldByLabel('Creature List').getChildStructs();
       for(let i = 0; i < limboList.length; i++){
         const strt = limboList[i];
@@ -508,6 +532,7 @@ export class Module {
 
   /** module SWVarTable — Get/SetLocalBoolean on GetModule */
   getLocalBoolean(index: number){
+    if(!isLocalBooleanIndex(index)) return false;
     return !!this._locals.Booleans[index];
   }
 
@@ -516,6 +541,7 @@ export class Module {
   }
 
   setLocalBoolean(index: number, bool: boolean){
+    if(!isLocalBooleanIndex(index)) return;
     this._locals.Booleans[index] = !!bool;
   }
 
@@ -529,15 +555,9 @@ export class Module {
     // Linked effects are placed one by one, each lasting as long as the link.
     if(effect.type === GameEffectType.EffectLink && lLocation){
       const linked = effect as EffectLink;
+      linked.updateLinked();
       for(const child of [linked.effect1, linked.effect2]){
-        if(!child) continue;
-        child.setCreator(linked.getCreator());
-        child.setSpellId(linked.getSpellId());
-        child.setDurationType(linked.getDurationType());
-        child.setDuration(linked.getDuration());
-        child.setExpireDay(linked.expireDay);
-        child.setExpireTime(linked.expireTime);
-        this.addEffect(child, lLocation);
+        if(child) this.addEffect(child, lLocation);
       }
       return;
     }
@@ -550,6 +570,18 @@ export class Module {
       effect.loadModel();
       effect.onApply(this as any);
       this.effects.push(effect);
+      return;
+    }
+
+    // A summon belongs to whoever made it, and arrives at the location.
+    if(effect.type === GameEffectType.EffectSummonCreature && lLocation){
+      const creator = effect.getCreator();
+      if(!isCreature(creator)) return;
+      effect.setObject(0, this.area);
+      effect.setFloat(0, lLocation.position.x);
+      effect.setFloat(1, lLocation.position.y);
+      effect.setFloat(2, lLocation.position.z);
+      creator.addEffect(effect);
       return;
     }
 
@@ -594,7 +626,7 @@ export class Module {
 
   addEvent(event: GameEvent){
     if(this.eventQueue.indexOf(event) >= 0){ return; }
-    this.eventQueue.push(event);
+    queueEvent(this.eventQueue, event);
   }
 
   /** Events to save: those waiting in the queue, and powers still on their way. */
@@ -613,7 +645,10 @@ export class Module {
         this.effects[i].update(delta);
       }
 
+      GameState.PartyManager.UpdateLeaderSenses();
+      GameState.PartyManager.UpdateCompanionDistances(delta);
       GameState.PartyManager.updateFollow(delta);
+      GameState.FeedbackMessageManager.updateTargetTexts(delta);
 
       // Budgeted AI + event drain + creature loco
       this.aiScheduler.update(delta);
@@ -638,27 +673,30 @@ export class Module {
   doUpdate(delta: number = 0){
     if(this._doUpdateFlip){
       this._doUpdateFlip = 0;
-      this.aiUpdate(delta);
+      this.aiUpdate();
     }else{
       this._doUpdateFlip = 1;
       if(this.area){
-        this.area.aiUpdate(delta);
+        this.area.aiUpdate();
       }
     }
   }
 
   /**
-   * AIUpdate — Mod_OnHeartbeat every 5999ms.
+   * AIUpdate — Mod_OnHeartbeat every 5999ms of world time. The module only
+   * gets every other frame, so its own frames' lengths would run at half speed.
    */
-  aiUpdate(delta: number = 0){
+  aiUpdate(){
+    const clock = this.timeManager;
     if(!this._moduleHeartbeatInitialized){
       this._moduleHeartbeatInitialized = true;
-      this._moduleHeartbeatElapsedMs = 0;
+      this._moduleHeartbeatDay = clock.pauseDay;
+      this._moduleHeartbeatTime = clock.pauseTime;
       return;
     }
-    this._moduleHeartbeatElapsedMs += 1000 * delta;
-    if(this._moduleHeartbeatElapsedMs > 5999){
-      this._moduleHeartbeatElapsedMs = 0;
+    if(clock.getMilisecondsElapsed(this._moduleHeartbeatDay, this._moduleHeartbeatTime) > 5999){
+      this._moduleHeartbeatDay = clock.pauseDay;
+      this._moduleHeartbeatTime = clock.pauseTime;
       const onHeartbeat = this.scripts[ScriptHook.ModuleOnHeartbeat];
       if(onHeartbeat){
         try{
@@ -742,6 +780,9 @@ export class Module {
       }
     }
 
+    // Module scripts run on the area, so it is asked who entered.
+    if(this.area){ this.area.lastEnteringObject = GameState.PartyManager.party[0]; }
+
     const onLoad = this.scripts[ScriptHook.ModuleOnLoad];
     if(onLoad){
       onLoad.enteringObject = GameState.PartyManager.party[0];
@@ -775,7 +816,7 @@ export class Module {
     }
   }
 
-  /** Pass AL — set lastRespawnButtonPresser + Mod_OnSpawnBtnDn (ModuleAccess 0x174). */
+  /** The respawn button's script. Neither game has such a button, so nothing calls this. */
   notifyRespawnButtonPresser(creature: Creature){
     if(!creature) return;
     this.lastRespawnButtonPresser = creature;
@@ -785,12 +826,35 @@ export class Module {
     }
   }
 
+  /** An item was put on: its script runs once the item is in place. */
+  notifyItemEquipped(item: Item){
+    this.lastItemEquipped = item;
+    this.scripts[ScriptHook.ModuleOnEquipItem]?.run(this.area ?? this, 0);
+  }
+
+  /** The player's character went up a level. */
+  notifyPlayerLevelUp(){
+    this.scripts[ScriptHook.ModuleOnPlayerLevelUp]?.run(this.area ?? this, 0);
+  }
+
+  /**
+   * Remember how far the object ids have got. They start over when the module
+   * is unloaded, which on a transition is before it is stored.
+   */
+  noteIdCounters(){
+    const { COUNT, PLAYER_ID } = GameState.GameObjectManager;
+    this.nextObjId0 = Math.max(this.nextObjId0, COUNT);
+    this.nextCharId0 = this.nextCharId0 ? Math.min(this.nextCharId0, PLAYER_ID) : PLAYER_ID;
+    this.nextCharId1 ||= GameObjectConstant.PLAYER_ID;
+  }
+
   setCustomToken(tokenNumber = 0, tokenValue = ''){
     this.customTokens.set(tokenNumber, tokenValue);
   }
 
-  getCustomToken(tokenNumber: any){
-    return this.customTokens.get(tokenNumber) || `<Missing CustomToken ${tokenNumber}>`;
+  /** The token's text, which can be blank; undefined when it was never set. */
+  getCustomToken(tokenNumber: any): string | undefined {
+    return this.customTokens.get(tokenNumber);
   }
 
   initEventQueue(){
@@ -841,6 +905,7 @@ export class Module {
 
   async save( isSaveGame = false ){
     GameState.PartyManager.Save();
+    this.noteIdCounters();
 
     const runtime = getDefaultRuntimeContext();
     const ifo = ModuleIFOSerializer.serialize(this, {
@@ -886,6 +951,8 @@ export class Module {
     try{
       const mod = new ERFObject(resource_path);
       await mod.load();
+      // Most modules have no .mod; reading one that isn't there gives an empty archive.
+      if(!mod.resources.length){ return undefined; }
       console.log('Module.GetModuleMod success', resource_path);
       return mod;
     }catch(e){
@@ -893,6 +960,13 @@ export class Module {
       console.error(e);
       return undefined;
     }
+  }
+
+  static async GetModuleHak(resRef: string): Promise<ERFObject> {
+    const hak = new ERFObject(path.join('hak', `${resRef}.hak`));
+    await hak.load();
+    if(!hak.resources.length) throw new Error(`The module needs ${resRef}.hak, which could not be read.`);
+    return hak;
   }
 
   static async GetModuleRimA(resRef = ''): Promise<RIMObject> {
@@ -966,11 +1040,17 @@ export class Module {
     }
   }
 
+  /**
+   * The archives a module loads from, the one that wins first: its saved state,
+   * then its .mod if there is one, otherwise its .rim files. A .mod stands on
+   * its own, so nothing from the .rim files (or TSL's _dlg.erf) mixes with it.
+   */
   static async GetModuleArchives(modName = ''): Promise<(RIMObject|ERFObject)[]> {
     const archives: any[] = [];
     let archive = undefined;
 
     const isModuleSaved = await CurrentGame.IsModuleSaved(modName);
+    let hasMod = false;
 
     try{
       if(isModuleSaved){
@@ -978,29 +1058,22 @@ export class Module {
         if(archive instanceof ERFObject){
           archives.push(archive);
         }
+      }
 
-        //Locate the module's MOD file
-        archive = await Module.GetModuleMod(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
+      //Locate the module's MOD file
+      archive = await Module.GetModuleMod(modName);
+      if(archive instanceof ERFObject){
+        hasMod = true;
+        archives.push(archive);
+      }
 
-        //Locate the module's RIM_S file
-        archive = await Module.GetModuleRimB(modName);
-        if(archive instanceof RIMObject){
-          archives.push(archive);
-        }
-      }else{
-        //Locate the module's MOD file
-        archive = await Module.GetModuleMod(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
-
+      if(!hasMod){
         //Locate the module's RIM file
-        archive = await Module.GetModuleRimA(modName);
-        if(archive instanceof RIMObject){
-          archives.push(archive);
+        if(!isModuleSaved){
+          archive = await Module.GetModuleRimA(modName);
+          if(archive instanceof RIMObject){
+            archives.push(archive);
+          }
         }
 
         //Locate the module's RIM_S file
@@ -1023,8 +1096,8 @@ export class Module {
       }
 
       //Locate the module's dialog MOD file (TSL)
-      if(GameState.GameKey == GameEngineType.TSL){
-      archive = await Module.GetModuleDLG(modName);
+      if(GameState.GameKey == GameEngineType.TSL && !hasMod){
+        archive = await Module.GetModuleDLG(modName);
         if(archive instanceof ERFObject){
           archives.push(archive);
         }
@@ -1157,6 +1230,10 @@ export class Module {
       const ifo_data = await ResourceLoader.loadResource(ResourceTypes['ifo'], 'module');
       const ifo = new GFFObject(ifo_data);
       module.setFromIFO(ifo, GameState.isLoadingSave);
+      if(module.hak){
+        // Its files come before the module's own. Without it the module can't load.
+        await ResourceLoader.InitModuleCache([await Module.GetModuleHak(module.hak), ...archives]);
+      }
       if(transitionCalendar){
         module.timeManager.pauseDay = transitionCalendar.pauseDay;
         module.timeManager.pauseTime = transitionCalendar.pauseTime;
@@ -1164,12 +1241,13 @@ export class Module {
         module.timeManager.dayPhase = module.timeManager.computeDayPhase(module.timeManager.hour);
       }
 
-      const gitBuffer = await ResourceLoader.loadResource(ResourceTypes['git'], module.entryArea);
+      const areaName = module.areaName || module.entryArea;
+      const gitBuffer = await ResourceLoader.loadResource(ResourceTypes['git'], areaName);
       const git = new GFFObject(gitBuffer);
 
-      const areBuffer = await ResourceLoader.loadResource(ResourceTypes['are'], module.entryArea);
+      const areBuffer = await ResourceLoader.loadResource(ResourceTypes['are'], areaName);
       const are = new GFFObject(areBuffer)
-      module.area = new Area(module.entryArea, are, git);
+      module.area = new Area(areaName, are, git);
       module.areas = [module.area];
       module.area.module = module;
       module.area.setTransitionWaypoint(module.transWP);
@@ -1181,9 +1259,6 @@ export class Module {
         module.area.id = module.areaList[0].objectId >>> 0;
       }
       GameState.GameObjectManager.RegisterObject(module.area);
-
-      if(module.nextObjId0)
-        GameState.GameObjectManager.COUNT = module.nextObjId0;
 
       GameState.GameObjectManager.module = module;
 

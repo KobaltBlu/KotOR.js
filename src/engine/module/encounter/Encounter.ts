@@ -34,6 +34,8 @@ import {
   PersistentZoneOccupancy,
   containsXYAabb,
   containsXYPolygon,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
 
 const isTSL = (): boolean => GameState.GameKey === GameEngineType.TSL;
@@ -191,7 +193,8 @@ function nextSpawnPoint(encounter: Encounter): EncounterSpawnPointEntry {
  * @returns undefined when no spot was found; the spawn is tried again next tick.
  */
 function pickSpawnPosition(
-  encounter: Encounter
+  encounter: Encounter,
+  owner?: Creature
 ): { pos: Vector3; facing?: number } | undefined {
   const area = encounter.area || GameState.module?.area;
   const last = encounter.getLastEntered();
@@ -204,14 +207,14 @@ function pickSpawnPosition(
     result.facing = -point.orientation;
     result.pos.copy(point.position);
     if(!area) return result;
-    if(findOpenWalkLocation(area, point.position, scratch, { radius: 20 })){
+    if(findOpenWalkLocation(area, point.position, scratch, { radius: 20, owner })){
       result.pos.copy(scratch);
       return result;
     }
   }
 
   if(area){
-    if(findHiddenWalkLocation(area, encounter.position, scratch, { radius: 40 })){
+    if(findHiddenWalkLocation(area, encounter.position, scratch, { radius: 40, owner })){
       result.pos.copy(scratch);
       return result;
     }
@@ -243,20 +246,26 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
     return undefined;
   }
 
-  const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], resref);
-  if(!buffer){
-    console.warn('Encounter spawn: failed to load', resref);
-    encounter.spawnList.shift();
-    return undefined;
+  if(!entry.creature){
+    const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], resref);
+    if(!buffer){
+      console.warn('Encounter spawn: failed to load', resref);
+      encounter.spawnList.shift();
+      return undefined;
+    }
+    entry.creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
+    entry.creature.load();
   }
+  const creature = entry.creature;
 
-  const placement = pickSpawnPosition(encounter);
+  const placement = pickSpawnPosition(encounter, creature);
   if(!placement){
+    // Until there is room for it the creature isn't in the world, so no script may find it.
+    GameState.GameObjectManager.RemoveObject(creature);
     return undefined;
   }
+  GameState.GameObjectManager.RegisterObject(creature);
   const { pos, facing } = placement;
-  const creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
-  creature.load();
   creature.clearAllActions?.();
   creature.position.copy(pos);
   if(facing !== undefined) creature.setFacing?.(facing, true);
@@ -459,6 +468,12 @@ export class Encounter extends GameObject {
       }
     }
 
+    // Orders wait while the encounter is switched off.
+    if(this.active){
+      this.action = this.actionQueue[0];
+      this.actionQueue.process(delta);
+    }
+
     DebugDraw.setVisible(this.debugDrawId, !!ConfigClient.get('Game.debug.trigger_geometry_show'));
 
   }
@@ -466,6 +481,17 @@ export class Encounter extends GameObject {
   update(delta = 0){
     // Visual/client pass — occupancy/spawn logic lives in aiUpdate
     super.update(delta);
+  }
+
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    return crossesXYPolygon(from, to, this.vertices);
+  }
+
+  /** Walked over within one step, ending on the side it came from. */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
   }
 
   isInside(object: GameObject): boolean {
@@ -515,6 +541,7 @@ export class Encounter extends GameObject {
   }
 
   onEnter(object: GameObject){
+    this.lastEnteringObject = object;
     const nwscript = this.scripts[ScriptHook.EncounterOnEntered];
     if(!nwscript){ return; }
     nwscript.enteringObject = object;
@@ -522,6 +549,7 @@ export class Encounter extends GameObject {
   }
 
   onExit(object: GameObject){
+    this.lastExitingObject = object;
     const nwscript = this.scripts[ScriptHook.EncounterOnExit];
     if(!nwscript){ return; }
     nwscript.exitingObject = object;

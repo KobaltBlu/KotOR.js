@@ -9,6 +9,7 @@ import { Vector3 } from "@math";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { budgeCreatures } from "@engine/pathfinding/budgeCreatures";
 
 /**
  * EventSpawnBodyBag class.
@@ -59,7 +60,10 @@ export class EventSpawnBodyBag extends GameEvent {
       return;
     }
 
-    void placeable.placeInArea(area).catch((e) => {
+    const settle = area;
+    void placeable.placeInArea(area).then(() => {
+      if(placeable.isCorpse && placeable.box) budgeCreatures(settle, placeable.position, placeable.box);
+    }).catch((e) => {
       console.error('EventSpawnBodyBag placeInArea failed', e);
     });
   }

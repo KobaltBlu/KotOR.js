@@ -7,19 +7,21 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { trapKitResRefFromRow } from "@engine/module/game-object/trapGroundGeometry";
 import { Action } from "@engine/actions/Action";
 import { acquireItem } from "@engine/actions/itemTransfer";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   awardMineExperience,
-  fadeDestroyTrap,
+  isFixedMine,
   MineSkillResult,
+  reportMineCheck,
   resolveMineSkillCheck,
-  runTriggerOnDisarmScript,
   signalTrapDisarm,
   signalTrapTriggered,
 } from "@engine/actions/mineSkill";
@@ -59,6 +61,11 @@ export class ActionRecoverMine extends Action {
       return ActionStatus.FAILED;
     }
 
+    if(isFixedMine(this.target)){
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
+      return ActionStatus.FAILED;
+    }
+
     if(queueMoveIntoUseRange(this.owner, this.target, this.groupId, { extraRange: 0.25 })){
       return ActionStatus.IN_PROGRESS;
     }
@@ -75,6 +82,7 @@ export class ActionRecoverMine extends Action {
       playAnim.setParameter(0, ActionParameterType.INT, animId);
       playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
+      playAnim.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(playAnim);
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
         GameState.GUITimingBarManager?.startMs?.(0x1194, 'Recover Mine', this.owner, 1);
@@ -84,17 +92,15 @@ export class ActionRecoverMine extends Action {
 
     const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
 
-    if(!isTrigger(this.target)){
-      stopBar();
-      return ActionStatus.FAILED;
-    }
-
-    if(this.target.type != ModuleTriggerType.TRAP){
+    const mine = isTrigger(this.target) ? this.target : undefined;
+    const minedObject = isDoor(this.target) || isPlaceable(this.target) ? this.target : undefined;
+    if(mine ? mine.type != ModuleTriggerType.TRAP : !minedObject?.trapFlag){
       stopBar();
       return ActionStatus.FAILED;
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { recover: true });
+    reportMineCheck(this.owner, SkillCheckName.RECOVER_MINE, check, this.target);
     if(check.result === MineSkillResult.FAIL_TRIGGER){
       signalTrapTriggered(this.target, this.owner);
       stopBar();
@@ -105,12 +111,14 @@ export class ActionRecoverMine extends Action {
       return ActionStatus.FAILED;
     }
 
-    signalTrapDisarm(this.target, this.owner);
-    runTriggerOnDisarmScript(this.target);
+    // Only a mine on a door or placeable counts as disarmed; one on the ground is just gone.
+    if(minedObject) signalTrapDisarm(minedObject, this.owner);
 
     // The recovered mine is the item template named by the trap's traps.2da
     // row (ResRef column); a party member puts it in the party inventory.
-    const resRef = this.target.trapResRef;
+    const resRef = mine
+      ? mine.trapResRef
+      : trapKitResRefFromRow(GameState.SWRuleSet.traps[this.target.trapType]);
     if(resRef){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resRef);
       if(buffer){
@@ -120,7 +128,7 @@ export class ActionRecoverMine extends Action {
       }
     }
 
-    fadeDestroyTrap(this.target);
+    mine?.shutDown();
     if(check.result !== MineSkillResult.OWNED) awardMineExperience(this.owner, check.dc);
     stopBar();
     return ActionStatus.COMPLETE;

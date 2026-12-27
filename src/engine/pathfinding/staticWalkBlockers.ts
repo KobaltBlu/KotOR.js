@@ -1,4 +1,4 @@
-import { Box3, Euler, Matrix4, Vector3 } from "@math";
+import { Euler, Matrix4, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
@@ -17,7 +17,6 @@ import {
   queryStaticBlockersInAabb,
 } from "@engine/pathfinding/staticBlockerGrid";
 import {
-  setHitInfoForAabb,
   type WalkHitInfo,
 } from "@engine/pathfinding/walkHitInfo";
 
@@ -62,27 +61,9 @@ export function walkmeshOutsideZBand(
   return (minZ < lo && maxZ < lo) || (hi < maxZ && hi < minZ);
 }
 
-/** Half-extent used when facing-plane falls back to door.position (no model box). */
-const FACING_PLANE_HALF = 1.5;
-
 const _from = new Vector3();
 const _to = new Vector3();
-const _mid = new Vector3();
 const _meshAabb: WalkmeshWorldAabbXY = { minX: 0, maxX: 0, minY: 0, maxY: 0 };
-const _facingBox = new Box3();
-
-function segmentHitsBox(a: Vector3, b: Vector3, box: Box3): boolean {
-  for(let i = 0; i <= 10; i++){
-    const t = i / 10;
-    _mid.set(
-      a.x + (b.x - a.x) * t,
-      a.y + (b.y - a.y) * t,
-      a.z + (b.z - a.z) * t
-    );
-    if(box.containsPoint(_mid)) return true;
-  }
-  return false;
-}
 
 function segmentOverlapsAabbXY(
   from: Vector3,
@@ -100,36 +81,10 @@ function segmentOverlapsAabbXY(
 }
 
 /**
- * Facing-plane cull volume: union of door.position slab and model box when
- * present so a stale open-pose model AABB cannot false-clear a closed door.
+ * Whether the door's walkmesh for its current state stands in the way. A door
+ * without one, open or closed, never does.
  */
-function facingPlaneCullBox(door: Door): Box3 | undefined {
-  const pos = door.position;
-  if(!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)){
-    return door.box ?? undefined;
-  }
-  _facingBox.min.set(
-    pos.x - FACING_PLANE_HALF,
-    pos.y - FACING_PLANE_HALF,
-    (pos.z ?? 0) - 0.5
-  );
-  _facingBox.max.set(
-    pos.x + FACING_PLANE_HALF,
-    pos.y + FACING_PLANE_HALF,
-    (pos.z ?? 0) + 3.5
-  );
-  if(door.box && Number.isFinite(door.box.min.x) && Number.isFinite(door.box.max.x)){
-    _facingBox.union(door.box);
-  }
-  return _facingBox;
-}
-
-/**
- * Door walkmesh — static walk blockers (door) runs collision mesh
- * on the open_state surface mesh. Missing/empty open mesh = clear (no faces).
- * Facing-plane fallback is closed-only (GetDoorCrossed).
- */
-function closedDoorBlocksLine(
+function doorBlocksLine(
   door: Door,
   from: Vector3,
   to: Vector3,
@@ -145,68 +100,35 @@ function closedDoorBlocksLine(
       ? door.getWalkmeshForOpenState()
       : undefined) ?? door.collisionManager?.walkmesh;
 
-  // Empty / missing open-state mesh → clear (LoadMesh with no faces)
-  if(!wok?.faces?.length){
-    if(door.isPassable?.() ?? door.isOpen?.()) return false;
-  }else{
-    // Refresh LocalToWorld on the mesh under test (door pose + BWM header.position)
-    composeDoorWalkmeshLocalToWorld(
-      wok.matrixWorld ?? (wok.matrixWorld = new Matrix4()),
-      door.position,
-      door.rotation ?? new Euler(0, 0, door.facing || 0),
-      wok.header?.position,
-    );
-    if(wok.mat4){
-      wok.mat4.copy(wok.matrixWorld);
-    }
-    // Cull against DWK world AABB — never visual model door.box (open-pose drift).
-    const meshAabb = walkmeshWorldAabbXY(wok.vertices, wok.matrixWorld, _meshAabb);
-    if(meshAabb && !segmentOverlapsAabbXY(from, to, expand, meshAabb)){
-      return false;
-    }
-    // Walk-check materials only (door DWK faces are Nonwalk mat 7).
-    // Face range starts after walkable/adjacency count.
-    const mesh = isStaticWalkClearOnWalkMesh(wok, from, to, {
-      personalSpace: expand,
-      hit,
-      faceStartIndex: wok.walkableFaces?.length ?? 0,
-      softClearStartOverlap,
-      forceDestOnly,
-    });
-    if(!mesh.clear){
-      if(hit) hit.objectId = door.id;
-      return true;
-    }
-    // Mesh clear — door geo doesn't block this corridor
+  if(!wok?.faces?.length) return false;
+
+  // Refresh LocalToWorld on the mesh under test (door pose + BWM header.position)
+  composeDoorWalkmeshLocalToWorld(
+    wok.matrixWorld ?? (wok.matrixWorld = new Matrix4()),
+    door.position,
+    door.rotation ?? new Euler(0, 0, door.facing || 0),
+    wok.header?.position,
+  );
+  if(wok.mat4){
+    wok.mat4.copy(wok.matrixWorld);
+  }
+  // Cull against DWK world AABB — never visual model door.box (open-pose drift).
+  const meshAabb = walkmeshWorldAabbXY(wok.vertices, wok.matrixWorld, _meshAabb);
+  if(meshAabb && !segmentOverlapsAabbXY(from, to, expand, meshAabb)){
     return false;
   }
-
-  // Fallback facing-plane when closed and no door wok
-  const cullBox = facingPlaneCullBox(door);
-  if(!cullBox) return false;
-
-  const minX = Math.min(from.x, to.x) - expand;
-  const maxX = Math.max(from.x, to.x) + expand;
-  const minY = Math.min(from.y, to.y) - expand;
-  const maxY = Math.max(from.y, to.y) + expand;
-  if(maxX < cullBox.min.x || minX > cullBox.max.x) return false;
-  if(maxY < cullBox.min.y || minY > cullBox.max.y) return false;
-  if(!segmentHitsBox(from, to, cullBox)) return false;
-
-  const fx = Math.cos(door.facing || 0);
-  const fy = Math.sin(door.facing || 0);
-  const dStart =
-    (from.x - door.position.x) * fx +
-    (from.y - door.position.y) * fy;
-  const dEnd =
-    (to.x - door.position.x) * fx +
-    (to.y - door.position.y) * fy;
-  if((dStart > 0) === (dEnd > 0)) return false;
-  if(hit){
-    hit.objectId = door.id;
-    setHitInfoForAabb(cullBox, from, to, hit, door.id);
+  const mesh = isStaticWalkClearOnWalkMesh(wok, from, to, {
+    personalSpace: expand,
+    hit,
+    blockAllFaces: true,
+    softClearStartOverlap,
+    forceDestOnly,
+  });
+  if(!mesh.clear){
+    if(hit) hit.objectId = door.id;
+    return true;
   }
-  return true;
+  return false;
 }
 
 function findDoorById(area: Area, id: number): Door | undefined {
@@ -250,6 +172,7 @@ function testPlaceableBlocks(
   const mesh = isStaticWalkClearOnWalkMesh(wok, from, to, {
     personalSpace: expand,
     hit,
+    blockAllFaces: true,
     softClearStartOverlap: softStart,
     forceDestOnly,
   });
@@ -319,7 +242,7 @@ export function isStaticWalkClearDetailed(
     const door = findDoorById(area, onlyId);
     if(door){
       ensureWalkmeshMatrixSynced(door);
-      if(closedDoorBlocksLine(door, _from, _to, expand, options.hit, softStart, false)){
+      if(doorBlocksLine(door, _from, _to, expand, options.hit, softStart, false)){
         return { clear: false, blockingObjectId: door.id };
       }
       return { clear: true };
@@ -373,7 +296,7 @@ export function isStaticWalkClearDetailed(
       if(!door || isIgnored(door.id)) continue;
       ensureWalkmeshMatrixSynced(door);
       if(zBand && walkmeshOutsideZBand(door, zBand.min, zBand.max)) continue;
-      if(closedDoorBlocksLine(door, _from, _to, expand, options.hit, softStart, forceDestOnly)){
+      if(doorBlocksLine(door, _from, _to, expand, options.hit, softStart, forceDestOnly)){
         return { clear: false, blockingObjectId: door.id };
       }
     }

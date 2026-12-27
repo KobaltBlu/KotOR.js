@@ -1,7 +1,7 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import { GameState } from "@engine/runtime/GameState";
-import { isLineOfSightBlockingFace } from "@engine/pathfinding/walkCheckMaterialMask";
+import { findWallInSight } from "@engine/pathfinding/wallInSight";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { createWalkHitInfo } from "@engine/pathfinding/walkHitInfo";
 
@@ -93,41 +93,7 @@ function probeObstructionHit(
     return { blocked: true, objectId: detailed.blockingObjectId };
   }
 
-  _dir.copy(to).sub(from).normalize();
-  GameState.raycaster.ray.origin.copy(from);
-  GameState.raycaster.ray.direction.copy(_dir);
-  GameState.raycaster.far = dist;
-
-  const rooms = area.rooms;
-  if(!rooms?.length){
-    return { blocked: false };
-  }
-
-  let bestDistSq = Infinity;
-  let blocked = false;
-  for(let r = 0; r < rooms.length; r++){
-    const room = rooms[r];
-    const wok = room?.collisionManager?.walkmesh;
-    if(!wok?.faces?.length) continue;
-    const intersects = wok.raycast
-      ? wok.raycast(GameState.raycaster, wok.faces)
-      : undefined;
-    if(!intersects) continue;
-    for(let k = 0; k < intersects.length; k++){
-      const hit = intersects[k];
-      if(hit.distance >= dist) continue;
-      const wokFace = (hit as any).face;
-      if(!wokFace || !isLineOfSightBlockingFace(wokFace)) continue;
-      const d2 = hit.distance * hit.distance;
-      if(d2 < bestDistSq){
-        bestDistSq = d2;
-        hitPoint.copy(from).addScaledVector(_dir, hit.distance);
-        blocked = true;
-      }
-    }
-  }
-
-  return blocked ? { blocked: true } : { blocked: false };
+  return { blocked: findWallInSight(area.rooms, from, to, hitPoint) };
 }
 
 /**

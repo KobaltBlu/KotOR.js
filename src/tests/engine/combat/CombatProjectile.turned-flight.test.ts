@@ -82,11 +82,25 @@ beforeEach(() => {
 });
 
 describe('bolt flight', () => {
-  it('goes straight to its target when it hits or misses', () => {
+  it('goes straight to its end point when it misses', () => {
     const bolt = fire(AttackResult.MISS, makeDefender());
     bolt.update(0.1);
     expect(at(bolt)).toEqual([0, 2.5, 1]);
     expect(bolt.secondLeg).toBeUndefined();
+  });
+
+  it('follows the body of a target it hits, or stops following one that is gone', () => {
+    const target = makeDefender();
+    const bolt = fire(AttackResult.HIT_SUCCESSFUL, target);
+    bolt.update(0.1);
+    expect(at(bolt)).toEqual([5, 0, 1.13]);
+    target.position.set(10, 8, 0);
+    bolt.update(0.05);
+    expect(at(bolt)).toEqual([7.5, 6, 1.19]);
+    target.destroyed = true;
+    target.position.set(0, 0, 0);
+    bolt.update(0.04);
+    expect(at(bolt)[1]).toBeCloseTo(7.6);
   });
 
   it('goes to the defender and off to the end point when parried', () => {

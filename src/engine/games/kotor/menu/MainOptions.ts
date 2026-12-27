@@ -1,6 +1,9 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import { findGuiControl, getGuiControlExtent, setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import type { GFFObject } from "@core/resource/GFFObject";
 
 /** The description shown for each options button. */
 const TLK_DESC_GAMEPLAY = 48006;
@@ -8,6 +11,10 @@ const TLK_DESC_FEEDBACK = 48537;
 const TLK_DESC_AUTOPAUSE = 48572;
 const TLK_DESC_GRAPHICS = 48010;
 const TLK_DESC_SOUND = 48012;
+
+const OPTION_BUTTONS = ['BTN_GAMEPLAY', 'BTN_FEEDBACK', 'BTN_AUTOPAUSE', 'BTN_GRAPHICS', 'BTN_SOUND'];
+/** KotOR sets its buttons this far below where the layout has them. */
+const BUTTONS_DOWN = 20;
 
 /**
  * MainOptions class.
@@ -36,6 +43,14 @@ export class MainOptions extends GameMenu {
     this.gui_resref = 'optionsmain';
     this.background = '1600x1200back';
     this.voidFill = true;
+  }
+
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    if(GameState.GameKey === GameEngineType.TSL) return;
+    for(const tag of OPTION_BUTTONS){
+      const button = findGuiControl(gff, tag);
+      if(button) setGuiControlExtent(button, { top: getGuiControlExtent(button).top + BUTTONS_DOWN });
+    }
   }
 
   protected setDescription(strRef: number) {

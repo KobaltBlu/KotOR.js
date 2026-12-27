@@ -6,16 +6,21 @@
 // fraction into the ground and widens the survivors so far fields stay full.
 //
 // Fragment: the ARE 2x2 grass atlas cell picked per card, mip-aware alpha
-// test, ARE ambient/diffuse tint, optional lightmap, root occlusion and
-// per-clump brightness / dryness. Fogged like the rest of the scene.
+// test, lit by the ARE grass colour plus the ground's lightmap, with root
+// occlusion and per-clump brightness / dryness. Fogged like the rest of the
+// scene.
+//
+// PLAIN_GRASS is the originals' grass: single upright cards, unshaded, whose
+// tops lean with the wind (USE_LEAN) and which end 30 m away. Without it the
+// Enhanced Grass option's clumps draw.
 //
 // Group 1: binding 0 x = this mesh's ObjectData index, binding 1 the
-// clumps (GrassInstance). Material: color rgb tint; params0 x alphaTest,
+// clumps (GrassInstance). Material: color rgb own light; params0 x alphaTest,
 // y quad size, z stiffness, w 1 to trim cards; params1 xyz area wind;
 // params2 trample window (xy min corner, z size, w 1 when on); params4 x
-// density (keep fraction scale), y 1 / draw distance scale.
+// density (keep fraction scale), y 1 / draw distance scale, w 1 when the area's ambient light scales the grass colour.
 // Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap',
-// 'gustMap', 'trimMap'.
+// 'gustMap', 'trimMap', 'leanMap'.
 #include <common>
 #include <fog>
 #include <objects>
@@ -63,6 +68,10 @@ struct GrassInstance {
 #ifdef USE_GUSTS
 @group(2) @binding(GUSTMAP_BINDING) var gustTexture: texture_2d<f32>;
 #endif
+#ifdef USE_LEAN
+// How far blade tops lean (metres), one texel a metre, wrapping.
+@group(2) @binding(LEANMAP_BINDING) var leanTexture: texture_2d<f32>;
+#endif
 #ifdef USE_TRIM
 // Per atlas cell (row) and card row (column): r..g the cell's u span cards keep.
 @group(2) @binding(TRIMMAP_BINDING) var trimTexture: texture_2d<f32>;
@@ -77,6 +86,10 @@ const LOD_MID = 55.0;
 const LOD_FAR = 110.0;
 const LOD_MID_FRACTION = 0.3;
 const LOD_TRANSITION = 0.12;
+// Plain grass is whole up to the first distance and gone at the second,
+// fading evenly over the square of the distance.
+const PLAIN_NEAR = 15.0;
+const PLAIN_FAR = 30.0;
 // Cards per clump and rows per card (GRASS_CLUMP_CARDS, GRASS_BLADE_SEGMENTS + 1).
 const GRASS_CARDS = 3;
 const GRASS_ROWS = 5;
@@ -241,12 +254,18 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
   // Distance LOD (draw distance scales its thresholds), thinned by density.
   let dist = distance(frame.cameraPosition.xyz, root);
+#ifdef PLAIN_GRASS
+  // The top edge is as much wider as the blade is taller.
+  across = across * mix(1.0, length(upAxis), t);
+  let shown = 1.0 - clamp((dist * dist - PLAIN_NEAR * PLAIN_NEAR) / (PLAIN_FAR * PLAIN_FAR - PLAIN_NEAR * PLAIN_NEAR), 0.0, 1.0);
+#else
   let lod = grass_lod_fraction(dist * material.params4.y);
   let keep = lod * material.params4.x;
   let vis = clamp((keep - clump.quads.w) / LOD_TRANSITION, 0.0, 1.0);
   let widen = clamp(inverseSqrt(max(lod, 0.08)), 1.0, 1.7);
   across = across * widen * vis;
   h = h * vis;
+#endif
 
   // Bend (radians, world XY).
   let wind = material.params1.xyz;
@@ -260,13 +279,30 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   gust = grass_gust(root, material.params3) * 0.45;
 #endif
 
+#ifdef PLAIN_GRASS
+  // Only the tops move, pushed over by the wind.
+  var lean = vec2<f32>(0.0);
+#ifdef USE_LEAN
+  let cell2 = vec2<i32>(floor(root.xy));
+  let away = abs(cell2 - vec2<i32>(floor(frame.cameraPosition.xy)));
+  if (max(away.x, away.y) < 15) {
+    lean = textureLoad(leanTexture, ((cell2 % 32) + 32) % 32, 0).xy;
+  }
+#endif
+  let world = root + across + up * h + vec3<f32>(lean * t, 0.0);
+#else
   let world = grass_bent(frame.time.x, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
+#endif
 
   var out: VertexOutput;
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
 #ifdef MOTION_VECTORS
   // Last frame's sway; gusts and trampling change slowly, so this frame's stand in.
+#ifdef PLAIN_GRASS
+  let previousWorld = world;
+#else
   let previousWorld = grass_bent(motion.time.y, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
+#endif
   out.motionCurrent = motion.currentViewProjection * vec4<f32>(world, 1.0);
   out.motionPrevious = motion.previousViewProjection * vec4<f32>(previousWorld, 1.0);
 #endif
@@ -275,6 +311,9 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.sprite = vec4<f32>(column * 0.5, row * 0.5, 0.5, 0.5);
   out.lightmapUv = clump.lightmapUv.xy;
   out.shade = vec4<f32>(t, flatAmt, clump.look.y, clump.look.z);
+#ifdef PLAIN_GRASS
+  out.shade.x = shown;
+#endif
   return out;
 }
 
@@ -304,9 +343,14 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentO
   lightmap = textureSample(lightmapTexture, lightmapSampler, input.lightmapUv).rgb;
 #endif
   texel.a = texel.a * (1.0 + mip * 0.25);
+#ifdef PLAIN_GRASS
+  texel.a = texel.a * input.shade.x;
+#endif
   if (texel.a < material.params0.x) { discard; }
 
-  var color = texel.rgb * material.color.rgb * lightmap;
+  let own = material.color.rgb * mix(vec3<f32>(1.0), frame.ambientColor.rgb, material.params4.w);
+  var color = texel.rgb * min(own + lightmap, vec3<f32>(1.0));
+#ifndef PLAIN_GRASS
   // Per-clump brightness and a little sun-bleached dryness for variety.
   color = color * input.shade.z;
   color = color * mix(vec3<f32>(1.0), vec3<f32>(1.1, 1.04, 0.78), input.shade.w);
@@ -316,6 +360,7 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentO
   color = color * occlusion * (1.0 + 0.1 * height * height);
   // Flattened grass catches more light along the blade.
   color = color * (1.0 + 0.12 * input.shade.y);
+#endif
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   color = apply_fog(color, input.position.xy, distance);

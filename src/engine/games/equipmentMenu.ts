@@ -36,14 +36,14 @@ export const STR_SELECT_TITLE = 38154;
 export const STR_BACK = 1582;
 /** TLK: Cancel */
 export const STR_CANCEL = 1581;
-/** TLK: Equip */
-export const STR_EQUIP = 31387;
 /** TLK: You cannot equip this item (missing prerequisites, canUse == 2). */
 export const STR_CANT_EQUIP = 38450;
 /** TLK: Weapon style conflict (canUse == 3). */
 export const STR_WEAPON_CONFLICT = 42271;
 /** TLK: Offhand blocked by large weapon. */
 export const STR_OFFHAND_BLOCKED = 42344;
+/** TLK (TSL): the left hand is locked, so no two-handed weapon. */
+export const STR_OFFHAND_LOCKED = 125569;
 /** TLK: Nothing available for this slot. */
 export const STR_NOTHING_AVAILABLE = 42345;
 /** TLK: no equipping while wearing an enviro-suit (areas with restricted equipment). */
@@ -177,7 +177,7 @@ export function isOffHandSlot(slot: ModuleCreatureArmorSlot): boolean {
 /**
  * Equip-list canUse code for a candidate item in a slot.
  * 1 = ok, 2 = creature can't equip it (proficiency / use limits),
- * 3 = weapon style conflict (dual-wield mismatch).
+ * 3 = weapon style conflict (dual-wield mismatch), which goes before 2.
  */
 export function getItemEquipCanUse(
   item: Item,
@@ -186,9 +186,6 @@ export function getItemEquipCanUse(
   offWeapon: Item | undefined,
   creature?: Creature,
 ): number {
-  if (creature && !canCreatureEquipItem(creature, item)) {
-    return 2;
-  }
   if (isMainHandSlot(slot) && offWeapon) {
     const a = item.getWeaponWield();
     const b = offWeapon.getWeaponWield();
@@ -211,7 +208,7 @@ export function getItemEquipCanUse(
       return 3;
     }
   }
-  return 1;
+  return creature && !canCreatureEquipItem(creature, item) ? 2 : 1;
 }
 
 /** Paired main-hand for an off-hand slot (or undefined when not off-hand). */

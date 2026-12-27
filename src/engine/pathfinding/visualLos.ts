@@ -2,6 +2,7 @@ import { Box3, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
+import { findWallInSight } from "@engine/pathfinding/wallInSight";
 import { isLineOfSightBlockingFace } from "@engine/pathfinding/walkCheckMaterialMask";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { createWalkHitInfo } from "@engine/pathfinding/walkHitInfo";
@@ -24,6 +25,7 @@ const _toEye = new Vector3();
 const _hitPoint = new Vector3();
 const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
+const millimetres = (value: number): number => Math.round(value * 1000);
 
 /**
  * True if eye-height visual LOS / hasVisualLos from→to succeeds.
@@ -37,6 +39,12 @@ export function hasVisualLos(
     ignoreSource?: GameObject;
     eyeHeight?: number;
     hitPoint?: Vector3;
+    /** Leave placeables out: a crate or a console does not hide what stands behind it. */
+    seePastPlaceables?: boolean;
+    /** Glass and other see-through walls block too. */
+    everySurface?: boolean;
+    /** Let a wall block from behind too. Both games only count its front when one creature looks for another. */
+    bothSides?: boolean;
   } = {}
 ): boolean {
   if(!area) return true;
@@ -44,18 +52,18 @@ export function hasVisualLos(
   const a = _fromEye.set(from.x, from.y, from.z + eye);
   const b = _toEye.set(to.x, to.y, to.z + eye);
   const dist = a.distanceTo(b);
-  if(dist < 0.05) return true;
+  if(dist === 0) return true;
 
   const canMemoize = !options.hitPoint;
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
   const cacheKey = canMemoize
-    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB].map((value) =>
-      typeof value === 'number' ? value.toFixed(3) : value
-    ).join('|')
+    ? `${millimetres(a.x)}|${millimetres(a.y)}|${millimetres(a.z)}|${millimetres(b.x)}|${millimetres(b.y)}|${millimetres(b.z)}|${millimetres(eye)}`
+      + `|${ignoreA}|${ignoreB}|${options.seePastPlaceables ? 'p' : ''}|${options.bothSides ? 'b' : ''}|${options.everySurface ? 's' : ''}`
     : '';
   const losCache = canMemoize ? area.frameLosCache : undefined;
-  if(losCache?.has(cacheKey)) return losCache.get(cacheKey)!;
+  const known = losCache?.get(cacheKey);
+  if(known !== undefined) return known;
   const finish = (result: boolean) => {
     losCache?.set(cacheKey, result);
     return result;
@@ -65,8 +73,13 @@ export function hasVisualLos(
   if(options.ignoreSource?.id != null) ignoreIds.push(options.ignoreSource.id);
   if(options.ignoreObject?.id != null) ignoreIds.push(options.ignoreObject.id);
 
+  if(options.seePastPlaceables){
+    for(const placeable of area.placeables ?? []) ignoreIds.push(placeable.id);
+  }
+
   // step 1: static walk blockers (detailed) @ 0.001 (static objects)
-  const walkHit = createWalkHitInfo();
+  // Where it is blocked takes looking at every face, so only for who asks.
+  const walkHit = options.hitPoint ? createWalkHitInfo() : undefined;
   const detailed = isStaticWalkClearDetailed(area, a, b, {
     personalSpace: 0.001,
     ignoreObjectIds: ignoreIds.length ? ignoreIds : undefined,
@@ -76,7 +89,7 @@ export function hasVisualLos(
   });
   if(!detailed.clear){
     if(options.hitPoint){
-      if(walkHit.hitPoint && walkHit.hitPoint.lengthSq() > 0){
+      if(walkHit?.hitPoint && walkHit.hitPoint.lengthSq() > 0){
         options.hitPoint.copy(walkHit.hitPoint);
       }else{
         options.hitPoint.copy(b);
@@ -85,14 +98,19 @@ export function hasVisualLos(
     return finish(false);
   }
 
+  // step 2: CheckAABBLineOfSight / los_material_mask on room woks
+  const rooms = area.rooms;
+  if(!rooms?.length) return finish(true);
+  if(!options.bothSides){
+    if(!findWallInSight(rooms, a, b, _hitPoint, options.everySurface)) return finish(true);
+    if(options.hitPoint) options.hitPoint.copy(_hitPoint);
+    return finish(false);
+  }
+
   _dir.copy(b).sub(a).normalize();
   GameState.raycaster.ray.origin.copy(a);
   GameState.raycaster.ray.direction.copy(_dir);
   GameState.raycaster.far = dist;
-
-  // step 2: CheckAABBLineOfSight / los_material_mask on room woks
-  const rooms = area.rooms;
-  if(!rooms?.length) return finish(true);
   _losBox.setFromPoints([a, b]).expandByScalar(0.05);
 
   let bestDistSq = Infinity;

@@ -26,7 +26,7 @@ const mockModel = (name: string, nodes: string[] = []): any => {
   return Object.assign(new GpuOdysseyModel(), {
     name: 'a tag', names: [name], dispose: jest.fn(), update: jest.fn(), mounted: [] as [string, string][],
     hasNode: (node: string) => nodes.includes(node.toLowerCase()),
-    playAnimation: () => ({ length: 1 }),
+    playAnimation: () => ({ length: 1 }), playAnimationOrDefault: () => ({ length: 1 }), setLightPriority: jest.fn(),
     mount(node: string, child: any) { this.mounted.push([child.names[0], node]); },
   });
 };

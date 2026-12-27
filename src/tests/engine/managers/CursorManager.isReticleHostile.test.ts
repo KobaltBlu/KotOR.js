@@ -30,7 +30,7 @@ jest.mock('@engine/module/guards/isPlaceable', () => ({
   isPlaceable: (o: { __placeable?: boolean } | undefined) => !!o?.__placeable,
 }));
 jest.mock('@engine/module/guards/isTrigger', () => ({
-  isTrigger: () => false,
+  isTrigger: (o: { __trigger?: boolean } | undefined) => !!o?.__trigger,
 }));
 jest.mock('@engine/module/guards/isDoor', () => ({
   isDoor: (o: { __door?: boolean } | undefined) => !!o?.__door,
@@ -73,6 +73,23 @@ function makeDoor(opts: {
   };
   return door;
 }
+
+describe('CursorManager.isReticleHostile mines', () => {
+  const mine = (factionId: number, type = 2) => ({ __trigger: true, type, factionId, faction: { id: factionId } }) as any;
+
+  test('a mine that is neither friendly nor of the viewer\'s side is hostile', () => {
+    getReputation.mockReturnValue(50);
+    expect(CursorManager.isReticleHostile(mine(5), makeViewer(1))).toBe(true);
+    expect(CursorManager.isReticleHostile(mine(1), makeViewer(1))).toBe(false);
+    getReputation.mockReturnValue(90);
+    expect(CursorManager.isReticleHostile(mine(5), makeViewer(1))).toBe(false);
+  });
+
+  test('a trigger that is no mine never is', () => {
+    getReputation.mockReturnValue(0);
+    expect(CursorManager.isReticleHostile(mine(5, 1), makeViewer(1))).toBe(false);
+  });
+});
 
 describe('CursorManager.isReticleHostile doors', () => {
   beforeEach(() => {

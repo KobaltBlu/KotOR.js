@@ -6,6 +6,7 @@ import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimSt
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
+import { resolveScriptAnimationConstant } from '@engine/module/animation/resolveScriptAnimationConstant';
 import type { CreatureAnimationContext } from '@engine/module/animation/CreatureAnimationContext';
 
 function stubAnim(index: number, name = `anim_${index}`): SWAnimation {
@@ -37,6 +38,24 @@ describe('resolveCreatureAnimation', () => {
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.PAUSE, { ...healthy, simple: true }, animations)
     ).toBe(animations[256]);
+  });
+
+  it('gives beasts and droids their own clips, poisoned or not', () => {
+    const simple = { ...healthy, simple: true, poisoned: true };
+    const rows: [ModuleCreatureAnimState, number][] = [
+      [ModuleCreatureAnimState.PAUSE, 256], [ModuleCreatureAnimState.PAUSE_BORED, 256], [ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD, 256],
+      [ModuleCreatureAnimState.PAUSE4, 358], [ModuleCreatureAnimState.KNOCKED_DOWN, 272], [ModuleCreatureAnimState.KNOCKED_DOWN_LP, 271],
+      [ModuleCreatureAnimState.DAMAGE, 280], [ModuleCreatureAnimState.CASTOUT1, 379], [ModuleCreatureAnimState.CASTOUT3, 380],
+      [ModuleCreatureAnimState.RUN_INJ, 255], [ModuleCreatureAnimState.TALK_SAD, 261], [ModuleCreatureAnimState.SLEEP, 267],
+    ];
+    const animations = makeTable(rows.map(([, row]) => row));
+    for(const [state, row] of rows) expect(resolveCreatureAnimation(state, simple, animations)?.index).toBe(row);
+  });
+
+  it('loops at a computer for script animation 15, works it once for 113', () => {
+    const animations = makeTable([12, 43, 44]);
+    const row = (id: number) => resolveCreatureAnimation(resolveScriptAnimationConstant(id), healthy, animations)?.index;
+    expect([15, 113, 102].map(row)).toEqual([44, 43, 12]);
   });
 
   it('maps poisoned/diseased pause to drunk row 15', () => {
@@ -102,7 +121,7 @@ describe('resolveCreatureAnimation', () => {
   });
 
   it('maps ready / damaged / blaster / wield / flourish via row helpers', () => {
-    const animations = makeTable([249, 303, 109, 110, 378, 91]);
+    const animations = makeTable([249, 303, 280, 109, 110, 378, 91, 173]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.READY, healthy, animations)
     ).toBe(animations[249]);
@@ -110,20 +129,23 @@ describe('resolveCreatureAnimation', () => {
       resolveCreatureAnimation(ModuleCreatureAnimState.DAMAGED, healthy, animations)
     ).toBe(animations[303]);
     expect(
+      resolveCreatureAnimation(ModuleCreatureAnimState.DAMAGED, { ...healthy, simple: true, weaponType: 4 }, animations)
+    ).toBe(animations[280]);
+    expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.BLASTER_DEFLECTION_1H, { ...healthy, weaponType: 2 }, animations)
     ).toBe(animations[109]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.BLASTER_DEFLECTION_2H, { ...healthy, weaponType: 2 }, animations)
     ).toBe(animations[110]);
     expect(
-      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_WIELD, healthy, animations)
+      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_WIELD, { ...healthy, weaponType: 3 }, animations)
     ).toBe(animations[378]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.FLOURISH, { ...healthy, weaponType: 1 }, animations)
     ).toBe(animations[91]);
     expect(
-      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, { ...healthy, weaponType: 1 }, animations)
-    ).toBe(animations[91]);
+      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, { ...healthy, weaponType: 3 }, animations)
+    ).toBe(animations[173]);
   });
 
   it('maps direct social/talk and TSL constants', () => {
@@ -195,6 +217,16 @@ describe('resolveCreatureAnimation', () => {
     expect(resolveCreatureAnimation(99999, healthy, animations)).toBeUndefined();
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('walks where a run would look wrong, armed or not', () => {
+    const animations = makeTable([0, 1, 2, 4, 253, 255, 338, 345]);
+    const slow = { ...healthy, slowRunner: true };
+    for(const context of [slow, { ...slow, simple: true }, { ...slow, weaponType: 2 }, { ...slow, injured: true }]){
+      expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, context, animations))
+        .toBe(resolveCreatureAnimation(ModuleCreatureAnimState.WALKING, context, animations));
+    }
+    expect(resolveCreatureAnimation(ModuleCreatureAnimState.RUNNING, { ...slow, simple: true }, animations)).toBe(animations[253]);
   });
 
   it('walks and runs with the stealth walk while stealthed', () => {

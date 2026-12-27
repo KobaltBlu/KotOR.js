@@ -159,11 +159,20 @@ export const driveResolveMoveTarget = drivePrepareDestination;
 /** Below this a blocked step counts as Blocked (not sub-mm "Moving" creep). */
 const BLOCKED_CREEP = 1e-3;
 
+/** A step that changes height by less than this counts as level. */
+const MIN_RISE = 0.001;
+
+function groundHeightAt(area: Area, position: Vector3, creature: Creature): number {
+  return findWalkableAttachmentAt(area, position, creature.room)?.z ?? findGround(area, position, 0.1)?.z ?? position.z;
+}
+
 /**
  * Drive-update style resolve: frame step toward prepared dest.
  * Does not mutate creature position — returns MovementResult for committer.
  * @param stopAtLinkedDoor Crossing an open linked door stops the step (drive);
  *   false lets the step through and only reports the door (walk).
+ * @param slowOnSlopes The step is measured along the slope, so less ground is
+ *   covered uphill and downhill (walk).
  */
 export function resolveDriveStep(
   creature: Creature,
@@ -171,7 +180,8 @@ export function resolveDriveStep(
   running: boolean,
   delta: number,
   rateOverride?: number,
-  stopAtLinkedDoor = true
+  stopAtLinkedDoor = true,
+  slowOnSlopes = false
 ): MovementResult {
   const origin = creature.position.clone();
   const emptyDisp = new Vector3();
@@ -259,6 +269,16 @@ export function resolveDriveStep(
     };
   }
   const clipped = solve.unobstructed ? _next.clone() : solve.position;
+  if(slowOnSlopes && solve.unobstructed){
+    const rise = groundHeightAt(area, clipped, creature) - origin.z;
+    const along = step * step / Math.hypot(step, rise);
+    const ahead = Math.hypot(clipped.x - origin.x, clipped.y - origin.y);
+    if(Math.abs(rise) >= MIN_RISE && along < ahead){
+      clipped.x = origin.x + _dir.x * along;
+      clipped.y = origin.y + _dir.y * along;
+      arrived = false;
+    }
+  }
 
   const crossed = queryDoorCrossing(area, origin, clipped);
   if(crossed?.linkedOpen && stopAtLinkedDoor){
@@ -332,7 +352,8 @@ export function tickCreatureDrive(
   // walks, force pushes and jumps move straight through it.
   const result = resolveDriveStep(
     creature, dest, running, delta, rateOverride,
-    source === MovementSource.Drive
+    source === MovementSource.Drive,
+    source === MovementSource.Walk
   );
   result.source = source;
   commitMovement(creature, result, { delta });

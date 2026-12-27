@@ -9,11 +9,13 @@ import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { PixelManager } from "@core/utility/PixelManager";
 import { TPCObject } from "@core/resource/TPCObject";
 import { TXI } from "@core/resource/TXI";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
+import { loadTextureSettings } from "@engine/loaders/textureSettings";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
@@ -396,8 +398,9 @@ export class GpuTextureCache {
           console.warn(`GpuTextureCache: failed to upscale ${name}`, error);
         }
       }
-      // A font atlas keeps its shipped level alone: no levels built below it.
-      const levels = isFontAtlas(found.txi)
+      // A font atlas, or a texture whose settings say so, keeps its full-size
+      // level alone: no levels built below it.
+      const levels = isFontAtlas(found.txi) || !found.txi.mipMap
         ? { ...source, generateMipmaps: false, layers: source.layers.map((layer) => layer.slice(0, 1)) }
         : source;
       return createTextureFromSource(this.device, levels, options);
@@ -540,7 +543,6 @@ function isFontAtlas(txi: TXI): boolean {
   return txi.numchars > 0;
 }
 
-/** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
 /** Whether a texture name is a file in the game folder (a save's Screen.tga) rather than a resref. */
 export function isLocalTexturePath(name: string): boolean {
   return /[\\/]/.test(name) && /\.tga(#\d+)?$/i.test(name);
@@ -595,18 +597,17 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
     return local?.length ? tgaTextureSource(name, local, new TXI('')) : null;
   }
-  const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
+  const tga = await TextureLoader.tpcLoader.prefersTPC(name) ? undefined : await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
   if (tga?.length) {
-    let txi = new TXI('');
-    const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
-    if (txiBuffer?.length) txi = new TXI(txiBuffer);
+    const txi = await loadTextureSettings(name);
     return { ...tgaTextureSource(name, tga, txi), upscale: upscalable(txi) };
   }
 
-  const found = await TextureLoader.tpcLoader.findTPC(name).catch((): null => null);
+  const found = await TextureLoader.tpcLoader.findPicture(name).catch((): null => null);
   if (!found?.buffer) return blankProcedureSource(name, await loadLoneTxi(name));
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
+  const txi = await loadTextureSettings(name, found.converted ? undefined : tpc.txi);
   const format = tpcFormat(dds.format);
   if (format === 'bc3' && isCursorArt(name)) {
     for (const m of dds.mipmaps as { data: Uint8Array; width: number; height: number }[]) {
@@ -625,7 +626,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, hasAlpha: format !== 'bc1', kind: 'tpc', oneChannel, upscale: upscalable(tpc.txi) && !isCursorArt(name) };
+    return { source: frames[0], frames, txi, headerAlphaTest: tpc.header.alphaTest, hasAlpha: format !== 'bc1', kind: 'tpc', oneChannel, upscale: upscalable(txi) && !isCursorArt(name) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -633,20 +634,35 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   }
   return {
     source: { label: name, format, width: dds.width, height: dds.height, layers, dimension: dds.isCubemap ? 'cube' : '2d' },
-    txi: tpc.txi,
+    txi,
     headerAlphaTest: tpc.header.alphaTest,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
     oneChannel,
-    upscale: upscalable(tpc.txi) && !isCursorArt(name),
+    upscale: upscalable(txi) && !isCursorArt(name),
   };
+}
+
+/** The cube side each of a TGA's six pictures goes to, and its clockwise quarter turns on the way (both games). */
+const TGA_CUBE_SIDES = [1, 0, 2, 3, 4, 5];
+const TGA_CUBE_TURNS = [3, 1, 0, 2, 2, 0];
+
+/** A TGA's six pictures as the sides of a cube map. */
+export function arrangeCubeFaces(pictures: readonly Uint8Array[], size: number): Uint8Array[] {
+  const sides: Uint8Array[] = [];
+  pictures.forEach((picture, i) => {
+    let side = picture;
+    for (let turn = 0; turn < TGA_CUBE_TURNS[i]; turn++) side = PixelManager.Rotate90deg(side, 4, size, size);
+    sides[TGA_CUBE_SIDES[i]] = side;
+  });
+  return sides;
 }
 
 /** An uncompressed TGA (cubemaps and cycle sheets included) as an upload source. */
 function tgaTextureSource(name: string, tga: Uint8Array, txi: TXI): FoundTexture {
   const decoded = decodeTGA(tga);
   const layers = decoded.faces
-    ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
+    ? arrangeCubeFaces(decoded.faces, decoded.width).map((data) => [{ data, width: decoded.width, height: decoded.width }])
     : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
   const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
   return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga', oneChannel: tga[2] === 3 || tga[2] === 11 };

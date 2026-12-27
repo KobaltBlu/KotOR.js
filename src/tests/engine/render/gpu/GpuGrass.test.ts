@@ -8,9 +8,11 @@ import { describe, expect, it } from "@jest/globals";
 import { Box3, Frustum, Matrix4, Sphere, Vector2, Vector3, WebGPUCoordinateSystem } from "@math";
 import { Instances, createShaderComposer, reflectBindings } from "@gpu";
 import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassDistribution";
-import { binGrassPlacements, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
-import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
+import { binGrassPlacements, layoutRoomGrass, seededRand, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
+import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassLight, packGrassInstances } from "@engine/render/gpu/GpuGrass";
 import { GRASS_CULL_RANGE_U32S, GRASS_CULL_REACH, collectGrassCullRanges, grassClumpExtent, type GrassCullBin } from "@engine/render/gpu/grassCulling";
+import { GpuGrassLean, GRASS_LEAN_SIZE, type GrassWind } from "@engine/render/gpu/GpuGrassLean";
+import { toHalf } from "@engine/render/gpu/halfFloat";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import {
   GRASS_DETAIL_HIGH, GRASS_TRIM_BOOST, GRASS_TRIM_CELLS, GRASS_TRIM_MARGIN, GRASS_TRIM_ROWS,
@@ -72,10 +74,74 @@ describe("grass", () => {
     expect(bounds.max.toArray()).toEqual([5, 6, 7]);
   });
 
-  it("tints halfway between ARE ambient and diffuse, white when unset", () => {
-    expect(grassTint({})).toEqual([1, 1, 1]);
-    const [r, g, b] = grassTint({ ambient: 0xff0000, diffuse: 0x0000ff });
-    expect([r, g, b].map((v) => +v.toFixed(3))).toEqual([0.5, 0, 0.5]);
+  it("gives off its third colour in TSL and its ambient colour in the area's light in K1", () => {
+    expect(grassLight({ ambient: 0, diffuse: 0 })).toEqual({ color: [0, 0, 0], inAmbient: true });
+    expect(grassLight({ ambient: 0xffffff }).color).toEqual([1, 1, 1]);
+    const tsl = grassLight({ ambient: 0xffffff, diffuse: 0xffffff, emissive: 0x0000ff });
+    expect(tsl.inAmbient).toBe(false);
+    expect(tsl.color.map((v) => +v.toFixed(3))).toEqual([1, 0, 0]);
+  });
+
+  it("adds its own light to the lightmap, and shades roots and clumps only in Enhanced Grass", () => {
+    const compose = (defines: Record<string, boolean | number>) => createShaderComposer().compose(odysseyGrassSource, { MAP_BINDING: 0, LEANMAP_BINDING: 2, ...defines });
+    expect(compose({})).toContain("texel.rgb * min(own + lightmap, vec3<f32>(1.0))");
+    expect(compose({})).toContain("color * occlusion");
+    expect(compose({ PLAIN_GRASS: true })).not.toContain("color * occlusion");
+    expect(reflectBindings(compose({ PLAIN_GRASS: true, USE_LEAN: true })).some((b) => b.name === "leanTexture")).toBe(true);
+  });
+
+  it("plants the originals' grass unless Enhanced Grass is on", async () => {
+    // One 6 x 4 triangle: 12 square metres.
+    const aabb = {
+      position: new Vector3(), vertices: [0, 0, 0, 6, 0, 0, 0, 4, 0], textureMap2: "lm", tvectors: [[], [0, 0, 1, 0, 0, 1]],
+      grassFaces: [{ a: 0, b: 1, c: 2, normal: new Vector3(0, 0, 1) }],
+    } as any;
+    const room = { position: new Vector3(100, 0, 5) };
+    const look = { density: 4, quadSize: 1, probability: { lowerLeft: 1, lowerRight: 0, upperLeft: 0, upperRight: 0 } };
+    const plain = layoutRoomGrass(room, look, aabb)!;
+    const blades = plain.bins.flat();
+    expect(plain.plain).toBe(true);
+    expect(blades).toHaveLength(48);
+    for (const blade of blades) {
+      const e = blade.matrix.elements;
+      // Upright, as wide as the area asks for at the root, 0.8 to 1.2 as tall.
+      expect(Math.hypot(e[0], e[1], e[2])).toBeCloseTo(1);
+      expect([e[4], e[5]]).toEqual([0, 0]);
+      expect(e[6]).toBeGreaterThanOrEqual(0.8);
+      expect(e[6]).toBeLessThanOrEqual(1.2);
+      expect(blade.lightmapUV.x).toBeCloseTo(e[12] / 6);
+    }
+    // The same on every visit.
+    const key = (list: GrassBladePlacement[]) => list.map((b) => b.matrix.elements[12].toFixed(5)).sort();
+    expect(key(layoutRoomGrass(room, look, aabb)!.bins.flat())).toEqual(key(blades));
+    expect(layoutRoomGrass(room, look, aabb, true)!.plain).toBe(false);
+    // The C runtime's first number after srand(1) is 41.
+    expect(seededRand(1)()).toBeCloseTo(0.0041);
+
+    const textures = { load: async (name: string) => ({ name, uploaded: { texture: {} as never, dimension: "2d" } }) } as unknown as GpuTextureCache;
+    const grass = (await GpuGrass.create(plain, look, textures, fakeCuller(), null))!;
+    const still = { x: 0, y: 0, z: 0 };
+    grass.update(new Vector3(100, 0, 5), null, still, null, grassDetail(0, 0));
+    expect(grass.drawnCount).toBe(48);
+    grass.update(new Vector3(140, 0, 5), null, still, null, grassDetail(2, 2));
+    expect(grass.drawnCount).toBe(0);
+    expect(createGrassClumpGeometry(1, true).getAttribute("position")!.array.length).toBe(12);
+  });
+
+  it("leans near grass into the wind like a slow spring, and lets it come to rest", () => {
+    const lean = new GpuGrassLean(fakeDevice());
+    const wind = { blowing: true, getGlobalWindNoPoint: () => new Vector3(1, 0, 0), getGlobalWindCapScale: () => 1, getGlobalPointWind: () => new Vector3() } as GrassWind;
+    const at = (x: number, y: number) => lean.lean[(y * GRASS_LEAN_SIZE + x) * 2];
+    const camera = { x: 16, y: 16, z: 0 };
+    lean.update(wind, camera, 1, 0.1);
+    expect(at(16, 16)).toBeCloseTo(0.1);
+    expect(at(0, 16)).toBe(0);
+    for (let i = 0; i < 100; i++) lean.update(wind, camera, 1, 0.1);
+    expect(at(16, 16)).toBeCloseTo(1, 3);
+    lean.update(wind, camera, 1, 0);
+    expect(at(16, 16)).toBeCloseTo(1, 3);
+    for (let i = 0; i < 100; i++) lean.update({ ...wind, blowing: false }, camera, 1, 0.1);
+    expect(at(16, 16)).toBe(0);
   });
 
   it("binds instances at group 1 and the grass textures at their slot bindings", () => {

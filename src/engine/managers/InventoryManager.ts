@@ -1,4 +1,5 @@
-import { stackOnto } from "@engine/items/itemStacking";
+import { placeInOrder, stackOnto } from "@engine/items/itemStacking";
+import { logCreditsChange } from "@engine/items/creditsLog";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -196,7 +197,9 @@ export class InventoryManager {
       return undefined;
     }
     if(item.getBaseItemId() == BaseItemType.CREDITS){
+      const held = GameState.PartyManager.Gold;
       GameState.PartyManager.AddGold(item.getStackSize());
+      logCreditsChange(GameState.PartyManager.getCurrentPlayer?.(), GameState.PartyManager.Gold - held);
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
       GameState.PazaakManager.AddCard(
@@ -206,8 +209,11 @@ export class InventoryManager {
       InventoryManager.addSideDeck();
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
     }else{
+      if(!item.load()){
+        item.destroy();
+        return undefined;
+      }
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
-      item.load();
       if(limitOne) item.setStackSize(1);
       const stack = stackOnto(InventoryManager.inventory, item);
       if(stack){
@@ -215,7 +221,7 @@ export class InventoryManager {
         stack.setInfinite(0);
         return stack;
       }
-      InventoryManager.inventory.push(item);
+      placeInOrder(InventoryManager.inventory, item);
       item.setPossessor(GameState.PartyManager.Player);
       return item;
     }
@@ -311,20 +317,17 @@ export class InventoryManager {
     return item;
   }
 
-  static Save(){
-    return new Promise( async (resolve, reject) => {
-      //console.log('InventoryManager.Save', 'Exporting...');
-      let gff = new GFFObject();
-      gff.FileType = 'INV ';
+  static async Save(){
+    const gff = new GFFObject();
+    gff.FileType = 'INV ';
 
-      let itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
-      for(let i = 0; i < InventoryManager.inventory.length; i++){
-        itemList.addChildStruct( InventoryManager.inventory[i].save() );
-      }
+    const itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
+    for(let i = 0; i < InventoryManager.inventory.length; i++){
+      itemList.addChildStruct( InventoryManager.inventory[i].save() );
+    }
 
-      await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
-      resolve(gff);
-    });
+    await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
+    return gff;
   }
 
 }

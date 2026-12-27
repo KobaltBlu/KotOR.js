@@ -27,6 +27,7 @@ export class InGameComputerCam extends GameMenu {
     super();
     // Laid out against the screen edges, not a centred 800x600 panel.
     this.scaleToViewport = false;
+    this.scaleWithText = true;
     this.gui_resref = 'computercamera';
     this.background = '';
     this.voidFill = false;
@@ -34,6 +35,7 @@ export class InGameComputerCam extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.LBL_RETURN?.setTextOutline(true);
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.bindReturnClick();
@@ -91,10 +93,7 @@ export class InGameComputerCam extends GameMenu {
     }
   }
 
-  /**
-   * SetLiveFeedMessageVisible
-   * hidden when CamVidEffect is -2 or 10.
-   */
+  /** Whether the shot's message shows; TSL hides it for CamVidEffect -2 and 10. */
   setLiveFeedVisible(visible: boolean) {
     if(!this.LBL_LIVEFEED){ return; }
     if(visible){

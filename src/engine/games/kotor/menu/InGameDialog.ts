@@ -61,6 +61,7 @@ export class InGameDialog extends GameMenu {
     super();
     // Laid out against the screen edges, not a centred 800x600 panel.
     this.scaleToViewport = false;
+    this.scaleWithText = true;
     this.gui_resref = 'dialog';
     this.background = '';
     this.voidFill = false;
@@ -68,6 +69,7 @@ export class InGameDialog extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    if(this.LB_REPLIES) this.LB_REPLIES.hideIdleScrollBar = true;
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
       this.LBL_MESSAGE.setText('');
@@ -81,9 +83,11 @@ export class InGameDialog extends GameMenu {
   /** Set up the reply list, the bars and where everything sits (both games). */
   protected initializeLayout(){
     this.replyListHeight = this.LB_REPLIES.extent.height;
+    // A reply that wraps takes the lines it needs, whatever the row in the layout is.
+    this.LB_REPLIES.forceVariableItemHeight = true;
     this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-      if (index < 0) return;
-      GameState.CutsceneManager.selectReplyAtIndex(index);
+      if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
+      GameState.CutsceneManager.selectReplyAtIndex(index, false);
     }
 
     this.topBar = new GUINode();
@@ -188,10 +192,10 @@ export class InGameDialog extends GameMenu {
 
     // Wrap the line to its new width first: its height decides the rest.
     this.LBL_MESSAGE.setTextAlignment(GUIControlAlignment.HorizontalCenter | vertical);
-    this.LBL_MESSAGE.extent.width = dialogPanelRect(width, height, 0, isTSL).width;
+    this.LBL_MESSAGE.extent.width = dialogPanelRect(width, height, 0, isTSL).width / this.scale;
     const text = this.LBL_MESSAGE.getText();
     this.LBL_MESSAGE.updateTextGeometry(text);
-    const textHeight = text ? this.LBL_MESSAGE.textSize.y : 0;
+    const textHeight = text ? this.LBL_MESSAGE.textSize.y * this.scale : 0;
 
     if (isListening) {
       const panel = dialogPanelRect(width, height, textHeight, isTSL);
@@ -214,7 +218,7 @@ export class InGameDialog extends GameMenu {
       left: panel.left,
       top: panel.top,
       width: panel.width,
-      height: dialogReplyListHeight(this.replyListHeight, list.protoItem?.guiFont?.height ?? 0),
+      height: dialogReplyListHeight(this.replyListHeight, (list.protoItem?.guiFont?.height ?? 0) * this.scale),
     });
     // New rows are made, wrapped and measured at the template's width.
     list.protoItem?.control.getFieldByLabel('EXTENT')?.getChildStructs()[0]
@@ -225,19 +229,19 @@ export class InGameDialog extends GameMenu {
   /** Place a control by screen pixels, whatever size the layout file's panel has. */
   private placeControl(control: GUIControl, rect: DialogRect){
     control.anchor = Anchor.User;
-    control.extent.left = rect.left;
-    control.extent.top = rect.top;
-    control.extent.width = rect.width;
-    control.extent.height = rect.height;
+    control.extent.left = rect.left / this.scale;
+    control.extent.top = rect.top / this.scale;
+    control.extent.width = rect.width / this.scale;
+    control.extent.height = rect.height / this.scale;
     control.resizeControl();
     control.calculatePosition();
   }
 
   private layoutBars(){
-    const width = GameState.ResolutionManager.getViewportWidth();
-    const height = GameState.ResolutionManager.getViewportHeight();
-    const top = Math.trunc(this.topBarHeight * this.barSlide);
-    const bottom = Math.trunc(this.bottomBarHeight * this.barSlide);
+    const width = this.viewWidth;
+    const height = this.viewHeight;
+    const top = Math.trunc(this.topBarHeight * this.barSlide) / this.scale;
+    const bottom = Math.trunc(this.bottomBarHeight * this.barSlide) / this.scale;
     this.topBar.visible = top > 0;
     this.bottomBar.visible = bottom > 0;
     this.topBar.scale.set(width, Math.max(1, top), 1);
@@ -249,6 +253,7 @@ export class InGameDialog extends GameMenu {
   }
 
   resize() {
+    this.applyViewportScale();
     this.recalculatePosition();
   }
 
@@ -283,8 +288,8 @@ export class InGameDialog extends GameMenu {
       }
       return;
     }
-    if (!this.LB_REPLIES.selectedItem) return;
-    this.LB_REPLIES.selectedItem.click();
+    if (!this.LB_REPLIES.selectedItem || GameState.CutsceneManager.isAcceptHeld()) return;
+    GameState.CutsceneManager.selectReplyAtIndex(this.LB_REPLIES.selectionIndex);
   }
 
   triggerControllerStartPress() {

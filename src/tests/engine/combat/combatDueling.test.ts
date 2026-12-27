@@ -100,6 +100,7 @@ function makeCreature(id: number, opts: {
     lastAttackTarget: undefined as any,
     lastSpellTarget: undefined as any,
     lastAttemptedAttackTarget: undefined as any,
+    playerOrderedTarget: undefined as any,
     lastCombatFeatUsed: undefined as any,
     lastForcePowerUsed: undefined as any,
     lastAttackAction: undefined as any,
@@ -138,26 +139,34 @@ describe('resolveEngagedState', () => {
     third = makeCreature(3);
   });
 
-  it('engages when target has no round and no last-attack', () => {
+  it('engages when target has no round and no attempted target', () => {
     expect(resolveEngagedState(attacker, target)).toBe(true);
   });
 
-  it('engages when target last-attack is the attacker', () => {
+  it('engages when target attempted target is the attacker', () => {
     target.combatRound.roundStarted = true;
-    target.combatData.lastAttackTarget = attacker;
+    target.combatData.lastAttemptedAttackTarget = attacker;
     expect(resolveEngagedState(attacker, target)).toBe(true);
   });
 
   it('engages when target last-spell is the attacker', () => {
     target.combatRound.roundStarted = true;
-    target.combatData.lastAttackTarget = third;
+    target.combatData.lastAttemptedAttackTarget = third;
     target.combatData.lastSpellTarget = attacker;
     expect(resolveEngagedState(attacker, target)).toBe(true);
   });
 
-  it('engages when round started and last-attack empty', () => {
+  it('engages when round started and attempted target empty', () => {
     target.combatRound.roundStarted = true;
     expect(resolveEngagedState(attacker, target)).toBe(true);
+  });
+
+  it('goes by who the target means to attack, not who it attacked last', () => {
+    target.combatRound.roundStarted = true;
+    target.combatData.lastAttackTarget = attacker;
+    target.combatData.lastAttemptedAttackTarget = third;
+    expect(resolveEngagedState(attacker, target)).toBe(false);
+    expect(resolveMasterState(attacker, target, true)).toBe(false);
   });
 
   it('returns false for debilitated target after other checks', () => {
@@ -170,56 +179,54 @@ describe('resolveEngagedState', () => {
       party.push(target);
     });
 
-    it('clears engaged when leader has no last-attack and no last-spell', () => {
+    it('clears engaged when leader has no attempted target and no last-spell', () => {
       expect(resolveEngagedState(attacker, target)).toBe(false);
     });
 
-    it('keeps engaged when leader last-attack is attacker and focus is clear', () => {
+    it('keeps engaged when leader attempted target is attacker and focus is clear', () => {
       target.combatRound.roundStarted = true;
-      target.combatData.lastAttackTarget = attacker;
+      target.combatData.lastAttemptedAttackTarget = attacker;
       expect(resolveEngagedState(attacker, target)).toBe(true);
     });
 
-    it('clears engaged when leader last-attack is a third party', () => {
+    it('clears engaged when leader attempted target is a third party', () => {
       target.combatRound.roundStarted = true;
-      target.combatData.lastAttackTarget = third;
+      target.combatData.lastAttemptedAttackTarget = third;
       expect(resolveEngagedState(attacker, target)).toBe(false);
     });
 
     it('clears engaged when leader last-spell points elsewhere', () => {
       target.combatRound.roundStarted = true;
-      target.combatData.lastAttackTarget = attacker;
+      target.combatData.lastAttemptedAttackTarget = attacker;
       target.combatData.lastSpellTarget = third;
       expect(resolveEngagedState(attacker, target)).toBe(false);
     });
 
-    it('clears engaged when leader attempted-attack points elsewhere', () => {
+    it('clears engaged when the player has ordered the leader elsewhere', () => {
       target.combatRound.roundStarted = true;
-      target.combatData.lastAttackTarget = attacker;
-      target.combatData.lastAttemptedAttackTarget = third;
+      target.combatData.lastAttemptedAttackTarget = attacker;
+      target.combatData.playerOrderedTarget = third;
       expect(resolveEngagedState(attacker, target)).toBe(false);
     });
 
     it('player order onto a new enemy stops the current duel partner re-engaging', () => {
-      // Leader is dueling the attacker, sticky attempted still points at it.
+      // Leader is dueling the attacker.
       target.combatRound.roundStarted = true;
-      target.combatData.lastAttackTarget = attacker;
       target.combatData.lastAttemptedAttackTarget = attacker;
       expect(resolveEngagedState(attacker, target)).toBe(true);
 
-      CombatData.prototype.setAttemptedAttackTargetFromPlayerInput.call(target.combatData, third);
-      expect(target.combatData.lastAttemptedAttackTarget).toBe(third);
+      CombatData.prototype.setPlayerOrderedTarget.call(target.combatData, third);
+      expect(target.combatData.lastAttemptedAttackTarget).toBe(attacker);
       expect(resolveEngagedState(attacker, target)).toBe(false);
     });
 
-    it('player order on the current target leaves attempted alone', () => {
-      target.combatData.lastAttackTarget = attacker;
-      target.combatData.lastAttemptedAttackTarget = undefined;
-      CombatData.prototype.setAttemptedAttackTargetFromPlayerInput.call(target.combatData, attacker);
-      expect(target.combatData.lastAttemptedAttackTarget).toBeUndefined();
+    it('player order on the current target is nothing new', () => {
+      target.combatData.lastAttemptedAttackTarget = attacker;
+      CombatData.prototype.setPlayerOrderedTarget.call(target.combatData, attacker);
+      expect(target.combatData.playerOrderedTarget).toBeUndefined();
     });
 
-    it('keeps engaged when leader last-spell is attacker and no bad attempted', () => {
+    it('keeps engaged when leader last-spell is attacker and no order elsewhere', () => {
       target.combatData.lastSpellTarget = attacker;
       expect(resolveEngagedState(attacker, target)).toBe(true);
     });
@@ -241,25 +248,25 @@ describe('resolveMasterState', () => {
     expect(resolveMasterState(attacker, target, false)).toBe(false);
   });
 
-  it('masters when target has no last-attack', () => {
+  it('masters when target has no attempted target', () => {
     expect(resolveMasterState(attacker, target, true)).toBe(true);
   });
 
-  it('masters when target last-attack is attacker and target is not master', () => {
-    target.combatData.lastAttackTarget = attacker;
+  it('masters when target attempted target is attacker and target is not master', () => {
+    target.combatData.lastAttemptedAttackTarget = attacker;
     target.combatRound.master = false;
     expect(resolveMasterState(attacker, target, true)).toBe(true);
   });
 
   it('party member always masters', () => {
     attacker = makeCreature(12, { partyMember: true });
-    target.combatData.lastAttackTarget = makeCreature(13);
+    target.combatData.lastAttemptedAttackTarget = makeCreature(13);
     target.combatRound.master = true;
     expect(resolveMasterState(attacker, target, true)).toBe(true);
   });
 
   it('yields when target already masters this pair', () => {
-    target.combatData.lastAttackTarget = attacker;
+    target.combatData.lastAttemptedAttackTarget = attacker;
     target.combatRound.engaged = true;
     target.combatRound.master = true;
     target.combatRound.duelPartner = attacker;
@@ -289,6 +296,25 @@ describe('CombatRound missing-master recovery', () => {
     expect(round.roundStarted).toBe(false);
     expect(round.infinitePause).toBe(false);
     expect(round.engaged).toBe(false);
+  });
+
+  it('ends a paused round outside a duel when its target has vanished', () => {
+    const fighter = makeCreature(50), foe = makeCreature(51);
+    const round = fighter.combatRound as CombatRound;
+    const pause = (foeExists: boolean, delta: number) => {
+      objectMap.set(foe.id, foe);
+      Object.assign(round, {
+        roundStarted: true, engaged: false, master: false, masterID: foe,
+        roundPaused: true, infinitePause: false, pauseTimer: 1500, timer: 0,
+      });
+      if(!foeExists) objectMap.delete(foe.id);
+      round.update(delta);
+      return round.roundStarted;
+    };
+    expect(pause(true, 0.016)).toBe(true);
+    expect(pause(false, 0.016)).toBe(false);
+    // The tick that uses up the pause lets the round play on.
+    expect(pause(false, 1.6)).toBe(true);
   });
 
   it('keeps infinitePaused slave round while master object still exists', () => {

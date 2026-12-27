@@ -14,11 +14,13 @@ import { teleportObject } from "@engine/movement/teleport";
 import { CombatData } from "@engine/combat/CombatData";
 import type { EffectLink } from "@engine/effects";
 import type { GameEffect } from "@engine/effects/GameEffect";
+import type { EndingVisual } from "@engine/effects/EndingVisual";
 import EngineLocation from "@engine/runtime/EngineLocation";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameState } from "@engine/runtime/GameState";
-import { swVarTableSize } from "@engine/module/serialization/SwVarTableSerializer";
+import { isLocalBooleanIndex, swVarTableSize } from "@engine/module/serialization/SwVarTableSerializer";
 import { IEffectIconListItem } from "@engine/interface/module/IEffectIconListItem";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { NWScriptEvent } from "@engine/nwscript/events";
@@ -133,6 +135,8 @@ export class GameObject {
   helperColor: Color = new Color(0xFFFFFF);
   /** Drawn as a screen distortion instead of its model (the stealth distortion visual). */
   distortion: boolean = false;
+  /** Texture of the glowing shell drawn over the model (force shields, stasis, electricity), '' when none. */
+  forceShieldTexture = '';
 
   combatOrder: number;
   combatRoundTimer: number;
@@ -194,7 +198,6 @@ export class GameObject {
   wasFacing: number;
   force: number;
   speed: number;
-  movementSpeed: number;
 
   area?: Area;
 
@@ -263,6 +266,12 @@ export class GameObject {
   faction: Faction;
 
   effects: GameEffect[] = [];
+  /** Models of visual effects that have ended and are still playing their last animation. */
+  endingVisuals: EndingVisual[] = [];
+  /** Where a script's GetNextEffect carries on. */
+  effectCursor: number = 0;
+  /** Where a script's GetNextInPersistentObject carries on (triggers, areas of effect, encounters). */
+  residentCursor: number = 0;
   casting: any[] = [];
   damageList: any[] = [];
   _locals: { Booleans: any[]; Numbers: {}; };
@@ -283,6 +292,8 @@ export class GameObject {
    * INVALID until registered via aiScheduler.addObject.
    */
   aiLevel: AILevel = AILevel.INVALID;
+  /** The level before a script last set one, for ResetCreatureAILevel. */
+  aiLevelBeforeScript: AILevel = AILevel.INVALID;
   /** Elapsed world-time accumulator for the per-object 6s heartbeat (ms). */
   _aiHeartbeatElapsedMs: number = 0;
   /** World time (ms) of the last aiUpdate — used to accumulate skipped-frame delta. */
@@ -341,7 +352,8 @@ export class GameObject {
    */
   isDeadSelectable: boolean = false;
   isDestroyable: boolean = true;
-  isRaisable: boolean = true;
+  /** A new object can be raised in TSL, but not in K1. */
+  isRaisable: boolean = GameState.GameKey === GameEngineType.TSL;
   playerCreated: boolean = false;
   /** TSL SetForceAlwaysUpdate — keep updating past 250m cutscene range. */
   forceAlwaysUpdate: boolean = false;
@@ -387,6 +399,20 @@ export class GameObject {
   lastPlaceableExited: GameObject;
   lastAoeEntered: GameObject;
   lastAoeExited: GameObject;
+
+  // What the last event of each kind was about. Scripts read these from the
+  // object, so its later and user-defined scripts still know.
+  lastPerceived: IPerceptionInfo;
+  lastSpeaker: GameObject;
+  lastListenPatternNumber: number = -1;
+  lastDisturbed: GameObject;
+  /** The last user-defined event this object was sent. */
+  userDefinedEventNumber: number = 0;
+  lastSpellCaster: GameObject;
+  lastSpellId: number = -1;
+  lastSpellHarmful: boolean = false;
+  lastEnteringObject: GameObject;
+  lastExitingObject: GameObject;
 
   private _conversation: DLGObject | undefined;
   private _deferredConversation: { resref: string; buffer: Uint8Array } | undefined;
@@ -435,6 +461,8 @@ export class GameObject {
   ownerDemolitions: number = -1;
   /** Creature that created/set this trap (GetTrapCreator). */
   trapCreator: GameObject = undefined;
+  /** The setter's object id in a saved area, until the creature is found again. */
+  trapCreatorId: number | undefined;
   /** Tag of key that disarms this trap (GetTrapKeyTag); often same as KeyName. */
   trapKeyTag: string = '';
   /** Last object that disarmed a trap on this door/placeable/trigger. */
@@ -499,7 +527,6 @@ export class GameObject {
     this.wasFacing = 0;
     this.force = 0;
     this.speed = 0;
-    this.movementSpeed = 1;
     this.room = undefined;
     this.rooms = [];
     this.roomSize = new Vector3();
@@ -686,22 +713,27 @@ export class GameObject {
       // Both games keep running the effect list until the object is gone, so
       // timed effects kept through death (beams) still run out on a corpse.
       if(this.willDestroy && !this.destroyed){
-        const effects = this.effects.slice();
-        for(let i = 0, len = effects.length; i < len; i++){
-          const effect = effects[i];
-          if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);
-        }
+        this.updateEffects(delta);
       }
       return;
     }
 
     this.scriptService.updateHeartbeat(delta);
 
-    if(!this.deferEventUpdate){
-      for(let i = 0, len = this.effects.length; i < len; i++){
-        const effect = this.effects[i];
-        if(effect) effect.update(delta);
-      }
+    if(!this.deferEventUpdate) this.updateEffects(delta);
+  }
+
+  disposeEndingVisuals(){
+    for(const visual of this.endingVisuals) visual.dispose();
+    this.endingVisuals = [];
+  }
+
+  /** Each effect once, even when one adds or removes others as it runs. */
+  protected updateEffects(delta = 0){
+    if(this.endingVisuals.length) this.endingVisuals = this.endingVisuals.filter((visual) => visual.update(delta));
+    if(!this.effects.length) return;
+    for(const effect of this.effects.slice()){
+      if(effect && this.effects.indexOf(effect) >= 0) effect.update(delta);
     }
   }
 
@@ -829,13 +861,12 @@ export class GameObject {
    * @param ignoreStartRange
    * @param bPrivate
    * @param nConvoType
-   * @param clearable
    * @param ignoreObjectNames - sNameObjectToIgnore1-6 (AddToDialogNonDependantList)
    * @param barkScreenX - TSL nBarkX (−1 default)
    * @param barkScreenY - TSL nBarkY (−1 default)
    */
-  actionDialogObject( target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false ){
-    return this.actionService.actionDialogObject(target, dialogResRef, ignoreStartRange, bPrivate, nConvoType, clearable, ignoreObjectNames, barkScreenX, barkScreenY, bUseLeader);
+  actionDialogObject( target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false ){
+    return this.actionService.actionDialogObject(target, dialogResRef, ignoreStartRange, bPrivate, nConvoType, ignoreObjectNames, barkScreenX, barkScreenY, bUseLeader);
   }
 
   /**
@@ -1181,8 +1212,8 @@ export class GameObject {
    * Add gold
    * @param nGold
    */
-  addGold(nGold = 0): void {
-    return this.inventoryService.addGold(nGold);
+  addGold(nGold = 0, log = true): void {
+    return this.inventoryService.addGold(nGold, log);
   }
 
   /**
@@ -1213,12 +1244,14 @@ export class GameObject {
    * Add a trap
    * @param nTrapId
    * @param owner
+   * @param plantingTotal - Demolitions roll and skill it was planted with
    */
-  addTrap(nTrapId: number = -1, owner: GameObject){
+  addTrap(nTrapId: number = -1, owner: GameObject, plantingTotal?: number){
     return this.trapService.addTrap(
       nTrapId,
       owner,
       (script) => this.bindTrapTriggeredScript(script),
+      plantingTotal,
     );
   }
 
@@ -1229,9 +1262,10 @@ export class GameObject {
     area: Area,
     nTrapId: number,
     position: Vector3 | { x: number; y: number; z: number },
-    owner: GameObject
+    owner: GameObject,
+    plantingTotal?: number
   ){
-    return GameObjectTrapService.plantGroundTrap(area, nTrapId, position, owner);
+    return GameObjectTrapService.plantGroundTrap(area, nTrapId, position, owner, undefined, plantingTotal);
   }
 
   /**
@@ -1453,7 +1487,6 @@ export class GameObject {
   damage(amount = 0, oAttacker?: GameObject, delayTime = 0){
     this.subtractHP(amount);
     this.combatData.lastDamager = oAttacker;
-    this.combatData.lastAttacker = oAttacker;
     this.assignHostileActor(oAttacker);
     this.onDamaged();
   }
@@ -1690,7 +1723,7 @@ export class GameObject {
 
   /**
    * Creature/object forward as an EngineLocation orientation vector.
-   * Matches EngineLocation.setFacing and FollowerCamera.getCreatureForwardXY:
+   * Matches EngineLocation.setFacing:
    * (−sin(θ), cos(θ)) for model yaw θ (rotation.z).
    * GetLocation / GetScriptLocation copies this live orientation.
    * @param bearing model yaw in radians (defaults to this.rotation.z)
@@ -2055,7 +2088,9 @@ export class GameObject {
    * @param value
    */
   setMaxHP(value = 0){
-    return this.hp = value;
+    this.hp = value;
+    this.setHP(value);
+    return value;
   }
 
   /**
@@ -2172,6 +2207,7 @@ export class GameObject {
    * @returns
    */
   getLocalBoolean(index: number){
+    if(!isLocalBooleanIndex(index)) return false;
     return !!this._locals.Booleans[index];
   }
 
@@ -2190,6 +2226,7 @@ export class GameObject {
    * @param bool
    */
   setLocalBoolean(index: number, bool: boolean){
+    if(!isLocalBooleanIndex(index)) return;
     this._locals.Booleans[index] = !!bool;
   }
 
@@ -2310,6 +2347,10 @@ export class GameObject {
        * false-block short door/placeable interactions.
        */
       skipRoomWalkmesh?: boolean;
+      /** Placeables in between do not block the view. */
+      seePastPlaceables?: boolean;
+      /** Glass and other see-through walls block too. */
+      everySurface?: boolean;
     }
   ){
     return this.perceptionService.hasLineOfSight(oTarget, max_distance, opts);

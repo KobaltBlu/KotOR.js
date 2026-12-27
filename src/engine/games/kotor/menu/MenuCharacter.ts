@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
 import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUISlider, GUIControl } from "@engine/gui";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
@@ -15,8 +16,20 @@ import { armourDexLimit } from "@engine/items/armourDexLimit";
 import {
   CHARACTER_EFFECT_ICON_SLOTS,
   formatCharacterModifier,
+  labelChangeButtons,
+  nextLevelExperience,
   statBonusColour,
 } from "@engine/games/characterMenu";
+
+import { CrewSwitcher } from "@engine/games/crewSwitcher";
+import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
+
+/** "This will automatically level you up from level X to level Y. Are you sure?" */
+const STRREF_AUTO_LEVEL_UP = 36811;
+
+/** How far one step turns the model, and how often a held button repeats it. */
+const PORTRAIT_TURN_DEGREES = 10;
+const PORTRAIT_TURN_SECONDS = 0.1;
 
 /**
  * MenuCharacter class.
@@ -102,6 +115,13 @@ export class MenuCharacter extends GameMenu {
   portraitGen: number = 0;
   /** How far BTN_3DCHAR and the right stick have turned the model. */
   portraitYaw: number = 0;
+  /** The turn repeating while a mouse button is held on the model: -1 left button, 1 right, 0 none. */
+  protected portraitTurn: number = 0;
+  protected portraitTurnTimer: number = 0;
+  /** Whose model was last put in the view. */
+  protected portraitOf?: Creature;
+  /** Whose sheet is on show. */
+  crew = new CrewSwitcher();
 
   constructor(){
     super();
@@ -112,6 +132,8 @@ export class MenuCharacter extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.LBL_LIGHT?.setTextOutline(true);
+    this.LBL_DARK?.setTextOutline(true);
     if(skipInit) return;
     this.childMenu = this.manager.MenuTop;
     return new Promise<void>((resolve, reject) => {
@@ -126,10 +148,7 @@ export class MenuCharacter extends GameMenu {
 
       this.BTN_AUTO.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.getCurrentPlayer().canLevelUp()){
-          GameState.LevelUpManager.autoLevelUp(GameState.PartyManager.getCurrentPlayer());
-          this.updateCharacterStats(GameState.PartyManager.getCurrentPlayer());
-        }
+        this.askAutoLevelUp();
       });
       this._button_x = this.BTN_AUTO;
 
@@ -141,7 +160,7 @@ export class MenuCharacter extends GameMenu {
       // The scripts button opens the AI script picker.
       this.BTN_SCRIPTS?.addEventListener('click', (e) => {
         e.stopPropagation();
-        const creature = GameState.PartyManager?.party?.[0];
+        const creature = this.crew.creature();
         if(!creature) return;
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
         this.manager.MenuScriptSelect?.openForCreature?.(creature);
@@ -149,34 +168,34 @@ export class MenuCharacter extends GameMenu {
 
       this.BTN_CHANGE1?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (this.crew.isActive()) return;
         if (GameState.PartyManager.party.length > 1) {
           GameState.PartyManager.SwitchLeaderAtIndex(1);
-          this.updateCharacterPortrait(GameState.PartyManager.party[0]);
-          this.updateCharacterStats(GameState.PartyManager.party[0]);
+          this.updateCharacterPortrait(this.crew.creature());
+          this.updateCharacterStats(this.crew.creature());
           this.updatePartyMemberPortraitButtons();
         }
       });
       this.BTN_CHANGE2?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if (this.crew.isActive()) return;
         if (GameState.PartyManager.party.length > 2) {
           GameState.PartyManager.SwitchLeaderAtIndex(2);
-          this.updateCharacterPortrait(GameState.PartyManager.party[0]);
-          this.updateCharacterStats(GameState.PartyManager.party[0]);
+          this.updateCharacterPortrait(this.crew.creature());
+          this.updateCharacterStats(this.crew.creature());
           this.updatePartyMemberPortraitButtons();
         }
       });
 
-      // Clicking the model turns it 10 degrees.
-      this.BTN_3DCHAR?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.rotatePortrait(10);
-      });
+      labelChangeButtons(this);
+
+      this.crew.bind(this, () => this.showCharacter());
+
+      this.bindPortraitTurning();
 
       GameState.PartyManager.AddEventListener('change', () => {
         if (!this.bVisible) return;
-        this.updateCharacterPortrait(GameState.PartyManager.party[0]);
-        this.updateCharacterStats(GameState.PartyManager.party[0]);
-        this.updatePartyMemberPortraitButtons();
+        this.showCharacter();
       });
 
       MDLLoader.loader.load('charrec_light').then((mdl: OdysseyModel) => {
@@ -213,15 +232,84 @@ export class MenuCharacter extends GameMenu {
     });
   }
 
+  /** Put the character on show into the 3D view and the stat labels. */
+  protected showCharacter() {
+    this.updateCharacterPortrait(this.crew.creature());
+    this.updateCharacterStats(this.crew.creature());
+    this.updatePartyMemberPortraitButtons();
+  }
+
+  /** The change-character key: true when it moved on to the next of the crew. */
+  nextCrewMember(): boolean {
+    if(!this.crew.isActive()) return false;
+    this.crew.next();
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    this.showCharacter();
+    return true;
+  }
+
+  /** Whether the character on show can level up here; only the leader can. */
+  protected canLevelUpHere(): boolean {
+    return !this.crew.crewMember() && !!GameState.PartyManager.getCurrentPlayer()?.canLevelUp();
+  }
+
+  /** Name the level the experience reaches, and level up only once accepted. */
+  protected askAutoLevelUp() {
+    const character = GameState.PartyManager.getCurrentPlayer();
+    if(!this.canLevelUpHere()) return;
+    const levels = [character.getTotalClassLevel(), character.getEffectiveLevel()].map(String);
+    this.manager.InGameConfirm.showConfirmString(formatTlkWithCustoms(STRREF_AUTO_LEVEL_UP, levels), () => {
+      GameState.LevelUpManager.autoLevelUp(character, false);
+      this.updateCharacterStats(character);
+    });
+  }
+
+  /** Companions whose build needs a camera hook of its own, by tag. */
+  protected portraitCameraHooks(): Record<string, string> {
+    return { t3m4: 'camerahookt', hk47: 'camerahookh', zaalbar: 'camerahookz' };
+  }
+
+  /** Droids that stand still in the 3D view, whatever their alignment. */
+  protected portraitDroidTags(): string[] {
+    return ['t3m4', 'hk47'];
+  }
+
   /** Hang the view camera from the model's camera hook at the character's head height. */
   attachPortraitCamera(creature?: Creature) {
     if(!this._3dView || !this._3dViewModel?.camerahook) return;
     const headHeight = creature?.getCameraHeight?.() ?? 1.5;
+    const ownHook = this.portraitCameraHooks()[creature?.getTag?.().toLowerCase() ?? ''];
     this._3dView.attachCameraToHook(
-      this._3dViewModel.camerahook,
+      (ownHook && this._3dViewModel.nodes.get(ownHook)) || this._3dViewModel.camerahook,
       { x: 0, y: 0, z: headHeight },
       true,
     );
+  }
+
+  /** The left button turns the model one way and the right the other, at once and then again and again while held. */
+  protected bindPortraitTurning() {
+    this.BTN_3DCHAR?.addEventListener('click', (e) => e.stopPropagation());
+    this.BTN_3DCHAR?.addEventListener('mouseDown', () => this.startPortraitTurn(-1));
+    this.BTN_3DCHAR?.addEventListener('rightMouseDown', () => this.startPortraitTurn(1));
+  }
+
+  protected startPortraitTurn(direction: number) {
+    this.portraitTurn = direction;
+    this.portraitTurnTimer = PORTRAIT_TURN_SECONDS;
+    this.rotatePortrait(direction * PORTRAIT_TURN_DEGREES);
+  }
+
+  protected updatePortraitTurn(delta: number) {
+    if(!this.portraitTurn) return;
+    if(!(this.portraitTurn < 0 ? Mouse.leftDown : Mouse.rightDown)){
+      this.portraitTurn = 0;
+      return;
+    }
+    this.portraitTurnTimer -= delta;
+    while(this.portraitTurnTimer < 0){
+      this.portraitTurnTimer += PORTRAIT_TURN_SECONDS;
+      this.rotatePortrait(this.portraitTurn * PORTRAIT_TURN_DEGREES);
+    }
   }
 
   /** Turn the character model about its upright axis. */
@@ -244,6 +332,7 @@ export class MenuCharacter extends GameMenu {
     super.update(delta);
     if (!this.bVisible)
       return;
+    this.updatePortraitTurn(delta);
     if (this.char)
       this.char.update(delta);
     try {
@@ -260,6 +349,7 @@ export class MenuCharacter extends GameMenu {
     this.LBL_VITALITY_STAT?.setText(character.getHP() + '/' + character.getMaxHP());
     this.LBL_DEFENSE_STAT?.setText(character.getDisplayedAC());
     this.colourStat(this.LBL_DEFENSE_STAT, this.defenseColourDelta(character));
+    this.colourStat(this.LBL_VITALITY_STAT, getEffectBonusSum(character, GameEffectType.EffectTemporaryHitPoints, GameEffectType.EffectTemporaryHitPoints, 0));
 
     // Only Jedi have Force points to show.
     const jedi = character.classes.some((c) => c?.isJedi?.());
@@ -289,8 +379,8 @@ export class MenuCharacter extends GameMenu {
 
     this.LBL_EXPERIENCE_STAT?.setText(String(character.experience | 0));
     // At the level cap there is no next level to show.
-    const neededXp = GameState.SWRuleSet?.expTable?.expList?.[character.getTotalClassLevel()];
-    const hasNextLevel = typeof neededXp === 'number' && neededXp >= 0;
+    const neededXp = nextLevelExperience(character.getTotalClassLevel(), GameState.SWRuleSet?.expTable?.expList);
+    const hasNextLevel = neededXp >= 0;
     this.LBL_NEEDED_XP?.setText(hasNextLevel ? String(neededXp) : '');
     if(hasNextLevel){
       this.LBL_NEEDED_XP?.show();
@@ -300,7 +390,7 @@ export class MenuCharacter extends GameMenu {
       this.LBL_NEXT_LEVEL?.hide();
     }
 
-    if (character.canLevelUp()) {
+    if (character.canLevelUp() && !this.crew.crewMember()) {
       this.BTN_AUTO?.show();
       this.BTN_LEVELUP?.show();
     } else {
@@ -322,10 +412,6 @@ export class MenuCharacter extends GameMenu {
     this.LBL_LEVEL2?.setText(second ? String(second.level) : '');
     for(const label of [this.LBL_CLASS1, this.LBL_LEVEL1]) first ? label?.show() : label?.hide();
     for(const label of [this.LBL_CLASS2, this.LBL_LEVEL2]) second ? label?.show() : label?.hide();
-    if(this.LBL_CLASS1 && first){
-      this.LBL_CLASS1.extent.top = 98;
-      this.LBL_CLASS1.recalculate();
-    }
   }
 
   /** Colour a stat green (or orange) for a bonus and red for a penalty. */
@@ -383,6 +469,11 @@ export class MenuCharacter extends GameMenu {
    * Refresh the party member portrait buttons (BTN_CHANGE1, BTN_CHANGE2) to match current party order.
    */
   updatePartyMemberPortraitButtons() {
+    if(this.crew.isActive()){
+      this.crew.draw(this);
+      return;
+    }
+    this.crew.drawArrows(this, false);
     this.BTN_CHANGE1?.hide();
     this.BTN_CHANGE2?.hide();
     let btn_change: GUIControl;
@@ -406,9 +497,9 @@ export class MenuCharacter extends GameMenu {
     this.manager.MenuTop.LBLH_CHA.onHoverIn();
     this.recalculatePosition();
     this.portraitYaw = 0;
-    this.updateCharacterPortrait(GameState.PartyManager.party[0]);
-    this.updateCharacterStats(GameState.PartyManager.party[0]);
-    this.updatePartyMemberPortraitButtons();
+    this.crew.reset();
+    this.crew.refresh();
+    this.showCharacter();
   }
 
   hide() {
@@ -416,6 +507,8 @@ export class MenuCharacter extends GameMenu {
       this.manager.MenuScriptSelect.close();
     }
     this.clearPortraitChar();
+    this.portraitTurn = 0;
+    this.portraitOf = undefined;
     super.hide();
   }
 
@@ -425,6 +518,10 @@ export class MenuCharacter extends GameMenu {
    */
   updateCharacterPortrait( creature: Creature ){
     if(!creature || !this._3dView) return;
+
+    // Each character starts out facing the player.
+    if(creature !== this.portraitOf) this.portraitYaw = 0;
+    this.portraitOf = creature;
 
     // Light side at the top of the slider.
     const goodEvil = creature.getGoodEvil?.() ?? creature.goodEvil | 0;
@@ -457,7 +554,7 @@ export class MenuCharacter extends GameMenu {
       portraitAttachRoot?.add(this.char);
       void TextureLoader.LoadQueue().then(() => {
         if(gen !== this.portraitGen || !this.char) return;
-        this.char.playAnimation(this.getPortraitIdleAnim(goodEvil), true);
+        this.char.playAnimation(this.getPortraitIdleAnim(goodEvil, creature), true);
         this.char.update(1.0);
       });
     });
@@ -466,33 +563,16 @@ export class MenuCharacter extends GameMenu {
   /** The light-room animation for the character's alignment. */
   playCharRecAlignmentAnim(goodEvil: number) {
     if(!this._3dViewModel) return;
-    let anim = 'align10';
-    if (goodEvil >= 95) anim = 'good';
-    else if (goodEvil >= 90) anim = 'align18';
-    else if (goodEvil >= 85) anim = 'align17';
-    else if (goodEvil >= 80) anim = 'align16';
-    else if (goodEvil >= 75) anim = 'align15';
-    else if (goodEvil >= 70) anim = 'align14';
-    else if (goodEvil >= 65) anim = 'align13';
-    else if (goodEvil >= 60) anim = 'align12';
-    else if (goodEvil >= 55) anim = 'align11';
-    else if (goodEvil >= 50) anim = 'align10';
-    else if (goodEvil >= 45) anim = 'align9';
-    else if (goodEvil >= 40) anim = 'align8';
-    else if (goodEvil >= 35) anim = 'align7';
-    else if (goodEvil >= 30) anim = 'align6';
-    else if (goodEvil >= 25) anim = 'align5';
-    else if (goodEvil >= 20) anim = 'align4';
-    else if (goodEvil >= 15) anim = 'align3';
-    else if (goodEvil >= 10) anim = 'align2';
-    else if (goodEvil >= 5) anim = 'align1';
-    else anim = 'evil';
-    this._3dViewModel.playAnimation(anim);
+    let anim = `align${Math.floor(goodEvil / 5) + 1}`;
+    if(goodEvil <= 0) anim = 'evil';
+    else if(goodEvil >= 100) anim = 'good';
+    if(!this._3dViewModel.playAnimation(anim)) this._3dViewModel.playAnimation(this.getPortraitIdleAnim(goodEvil));
     this._3dViewModel.update(1.0);
   }
 
-  /** The character's idle pose: good, neutral or evil. */
-  getPortraitIdleAnim(goodEvil: number): string {
+  /** The character's idle pose: good, neutral or evil. Some droids have only their ordinary one. */
+  getPortraitIdleAnim(goodEvil: number, creature?: Creature): string {
+    if (this.portraitDroidTags().includes(creature?.getTag?.().toLowerCase() ?? '')) return 'pause1';
     if (goodEvil >= 60) return 'good';
     if (goodEvil >= 40) return 'neutral';
     return 'evil';
@@ -508,7 +588,7 @@ export class MenuCharacter extends GameMenu {
 
   /** A levels up when a level is waiting; otherwise presses the focused control. */
   triggerControllerAPress() {
-    if(this.BTN_LEVELUP?.isVisible() && GameState.PartyManager.getCurrentPlayer()?.canLevelUp()){
+    if(this.BTN_LEVELUP?.isVisible() && this.canLevelUpHere()){
       this.BTN_LEVELUP.click();
       return;
     }
@@ -524,7 +604,7 @@ export class MenuCharacter extends GameMenu {
   /** Pad button symbols drawn on this menu's controls. */
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
-    const canLevelUp = !!GameState.PartyManager.getCurrentPlayer()?.canLevelUp();
+    const canLevelUp = this.canLevelUpHere();
     this.addPadGlyph(glyphs, 'a', canLevelUp ? this.BTN_LEVELUP : undefined);
     return glyphs;
   }

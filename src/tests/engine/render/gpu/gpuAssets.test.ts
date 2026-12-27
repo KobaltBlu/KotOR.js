@@ -13,6 +13,7 @@ import {
 } from "@gpu";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import { interleaveStaticVertices } from "@engine/render/gpu/GpuModelBuilder";
+import { arrangeCubeFaces } from "@engine/render/gpu/GpuTextureCache";
 
 function tgaHeader(type: number, width: number, height: number, bpp: number, descriptor: number, colormap?: { length: number; size: number }): number[] {
   return [0, colormap ? 1 : 0, type, 0, 0, colormap?.length ?? 0, 0, colormap?.size ?? 0, 0, 0, 0, 0, width & 255, width >> 8, height & 255, height >> 8, bpp, descriptor];
@@ -55,6 +56,22 @@ describe("decodeTGA", () => {
     const tga = decodeTGA(new Uint8Array([...tgaHeader(2, 1, 6, 24, 0), ...pixels]));
     expect(tga.faces).toHaveLength(6);
     expect(tga.faces!.map((f) => f[0])).toEqual([0, 1, 2, 3, 4, 5]);
+  });
+});
+
+describe("arrangeCubeFaces", () => {
+  it("swaps the first two pictures and turns each the way the games do", () => {
+    // Each 2x2 picture numbers its pixels f0 f1 / f2 f3 in stored order.
+    const pictures = Array.from({ length: 6 }, (_, f) => new Uint8Array([0, 1, 2, 3].flatMap((i) => [f * 10 + i, 0, 0, 255])));
+    const sides = arrangeCubeFaces(pictures, 2).map((side) => [0, 4, 8, 12].map((at) => side[at]));
+    expect(sides).toEqual([
+      [12, 10, 13, 11],
+      [1, 3, 0, 2],
+      [20, 21, 22, 23],
+      [33, 32, 31, 30],
+      [43, 42, 41, 40],
+      [50, 51, 52, 53],
+    ]);
   });
 });
 
@@ -186,6 +203,20 @@ describe("createTextureFromSource", () => {
     expect(unaligned.hasAlpha).toBe(false);
     expect(raw.createTexture.mock.calls.at(-1)![0]).toMatchObject({ format: "rgba8unorm" });
     expect(canUploadCompressed({ format: "bc1", width: 8, height: 4, layers: [] }, false)).toBe(false);
+  });
+
+  it("keeps a texture marked mipmap 0 at full size only", () => {
+    const { device, raw } = fakeDevice();
+    Object.assign(device, { createShaderModule: () => ({}), createBindGroupLayout: () => ({}), createSampler: () => ({}) });
+    const cache = new GpuTextureCache(device, true) as unknown as { mipmaps: object; upload(name: string, found: object): unknown };
+    cache.mipmaps = { generate: (): void => undefined };
+    const source = { format: "rgba8", width: 16, height: 16, layers: [[level(16, 16, 16 * 16 * 4)]] };
+    const levels = (settings: string) => {
+      cache.upload("panel", { source, txi: new TXI(settings), hasAlpha: true, kind: "tga" });
+      return (raw.createTexture.mock.calls.at(-1)![0] as { mipLevelCount: number }).mipLevelCount;
+    };
+    expect(levels("")).toBe(fullMipCount(16, 16));
+    expect(levels("mipmap 0")).toBe(1);
   });
 
   it("generates a full mip chain for single-level uncompressed sources and binds 6 layers as a cube", () => {

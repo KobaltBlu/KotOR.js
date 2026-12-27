@@ -70,7 +70,7 @@ export class StoreSerializer implements GameObjectSerializer<Store, GFFObject, G
   serialize(source: Store, _context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTM ';
-    gff.RootNode.type = 6;
+    gff.RootNode.type = 11;
 
     addDword(gff.RootNode, 'ObjectId', source.id);
     addString(gff.RootNode, 'Tag', source.tag);

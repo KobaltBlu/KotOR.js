@@ -168,10 +168,26 @@ export class MenuOptions extends GameMenu {
     ];
   }
 
+  /** The button under the mouse has the focus on opening, or else Load Game. */
+  open() {
+    if(!this.manager.activeMenus?.includes(this)){
+      const focused = this.buttonDescriptions().map(([btn]) => btn).find((btn) => this.isCursorOver(btn))
+        ?? this.selectedControl ?? this.BTN_LOADGAME;
+      this.selectedControl = undefined;
+      this.setActiveControl(focused, false);
+    }
+    super.open();
+  }
+
+  close() {
+    this.setActiveControl(undefined, false);
+    super.close();
+  }
+
   show() {
     super.show();
     this.manager.MenuTop.LBLH_OPT.onHoverIn();
-    // The screen comes back to the button last used, or Load Game, and describes it.
+    // Coming back from one of the options pages, the button used still has the focus.
     const focused = this.buttonDescriptions().find(([btn]) => btn && btn === this.selectedControl);
     this.setDescription(focused ? focused[1] : TLK_DESC_LOADGAME);
   }

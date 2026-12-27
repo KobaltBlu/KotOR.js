@@ -4,8 +4,9 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
+import { holdSource, moveSource, onOtherContext, pauseSource, releaseSource, resumeSource, startSource, stopSourceAt } from "@engine/audio/audioSourceTiming";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import {
   getPathBlockageWeight,
   obstructionVolumeScale,
@@ -15,6 +16,23 @@ import {
 
 const GAIN_RAMP_TIME = 0.25;
 const PRIORITY_GROUP_DEFAULT = 23;
+/** Positional sounds play at their level to this power, which brings quiet ones up. */
+const POSITIONAL_VOLUME_POWER = 0.6;
+/** How far to one side a streamed sound can be, where 1 is one ear only. */
+const MAX_STREAM_PAN = 0.9;
+
+/** The groups that follow the voice volume; music streams and stingers follow the music volume. */
+const VOICE_GROUPS: ReadonlySet<number> = new Set([
+  AudioPriorityGroup.PLAYER_CHAT,
+  AudioPriorityGroup.NON_PLAYER_CHAT,
+  AudioPriorityGroup.LARGE_CREATURE_VOCALIZATIONS,
+  AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS,
+  AudioPriorityGroup.BARK_BUBBLES,
+]);
+const MUSIC_GROUPS: ReadonlySet<number> = new Set([
+  AudioPriorityGroup.MUSIC_STINGERS,
+  AudioPriorityGroup.MUSIC_STREAMS,
+]);
 
 enum AudioEmitterState {
   STOPPED = 0,
@@ -52,6 +70,14 @@ export class AudioEmitter {
    * in a straight line with distance; every other sound drops off faster.
    */
   isStreamed: boolean = false;
+  /** Plays only streamed sounds that are not placed ones: voices and dialogue. */
+  private streamsVoices: boolean = false;
+  /** Plays the voice lines of an emitter whose other sounds belong to another group. */
+  private voiceEmitter?: AudioEmitter;
+  /** Plays what its owner says in a one-liner, apart from its voice lines. */
+  private speechEmitter?: AudioEmitter;
+  /** Counts the lines asked for, so that one still loading gives way to a newer one. */
+  private lineCount = 0;
   /**
    * UTS Continuous. When false, sequence stops after last sound
    * and deactivates (GetNextSound → SetIsActive(0)). Default true matches
@@ -69,15 +95,18 @@ export class AudioEmitter {
   maxDistance: number = 1;
   volume: number = 127;
   volumeVariation: number = 0;
+  /** What the variation added to the volume of the sound playing now. */
+  private volumeOffset: number = 0;
+  /** Placed with its area: the first sound comes after a pause, not at once. */
+  private waitBeforeFirst: boolean = false;
   soundIndex: number = 0;
   playbackRate: number = 1;
   playbackRateVariation: number = 0;
   /**
    * FixedVariance (UTS / SoundObjectSetFixedVariance).
-   * Playback-rate multiplier in [0.5, 2]; when set, random pitch variance is ignored
-   * (SetFixedVariance clears fixed-variance).
+   * Playback-rate multiplier in [0.5, 2]; in that range random pitch variance is ignored.
    */
-  fixedVariance: number = 1;
+  fixedVariance: number = 0;
   elevation: number = 0;
 
   priority: number = PRIORITY_GROUP_DEFAULT;
@@ -106,6 +135,14 @@ export class AudioEmitter {
 
   /** Looping/sequenced emitter was culled or disabled and should restart when eligible. */
   pendingResume: boolean = false;
+  /** When a list that found no voice goes on with its next sound, in context time. */
+  private resumeAt: number = 0;
+  /** When the sound that waits out its pause needs its voice, in context time. */
+  private voiceDueAt: number | undefined;
+
+  /** A sound in the world from a file named c_, n_ or p_: each new one cuts off the last, whoever makes it. */
+  private static creatureSound: AudioBufferSourceNode | undefined;
+  private static creatureSoundCount = 0;
 
   /**
    * Miles obstruction factor [0,1] on positional / streaming sources.
@@ -165,6 +202,8 @@ export class AudioEmitter {
     if(this.currentVoiceId != null){
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
     }
+    this.voiceEmitter?.setPosition(this.position.x, this.position.y, this.position.z);
+    this.speechEmitter?.setPosition(this.position.x, this.position.y, this.position.z);
   }
 
   /** The panner position last written, so setPosition need not read the AudioParams back. */
@@ -174,20 +213,53 @@ export class AudioEmitter {
     const panner = this.mainNode as PannerNode;
     for(const node of [panner, this.streamNode]){
       if(!node){ continue; }
-      node.positionX.value = x;
-      node.positionY.value = y;
-      node.positionZ.value = z;
+      const at = node === this.streamNode || this.isStreamed ? this.streamPlace(x, y, z) : { x, y, z };
+      node.positionX.value = at.x;
+      node.positionY.value = at.y;
+      node.positionZ.value = at.z;
     }
     const written = this.pannerWritten;
     written.node = panner; written.x = x; written.y = y; written.z = z;
   }
 
+  /** How far ahead of the listener a place is: 1 straight ahead, 0 at the side, -1 behind. */
+  private aheadOfListener(x: number, y: number, z: number): number {
+    const from = this.engine?.listenerPosition, forward = this.engine?.listenerForward;
+    if(!from || !forward){ return 1; }
+    const dx = x - from.x, dy = y - from.y;
+    const length = Math.hypot(dx, dy, z - from.z) * Math.hypot(forward.x, forward.y, forward.z);
+    return length > 0.01 ? (dx * forward.x + dy * forward.y) / length : 1;
+  }
+
+  /**
+   * Where the panner of a streamed sound goes. The games pan these themselves:
+   * by the cosine of the angle rather than the angle, and never wholly to one
+   * ear. The place is as far away as the real one.
+   */
+  private streamPlace(x: number, y: number, z: number): { x: number; y: number; z: number } {
+    const from = this.engine?.listenerPosition, f = this.engine?.listenerForward, u = this.engine?.listenerUp;
+    if(!from || !f || !u){ return { x, y, z }; }
+    const right = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+    const forwardLength = Math.hypot(f.x, f.y, f.z), rightLength = Math.hypot(right.x, right.y, right.z);
+    const dx = x - from.x, dy = y - from.y, dz = z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if(distance < 0.01 || !forwardLength || !rightLength){ return { x, y, z }; }
+    const side = dx * right.x + dy * right.y + dz * right.z < 0 ? -1 : 1;
+    const pan = side * Math.min(MAX_STREAM_PAN, 1 - Math.abs(this.aheadOfListener(x, y, z)));
+    const ahead = distance * Math.cos(pan * Math.PI / 2) / forwardLength;
+    const aside = distance * Math.sin(pan * Math.PI / 2) / rightLength;
+    return { x: from.x + f.x * ahead + right.x * aside, y: from.y + f.y * ahead + right.y * aside, z: from.z + f.z * ahead + right.z * aside };
+  }
+
   /** Second panner, for the streamed sounds (voices) of an emitter whose other sounds are not. */
   private streamNode?: PannerNode;
+  private streamGain?: GainNode;
 
   private dropStreamNode(): void {
     try{ this.streamNode?.disconnect(); }catch(e){}
+    try{ this.streamGain?.disconnect(); }catch(e){}
     this.streamNode = undefined;
+    this.streamGain = undefined;
   }
 
   /** The node a sound plays into: streamed sounds fade differently with distance. */
@@ -196,10 +268,14 @@ export class AudioEmitter {
     if(!this.streamNode){
       this.streamNode = this.engine.audioCtx.createPanner();
       this.setPannerDistances(this.streamNode, true);
-      this.streamNode.positionX.value = this.mainNode.positionX.value;
-      this.streamNode.positionY.value = this.mainNode.positionY.value;
-      this.streamNode.positionZ.value = this.mainNode.positionZ.value;
-      this.streamNode.connect(this.gainNode);
+      const at = this.streamPlace(this.mainNode.positionX.value, this.mainNode.positionY.value, this.mainNode.positionZ.value);
+      this.streamNode.positionX.value = at.x;
+      this.streamNode.positionY.value = at.y;
+      this.streamNode.positionZ.value = at.z;
+      this.streamGain = this.engine.audioCtx.createGain();
+      this.streamGain.gain.value = this.streamLift();
+      this.streamNode.connect(this.streamGain);
+      this.streamGain.connect(this.gainNode);
     }
     return this.streamNode;
   }
@@ -209,6 +285,8 @@ export class AudioEmitter {
       return;
     }
     this.disabled = disabled;
+    this.voiceEmitter?.setDisabled(disabled);
+    this.speechEmitter?.setDisabled(disabled);
     if(disabled){
       // Room hide / disable: hard-stop and free priority slots (ShutDownSource).
       const wantsResume = this.isLooping || this.sounds.length > 0;
@@ -225,9 +303,9 @@ export class AudioEmitter {
   }
 
   setPriorityGroupId(priorityGroupId: number): void {
-    const input = this.engine?.getSfxInput?.(this.priority);
+    const output = this.channelInput();
     this.priority = priorityGroupId;
-    if(this.gainNode && !this.bypassingMutedSfx && this.engine?.getSfxInput?.(priorityGroupId) !== input){
+    if(this.gainNode && this.channelInput() !== output){
       this.setChannel(this.channel);
     }
     const priorityGroup = GameState.SWRuleSet.getPriorityGroupById(priorityGroupId);
@@ -305,10 +383,18 @@ export class AudioEmitter {
    * Called from AudioEngine.update — cull / resume positional emitters.
    */
   updateListenerRange(): void {
-    if(this.isDestroyed || this.type !== AudioEmitterType.POSITIONAL){
+    if(this.isDestroyed){
+      return;
+    }
+    if(this.voiceDueAt !== undefined && this.getCurrentTime() >= this.voiceDueAt){
+      this.claimVoice();
+    }
+    if(this.type !== AudioEmitterType.POSITIONAL){
+      if(this.pendingResume) this.tryResumeAfterCullOrDisable();
       return;
     }
     const inRange = this.isWithinListenerRange();
+    if(inRange && inRange === this.inListenerRange){ this.updateStreamLift(); }
     if(inRange === this.inListenerRange){
       if(inRange && this.pendingResume && !this.disabled && this.isActive){
         this.tryResumeAfterCullOrDisable();
@@ -420,10 +506,9 @@ export class AudioEmitter {
   }
 
   private suspendForCullOrDisable(wantsResume: boolean): void {
-    if(wantsResume && (this.state === AudioEmitterState.PLAYING || this.currentSound || this.pendingResume)){
-      this.pendingResume = true;
-    }
+    const resume = wantsResume && (this.state === AudioEmitterState.PLAYING || !!this.currentSound || this.pendingResume);
     this.stop(0);
+    this.pendingResume = resume;
     this.stopAllFireAndForget();
     this.releaseCurrentVoice();
     this.engine?.priorityManager?.releaseAllForOwner(this);
@@ -438,12 +523,50 @@ export class AudioEmitter {
     if(this.type === AudioEmitterType.POSITIONAL && !this.isWithinListenerRange()){ return; }
     if(!this.pendingResume && this.state === AudioEmitterState.PLAYING){ return; }
     if(!this.sounds.length){ return; }
+    if(this.resumeAt && this.getCurrentTime() < this.resumeAt){ return; }
+    // A loop comes back once there is a voice for it, and cuts off no other of its group.
+    if(this.isLooping && !this.acquireVoice(true, { waiting: true }).ok){
+      this.pendingResume = true;
+      return;
+    }
     this.pendingResume = false;
     this.inListenerRange = true;
     if(this.gainNode){
       this.gainNode.gain.value = this.getVolume();
     }
-    this.start();
+    this.begin(this.isLooping);
+  }
+
+  /** Give the sound that is starting its voice. Without one it stops, and waits. */
+  private claimVoice(): boolean {
+    this.voiceDueAt = undefined;
+    if(!this.isLooping) this.releaseCurrentVoice();
+    const acquired = this.acquireVoice(true);
+    if(!acquired.ok) this.awaitVoice(acquired.waits);
+    return acquired.ok;
+  }
+
+  /**
+   * No voice was free, or it went to another sound. A loop comes back when
+   * there is one; a list goes on to its next sound when this one would have ended.
+   */
+  private awaitVoice(waits = true): void {
+    const length = this.buffers.get(this.sounds[this.soundIndex])?.duration || 0;
+    const played = this.interationCount;
+    const ending = this.state === AudioEmitterState.FADING_OUT;
+    this.stop(0);
+    if(ending || !this.isActive || !this.sounds.length){ return; }
+    if(this.isLooping){
+      this.pendingResume = waits;
+      return;
+    }
+    if(!this.advanceToNextSound()){
+      this.isActive = false;
+      return;
+    }
+    this.interationCount = Math.max(1, played);
+    this.resumeAt = this.getCurrentTime() + length + this.getDelayInSeconds();
+    this.pendingResume = true;
   }
 
   private stopAllFireAndForget(): void {
@@ -456,7 +579,9 @@ export class AudioEmitter {
       }catch(e){}
       this.releaseVoiceId((sound as any).__priorityVoiceId);
     }
+    const hadSounds = this.ffsounds.length > 0;
     this.ffsounds.length = 0;
+    if(hadSounds) this.onOneShotGone?.();
   }
 
   async load(): Promise<void> {
@@ -491,17 +616,34 @@ export class AudioEmitter {
       await this.loadSounds(i);
     }
     if(this.isDestroyed) return;
+    // Sounds without a usable file have no turn in the list.
+    this.sounds = this.sounds.filter((resRef) => this.buffers.has(resRef));
+    this.waitBeforeFirst = true;
     if(this.isActive && this.isWithinListenerRange() && !this.disabled){
-      this.start();
+      this.begin();
     }else if(this.isActive && this.sounds.length){
       this.pendingResume = true;
       this.inListenerRange = this.isWithinListenerRange();
     }
   }
 
-  /** Effects and ambience enter the SFX channel apart. */
-  private sfxInput(): AudioNode {
-    return this.engine?.getSfxInput?.(this.priority) ?? AudioEngine.sfxChannel.getGainNode();
+  /** The bus the sound plays on: a game sound's group decides which volume setting it follows. */
+  private bus(){
+    switch(this.channel){
+      case AudioEngineChannel.VO: return AudioEngine.voChannel;
+      case AudioEngineChannel.MUSIC: return AudioEngine.musicChannel;
+      case AudioEngineChannel.MOVIE: return AudioEngine.movieChannel;
+      case AudioEngineChannel.GUI: return AudioEngine.guiChannel;
+    }
+    if(VOICE_GROUPS.has(this.priority)){ return AudioEngine.voChannel; }
+    return MUSIC_GROUPS.has(this.priority) ? AudioEngine.musicChannel : AudioEngine.sfxChannel;
+  }
+
+  private channelInput(): AudioNode | undefined {
+    const bus = this.bus();
+    // Effects and ambience enter the SFX channel apart.
+    const part = bus === AudioEngine.sfxChannel ? this.engine?.getSfxInput?.(this.priority) : undefined;
+    return part ?? bus?.getGainNode();
   }
 
   setChannel(channel: AudioEngineChannel): void {
@@ -515,43 +657,8 @@ export class AudioEmitter {
       console.error(e);
     }
 
-    switch(this.channel){
-      case AudioEngineChannel.VO:
-        this.gainNode.connect(AudioEngine.voChannel.getGainNode());
-      break;
-      case AudioEngineChannel.MUSIC:
-        this.gainNode.connect(AudioEngine.musicChannel.getGainNode());
-      break;
-      case AudioEngineChannel.MOVIE:
-        this.gainNode.connect(AudioEngine.movieChannel.getGainNode());
-      break;
-      case AudioEngineChannel.GUI:
-        this.gainNode.connect(AudioEngine.guiChannel.getGainNode());
-      break;
-      default:
-        this.gainNode.connect(this.sfxInput());
-      break;
-    }
-  }
-
-  /**
-   * Mode-2 GetPauseable: route group-4 emitters past a muted SFX bus onto Music,
-   * without changing this.channel (restore reconnects to the original bus).
-   */
-  setOutputBypassMutedSfx(bypass: boolean): void {
-    if(!this.gainNode){ return; }
-    this.bypassingMutedSfx = bypass;
-    if(bypass){
-      try{
-        this.gainNode.disconnect();
-      }catch(_e){ /* already disconnected */ }
-      const musicGain = AudioEngine.musicChannel?.getGainNode?.();
-      if(musicGain){
-        this.gainNode.connect(musicGain);
-      }
-      return;
-    }
-    this.setChannel(this.channel);
+    const input = this.channelInput();
+    if(input) this.gainNode.connect(input);
   }
 
   async loadSounds(soundIndex = 0): Promise<void> {
@@ -575,6 +682,9 @@ export class AudioEmitter {
   ffsounds: AudioBufferSourceNode[] = [];
 
   /** A oneshot finished: free it and its voice. Reads the source from the event, so it still works after the source is moved to another context. */
+  /** Told whenever a one-off sound is gone: played out, cut off for another, or out of earshot. */
+  onOneShotGone?: () => void;
+
   private onFireAndForgetEnded = (event: Event): void => {
     const sound = event.target as AudioBufferSourceNode;
     try{ sound.disconnect(); }catch(e){}
@@ -582,10 +692,27 @@ export class AudioEmitter {
     const index = this.ffsounds.indexOf(sound);
     if(index >= 0) this.ffsounds.splice(index, 1);
     this.releaseVoiceId((sound as any).__priorityVoiceId);
+    this.onOneShotGone?.();
   };
 
-  /** Mode-2 bypass is on: output goes to the Music bus instead of this.channel. */
-  private bypassingMutedSfx = false;
+  /** Play a sound, or hold it at its start while the game's sounds are paused. */
+  private beginSource(source: AudioBufferSourceNode, streamed: boolean, when: number): void {
+    source.connect(this.outputFor(streamed));
+    startSource(source, when);
+    if(this.engine.isHeld?.(this)) holdSource(source);
+  }
+
+  /** Stop every sound where it is while the game's sounds are paused, or let them play on from there. */
+  setHeld(held: boolean): void {
+    for(const source of [this.currentSound, ...this.ffsounds]){
+      if(!source){ continue; }
+      if(held){
+        holdSource(source);
+      }else if(this.mainNode && !(source === this.currentSound && this.pausedSound)){
+        releaseSource(source, this.outputFor(!!(source as any).__streamed));
+      }
+    }
+  }
 
   /**
    * Move this emitter's nodes, and any sound it is playing, onto the engine's
@@ -612,11 +739,7 @@ export class AudioEmitter {
     }else if(oldMain){
       this.mainNode = this.gainNode;
     }
-    if(this.bypassingMutedSfx){
-      this.setOutputBypassMutedSfx(true);
-    }else{
-      this.setChannel(this.channel);
-    }
+    this.setChannel(this.channel);
     if(!this.mainNode){
       // Not loaded yet: nothing can be playing.
       return;
@@ -629,8 +752,8 @@ export class AudioEmitter {
 
   private acquireVoice(
     holdAcrossSequence: boolean,
-    onStolen?: () => void
-  ): { ok: boolean; voiceId?: number } {
+    { onStolen, ...kind }: { onStolen?: () => void; stream?: boolean; oneShot?: boolean; waiting?: boolean } = {},
+  ): { ok: boolean; voiceId?: number; waits?: boolean } {
     const manager = this.engine?.priorityManager;
     if(!manager){ return { ok: true }; }
 
@@ -644,10 +767,13 @@ export class AudioEmitter {
       groupId: this.priority,
       distanceSq: this.getListenerDistanceSq(),
       is3D: this.type === AudioEmitterType.POSITIONAL,
+      stream: this.isStreamed,
+      looping: this.isLooping,
+      ...kind,
       onStolen: onStolen ?? (() => {
-        // InterruptPlayingSound → ShutDownSource: hard stop, no fade.
+        // A hard stop, no fade.
         if(holdAcrossSequence){
-          this.stop(0);
+          this.awaitVoice();
         }else{
           this.disposeCurrentSound();
           this.releaseCurrentVoice();
@@ -655,7 +781,7 @@ export class AudioEmitter {
       }),
     });
     if(!result.allowed){
-      return { ok: false };
+      return { ok: false, waits: result.waits };
     }
     if(holdAcrossSequence){
       this.currentVoiceId = result.voiceId;
@@ -689,24 +815,43 @@ export class AudioEmitter {
         sound.stop(0);
       }catch(e){}
       this.ffsounds.splice(i, 1);
+      this.onOneShotGone?.();
       break;
     }
     this.releaseVoiceId(voiceId);
+  }
+
+  /** The one place in the world for creature sounds goes to a new one. Returns its number. */
+  private static takeCreatureSound(): number {
+    const last = AudioEmitter.creatureSound;
+    AudioEmitter.creatureSound = undefined;
+    const ended = last?.onended;
+    if(last && ended){
+      last.onended = undefined;
+      ended.call(last, { target: last } as unknown as Event);
+    }
+    return ++AudioEmitter.creatureSoundCount;
   }
 
   /** @param streamed - a creature's voice line. Files named c_, n_ or p_ are streamed too. */
   async playSoundFireAndForget(resRef = '', streamed = false): Promise<AudioBufferSourceNode>{
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
-    if(this.disabled || !this.isWithinListenerRange()){ return; }
+    if(this.disabled){ return; }
+    const isStream = streamed || /^[cnp]_/i.test(resRef);
+    const creatureSound = isStream && !streamed && this.type === AudioEmitterType.POSITIONAL ? AudioEmitter.takeCreatureSound() : 0;
+    if(!this.isWithinListenerRange()){ return; }
     // PlaySourceOn3DVoice obstruction sample for oneshots.
     this.updateObstruction(true);
+    const line = this.lineCount;
     try{
       let buffer: AudioBuffer = (this.buffers.has(resRef)) ? this.buffers.get(resRef) : undefined;
       if(!buffer){
         let data = await AudioLoader.LoadSound(resRef);
         buffer = await this.addSound(resRef, data);
       }
+      if(line !== this.lineCount){ return; }
+      if(creatureSound && creatureSound !== AudioEmitter.creatureSoundCount){ return; }
 
       if(!buffer){
         console.error('AudioEmitter', 'Sound not found', resRef);
@@ -714,14 +859,14 @@ export class AudioEmitter {
       }
 
       const holder: { voiceId?: number; sound?: AudioBufferSourceNode; dead?: boolean } = {};
-      const acquired = this.acquireVoice(false, () => {
+      const acquired = this.acquireVoice(false, { stream: isStream, oneShot: true, onStolen: () => {
         holder.dead = true;
         if(holder.sound){
           this.stopFireAndForgetByVoiceId(holder.voiceId);
         }else{
           this.releaseVoiceId(holder.voiceId);
         }
-      });
+      } });
       if(!acquired.ok || holder.dead){
         return;
       }
@@ -743,17 +888,53 @@ export class AudioEmitter {
 
       this.ffsounds.push(sound);
 
-      (sound as any).__streamed = streamed || /^[cnp]_/i.test(resRef);
+      (sound as any).__streamed = isStream;
       sound.buffer = buffer;
-      sound.connect(this.outputFor((sound as any).__streamed));
-      startSource(sound, this.engine.audioCtx.currentTime);
+      if(!isStream) sound.playbackRate.value = this.getPlaybackRate();
+      this.beginSource(sound, isStream, this.engine.audioCtx.currentTime);
       sound.onended = this.onFireAndForgetEnded;
+      if(creatureSound) AudioEmitter.creatureSound = sound;
       return sound;
     }catch(e){
       console.error('AudioEmitter', 'Failed to play sound', resRef);
       console.error(e);
     }
     return;
+  }
+
+  /** A creature's voice line: its own group, so it follows the voice volume whatever else plays here. */
+  async playVoiceLine(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
+    this.voiceEmitter = this.lineEmitter(this.voiceEmitter, this.type, priorityGroupId);
+    return this.voiceEmitter.playLine(resRef);
+  }
+
+  /** What the owner says in a one-liner: heard at the same level wherever it stands. */
+  async playSpeech(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
+    this.speechEmitter = this.lineEmitter(this.speechEmitter, AudioEmitterType.GLOBAL, priorityGroupId);
+    return this.speechEmitter.playLine(resRef);
+  }
+
+  /** Each new line cuts off the last. */
+  private playLine(resRef: string): Promise<AudioBufferSourceNode>{
+    this.lineCount++;
+    this.stopAllFireAndForget();
+    return this.playSoundFireAndForget(resRef, true);
+  }
+
+  private lineEmitter(current: AudioEmitter | undefined, type: AudioEmitterType, priorityGroupId: number): AudioEmitter {
+    let voice = current;
+    if(!voice){
+      voice = new AudioEmitter(this.engine);
+      voice.type = type;
+      voice.streamsVoices = true;
+      voice.disabled = this.disabled;
+      voice.setPosition(this.position.x, this.position.y, this.position.z);
+      voice.setPriorityGroupId(priorityGroupId);
+      voice.load();
+    }else if(voice.priority !== priorityGroupId){
+      voice.setPriorityGroupId(priorityGroupId);
+    }
+    return voice;
   }
 
   async playSound(resRef = ''): Promise<AudioBufferSourceNode>{
@@ -763,7 +944,7 @@ export class AudioEmitter {
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 
-    const acquired = this.acquireVoice(false);
+    const acquired = this.acquireVoice(false, { oneShot: !this.isLooping });
     if(!acquired.ok){
       return;
     }
@@ -775,8 +956,8 @@ export class AudioEmitter {
       this.currentSound.buffer = this.buffers.get(resRef);
       (this.currentSound as any).name = resRef;
       this.currentSound.loop = this.isLooping;
-      this.currentSound.connect(this.mainNode);
-      startSource(this.currentSound, this.engine.audioCtx.currentTime);
+      this.currentSound.playbackRate.value = this.getPlaybackRate();
+      this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime);
       if(!this.isLooping){
         this.currentSound.onended = () => {
           this.releaseCurrentVoice();
@@ -795,8 +976,8 @@ export class AudioEmitter {
         this.currentSound.buffer = buffer;
         (this.currentSound as any).name = resRef;
         this.currentSound.loop = this.isLooping;
-        this.currentSound.connect(this.mainNode);
-        startSource(this.currentSound, this.engine.audioCtx.currentTime);
+        this.currentSound.playbackRate.value = this.getPlaybackRate();
+        this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime);
         if(!this.isLooping){
           this.currentSound.onended = () => {
             this.releaseCurrentVoice();
@@ -815,18 +996,42 @@ export class AudioEmitter {
     }
   }
 
+  /** Where the current sound was paused, and what waits for its end. */
+  private pausedSound: { offset: number; onended: AudioBufferSourceNode['onended'] } | undefined;
+
+  /** Hold the current sound where it is until `resumeCurrentSound`. */
+  pauseCurrentSound(){
+    if(!this.currentSound || this.pausedSound){ return; }
+    const onended = this.currentSound.onended;
+    this.pausedSound = { offset: pauseSource(this.currentSound), onended };
+  }
+
+  /** Play a paused sound on. Returns the source it now plays from. */
+  resumeCurrentSound(): AudioBufferSourceNode {
+    const paused = this.pausedSound;
+    this.pausedSound = undefined;
+    if(paused && this.currentSound && this.mainNode){
+      this.currentSound = resumeSource(this.currentSound, paused.offset, this.outputFor(!!(this.currentSound as any).__streamed));
+      this.currentSound.onended = paused.onended;
+      if(this.engine.isHeld?.(this)) holdSource(this.currentSound);
+    }
+    return this.currentSound;
+  }
+
   async playStreamWave(resRef =''): Promise<AudioBufferSourceNode> {
     this.rebindContext();
     const generation = ++this.streamWaveGeneration;
+    this.pausedSound = undefined;
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 
-    const acquired = this.acquireVoice(false);
+    const acquired = this.acquireVoice(false, { stream: true });
     if(!acquired.ok){
       console.warn('AudioEmitter', 'playStreamWave denied by priority manager', resRef, 'group', this.priority);
       return;
     }
     this.currentVoiceId = acquired.voiceId;
+    this.streamsVoices = true;
 
     // Ensure emitter gain is current (load may have been long ago; duck/mute may have changed buses).
     if(this.gainNode){
@@ -849,8 +1054,7 @@ export class AudioEmitter {
       this.currentSound.buffer = buffer;
       (this.currentSound as any).name = resRef;
       (this.currentSound as any).__streamed = true;
-      startSource(this.currentSound, this.engine.audioCtx.currentTime);
-      this.currentSound.connect(this.outputFor(true));
+      this.beginSource(this.currentSound, true, this.engine.audioCtx.currentTime);
       this.currentSound.onended = () => {
         if(generation === this.streamWaveGeneration){
           this.releaseCurrentVoice();
@@ -893,7 +1097,15 @@ export class AudioEmitter {
     }
   }
 
+  /** Play the list from its first sound, now. */
   start(): void {
+    this.soundIndex = 0;
+    this.waitBeforeFirst = false;
+    this.begin();
+  }
+
+  /** Play from where the list is. */
+  private begin(hasVoice = false): void {
     if(!this.sounds.length){
       return;
     }
@@ -903,9 +1115,11 @@ export class AudioEmitter {
     }
     this.pendingResume = false;
     this.inListenerRange = true;
+    this.resumeAt = 0;
+    this.voiceDueAt = undefined;
     this.state = AudioEmitterState.PLAYING;
     this.disposeCurrentSound();
-    this.releaseCurrentVoice();
+    if(!hasVoice) this.releaseCurrentVoice();
     this.interationCount = 0;
     // PlaySourceOn3DVoice samples obstruction before resume.
     this.updateObstruction(true);
@@ -918,24 +1132,29 @@ export class AudioEmitter {
   }
 
   /**
-   * Advance playlist index after a oneshot ends.
+   * Advance playlist index after a oneshot ends. The list plays in order; a
+   * random one is shuffled each time it starts over, so every sound has one turn a round.
    * @returns false when Continuous=0 and the list is exhausted (empty resref).
    */
   advanceToNextSound(): boolean {
     if(!this.sounds.length){ return false; }
-    if(this.isRandom){
-      this.soundIndex = Math.floor(Math.random() * this.sounds.length);
-      return true;
-    }
     this.soundIndex++;
     if(this.soundIndex >= this.sounds.length){
       if(!this.isContinuous){
         this.soundIndex = Math.max(0, this.sounds.length - 1);
         return false;
       }
+      if(this.isRandom) this.shuffleSounds();
       this.soundIndex = 0;
     }
     return true;
+  }
+
+  private shuffleSounds(): void {
+    for(let i = this.sounds.length - 1; i > 0; i--){
+      const j = Math.floor(Math.random() * (i + 1));
+      [this.sounds[i], this.sounds[j]] = [this.sounds[j], this.sounds[i]];
+    }
   }
 
   getNextSoundIndex(): number {
@@ -944,34 +1163,99 @@ export class AudioEmitter {
   }
 
   getDelayInSeconds(): number {
-    return this.interationCount == 0 ? 0 : (this.interval + this.getRandomVariation(this.intervalVariation))/1000;
+    if(!this.interval || (this.interationCount == 0 && !this.waitBeforeFirst)) return 0;
+    return Math.max(0, this.interval + this.getRandomVariation(this.intervalVariation)) / 1000;
   }
 
   getPlaybackRate(): number {
     // : FixedVariance in [0.5, 2] replaces random pitch (helper).
     const fv = this.fixedVariance;
-    if(Number.isFinite(fv) && fv >= 0.5 && fv <= 2 && fv !== 1){
+    if(Number.isFinite(fv) && fv >= 0.5 && fv <= 2){
       return this.playbackRate * fv;
     }
-    return this.playbackRate + this.getRandomVariation(this.playbackRateVariation);
+    return this.playbackRate + this.getPitchVariation(this.playbackRateVariation);
+  }
+
+  /** Half the time up by as much as the variation, half the time down by as much as half of it. */
+  getPitchVariation(variation: number): number {
+    return Math.random() < 0.5 ? Math.random() * variation : Math.random() * variation * -0.5;
+  }
+
+  /** The area's ambient level turns down area-wide ambience and flat single sounds. */
+  followsAmbientScale(): boolean {
+    return this.priority === AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS
+      || (this.priority === AudioPriorityGroup.SINGLE_SHOT_GLOBAL && this.type !== AudioEmitterType.POSITIONAL);
+  }
+
+  /**
+   * The "2D3D Bias" setting: below 1 turns sounds in the world down, above 1
+   * turns flat ones down (KotOR only). Streamed sounds keep their level.
+   */
+  private getBiasScale(): number {
+    const bias = AudioEngine.Bias2D3D;
+    if(this.isStreamed || this.streamsVoices){ return 1; }
+    if(this.type === AudioEmitterType.POSITIONAL){ return Math.min(1, bias); }
+    return bias > 1 && GameState.GameKey !== GameEngineType.TSL ? 2 - bias : 1;
+  }
+
+  /** The player's volume setting this emitter's bus applies after it. */
+  private busLevel(): number {
+    const level = this.bus()?.getGain?.();
+    return level > 0 ? level : 1;
+  }
+
+  /**
+   * What puts a streamed sound's straight fade with distance (its panner) and
+   * whatever stands in the way on the curve positional sounds play on. Behind
+   * the listener it is up to an eighth quieter.
+   */
+  private streamLift(): number {
+    const blocked = Math.max(0.01, obstructionVolumeScale(this.obstructionFactor));
+    const minD = this.minDistance, maxD = this.maxDistance;
+    const left = maxD > minD ? (maxD - Math.sqrt(this.getListenerDistanceSq())) / (maxD - minD) : 1;
+    const ahead = this.aheadOfListener(this.position.x, this.position.y, this.position.z + this.elevation);
+    return Math.pow(blocked * Math.max(0.01, Math.min(1, left)), POSITIONAL_VOLUME_POWER - 1)
+      * Math.pow(1 + Math.min(0, ahead) / 8, POSITIONAL_VOLUME_POWER);
+  }
+
+  private appliedLift = 1;
+
+  /** Follow the listener with the streamed sound's distance curve. */
+  private updateStreamLift(): void {
+    if(!this.isStreamed && !this.streamGain){ return; }
+    if(this.mainNode instanceof PannerNode){
+      this.writePannerPosition(this.position.x, this.position.y, this.position.z + this.elevation);
+    }
+    const lift = this.streamLift();
+    if(this.streamGain){ this.streamGain.gain.value = lift; }
+    if(!this.isStreamed || !this.gainNode || Math.abs(lift - this.appliedLift) < 0.01){ return; }
+    this.gainNode.gain.value *= lift / this.appliedLift;
+    this.appliedLift = lift;
   }
 
   getVolume(): number {
     if(this.disabled){
       return 0;
     }
-    let gain = (this.volume + this.getRandomVariation(this.volumeVariation)) / 127;
+    let gain = Math.max(0, Math.min(127, this.volume + (this.volumeOffset || 0))) / 127;
     gain *= this.priorityGroupVolume / 127;
-    // Render multiplies playing/streaming sources by ambient scale.
-    // Apply to SFX channel emitters (area AmbientScale from UpdateRoom).
-    if(this.channel === AudioEngineChannel.SFX && this.engine){
+    if(this.engine && this.followsAmbientScale()){
       gain *= this.engine.currentAmbientScale;
     }
+    gain *= this.getBiasScale();
     // oneshot SetVolume does not multiply by K2 music/ambient duck scale
     // (only streaming SetVolume does for music/4/5).
-    // DoObstructionWork / AIL_set_sample_obstruction → volume × (1 − factor).
+    // A sound with a place in the world plays on a curve: everything that sets
+    // its level, the player's volume too, goes to the power 0.6. The bus
+    // applies that volume itself, so it is taken out again here.
     if(this.type === AudioEmitterType.POSITIONAL){
+      const bus = this.busLevel();
+      gain = Math.pow(Math.max(0, gain * bus), POSITIONAL_VOLUME_POWER) / bus;
       gain *= obstructionVolumeScale(this.obstructionFactor);
+      if(this.isStreamed){
+        this.appliedLift = this.streamLift();
+        gain *= this.appliedLift;
+      }
     }
     return gain;
   }
@@ -1001,16 +1285,20 @@ export class AudioEmitter {
       return;
     }
 
-    const acquired = this.acquireVoice(true);
-    if(!acquired.ok){
-      this.state = AudioEmitterState.STOPPED;
-      this.releaseCurrentVoice();
+    const delay = this.getDelayInSeconds();
+    if(delay > 0){
+      // It needs no voice until its pause is over.
+      if(!this.isLooping) this.releaseCurrentVoice();
+      this.voiceDueAt = this.getCurrentTime() + delay;
+    }else if(!this.claimVoice()){
       return;
     }
 
     const resRef = this.sounds[this.soundIndex];
-    const delay = this.getDelayInSeconds();
     this.interationCount++;
+    this.waitBeforeFirst = false;
+    // Loops play at their exact volume.
+    this.volumeOffset = this.isLooping ? 0 : this.getRandomVariation(this.volumeVariation);
     this.currentSound = this.engine.audioCtx.createBufferSource();
     this.currentSound.buffer = this.buffers.get(resRef);
     this.currentSound.loop = (this.sounds.length == 1 && this.isLooping);
@@ -1019,12 +1307,8 @@ export class AudioEmitter {
     this.gainNode.gain.value = this.getVolume();
 
     if(this.type == AudioEmitterType.POSITIONAL && (this.mainNode instanceof PannerNode)){
-      let px = this.position.x, py = this.position.y;
-      if(this.isRandomPosition){
-        px += this.getRandomVariation(this.randomX);
-        py += this.getRandomVariation(this.randomY);
-      }
-      this.writePannerPosition(px, py, this.position.z + this.elevation);
+      // The random position range is never used by either game.
+      this.writePannerPosition(this.position.x, this.position.y, this.position.z + this.elevation);
     }
 
     const canExecuteCallback = !this.currentSound?.loop;
@@ -1042,8 +1326,7 @@ export class AudioEmitter {
       }
       this.playNextSound();
     } : undefined;
-    startSource(this.currentSound, this.engine.audioCtx.currentTime + delay);
-    this.currentSound.connect(this.mainNode);
+    this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime + delay);
   }
 
   async addSound(resRef: string, data: Uint8Array): Promise<AudioBuffer> {
@@ -1090,6 +1373,10 @@ export class AudioEmitter {
 
     if(this.isDestroyed)
       return;
+
+    this.pendingResume = false;
+    this.resumeAt = 0;
+    this.voiceDueAt = undefined;
     
     if(!this.currentSound){
       this.releaseCurrentVoice();
@@ -1126,6 +1413,8 @@ export class AudioEmitter {
     this.buffers.clear();
     this.interationCount = 0;
     this.isDestroyed = true;
+    this.voiceEmitter?.destroy();
+    this.speechEmitter?.destroy();
     this.pendingResume = false;
     this.disposeCurrentSound();
     this.stopAllFireAndForget();

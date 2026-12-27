@@ -55,6 +55,7 @@ export class TalentFeat extends TalentObject {
   effectsStack: number;
   allClassesCanUse: number;
   spellId: number;
+  /** The next rank of this feat, -1 for the last. */
   successor: number;
   crValue: number;
   usesPerDay: number;

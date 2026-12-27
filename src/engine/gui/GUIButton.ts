@@ -22,6 +22,15 @@ export class GUIButton extends GUIControl {
     //this.widget.position.z = -2; 
   }
 
+  onEnabledChanged(enabled: boolean){
+    if(!enabled){
+      this.activePulseText = false;
+      this.hover = false;
+      this.applyChromeHoverState(false);
+    }
+    this.applyEnabledTextColor(enabled);
+  }
+
   onHoverIn(silent: boolean = false){
     // A list lights its selected row; pointing at one in a click-to-select list does nothing.
     if(this.list){
@@ -30,7 +39,8 @@ export class GUIButton extends GUIControl {
       return;
     }
     super.onHoverIn(silent);
-    if(!this.disableSelection && !this.disableHover){
+    if(this.disableSelection) return;
+    if(!this.disableHover){
       this.activePulseText = true;
       this.setTextColor(this.defaultHighlightColor.r, this.defaultHighlightColor.g, this.defaultHighlightColor.b);
       this.text.material.needsUpdate = true;
@@ -44,15 +54,9 @@ export class GUIButton extends GUIControl {
   onHoverOut(){
     this.activePulseText = false;
     super.onHoverOut();
-    if(this.list) return;
-    if(!this.disableSelection && !this.disableHover){
-      this.setTextColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
-      this.text.material.needsUpdate = true;
-    }else{
-      this.hover = false;
-      this.setTextColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
-      this.text.material.needsUpdate = true;
-    }
+    if(this.list || this.disableSelection) return;
+    this.setTextColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
+    this.text.material.needsUpdate = true;
   }
 
 }

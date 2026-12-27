@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { KeyCodeToLanguage0, KeyMapper } from "@engine/controls/KeyMapper";
+import { keyDisplayName } from "@engine/controls/keyNames";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIKeyMapItem } from "@engine/games/kotor/gui/GUIKeyMapItem";
@@ -76,7 +77,7 @@ export class MenuKeyboardMapping extends GameMenu {
         this.setFilterPage(2);
       });
 
-      this.LST_EventList.setProtoBuilder(GUIKeyMapItem);
+      this.LST_EventList.setProtoBuilder(this.getKeyItemClass());
       this.LST_EventList.border.inneroffset = 5;
       this.LST_EventList.border.inneroffsety = 5;
 
@@ -86,6 +87,10 @@ export class MenuKeyboardMapping extends GameMenu {
 
       resolve();
     });
+  }
+
+  protected getKeyItemClass(): typeof GUIKeyMapItem {
+    return GUIKeyMapItem;
   }
 
   show(): void {
@@ -104,6 +109,15 @@ export class MenuKeyboardMapping extends GameMenu {
     this.page = page;
     this.applyFilterColors();
     this.updateList();
+  }
+
+  /** Left and right step through the three filters, wrapping round. */
+  triggerControllerDLeftPress(){
+    if(!this.capturing) this.setFilterPage((this.page + 2) % 3);
+  }
+
+  triggerControllerDRightPress(){
+    if(!this.capturing) this.setFilterPage((this.page + 1) % 3);
   }
 
   applyFilterColors(){
@@ -127,6 +141,16 @@ export class MenuKeyboardMapping extends GameMenu {
       .filter((action) => action.page === this.page && action.isKeyMapperVisible() && action.sortpos >= 0)
       .sort((a, b) => a.sortpos - b.sortpos);
     this.LST_EventList.setItems(actions);
+  }
+
+  /** A click on a row waits for its new key. While another row waits, it only selects this one. */
+  pressRow(item: GUIKeyMapItem){
+    if(this.capturing && this.captureItem !== item){
+      this.clearCapture();
+      this.LST_EventList.select(item);
+      return;
+    }
+    if(item.node.remappable) this.setCaptureItem(item);
   }
 
   setCaptureItem(item: GUIKeyMapItem | undefined){
@@ -183,8 +207,7 @@ export class MenuKeyboardMapping extends GameMenu {
       return;
     }
 
-    const key = this.processKeyName(e.key);
-    this.assignKey(this.captureItem, lang0, key);
+    this.assignKey(this.captureItem, lang0);
     this.clearCapture();
     GameState.guiAudioEmitter?.playSoundFireAndForget('gui_click');
   }
@@ -208,7 +231,7 @@ export class MenuKeyboardMapping extends GameMenu {
   /**
    * IsKeyUsedAlready + UpdateEvent: assign key, clear conflicts that share category flags.
    */
-  assignKey(item: GUIKeyMapItem, language0: number, character: string){
+  assignKey(item: GUIKeyMapItem, language0: number){
     const target = item.node;
     const flags = target.getCategoryFlags();
 
@@ -218,13 +241,13 @@ export class MenuKeyboardMapping extends GameMenu {
       if((action.getCategoryFlags() & flags) === 0) continue;
       if(action.editLanguage0 === language0){
         action.editLanguage0 = 0;
-        action.editCharacter = '';
+        action.editCharacter = keyDisplayName(0);
         action.editDirty = action.editLanguage0 !== action.language0;
       }
     }
 
     target.editLanguage0 = language0;
-    target.editCharacter = character;
+    target.editCharacter = keyDisplayName(language0);
     target.editDirty = target.editLanguage0 !== target.language0;
 
     for(const child of this.LST_EventList.children){
@@ -241,7 +264,7 @@ export class MenuKeyboardMapping extends GameMenu {
     for(const action of KeyMapper.ACTIONS_ALL){
       if(!action.remappable) continue;
       action.editLanguage0 = action.defaultLanguage0;
-      action.editCharacter = action.defaultCharacter;
+      action.editCharacter = keyDisplayName(action.defaultLanguage0);
       action.editDirty = action.editLanguage0 !== action.language0;
     }
     this.updateList();
@@ -253,10 +276,12 @@ export class MenuKeyboardMapping extends GameMenu {
     for(const action of KeyMapper.ACTIONS_ALL){
       if(!action.remappable || !action.editDirty) continue;
       action.language0 = action.editLanguage0;
-      action.character = action.editCharacter;
       action.editDirty = false;
       if(action.label){
-        GameState.iniConfig.setProperty(`Keymapping.${action.label}`, action.language0);
+        // "Action286B", as the games write it; earlier saves here used the table's lower case.
+        const name = action.label.replace(/^action(.*)$/i, (_, rest: string) => `Action${rest.toUpperCase()}`);
+        if(name !== action.label) GameState.iniConfig.deleteProperty(`Keymapping.${action.label}`);
+        GameState.iniConfig.setProperty(`Keymapping.${name}`, action.language0);
       }
     }
     KeyMapper.BindKeyboard(GameState.controls.keyboard, GameState.iniConfig);
@@ -271,15 +296,6 @@ export class MenuKeyboardMapping extends GameMenu {
       action.beginEditSession();
     }
     this.close();
-  }
-
-  processKeyName(key: string){
-    const words = key.split(' ');
-    for(let i = 0; i < words.length; i++){
-      if(!words[i].length) continue;
-      words[i] = words[i][0].toUpperCase() + words[i].substr(1);
-    }
-    return words.join(' ');
   }
 
 }

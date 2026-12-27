@@ -1,6 +1,6 @@
 import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
 import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
-import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
+import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUISpriteCells, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
 
 /** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
 export interface GUISceneNode {
@@ -28,6 +28,16 @@ export interface GUIChromeSource {
 /** A text mesh's glyph layout and material state. */
 export interface GUITextSource {
   layout?: GUITextLayout;
+  /** The glyphs to draw, from `first` up to `end`; all of them when absent. */
+  lines?: { first: number; end: number };
+  /** Draw the text in black one unit off each corner first. */
+  outline?: boolean;
+  /** World text: how far above its point it shows, in font pixels. */
+  rise?: number;
+  /** World text that keeps the place on screen it first came up at. */
+  fixed?: boolean;
+  /** That place, once drawn (-1 to 1 across and up). */
+  place?: [number, number];
   material?: { visible?: boolean; uniforms?: GUITextState };
 }
 
@@ -71,6 +81,12 @@ export const GUI_VERTEX_FLOATS = 14;
  */
 export const GUI_MODE_GLYPH = 5;
 
+/** Offset of each time a text is drawn, and whether that time is black. */
+type TextPass = readonly [x: number, y: number, black: boolean];
+const PLAIN_PASSES: readonly TextPass[] = [[0, 0, false]];
+const OUTLINED_PASSES: readonly TextPass[] = [[-1, 1, true], [1, 1, true], [1, -1, true], [-1, -1, true], [0, 0, false]];
+const BLACK: GUIRgb = { r: 0, g: 0, b: 0 };
+
 /** A run of triangles sharing one texture pair and clip. */
 export interface GUIBatch {
   border: string | null;
@@ -104,6 +120,9 @@ interface Item {
  * (render order, then back to front, then tree order), batched by texture.
  */
 export class GpuGUIDrawList {
+  /** Picks the picture a font is drawn from. */
+  static fontPicture: (font: string) => string = (font) => font;
+
   vertices = new Float32Array(0);
   vertexCount = 0;
   readonly batches: GUIBatch[] = [];
@@ -204,6 +223,7 @@ export class GpuGUIDrawList {
       const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
       const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
       const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      const width = sx, height = sy;
       if (text && p[15] === 0) {
         // Constant screen size under perspective: grow with view depth.
         sx *= -cz;
@@ -215,8 +235,21 @@ export class GpuGUIDrawList {
         m[4 + r] = p[4 + r] * sy;
         m[12 + r] = p[r] * cx + p[4 + r] * cy + p[8 + r] * cz + p[12 + r];
       }
+      if (text?.fixed && (text.place || m[15] > 1e-6)) {
+        text.place ??= [m[12] / m[15], m[13] / m[15]];
+        // The same size as in the world, at a depth of one.
+        for (let r = 0; r < 4; r++) {
+          m[r] = p[r] * width;
+          m[4 + r] = p[4 + r] * height;
+        }
+        m[12] = text.place[0];
+        m[13] = text.place[1];
+        m[14] = p[14] - p[10];
+        m[15] = 1;
+      }
       if (m[15] <= 1e-6) continue; // behind the camera
       if (text) {
+        if (text.rise) for (let r = 0; r < 4; r++) m[12 + r] += m[4 + r] * text.rise;
         this.textItem(text, -Infinity, 0, this.seq++);
         continue;
       }
@@ -306,6 +339,7 @@ export class GpuGUIDrawList {
       const highlight = mode !== 0 && maps.hasHighlight.value > 0.5 ? textureName(maps.highlightMap) : null;
       if (!border && !highlight) continue;
       const alpha = frame ? s.edgeOpacity.value : s.fillOpacity.value;
+      const highlightAlpha = frame ? alpha : alpha * (s.highlightFillOpacity?.value ?? 1);
       const tint = frame ? s.diffuse.value : s.fillDiffuse.value;
       const highlightTint = frame ? s.highlightDiffuse.value : s.fillDiffuse.value;
       const item = this.item(order, z, seq, border, highlight);
@@ -325,7 +359,7 @@ export class GpuGUIDrawList {
           continue;
         }
         this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], flip ? 1 - uvs[v * 2 + 1] : uvs[v * 2 + 1],
-          tint, border ? alpha : 0, highlightTint, highlight ? alpha : 0, mode, opacity);
+          tint, border ? alpha : 0, highlightTint, highlight ? highlightAlpha : 0, mode, opacity);
       }
       this.out.push(item);
     }
@@ -359,6 +393,10 @@ export class GpuGUIDrawList {
     const texture = sprite.texture ? sprite.texture.toLowerCase() : null;
     const mask = sprite.mask ?? null;
     if (mask && !texture) return;
+    if (sprite.cells) {
+      this.emitCells(node, sprite, sprite.cells, texture, seq);
+      return;
+    }
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, mask ? mask.name : null);
     item.pixelated = !!sprite.pixelated;
     const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
@@ -380,6 +418,31 @@ export class GpuGUIDrawList {
     this.out.push(item);
   }
 
+  /** A copy of the sprite centred on each set grid point, leaving out those outside the target. */
+  private emitCells(node: GUISceneNode, sprite: GUISprite, cells: GUISpriteCells, texture: string | null, seq: number): void {
+    const { data, columns, rows, span } = cells;
+    if (columns < 2 || rows < 2) return;
+    const m = this.mvp;
+    const stepX = (sprite.maxX - sprite.minX) / (columns - 1), stepY = (sprite.maxY - sprite.minY) / (rows - 1);
+    const halfX = stepX * span / 2, halfY = stepY * span / 2;
+    const reachX = Math.abs(m[0]) * halfX + Math.abs(m[4]) * halfY, reachY = Math.abs(m[1]) * halfX + Math.abs(m[5]) * halfY;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, null);
+    item.pixelated = !!sprite.pixelated;
+    for (let row = 0; row < rows; row++) {
+      const y = sprite.maxY - row * stepY;
+      for (let column = 0; column < columns; column++) {
+        if (!data[row * columns + column]) continue;
+        const x = sprite.minX + column * stepX;
+        if (Math.abs(m[0] * x + m[4] * y + m[12]) - reachX >= 1 || Math.abs(m[1] * x + m[5] * y + m[13]) - reachY >= 1) continue;
+        for (const v of QUAD_ORDER) {
+          const right = v & 1, top = v < 2 ? 1 : 0;
+          this.vertex(item, right ? x + halfX : x - halfX, top ? y + halfY : y - halfY, right, top, sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+        }
+      }
+    }
+    this.out.push(item);
+  }
+
   private emitText(node: GUISceneNode, text: GUITextSource, viewProjection: ArrayLike<number>, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
@@ -392,16 +455,20 @@ export class GpuGUIDrawList {
   private textItem(text: GUITextSource, order: number, z: number, seq: number): void {
     const layout = text.layout, uniforms = text.material?.uniforms;
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
-    const font = textureName(uniforms.map);
-    if (!font) return;
+    const map = textureName(uniforms.map);
+    if (!map) return;
+    const font = GpuGUIDrawList.fontPicture(map);
     const item = this.item(order, z, seq, font, null);
-    const { positions, uvs, indices } = layout;
+    const { positions, uvs, indices, white } = layout;
     const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
     // Each glyph is four corners; its rect in the atlas rides in the highlight
     // tint so the shader keeps every sample inside it.
     const rect = { r: 0, g: 0, b: 0 };
     let rectGlyph = -1, rectV1 = 0;
-    for (let i = 0; i < indices.length; i++) {
+    // Six indices to a glyph.
+    const from = text.lines ? text.lines.first * 6 : 0;
+    const to = text.lines ? Math.min(indices.length, text.lines.end * 6) : indices.length;
+    for (const [dx, dy, black] of text.outline ? OUTLINED_PASSES : PLAIN_PASSES) for (let i = from; i < to; i++) {
       const v = indices[i];
       const glyph = v >> 2;
       if (glyph !== rectGlyph) {
@@ -417,7 +484,7 @@ export class GpuGUIDrawList {
         }
         rect.r = u0; rect.g = v0; rect.b = u1; rectV1 = v1;
       }
-      this.vertex(item, positions[v * 2], positions[v * 2 + 1], uvs[v * 2], uvs[v * 2 + 1], tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
+      this.vertex(item, positions[v * 2] + dx, positions[v * 2 + 1] + dy, uvs[v * 2], uvs[v * 2 + 1], black ? BLACK : white?.[glyph] ? WHITE : tint, alpha, rect, rectV1, GUI_MODE_GLYPH, 1);
     }
     this.snapToPixels(item);
     this.out.push(item);
@@ -458,6 +525,7 @@ export class GpuGUIDrawList {
   }
 }
 
+const WHITE: GUIRgb = { r: 1, g: 1, b: 1 };
 const QUAD_ORDER = [0, 2, 1, 2, 3, 1] as const;
 
 /** Lower-cased texture names: the GUI draws the same few every frame. */

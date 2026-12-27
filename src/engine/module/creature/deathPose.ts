@@ -3,7 +3,7 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 
 type DeathPoseCreature = {
   ambientAnimState: number;
-  animationState?: { index: ModuleCreatureAnimState };
+  animationState?: { index: ModuleCreatureAnimState; next?: unknown[] };
 };
 
 /** Lying dead. */
@@ -68,7 +68,10 @@ export function heldCorpsePose(creature: DeathPoseCreature): ModuleCreatureAnimS
 /** Lie dead at once, without the fall: the creature died a while ago. */
 export function holdCorpsePose(creature: DeathPoseCreature & { setAnimationState(pose: ModuleCreatureAnimState): void }): void {
   const pose = heldCorpsePose(creature);
-  if(creature.animationState) creature.animationState.index = pose;
+  if(creature.animationState){
+    creature.animationState.index = pose;
+    creature.animationState.next = undefined;
+  }
   creature.setAnimationState(pose);
 }
 

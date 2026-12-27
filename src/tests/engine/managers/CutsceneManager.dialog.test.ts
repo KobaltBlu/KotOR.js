@@ -127,7 +127,7 @@ describe('CutsceneManager.computeEntryDelaySeconds', () => {
     expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBe(0.01);
   });
 
-  test('uses spoken estimate for non-empty text when Delay unset', () => {
+  test('uses the reading time in whole seconds for non-empty text when Delay unset', () => {
     CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
     const entry = new DLGNode() as any;
     entry.delay = DLGNode.DELAY_UNSET;
@@ -135,8 +135,17 @@ describe('CutsceneManager.computeEntryDelaySeconds', () => {
     entry.text = 'Hi';
     entry.sound = '';
     entry.vo_resref = '';
-    const expected = Math.max(0.01, 'Hi'.length * 0.11 + 1.0);
+    const expected = 1; // 2 * 0.11 + 1 = 1.22
     expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBeCloseTo(expected, 5);
+  });
+
+  test('a silent line held by its wait flags has no reading time', () => {
+    CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
+    const entry = new DLGNode() as any;
+    entry.waitFlags = 1;
+    entry.text = 'The camera decides how long this stays.';
+    entry.noReadingTime = true;
+    expect(CutsceneManager.computeEntryDelaySeconds(entry)).toBe(0.01);
   });
 });
 
@@ -195,6 +204,25 @@ describe('CutsceneManager pause/resume pending (UpdateDialog)', () => {
     CutsceneManager.active = false;
     CutsceneManager.dialog = undefined as any;
     CutsceneManager.currentEntry = null as any;
+  });
+
+  test('only the one the conversation belongs to can hold it up or let it go on', () => {
+    const owner = { id: 1 } as any, other = { id: 2 } as any;
+    const before = CutsceneManager.owner;
+    Object.assign(CutsceneManager, { active: true, owner, dialog: { owner } });
+    CutsceneManager.pauseConversation(other);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.pauseConversation(owner);
+    CutsceneManager.resumeConversation(other);
+    expect(CutsceneManager.paused).toBe(true);
+    CutsceneManager.resumeConversation(owner);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.pauseConversation(owner);
+    CutsceneManager.releasePause(other);
+    expect(CutsceneManager.paused).toBe(true);
+    CutsceneManager.releasePause(owner);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.owner = before;
   });
 
   test('resume clears pause without flushing pending', () => {

@@ -1,5 +1,7 @@
 import type { PadButton, PadFamily } from "@engine/controls/gamepadGlyphs";
 import { PAD_OVERLAY_RENDER_ORDER, PadOverlayLayer } from "@engine/controls/PadOverlayLayer";
+import { PadWord, padWord } from "@engine/controls/localWords";
+import { TLKManager } from "@core/managers/TLKManager";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 import { RADIAL_ART_SIZE, RADIAL_INNER, radialIconTexture, radialRingTexture, radialWedgeTexture, type RadialIcon } from "@engine/controls/radialMenuArt";
 
@@ -19,16 +21,19 @@ export interface QuickMenuAvailability {
   soloMode: boolean;
 }
 
-/** Label shown for an entry. */
+/** "Close". */
+const TLK_CLOSE = 1582;
+
+/** Label shown for an entry: the game's own word for it, in its language, or English without one. */
 export function quickMenuLabel(entry: QuickMenuEntry, availability: QuickMenuAvailability): string {
   switch(entry){
-    case 'freelook': return 'Free Look';
-    case 'close': return 'Close';
-    case 'solo': return availability.soloMode ? 'Party Mode' : 'Solo Mode';
-    case 'stealth': return 'Stealth';
-    case 'quicksave': return 'Quick Save';
-    case 'menu': return 'Menu';
-    case 'switchweapons': return 'Switch Weapons';
+    case 'freelook': return padWord(PadWord.FREE_LOOK) ?? 'Free Look';
+    case 'close': return TLKManager.TLKStrings?.[TLK_CLOSE]?.Value || 'Close';
+    case 'solo': return padWord(PadWord.SOLO_PARTY) ?? (availability.soloMode ? 'Party Mode' : 'Solo Mode');
+    case 'stealth': return padWord(PadWord.STEALTH) ?? 'Stealth';
+    case 'quicksave': return padWord(PadWord.QUICK_SAVE) ?? 'Quick Save';
+    case 'menu': return padWord(PadWord.MENUS) ?? 'Menu';
+    case 'switchweapons': return padWord(PadWord.SWITCH_WEAPONS) ?? 'Switch Weapons';
   }
 }
 

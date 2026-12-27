@@ -39,6 +39,7 @@ jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
     musicChannel: { getGainNode: () => musicGain },
     GetAudioEngine: () => ({
+      areaSoundtrack: { musicAllowed: true },
       areaMusicDayAudioEmitter: { stop },
       areaMusicNightAudioEmitter: { stop },
     }),

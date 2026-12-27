@@ -1,7 +1,9 @@
 import { GameState } from "@engine/runtime/GameState";
 import { ActionUnlockObject } from "@engine/actions/ActionUnlockObject";
+import { refusesLockOrder } from "@engine/actions/lockOrders";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { SkillType } from "@core/enums/nwscript/SkillType";
@@ -61,6 +63,7 @@ export class TalentSkill extends TalentObject {
     this.oCaster = oCaster;
     this.oTarget = oTarget;
     if(this.id == SkillType.SECURITY){
+      if(refusesLockOrder(oCaster, true)) return;
       const action = new ActionUnlockObject();
       action.setParameter(0, ActionParameterType.DWORD, this.oTarget.id || GameObjectConstant.OBJECT_INVALID);
       action.setParameter(1, ActionParameterType.DWORD, oItemUsed || GameObjectConstant.OBJECT_INVALID);
@@ -81,6 +84,22 @@ export class TalentSkill extends TalentObject {
       }
       action.setParameter(0, ActionParameterType.DWORD, this.oTarget.id || GameObjectConstant.OBJECT_INVALID);
       this.oCaster.actionQueue.add(action);
+      return;
+    }
+
+    // Scripts slip characters in and out of stealth this way; no stealth
+    // field generator is needed.
+    if(this.id == SkillType.STEALTH){
+      if(!isCreature(oCaster) || oCaster.getHP() <= 0 || !oCaster.getCanUseSkill(this.id)) return;
+      if(!oCaster.stealthMode && oCaster.combatData.combatState) return;
+      oCaster.setActivity(1, !oCaster.stealthMode);
+      return;
+    }
+
+    // In TSL Awareness turns searching on and off.
+    if(this.id == SkillType.AWARENESS){
+      if(GameState.GameKey !== GameEngineType.TSL || !isCreature(oCaster) || !oCaster.getCanUseSkill(this.id)) return;
+      oCaster.setActivity(2, !oCaster.detectMode);
       return;
     }
 

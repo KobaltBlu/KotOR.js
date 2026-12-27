@@ -53,7 +53,7 @@ function emptyLytBuffer(rooms: NewModuleRoomSpec[]): Uint8Array {
   lines.push("   obstaclecount 0");
   lines.push("   doorhookcount 0");
   lines.push("donelayout");
-  return new TextEncoder().encode(lines.join("\n") + "\n");
+  return new TextEncoder().encode(lines.join("\r\n") + "\r\n");
 }
 
 function emptyVisBuffer(rooms: NewModuleRoomSpec[]): Uint8Array {

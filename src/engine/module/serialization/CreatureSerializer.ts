@@ -32,6 +32,7 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { CUSTOM_PORTRAIT_ID, NO_PORTRAIT_ID } from '@engine/module/creature/customPortrait';
 import { directionFromYaw } from '@engine/movement/facing';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
@@ -202,7 +203,10 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('IsDestroyable')) target.isDestroyable = readBoolByte(root, 'IsDestroyable');
     if (root.hasField('IsRaiseable')) target.isRaisable = readBoolByte(root, 'IsRaiseable');
     if (root.hasField('DeadSelectable')) target.isDeadSelectable = readBoolByte(root, 'DeadSelectable');
-    if (root.hasField('PortraitId')) target.portraitId = readWord(root, 'PortraitId');
+    target.portraitId = root.hasField('PortraitId') ? readWord(root, 'PortraitId') : NO_PORTRAIT_ID;
+    if (target.portraitId >= CUSTOM_PORTRAIT_ID && root.hasField('Portrait')) {
+      target.portraitResRef = readResRef(root, 'Portrait');
+    }
     if (root.hasField('Race')) target.race = readByte(root, 'Race');
 
     if (root.hasField('ClassList')) {
@@ -512,7 +516,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     addInt(gff.RootNode, 'Phenotype', source.phenotype);
     addByte(gff.RootNode, 'Plot', source.plot);
-    addWord(gff.RootNode, 'PortraitId', source.portraitId);
+    if (source.portraitId === NO_PORTRAIT_ID) {
+      addResRef(gff.RootNode, 'Portrait', source.portraitResRef || '');
+    } else {
+      addWord(gff.RootNode, 'PortraitId', source.portraitId);
+    }
     addShort(gff.RootNode, 'PregameCurrent', source.getOwnHP() | 0);
     addByte(gff.RootNode, 'Race', source.race);
     addChar(gff.RootNode, 'RefSaveThrow', source.getReflexSave());

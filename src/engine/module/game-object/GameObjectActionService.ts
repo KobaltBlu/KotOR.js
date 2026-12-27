@@ -35,31 +35,36 @@ export class GameObjectActionService {
   clearAllActions(skipUnclearable = false){
     if(skipUnclearable && this.refusesOrders()) return;
     if(skipUnclearable) this.host.combatRound?.clearAllAttacks?.();
-    else this.host.combatRound?.clearActions?.();
+    const cleared: ActionType[] = [];
     // An endless pause, such as a knockdown's, ends only with its cause.
     if(skipUnclearable && this.host.combatRound?.roundPaused && !this.host.combatRound.infinitePause){
       this.host.combatRound.resetCombatAnimations?.(0);
     }
     this.host.setComputedPath(undefined);
     this.runtime.onActionsCleared?.(this.host);
-    if(skipUnclearable){
+    // Only creatures have anything to hold on to: an entrance, an exit or a
+    // power already being used. Waits and conversation orders go like the rest.
+    if(skipUnclearable && isCreature(this.host)){
       for(let i = this.host.actionQueue.length - 1; i >= 0; i--){
         const action = this.host.actionQueue[i];
-        // Conversation actions start out unclearable, so their own flag
-        // decides: one queued by clicking an NPC is clearable, and the next
-        // click replaces it instead of lining up a second conversation.
-        if(action.type == ActionType.ActionWait) continue;
         if(typeof action.clearable === 'undefined' || action.clearable){
           this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
           this.onOrderCleared(action.type);
+          cleared.push(action.type);
         }
       }
     }else{
       for(let i = 0; i < this.host.actionQueue.length; i++){
         this.onOrderCleared(this.host.actionQueue[i].type);
+        cleared.push(this.host.actionQueue[i].type);
       }
       this.host.actionQueue.clear();
     }
+    // Equipment changes waiting behind a dropped attack, power or item go ahead now.
+    if(cleared.some((type) => this.releasesPendingEquipment(type))){
+      this.host.combatRound?.processPendingCombatActions?.();
+    }
+    if(!skipUnclearable) this.host.combatRound?.clearActions?.();
     this.runtime.cancelTimingBarFor?.(this.host);
     if((this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature !== undefined){
       (this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature = undefined;
@@ -67,9 +72,19 @@ export class GameObjectActionService {
     (this.host as any).clearLocomotionState?.(true);
   }
 
+  private releasesPendingEquipment(type: ActionType): boolean {
+    return type === ActionType.ActionPhysicalAttacks ||
+      type === ActionType.ActionCastSpell ||
+      type === ActionType.ActionItemCastSpell ||
+      type === ActionType.ActionStanceTotalDefense;
+  }
+
   private onOrderCleared(type: ActionType){
+    // A conversation waiting for a resume that is now gone carries on.
+    if(type === ActionType.ActionResumeDialog) this.runtime.onResumeCleared?.(this.host);
     if(!isCreature(this.host)) return;
     this.host.combatData?.onOrderCleared?.(type);
+    if(type === ActionType.ActionMoveToPoint) this.host.attackApproach = undefined;
     if(type === ActionType.ActionCounterSpell) this.host.setCombatMode(CombatMode.NONE, true);
   }
 
@@ -97,6 +112,7 @@ export class GameObjectActionService {
       }
     }
     this.host.setComputedPath(undefined);
+    if(cancelled && isCreature(this.host)) this.host.attackApproach = undefined;
     // Steering by hand cancels every frame; with no order to cancel, the walk or run goes on.
     (this.host as any).clearLocomotionState?.(false, !cancelled);
   }
@@ -130,16 +146,17 @@ export class GameObjectActionService {
     this.host.actionQueue.add(action);
   }
 
-  actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
+  actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
     if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionDialogObject');
-    action.setParameter(0, ActionParameterType.DWORD, target.id);
+    // A script may name somebody who isn't there: the order then fails in its turn.
+    action.setParameter(0, ActionParameterType.DWORD, target?.id ?? GameObjectConstant.OBJECT_INVALID);
     action.setParameter(1, ActionParameterType.STRING, dialogResRef);
     action.setParameter(2, ActionParameterType.INT, bPrivate ? 1 : 0);
     action.setParameter(3, ActionParameterType.INT, nConvoType);
     action.setParameter(4, ActionParameterType.INT, ignoreStartRange ? 1 : 0);
     action.setParameter(5, ActionParameterType.DWORD,
-      bUseLeader && this.runtime.getParty?.()?.[0]
+      bUseLeader && this.runtime.getGameKey() === 'k2' && this.runtime.getParty?.()?.[0]
         ? this.runtime.getParty()[0].id
         : GameObjectConstant.OBJECT_INVALID);
     for(let i = 0; i < 6; i++){
@@ -148,7 +165,6 @@ export class GameObjectActionService {
     action.setParameter(12, ActionParameterType.INT, barkScreenX);
     action.setParameter(13, ActionParameterType.INT, barkScreenY);
     action.setParameter(14, ActionParameterType.INT, bUseLeader ? 1 : 0);
-    action.clearable = clearable;
     console.log('GameObject.actionDialogObject', action);
     this.host.actionQueue.add(action);
   }

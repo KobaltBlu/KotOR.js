@@ -24,6 +24,7 @@ jest.mock('@engine/module/minigame/MiniGameGunBullet', () => ({ MiniGameGunBulle
 jest.mock('@engine/module/minigame/MGBulletHit', () => ({ playMG3DOneShot: jest.fn() }));
 
 import { GameState } from '@engine/runtime/GameState';
+import { AuroraAnimationFlag } from '@core/enums/animation/AuroraAnimationFlag';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { MiniGameGunBank } from '@engine/module/minigame/MiniGameGunBank';
 
@@ -41,6 +42,7 @@ function bankFacing(degrees: number){
 
 const playerAt = (x: number, y: number, z = 0): any => ({
   alive: true, speed: 100, models: [] as Node[],
+  getTargetPosition: (out: Vector3) => out.set(x, y, z),
   getTargetAimPoint: (out: Vector3) => out.set(x, y, z),
 });
 
@@ -82,6 +84,43 @@ describe('when an enemy gun may fire', () => {
   });
 });
 
+describe('an enemy gun bank', () => {
+  it('counts as targeting without a sensing radius; the player bank never does', () => {
+    const { bank } = bankFacing(0);
+    bank.sensingRadius = 0;
+    expect(bank.isTargetting()).toBe(true);
+    bank.isPlayer = true;
+    expect(bank.isTargetting()).toBe(false);
+  });
+
+  it('turns a destroyed gun back to its mount before it plays "die"', () => {
+    const { bank } = bankFacing(0);
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    const gun = Object.assign(new GpuOdysseyModel(), {
+      bonesInitialized: true, quaternion: facing(40), playAnimation: jest.fn(),
+      odysseyAnimationMap: new Map([['die', {}]]),
+    });
+    Object.assign(bank, { guns: [gun], dyingGunFlags: [] });
+    bank.die();
+    expect(gun.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
+    expect(gun.playAnimation).toHaveBeenCalled();
+  });
+
+  it('goes back to a looping "ready" after each shot', () => {
+    const { bank } = bankFacing(0);
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    const ready = { name: 'ready' };
+    const play = jest.fn();
+    const gun = Object.assign(new GpuOdysseyModel(), {
+      playAnimation: jest.fn(), odysseyAnimationMap: new Map<string, any>([['fire', { events: [{ name: 'fire0' }] }], ['ready', ready]]),
+      animationManager: { runs: [], playAnimation: play },
+    });
+    Object.assign(bank, { guns: [gun], gunFireTimers: [0], pendingFallbackFire: [false], owner: {} });
+    bank.fire();
+    expect(play).toHaveBeenCalledWith(ready, AuroraAnimationFlag.LOOPING | AuroraAnimationFlag.QUEUE, expect.objectContaining({ loop: true }));
+  });
+});
+
 describe("the player's shots", () => {
   const bullet = (): any => ({ speed: 0.2, quaternion: new Quaternion(), direction: new Vector3(0, 1, 0) });
   function fire(game: GameEngineType, ownerIsPlayer = true){
@@ -106,5 +145,52 @@ describe("the player's shots", () => {
   it('are left alone in K1, and so are enemy shots', () => {
     expect(fire(GameEngineType.KOTOR).speed).toBe(0.2);
     expect(fire(GameEngineType.TSL, false).speed).toBe(0.2);
+  });
+});
+
+describe('a list of gun banks', () => {
+  const struct = (fields: Record<string, any>): any => ({
+    hasField: (label: string) => label in fields,
+    getFieldByLabel: (label: string) => label in fields ? { getValue: () => fields[label], getFieldStruct: () => fields[label] } : undefined,
+  });
+  const bullet = { Bullet_Model: 'mgb_a', Damage: 1, Lifespan: 1, Rate_Of_Fire: 1, Speed: 1, Target_Type: 1 };
+  const { Speed, ...unfinished } = bullet;
+  const entry = (id: number, more: Record<string, any> = {}) => struct({ BankID: id, Gun_Model: 'mgg_a', Bullet: struct(bullet), ...more });
+
+  beforeEach(() => { (jest.requireMock('@core/resource/GFFObject') as any).GFFObject.FromStruct = (s: any) => s; });
+
+  it('keeps the BankIDs and leaves out repeated and unfinished entries', () => {
+    const banks = MiniGameGunBank.fromStructs(
+      [entry(4), entry(1), entry(4), entry(2, { Gun_Model: '' }), entry(3, { Bullet: struct(unfinished) }), struct({})], {} as any, true
+    );
+    expect(banks.map((bank) => bank.bankID)).toEqual([4, 1]);
+  });
+
+  it("needs the aiming values for an enemy's bank", () => {
+    const aim = { Sensing_Radius: 1, Horiz_Spread: 1, Vert_Spread: 1 };
+    expect(MiniGameGunBank.fromStructs([entry(0), entry(1, aim)], {} as any, false).map((bank) => bank.bankID)).toEqual([1]);
+  });
+});
+
+describe('changing a gun bank by script', () => {
+  it('moves a running wait by the change in the time between shots', () => {
+    const { bank } = bankFacing(0);
+    Object.assign(bank, { proto_bullet: { rate_of_fire: 2 }, gunFireTimers: [1.5, 0, 0.2] });
+    bank.setRateOfFire(1);
+    expect(bank.gunFireTimers).toEqual([0.5, 0, 0]);
+    bank.setRateOfFire(-1);
+    expect(bank.proto_bullet.rate_of_fire).toBe(1);
+  });
+
+  it('puts the new gun on the same mount', async () => {
+    const { bank, gun } = bankFacing(0);
+    const mount = gun.parent!;
+    const fresh = new Node();
+    Object.assign(bank, { gunHooks: [undefined], dyingGunFlags: [false], gunFireTimers: [1], gunEventHandlers: [undefined], pendingFallbackFire: [false] });
+    bank.addGun = async (at: Node) => { at.add(fresh); (bank.guns as any[]).push(fresh); bank.gunFireTimers.push(0); return true; };
+    await bank.setGunModel('mgg_b');
+    expect(bank.guns).toEqual([fresh]);
+    expect(mount.children).toEqual([fresh]);
+    expect(bank.gunFireTimers).toEqual([0]);
   });
 });

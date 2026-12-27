@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Area } from "@engine/module/area/Area";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { Vector3 } from "@math";
@@ -210,8 +211,8 @@ export class AreaWeather {
         started = false;
         changed = true;
       }
-    }else if(this.chanceLightning > 0){
-      // Lightning-only areas still use weather type RAIN for messaging/visual gate.
+    }else if(this.chanceLightning > 0 && GameState.GameKey === GameEngineType.TSL){
+      // KotOR II only: lightning-only areas still use weather type RAIN for messaging/visual gate.
       type = WeatherCondition.RAIN;
       if(roll < this.chanceLightning){
         if(!this.started){
@@ -301,16 +302,13 @@ export class AreaWeather {
 
     if(this.fromSave && this.started && this.currentWeather !== WeatherCondition.CLEAR){
       this.setWeatherState(this.currentWeather, true);
-      this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
     }else if(this.fromSave){
       this.started = false;
       this.targetWeather = WeatherCondition.CLEAR;
       this.appliedWeather = WeatherCondition.CLEAR;
-      this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
-    }else{
-      // Fresh area enter — AIUpdate rolls when timer is 0.
-      this.checkTimerMs = 0;
     }
+    // Saves don't keep the time to the next roll: every load rolls at once.
+    this.checkTimerMs = 0;
   }
 
   /**
@@ -334,6 +332,7 @@ export class AreaWeather {
     const deltaMs = delta * 1000;
 
     this.updateTransition(deltaMs);
+    this.showWeatherOutside();
     this.updateWeatherPositions(delta);
     this.updateLightning(delta);
   }
@@ -352,6 +351,14 @@ export class AreaWeather {
       this.started = result.started;
     }
     this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
+  }
+
+  /** Weather that came on while the leader was sheltered shows once they step outside. */
+  private showWeatherOutside(){
+    if(this.transitionMs > 0 || this.appliedWeather !== WeatherCondition.CLEAR) return;
+    if(this.targetWeather === WeatherCondition.CLEAR || !(this.intensity > 0)) return;
+    if(this.isWeatherDisabledInCurrentRoom()) return;
+    void this.applyWeatherVisual(this.targetWeather, this.intensity);
   }
 
   private updateTransition(deltaMs: number){
@@ -579,6 +586,8 @@ export class AreaWeather {
   }
 
   private playThunder(close: boolean){
+    // TSL's thunder is part of the area's background sound.
+    if(GameState.GameKey === GameEngineType.TSL && !this.area.isAmbientSoundOn()) return;
     const list = close ? THUNDER_CLOSE : THUNDER_ROLLING;
     const resRef = list[Math.floor(Math.random() * list.length)];
     try{

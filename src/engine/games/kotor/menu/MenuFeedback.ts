@@ -114,6 +114,7 @@ export class MenuFeedback extends GameMenu {
     this.setupOptions();
     const options = this.getFeedbackOptions();
     if(options.length){
+      this.LB_OPTIONS.setSelectedControl(0);
       this.setDescription(options[0].desc);
     }
   }

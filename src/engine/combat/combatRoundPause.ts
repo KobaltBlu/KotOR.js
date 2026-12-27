@@ -35,12 +35,12 @@ export function shouldSnapCombatReady(opts: {
 
 /**
  * UpdateCombatRoundTimer pause expiry only ends the round when the
- * attack target is gone or dead; otherwise the unpaused timer ends it once it
+ * attack target is still there and dead; otherwise the unpaused timer ends it once it
  * reaches roundLength.
  */
 export function shouldEndRoundOnPauseExpiry(opts: {
   hasTarget: boolean;
   targetDead: boolean;
 }): boolean {
-  return !opts.hasTarget || opts.targetDead;
+  return opts.hasTarget && opts.targetDead;
 }

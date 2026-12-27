@@ -21,4 +21,8 @@ export class GUILabel extends GUIControl {
     this.setControlType(GUIControlType.Label);
   }
 
+  onEnabledChanged(enabled: boolean){
+    this.applyEnabledTextColor(enabled);
+  }
+
 }

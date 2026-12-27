@@ -300,6 +300,14 @@ export function isOdysseyShadowColorVisible(r: number, g: number, b: number): bo
 }
 
 /**
+ * Priorities both games give the lights of models they hang in a scene, over
+ * the models' own: the lowest number is kept first.
+ */
+export const PLAYER_WEAPON_LIGHT_PRIORITY = 2;
+export const EFFECT_LIGHT_PRIORITY = 3;
+export const WEAPON_LIGHT_PRIORITY = 4;
+
+/**
  * Effective light sort priority: light node.priority, or authored MDL lightpriority
  * when runtime priority is 0 (fallback to model node priority).
  */

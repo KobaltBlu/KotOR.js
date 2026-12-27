@@ -130,6 +130,15 @@ describe("BuildSortedFeatList / CreateFeatChart", () => {
     expect(groups[0][2]).toBeUndefined();
   });
 
+  it("leaves the feats that only steer the engine out in TSL", () => {
+    const list = Array.from({ length: 239 }, (_, id) => makeFeat(id));
+    const listed = (isTSL: boolean) => createInGameFeatChart({ getHasFeat: () => true }, list, isTSL).map((g) => g[0]!.id);
+    expect(listed(true)).not.toContain(207);
+    expect(listed(true)).not.toContain(238);
+    expect(listed(true)).toHaveLength(237);
+    expect(listed(false)).toContain(207);
+  });
+
   it("skips feats with name == 0", () => {
     const blank = makeFeat(4, { name: 0 });
     const named = makeFeat(0, { name: 100 });
@@ -154,6 +163,22 @@ describe("BuildSortedPowerList / CreatePowerChart", () => {
     expect(byId.indexOf(30)).toBeLessThan(byId.indexOf(11)); // orphan root before mid
     expect(byId.indexOf(10)).toBeLessThan(byId.indexOf(11));
     expect(byId.indexOf(11)).toBeLessThan(byId.indexOf(12));
+  });
+
+  it("lists friendly powers first, then passive, then hostile", () => {
+    const passive = makeSpell(40, { forcepassive: 1, forcepriority: 0 });
+    const list = [push, passive, aura, makeSpell(9, { forcehostile: 2, forcepriority: 0 })];
+    expect(buildSortedPowerIds(list).map((i) => list[i].id)).toEqual([20, 40, 9, 10]);
+  });
+
+  it("gives the player a row for each secret power not known yet, in TSL only", () => {
+    const secrets = [176, 181, 270].map((id, i) => makeSpell(id, { forcefriendly: 20 + i, forcepriority: 0 }));
+    const rows = (player: boolean, isTSL: boolean) => createInGamePowerChart(
+      { getHasSpell: (id) => id === 270, isPlayerCharacter: () => player }, secrets, isTSL,
+    ).map((g) => g.map((s) => s?.id));
+    expect(rows(true, true)).toEqual([[176], [270]]);
+    expect(rows(false, true)).toEqual([[270]]);
+    expect(rows(true, false)).toEqual([[270]]);
   });
 
   it("full 3-slot hostile chain when known and affordable", () => {

@@ -48,6 +48,20 @@ describe('DoorSerializer', () => {
     expect(door.locked).toBeTruthy();
   });
 
+  it('starts a door from a template with no more than its maximum hit points', () => {
+    const load = (template: string) => {
+      const gff = makeTemplate();
+      gff.RootNode.getFieldByLabel('TemplateResRef').setValue(template);
+      gff.RootNode.addField(new GFFField(GFFDataType.SHORT, 'HP')).setValue(20);
+      gff.RootNode.addField(new GFFField(GFFDataType.SHORT, 'CurrentHP')).setValue(60);
+      const door = new Door(gff);
+      doorSerializer.deserialize(door, gff);
+      return door.currentHP;
+    };
+    expect(load('door_test')).toBe(20);
+    expect(load('')).toBe(60);
+  });
+
   it('round-trips after runtime mutation without reading template', () => {
     const door = new Door(makeTemplate());
     doorSerializer.deserialize(door, door.template);

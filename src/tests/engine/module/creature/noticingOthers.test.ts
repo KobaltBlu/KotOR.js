@@ -193,6 +193,14 @@ describe('noticing others', () => {
       expect(guard.opacity).toBe(1);
     });
 
+    it('keeps them unseen in free look', () => {
+      guard.hidden = true;
+      mode = EngineMode.FREELOOK;
+      const concealment = new CreatureConcealment(guard);
+      concealment.update(0.1);
+      expect(concealment.isHidden()).toBe(true);
+    });
+
     it('never hides the party, or someone already hidden from the start fading', () => {
       companion.hidden = guard.hidden = true;
       const own = new CreatureConcealment(companion);

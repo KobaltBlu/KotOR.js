@@ -1,6 +1,8 @@
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { IEngineGlobals } from "@engine/interface/engine/IEngineGlobals";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 
 export type GlobalVariableCatalogType = 'Boolean' | 'Number' | 'String' | 'Location';
 
@@ -32,6 +34,9 @@ export class GlobalVariableManager {
    * (row index 0.. RowCount-1). ExportGlobalVars emits Cat and Val lists in this order.
    */
   static Catalog: GlobalVariableCatalogEntry[] = [];
+
+  /** Longer names in globalcat.2da are left out. */
+  static readonly NAME_LIMIT = 21;
   
   public static Init(){
     GlobalVariableManager.Globals.Boolean.clear();
@@ -40,6 +45,9 @@ export class GlobalVariableManager {
     GlobalVariableManager.Globals.Location.clear();
     GlobalVariableManager.Catalog = [];
 
+    const types: GlobalVariableCatalogType[] = ['Boolean', 'Number', 'Location', 'String'];
+    const limits = { Boolean: 900, Number: GameState.GameKey == GameEngineType.TSL ? 1000 : 500, Location: 100, String: 5 };
+    const known = new Set<string>();
     const table = TwoDAManager.datatables.get('globalcat');
     if(!table){ return; }
 
@@ -48,7 +56,12 @@ export class GlobalVariableManager {
       const globItem = table.rows[i] || table.getRowByIndex?.(i);
       if(!globItem || !globItem.name){ continue; }
 
-      const type = String(globItem.type || '') as GlobalVariableCatalogType;
+      // A name counts once, whatever its type, and each type holds only so many.
+      const name = String(globItem.name).toLowerCase();
+      const type = types.find((t) => t.toLowerCase() === String(globItem.type || '').toLowerCase());
+      if(name.length > GlobalVariableManager.NAME_LIMIT || known.has(name)){ continue; }
+      if(!type || GlobalVariableManager.Globals[type].size >= limits[type]){ continue; }
+      known.add(name);
       switch(type){
         case 'Boolean':
           GlobalVariableManager.Globals.Boolean.set(globItem.name.toLowerCase(), {name: globItem.name, value: false});
@@ -68,6 +81,22 @@ export class GlobalVariableManager {
           break;
       }
     }
+  }
+
+  /** Put every variable back to false, 0, empty or no location, keeping the catalogue. */
+  public static ClearValues(){
+    const globals = GlobalVariableManager.Globals;
+    globals.Boolean.forEach((entry) => entry.value = false);
+    globals.Number.forEach((entry) => entry.value = 0);
+    globals.String.forEach((entry) => entry.value = '');
+    globals.Location.forEach((entry) => entry.value = new EngineLocation());
+  }
+
+  /** Add a variable found in a save to the catalogue, unless it is already there. */
+  public static addToCatalog(name: string, type: GlobalVariableCatalogType){
+    const key = name.toLowerCase();
+    if(GlobalVariableManager.Catalog.some((e) => e.type === type && e.name.toLowerCase() === key)){ return; }
+    GlobalVariableManager.Catalog.push({ name, type });
   }
 
   /** Catalog entries of a given type in identifier / globalcat row order. */

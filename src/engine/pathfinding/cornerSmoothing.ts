@@ -8,7 +8,7 @@ import { SMOOTH_SELECTION_BUDGET_MS } from "@engine/pathfinding/smoothNodeSelect
 /**
  * SmoothCornerOptimize + find best corner chord.
  *
- * For sharp corners (BA·BC normalized < 0.9), binary-search a chord that cuts
+ * Where the way turns by more than about 26 degrees, binary-search a chord that cuts
  * the corner, then nested CBC passes refine near/far sides of the chord
  * (SmoothCornerOptimize control flow).
  *
@@ -18,7 +18,7 @@ import { SMOOTH_SELECTION_BUDGET_MS } from "@engine/pathfinding/smoothNodeSelect
  * @file cornerSmoothing.ts
  */
 
-const DOT_SHARP = 0.9;
+const DOT_STRAIGHT = 0.9;
 const MIN_LEN = 0.0001;
 
 /** Mid-pass resume for SmoothCornerOptimize under a wall-clock budget. */
@@ -155,13 +155,9 @@ export function findBestCornerChord(
   const lenBC = Math.hypot(c.x - b.x, c.y - b.y);
   if(lenAB < MIN_LEN || lenBC < MIN_LEN) return undefined;
 
-  // : (BA · BC) / (|BA| |BC|) < 0.9 → sharp enough to cut
-  const bax = a.x - b.x;
-  const bay = a.y - b.y;
-  const bcx = c.x - b.x;
-  const bcy = c.y - b.y;
-  const cornerDot = (bax * bcx + bay * bcy) / (lenAB * lenBC);
-  if(cornerDot >= DOT_SHARP) return undefined;
+  // Nearly straight on: nothing to cut.
+  const straightness = ((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) / (lenAB * lenBC);
+  if(straightness >= DOT_STRAIGHT) return undefined;
 
   const minLen = Math.min(lenAB, lenBC);
   let t = 0.5;

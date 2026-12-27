@@ -22,6 +22,7 @@ export class GameObjectTrapService {
     nTrapId: number = -1,
     owner: GameObject,
     bindTriggeredScript: (script: NWScriptInstance) => ScriptHook | undefined,
+    plantingTotal?: number,
   ){
     const trap = this.runtime.getTrapRow?.(nTrapId);
     if(!trap) return;
@@ -41,10 +42,10 @@ export class GameObjectTrapService {
     this.host.trapFlag = true;
     this.host.trapOneShot = true;
     this.host.ownerDemolitions = owner.getSkillLevel(SkillType.DEMOLITIONS);
-    const d20 = 20;
-    this.host.trapDetectDC = trap.detectdcmod + d20 + this.host.ownerDemolitions;
+    const planted = plantingTotal ?? 20 + this.host.ownerDemolitions;
+    this.host.trapDetectDC = trap.detectdcmod + planted;
     this.host.trapDetectable = true;
-    this.host.trapDisarmDC = trap.disarmdcmod + d20 + this.host.ownerDemolitions;
+    this.host.trapDisarmDC = trap.disarmdcmod + planted;
     this.host.trapDisarmable = true;
 
     const trigger = this.runtime.createTrigger();
@@ -76,6 +77,7 @@ export class GameObjectTrapService {
     position: Vector3 | { x: number; y: number; z: number },
     owner: GameObject,
     runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
+    plantingTotal?: number,
   ){
     if(!area) return undefined;
     const trap = runtime.getTrapRow?.(nTrapId);
@@ -89,8 +91,9 @@ export class GameObjectTrapService {
     trigger.type = ModuleTriggerType.TRAP;
     trigger.trapType = nTrapId;
     trigger.setByPlayerParty = owner.isPartyMember();
-    trigger.trapDetectDC = trap.detectdcmod + 20 + ownerDemolitions;
-    trigger.trapDisarmDC = trap.disarmdcmod + 20 + ownerDemolitions;
+    const planted = plantingTotal ?? 20 + ownerDemolitions;
+    trigger.trapDetectDC = trap.detectdcmod + planted;
+    trigger.trapDisarmDC = trap.disarmdcmod + planted;
     trigger.trapDetectable = true;
     trigger.trapDisarmable = true;
     trigger.ownerDemolitions = ownerDemolitions;
