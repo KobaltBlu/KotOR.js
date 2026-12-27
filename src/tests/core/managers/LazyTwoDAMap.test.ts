@@ -61,6 +61,21 @@ describe('LazyTwoDAMap', () => {
     expect(map.get('feat')?.rows[0].label).toBe('override');
   });
 
+  it('finds a table that only the override folder has, even one read later', () => {
+    const map = new LazyTwoDAMap();
+    map.setRaw('feat', tableBytes('chitin'));
+    expect(map.get('iprp_new')).toBeUndefined();
+    ResourceLoader.CacheScopes[CacheScope.OVERRIDE].set(
+      ResourceTypes['2da'],
+      new Map([['iprp_new', tableBytes('mod')]])
+    );
+    expect(map.has('iprp_new')).toBe(true);
+    expect(map.size).toBe(2);
+    expect([...map.keys()].sort()).toEqual(['feat', 'iprp_new']);
+    expect(map.get('iprp_new')?.rows[0].label).toBe('mod');
+    expect(map.size).toBe(2);
+  });
+
   it('set and delete replace raw entries', () => {
     const map = new LazyTwoDAMap();
     map.setRaw('a', tableBytes('raw'));

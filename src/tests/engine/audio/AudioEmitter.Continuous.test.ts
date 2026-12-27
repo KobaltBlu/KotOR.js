@@ -67,13 +67,28 @@ describe('AudioEmitter Continuous sequencing', () => {
     expect(emitter.soundIndex).toBe(1);
   });
 
-  test('Random always advances (shuffle-style wrap path)', () => {
+  const round = (emitter: AudioEmitter) => [0, 1, 2].map(() => {
+    const name = emitter.sounds[emitter.soundIndex];
+    emitter.advanceToNextSound();
+    return name;
+  });
+
+  test('Random plays the list in order first, then shuffled, each sound once a round', () => {
     const emitter = bareEmitter(['a', 'b', 'c']);
     emitter.isRandom = true;
+    const random = jest.spyOn(Math, 'random').mockReturnValue(0);
+    expect(round(emitter)).toEqual(['a', 'b', 'c']);
+    const second = round(emitter);
+    expect(second).not.toEqual(['a', 'b', 'c']);
+    expect([...second].sort()).toEqual(['a', 'b', 'c']);
+    random.mockRestore();
+  });
+
+  test('Random without Continuous plays its list once', () => {
+    const emitter = bareEmitter(['a', 'b']);
+    emitter.isRandom = true;
     emitter.isContinuous = false;
-    expect(emitter.advanceToNextSound()).toBe(true);
-    expect(emitter.soundIndex).toBeGreaterThanOrEqual(0);
-    expect(emitter.soundIndex).toBeLessThan(3);
+    expect([emitter.advanceToNextSound(), emitter.advanceToNextSound()]).toEqual([true, false]);
   });
 });
 

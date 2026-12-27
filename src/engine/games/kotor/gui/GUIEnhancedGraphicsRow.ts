@@ -216,6 +216,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     slider.setExtentWidth(width);
     slider.setExtentHeight(height);
     slider.autoCalculatePosition = false;
+    slider.maxValue = Math.max(1, this.node.values.length - 1);
     slider.addEventListener('hover', () => this.node.onHover?.());
     slider.onValueChanged = (value: number) => this.slide(value);
     this.attach(slider, left, width);
@@ -272,7 +273,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     if(this.slider){
       this.placeThumb();
       this.slider.disableSelection = !!node.disabled;
-      this.slider.setChromeOpacity(alpha);
+      this.slider.borderAlpha = alpha;
       this.slider.thumb.sprite.sprite.opacity = alpha;
     }
     const last = node.values.length - 1;

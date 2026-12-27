@@ -1,3 +1,4 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -8,7 +9,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getCounterSpellRange } from "@engine/combat/spellRange";
-import { Utility } from "@core/utility/Utility";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
@@ -59,14 +60,12 @@ export class ActionCounterSpell extends Action {
     }
 
     const range = getCounterSpellRange();
-    const distance = Utility.Distance2D(this.owner.position, this.target.position);
+    const distance = this.owner.position.distanceTo(this.target.position);
     if(distance > range || this.owner.area !== this.target.area){
-      // Out of range: if not already in combat, feedback + ERROR; else chase
-      // (requeue Move + Check + CounterSpell). combatState stands in for the
-      // "already fighting" gate.
-      if(!this.owner.combatData?.combatState){
-        // SendFeedbackMessage(7) → CC 0xb → GetGUIString/TLK 0x595
-        GameState.FeedbackMessageManager.SendFeedbackMessage(7);
+      // Out of range: walk up and try again, in or out of combat. Someone
+      // held in place can only be told it is too far.
+      if(!canMoveByAIState(this.owner)){
+        sendFeedbackTo(this.owner, 7);
         this.leaveStance(this.owner);
         return ActionStatus.ERROR;
       }
@@ -79,6 +78,7 @@ export class ActionCounterSpell extends Action {
       check.setParameter(1, ActionParameterType.INT, 1);
       check.setParameter(2, ActionParameterType.FLOAT, range);
       check.setParameter(3, ActionParameterType.FLOAT, range);
+      check.setParameter(4, ActionParameterType.INT, 1);
 
       const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(undefined, this.groupId);
       actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, this.target.position.x);
@@ -89,7 +89,7 @@ export class ActionCounterSpell extends Action {
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
       actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, range);
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
-      actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
+      actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 0);
 
       this.leaveStance(this.owner);
       this.owner.actionQueue.addFront(counter);
@@ -100,7 +100,7 @@ export class ActionCounterSpell extends Action {
 
     // : ActivityManager(4) + SetCombatMode(4) / activity 0x800
     this.owner.enterCounterSpellMode();
-    this.owner.setFacingObject(this.target);
+    this.owner.setFacingLock(this.target);
     this.owner.setAnimationState(ModuleCreatureAnimState.CASTOUT1_LP);
     // counter-spell action — BroadcastCombatStateToParty + ResolveInitiative
     this.owner.broadcastCombatStateToParty(this.target);

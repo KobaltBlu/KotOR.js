@@ -3,7 +3,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUISlider, GUIListBox, GUIButton } from "@engine/gui";
 import { MenuSound as K1_MenuSound } from "@engine/games/kotor/menu/MenuSound";
 
-const DEFAULT_GAIN = 0.75;
+const DEFAULT_GAIN = 0.85;
 
 /** sound options description TLKs (TSL). */
 const TLK_DESC_MUSIC = 42311;
@@ -49,7 +49,10 @@ export class MenuSound extends K1_MenuSound {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
+    // The layout has the button, but TSL never shows it.
+    this.BTN_ADVANCED.hide();
     this.BTN_ADVANCED.addEventListener('click', (e) => {
       this.manager.MenuSoundAdvanced.open();
     });

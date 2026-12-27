@@ -7,6 +7,7 @@
  */
 
 import { GameState } from "@engine/runtime/GameState";
+import { screenTextScale } from "@engine/gui/screenTextScale";
 
 export const INI_GUI_SCALE = 'Graphics Options.GUI Scale';
 export const GUI_SCALE_MIN = 0.5;
@@ -48,6 +49,6 @@ export function guiScaleToSlider(scale: number): number {
 export function applyGUIScale(scale: number = getGUIScale()): void {
   const overlay = GameState.MenuManager?.InGameOverlay;
   if(overlay?.tGuiPanel){
-    overlay.setScale(scale);
+    overlay.setScale(scale * screenTextScale());
   }
 }

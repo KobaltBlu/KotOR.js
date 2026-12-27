@@ -91,6 +91,10 @@ jest.mock('@engine/dialog/DLGNode', () => {
     vo_resref = '';
     soundExists = 0x80;
     static DELAY_UNSET = 0xFFFFFFFF >>> 0;
+    static WAIT_CAMERA = 0x1;
+    static WAIT_VOICE = 0x2;
+    static WAIT_ANIM = 0x4;
+    static WAIT_FADE = 0x8;
     static WAIT_EXPLICIT_DELAY = 0x10;
     static estimateSpokenTimeSeconds(text: string) {
       const cleaned = (text || '').trim();
@@ -113,6 +117,7 @@ jest.mock('@engine/dialog/DLGNode', () => {
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { GameState } from '@engine/runtime/GameState';
 import { DLGConversationType } from '@core/enums/dialog/DLGConversationType';
+import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 
 describe('CutsceneManager.showReplies blank replies', () => {
@@ -172,5 +177,105 @@ describe('CutsceneManager.showReplies blank replies', () => {
   test('replies the player still has to pick record nothing yet', () => {
     show([reply('a', 'spoken'), reply('b', 'spoken')]);
     expect(calls).toEqual([]);
+  });
+
+  describe('fade and wait', () => {
+    let fadeDone: boolean;
+
+    const blank = (over: any) => ({
+      ...reply('a', 'continue'),
+      waitFlags: 0, delay: 0xFFFFFFFF, fade: { type: 0 },
+      processFadeOverlay: () => calls.push('fade'),
+      ...over,
+    });
+
+    beforeEach(() => {
+      fadeDone = false;
+      G.FadeOverlayManager.isFadeDone = () => fadeDone;
+    });
+
+    afterEach(() => {
+      CutsceneManager.cutsceneMode = CutsceneMode.DIALOG;
+      CutsceneManager.clearPendingDialog();
+    });
+
+    test('a fade alone starts and does not hold the next line', () => {
+      show([blank({ fade: { type: 4 } })], {});
+      expect(calls).toEqual(['fade', 'journal a', 'scripts a', 'next entry']);
+    });
+
+    test('waiting for the fade holds only the next line', () => {
+      show([blank({ fade: { type: 4 }, waitFlags: 8 })], {});
+      expect(calls).toEqual(['fade', 'journal a', 'scripts a']);
+      CutsceneManager.tickReplyWait(1);
+      expect(calls).not.toContain('next entry');
+      fadeDone = true;
+      CutsceneManager.tickReplyWait(0.1);
+      CutsceneManager.tickReplyWait(0.1);
+      expect(calls.filter((c) => c == 'next entry')).toHaveLength(1);
+    });
+
+    test('the delay counts only when the reply waits for sound', () => {
+      show([blank({ delay: 2 })], {});
+      expect(calls).toContain('next entry');
+      calls = [];
+      show([blank({ delay: 2, waitFlags: 2 })], {});
+      CutsceneManager.tickReplyWait(1.5);
+      expect(calls).not.toContain('next entry');
+      CutsceneManager.tickReplyWait(0.6);
+      expect(calls).toContain('next entry');
+    });
+
+    test('an animated cutscene does not wait for the fade', () => {
+      CutsceneManager.cutsceneMode = CutsceneMode.ANIMATED;
+      show([blank({ fade: { type: 4 }, waitFlags: 8 })], {});
+      expect(calls).toContain('next entry');
+    });
+  });
+});
+
+describe('a reply the player picks', () => {
+  const G = GameState as any;
+  const row = (fireforget: string) => ({ fireforget, dialog: '1' });
+  let actor: any;
+
+  function pick(animation: number, next?: any){
+    const reply = {
+      animations: [{ participant: 'PLAYER', animation }], entries: [], fade: { type: 4 },
+      processFadeOverlay: jest.fn(), getCompiledString: () => 'I must insist.',
+      updateJournal: () => {}, runScripts: () => {},
+    } as any;
+    jest.spyOn(CutsceneManager, 'getNextEntry').mockReturnValue(next);
+    CutsceneManager.onReplySelect(reply);
+    return reply;
+  }
+
+  beforeEach(() => {
+    actor = { animationConstantToAnimation: (id: number) => ({ id }), dialogPlayAnimation: jest.fn() };
+    G.MenuManager = { InGameDialog: { setDialogMode: jest.fn() } };
+    G.TwoDAManager.datatables.set('dialoganimations', { getByID: (id: number) => id == 126 ? row('1') : row('0') });
+    CutsceneManager.active = true;
+    CutsceneManager.dialog = { getConversationType: () => DLGConversationType.CONVERSATION } as any;
+    jest.spyOn(CutsceneManager, 'resolveDialogParticipantObject').mockReturnValue(actor);
+    jest.spyOn(CutsceneManager, 'showEntry').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    G.TwoDAManager.datatables.clear();
+    CutsceneManager.active = false;
+    CutsceneManager.dialog = undefined as any;
+    jest.restoreAllMocks();
+  });
+
+  test('plays a gesture that runs once over the next line, without the fade', () => {
+    const reply = pick(10126, { animations: [] });
+    expect(actor.dialogPlayAnimation).toHaveBeenCalledWith({ id: 10126 });
+    expect(reply.processFadeOverlay).not.toHaveBeenCalled();
+  });
+
+  test('shows no looping gesture, and none the next line replaces', () => {
+    pick(10040, { animations: [] });
+    pick(10126, { animations: [{ participant: 'PLAYER', animation: 10040 }] });
+    expect(actor.dialogPlayAnimation).not.toHaveBeenCalled();
   });
 });

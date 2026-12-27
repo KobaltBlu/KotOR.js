@@ -12,6 +12,9 @@
 // carries the glyph's rect in the atlas (u0, v0, u1, v1) and every filtered
 // tap stays inside it, so neighbouring glyphs never bleed in.
 
+// The border map's colour is already multiplied by its alpha (a 3D view), and so is the output.
+override PREMULTIPLIED: bool = false;
+
 // Most taps per axis when a glyph is drawn smaller than its texels.
 const GLYPH_MAX_TAPS = 4;
 
@@ -60,6 +63,11 @@ fn vs_main(in: VsIn) -> VsOut {
   return out;
 }
 
+fn faded(color: vec4<f32>, opacity: f32) -> vec4<f32> {
+  if (PREMULTIPLIED) { return color * opacity; }
+  return vec4<f32>(color.rgb, color.a * opacity);
+}
+
 fn alphaOver(under: vec4<f32>, over: vec4<f32>) -> vec4<f32> {
   let a = over.a + under.a * (1.0 - over.a);
   let rgb = (over.rgb * over.a + under.rgb * under.a * (1.0 - over.a)) / max(a, 1e-5);
@@ -75,7 +83,7 @@ fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> 
   if (grad >= 1.0) {
     // Clear of the fading band: the art as drawn.
     let tex = textureSampleGrad(borderMap, guiSampler, in.uv, uvDx, uvDy) * in.tint;
-    return vec4<f32>(tex.rgb, tex.a * in.modeOpacity.y);
+    return faded(tex, in.modeOpacity.y);
   }
   let gradInv = 1.0 - grad;
   let t = in.highlightTint.z;
@@ -96,7 +104,7 @@ fn backgroundOverVoid(in: VsOut, uvDx: vec2<f32>, uvDy: vec2<f32>) -> vec4<f32> 
   let alpha = clamp(grad + noisyEdge * gradInv * grad, 0.0, 1.0);
   // A darker rim where the art thins out.
   let rim = 4.0 * alpha * (1.0 - alpha);
-  return vec4<f32>(tex.rgb * (1.0 - EDGE_RIM * rim), tex.a * alpha * in.modeOpacity.y);
+  return faded(vec4<f32>(tex.rgb * (1.0 - EDGE_RIM * rim), tex.a), alpha * in.modeOpacity.y);
 }
 
 // A font glyph, filtered without leaving its own rect. Font atlases pack
@@ -159,6 +167,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
   } else if (mode > 0.5 && highlight.a > 0.0) {
     color = highlight;
   }
-  if (color.a <= 0.001) { discard; }
-  return vec4<f32>(color.rgb, color.a * in.modeOpacity.y);
+  // Additive light over nothing has colour but no alpha.
+  if (color.a <= 0.001 && !PREMULTIPLIED) { discard; }
+  return faded(color, in.modeOpacity.y);
 }

@@ -7,6 +7,7 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
+import { advanceArrowPulse } from "@engine/gui/arrowPulse";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
@@ -149,7 +150,7 @@ export class MenuManager {
       // ShowSWInGameGui: SetSoundMode(4). Only when leaving gameplay into a GUI menu.
       // Main menu / title GUI must not pause (ctor clears mode; menu music stays audible).
       if(
-        menu.engineMode === EngineMode.GUI &&
+        menu.engineMode === EngineMode.GUI && !menu.keepsGameSound &&
         (GameState.Mode === EngineMode.INGAME ||
           GameState.Mode === EngineMode.MINIGAME ||
           GameState.Mode === EngineMode.FREELOOK ||
@@ -158,10 +159,25 @@ export class MenuManager {
         AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
       }
     }else{
-      if(MenuManager.activeModals.indexOf(menu) == -1)
+      if(MenuManager.activeModals.indexOf(menu) == -1){
         MenuManager.activeModals.push(menu);
+        if(menu.acceptsPadInput) MenuManager.takeInputForPopUp(menu);
+      }
     }
     MenuManager.syncGuiRenderOrderLayers();
+  }
+
+  /** A pop-up takes the keys: from the edit box under it, and from play. */
+  private static takeInputForPopUp(menu: GameMenu){
+    const focus = MenuManager.activeGUIElement as { editable?: boolean } | undefined;
+    // A message box gives the edit box its keys back when it closes.
+    if(focus?.editable && menu !== MenuManager.InGameConfirm) MenuManager.activeGUIElement = undefined;
+    MenuManager.releasePlayKeys();
+  }
+
+  /** Keys held in play are let go when a pop-up opens or closes over it. */
+  private static releasePlayKeys(){
+    if(GameState.Mode !== EngineMode.GUI) GameState.controls?.keyboard?.releaseAll();
   }
 
   static Remove(menu: GameMenu){
@@ -191,7 +207,7 @@ export class MenuManager {
 
       // HideSWInGameGui: SetSoundMode(0) when leaving GUI pause screens.
       // Only pop when no GUI-mode menus remain (nested SetSoundMode(4) is a no-op).
-      if(menu.engineMode === EngineMode.GUI && !MenuManager.hasGuiPauseMenu()){
+      if(menu.engineMode === EngineMode.GUI && !menu.keepsGameSound && !MenuManager.hasGuiPauseMenu()){
         AudioEngine.SetSoundMode(SoundMode.POP, 0);
       }
 
@@ -200,9 +216,13 @@ export class MenuManager {
       }
     }else{
       const mIdx = MenuManager.activeModals.indexOf(menu);
-      if(mIdx >= 0)
+      if(mIdx >= 0){
         MenuManager.activeModals.splice(mIdx, 1);
+        if(menu.acceptsPadInput) MenuManager.releasePlayKeys();
+      }
     }
+    // A closed screen's edit box no longer takes the keys.
+    if(MenuManager.activeGUIElement?.menu === menu) MenuManager.activeGUIElement = undefined;
     MenuManager.syncGuiRenderOrderLayers();
   }
 
@@ -222,12 +242,14 @@ export class MenuManager {
     for(let i = 0, len = modals.length; i < len; i++){
       modals[i].setRenderOrderBias(modalBase + i * stride);
     }
+    // Hover help is in neither list, and goes over them all.
+    MenuManager.MenuToolTip?.setRenderOrderBias(modalBase + modals.length * stride);
   }
 
   /** True if any non-overlay active menu uses EngineMode.GUI (in-game pause GUI). */
   static hasGuiPauseMenu(): boolean {
     return MenuManager.activeMenus.some(
-      (m) => !m.isOverlayGUI && m.engineMode === EngineMode.GUI
+      (m) => !m.isOverlayGUI && m.engineMode === EngineMode.GUI && !m.keepsGameSound
     );
   }
 
@@ -241,6 +263,12 @@ export class MenuManager {
     if(GameState.Mode == EngineMode.LOADING){
       GameState.MenuManager.LoadScreen.open();
     }
+  }
+
+  /** Cancel the message box or container window that is up, as when the controlled character dies. */
+  static CancelPopUps(){
+    if(MenuManager.InGameConfirm?.isVisible()) MenuManager.InGameConfirm.triggerEscapePress();
+    if(MenuManager.MenuContainer?.isVisible()) MenuManager.MenuContainer.close();
   }
 
   /** Get the topmost menu in the active menu stack. */
@@ -280,6 +308,13 @@ export class MenuManager {
     }
   }
 
+  /** Redraw all text after the small fonts option changed. */
+  static updateFontSizes(){
+    for(const menu of Object.values(MenuManager)){
+      (menu as GameMenu)?.tGuiPanel?.updateFontSize?.();
+    }
+  }
+
   static Update(delta = 0){
     GameState.CursorManager.updateCursor();
     GameState.CursorManager.cursor.renderOrder = 9999999;
@@ -294,6 +329,8 @@ export class MenuManager {
     const from = MenuManager.pulseAscending ? 0.4 : 1.0;
     const to = MenuManager.pulseAscending ? 1.0 : 0.4;
     MenuManager.pulseOpacity = (to - from) * (HALF_CYCLE - MenuManager.pulse) * (1 / HALF_CYCLE) + from;
+
+    advanceArrowPulse(delta);
 
     // InGameOverlay lives on activeMenus (isOverlayGUI is false). Do not
     // special-case update here — that doubled LBL_MapView 120² RTT each frame.

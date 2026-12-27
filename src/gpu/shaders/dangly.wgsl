@@ -48,9 +48,12 @@ fn cs_main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_in
   var p = s.pos.xyz;
   var vel = s.vel.xyz;
 
-  if (mode == 2u || w <= 0.0) {
+  if (w <= 0.0) {
     p = rest;
     vel = vec3<f32>(0.0);
+  } else if (mode == 2u) {
+    // Back in place after a jump, still swinging as it was.
+    p = rest;
   } else if (mode == 1u) {
     let dt = job.parentDelta.w;
     p = rotate(job.deltaQuat, p) + job.parentDelta.xyz;

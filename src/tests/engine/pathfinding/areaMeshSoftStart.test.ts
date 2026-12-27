@@ -94,17 +94,18 @@ describe("area mesh Nonwalk skirt soft-start", () => {
   // Capsule center north of edge, within personal space (live m36aa dist≈0.328)
   const grazeY = 0.328;
 
-  it("hard corridor blocks when start capsule already grazes the skirt edge", () => {
+  it("a wall behind the mover blocks a step along it, not one away from it", () => {
     const { face } = makeFlatNonwalkSkirt();
     const area = { placeables: [] } as unknown as Area;
     const from = new Vector3(2.5, grazeY, 1.4);
-    const to = new Vector3(2.5, grazeY + 0.1, 1.4);
-    const hard = isStaticWalkClearOnAreaMesh(area, from, to, {
+    const step = (dx: number, dy: number) => isStaticWalkClearOnAreaMesh(area, from, new Vector3(2.5 + dx, grazeY + dy, 1.4), {
       personalSpace: radius,
       candidateFaces: [face],
       softClearStartOverlap: false,
-    });
-    expect(hard.clear).toBe(false);
+    }).clear;
+    expect(step(0, 0.1)).toBe(true);
+    expect(step(0.1, 0)).toBe(false);
+    expect(step(0, -0.1)).toBe(false);
   });
 
   it("softClearStartOverlap allows a short outward escape step", () => {
@@ -132,6 +133,22 @@ describe("area mesh Nonwalk skirt soft-start", () => {
       softClearStartOverlap: true,
     });
     expect(soft.clear).toBe(false);
+  });
+});
+
+describe("area mesh contact", () => {
+  it("reports the nearest of several faces, and where the mover stops short of it", () => {
+    const near = makeFlatNonwalkSkirt().face;
+    const far = makeFlatNonwalkSkirt().face;
+    for(const v of far.walkmesh.vertices) v.y -= 2;
+    const hit = createWalkHitInfo();
+    const result = isStaticWalkClearOnAreaMesh(
+      { placeables: [] } as unknown as Area, new Vector3(2.5, 2, 1.4), new Vector3(2.5, -4, 1.4),
+      { personalSpace: 0.36, candidateFaces: [far, near], hit },
+    );
+    expect(result.clear).toBe(false);
+    expect(hit.hitPoint.y).toBeCloseTo(0.39, 6);
+    expect(hit.normal.y).toBeGreaterThan(0.9);
   });
 });
 

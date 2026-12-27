@@ -64,6 +64,7 @@ export class GameRuntimeBootstrap {
       const raw = parseInt(GameState.iniConfig.getProperty(key)) || 0;
       return Math.max(0, Math.min(1, raw / 100));
     };
+    AudioEngine.setSoundDisabled(!!parseInt(GameState.iniConfig.getProperty('Sound Options.Disable Sound')));
     AudioEngine.GAIN_MUSIC = iniVolumeToGain('Sound Options.Music Volume');
     AudioEngine.GAIN_VO = iniVolumeToGain('Sound Options.Voiceover Volume');
     AudioEngine.GAIN_SFX = iniVolumeToGain('Sound Options.Sound Effects Volume');

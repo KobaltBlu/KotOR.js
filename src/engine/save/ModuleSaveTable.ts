@@ -115,6 +115,12 @@ export class ModuleSaveTable {
     return String(raw).toLowerCase();
   }
 
+  /** The name modulesave.2da gives a module, or nothing: what a PC autosave is listed under. */
+  static getSavedAreaName(moduleName: string): string {
+    const strRef = ModuleSaveTable.getAreaNameStrRef(moduleName);
+    return strRef >= 0 ? GameState.TLKManager?.GetStringById?.(strRef)?.Value || '' : '';
+  }
+
   /** AreaName STRREF for PC autosave NFO (DoPCAutosave). -1 if unset. */
   static getAreaNameStrRef(moduleName: string): number {
     const row = ModuleSaveTable.getRow(moduleName);
@@ -251,7 +257,8 @@ export class ModuleSaveTable {
 
   /** loadscreens.2da music for a module (the load screen music a PC autosave records). */
   static getLoadMusicForModule(moduleName: string): string {
-    return ModuleSaveTable.loadScreenCell((moduleName || '').toLowerCase(), 'musicresref');
+    return ModuleSaveTable.loadScreenCell((moduleName || '').toLowerCase(), 'musicresref')
+      || ModuleSaveTable.loadScreenCell('default', 'musicresref');
   }
 
   static loadScreenCell(rowLabel: string, column: string): string {
@@ -268,11 +275,8 @@ export class ModuleSaveTable {
 
   /** Resolve display AREANAME for a module (modulesave STRREF, else live area). */
   static getAreaNameForModule(moduleName: string): string {
-    const strRef = ModuleSaveTable.getAreaNameStrRef(moduleName);
-    if(strRef >= 0){
-      const tlk = GameState.TLKManager?.GetStringById?.(strRef);
-      if(tlk?.Value) return tlk.Value;
-    }
+    const saved = ModuleSaveTable.getSavedAreaName(moduleName);
+    if(saved) return saved;
     if(GameState.module && (GameState.module.filename || '').toLowerCase() === (moduleName || '').toLowerCase()){
       try{
         return GameState.module.area?.areaName?.getValue?.() || '';

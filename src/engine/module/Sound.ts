@@ -39,7 +39,7 @@ export class Sound extends GameObject {
    */
   timeOfDayActive: boolean = true;
   continuous: boolean = false;
-  fixedVariance: number = 0;
+  fixedVariance: number = 1;
   generatedType: AudioGeneratedType = AudioGeneratedType.MANUALLY_PLACED;
   hours: number = 0;
 
@@ -106,7 +106,8 @@ export class Sound extends GameObject {
   volumeVariation: number = 0;
 
   /**
-   * The elevation of the sound on the Z axis.
+   * The elevation of the sound on the Z axis. An editor value: neither game
+   * reads it, so it doesn't move the sound.
    */
   elevation: number = 0;
 
@@ -133,17 +134,17 @@ export class Sound extends GameObject {
     this.interval = 0;
     this.intervalVariation = 0;
     this.looping = false;
-    this.maxDistance = 0;
-    this.minDistance = 0;
+    this.maxDistance = 20;
+    this.minDistance = 10;
     this.pitchVariation = 0;
-    this.positional = false;
+    this.positional = true;
     this.random = false;
     this.randomPosition = false;
     this.randomRangeX = 0;
     this.randomRangeY = 0;
     this.soundResRefs = [];
     this.times = 3;
-    this.volume = 0;
+    this.volume = 127;
     this.volumeVariation = 0;
     this.priority = 0;
 
@@ -193,25 +194,30 @@ export class Sound extends GameObject {
   async loadSound(){
     const priorityGroup = GameState.SWRuleSet.getPriorityGroupById(this.priority);
     const type = !!this.positional ? AudioEmitterType.POSITIONAL : AudioEmitterType.GLOBAL;
-    // LoadFromMessage promote: Continuous && 1 sound && Interval==0 && !RandomPosition → Looping.
-    if(this.continuous && this.soundResRefs.length === 1 && !this.randomPosition && (this.interval | 0) === 0){
-      this.looping = true;
-    }
+    // One sound repeated without a pause loops too, but it is not a streamed sound.
+    // Only its playback loops: it saves as it was.
+    const repeatsAlone = !!this.continuous && this.soundResRefs.length === 1 && !this.randomPosition && (this.interval | 0) === 0;
     if(this.audioEmitter){
       this.audioEmitter.destroy();
     }
     this.audioEmitter = new AudioEmitter(this.audioEngine, AudioEngineChannel.SFX);
     this.audioEmitter.name = this.tag;
     this.audioEmitter.isActive = this.active && (this.timeOfDayActive ?? true);
-    this.audioEmitter.isLooping = this.looping;
+    this.loopPlayed = this.audioEmitter.isActive;
+    this.audioEmitter.isLooping = !!this.looping || repeatsAlone;
+    this.audioEmitter.isStreamed = this.looping;
     this.audioEmitter.isContinuous = this.continuous;
     this.audioEmitter.isRandom = this.random;
     this.audioEmitter.isRandomPosition = this.randomPosition;
     this.audioEmitter.interval = this.interval;
     this.audioEmitter.intervalVariation = this.intervalVariation;
     this.audioEmitter.playbackRate = 1;
-    this.audioEmitter.playbackRateVariation = this.pitchVariation > 0 ? this.pitchVariation : priorityGroup?.playbackvariance || 0;
-    this.audioEmitter.fixedVariance = this.fixedVariance;
+    if(this.isStreamed()){
+      this.audioEmitter.playbackRateVariation = 0;
+    }else{
+      this.audioEmitter.playbackRateVariation = this.pitchVariation > 0 ? this.pitchVariation : priorityGroup?.playbackvariance || 0;
+      this.audioEmitter.fixedVariance = this.fixedVariance;
+    }
     this.audioEmitter.volume = Math.max(0, Math.min(127, this.volume));
     this.audioEmitter.volumeVariation = this.volumeVariation || 0;
     this.audioEmitter.setPriorityGroupId(Number.isFinite(this.priority) ? this.priority : AudioPriorityGroup.DEFAULT);
@@ -220,10 +226,10 @@ export class Sound extends GameObject {
     this.audioEmitter.position.x = this.position.x;
     this.audioEmitter.position.y = this.position.y;
     this.audioEmitter.position.z = this.position.z;
+    this.startingHeight = this.position.z;
     this.audioEmitter.randomX = this.randomPosition ? this.randomRangeX || 0 : 0;
     this.audioEmitter.randomY = this.randomPosition ? this.randomRangeY || 0 : 0;
     this.audioEmitter.randomZ = 0;
-    this.audioEmitter.elevation = this.elevation || 0;
     const minD = this.minDistance > 0 ? this.minDistance : Math.max(1, priorityGroup?.minvolumedist || 1);
     const maxD = this.maxDistance > 0 ? this.maxDistance : Math.max(minD, priorityGroup?.maxvolumedist || 1);
     this.audioEmitter.setMinDistance(minD);
@@ -269,35 +275,44 @@ export class Sound extends GameObject {
       if(wasActive && !combined){
         this.audioEmitter.stop(this.audioEmitter.getPriorityFadeTime());
       }else if(!wasActive && combined){
-        this.audioEmitter.start();
+        // A loop that has played stays silent until a script plays it.
+        if(this.audioEmitter.isLooping && this.loopPlayed) this.audioEmitter.isActive = false;
+        else this.audioEmitter.start();
+        this.loopPlayed = true;
       }
     }
   }
 
+  /** Its loop has started since it was placed or last switched on by a script. */
+  private loopPlayed: boolean = false;
+
+  /** The height the sound was placed at. */
+  private startingHeight: number = 0;
+
+  /** Both games play a moved sound its starting height above the new place. */
   setPosition(x: number = 0, y: number = 0, z: number = 0): Sound {
     this.position.x = x;
     this.position.y = y;
     this.position.z = z;
     if(this.audioEmitter){
-      this.audioEmitter.setPosition(x, y, z);
+      this.audioEmitter.setPosition(x, y, z + this.startingHeight);
     }
     return this;
   }
 
   setPitchVariation(pitchVariation: number = 1.0): Sound {
     this.pitchVariation = Math.max(0, Math.min(2.0, pitchVariation));
-    if(this.audioEmitter){
+    if(this.audioEmitter && !this.isStreamed()){
       this.audioEmitter.playbackRateVariation = this.pitchVariation;
     }
     return this;
   }
 
   setFixedVariance(fixedVariance: number = 1.0): Sound {
-    // SetFixedVariance accepts [0.5, 2]; outside range is ignored on the source.
-    const v = Math.max(0, Math.min(2.0, fixedVariance));
-    this.fixedVariance = v;
-    if(this.audioEmitter){
-      this.audioEmitter.fixedVariance = v;
+    // Kept as given; the emitter only plays with it from 0.5 to 2.
+    this.fixedVariance = fixedVariance;
+    if(this.audioEmitter && !this.isStreamed()){
+      this.audioEmitter.fixedVariance = fixedVariance;
     }
     return this;
   }
@@ -305,9 +320,12 @@ export class Sound extends GameObject {
   start(): Sound {
     // Play sets Active = 1 before starting the source.
     this.active = true;
+    // One that is playing carries on.
+    if(this.audioEmitter?.isActive && this.audioEmitter.currentSound) return this;
     if(this.audioEmitter){
       const combined = this.active && (this.timeOfDayActive ?? true);
       this.audioEmitter.isActive = combined;
+      this.loopPlayed = combined;
       if(combined){
         this.audioEmitter.start();
       }
@@ -318,21 +336,33 @@ export class Sound extends GameObject {
   stop(fadeTime: number = 0): Sound {
     fadeTime = Math.max(0, fadeTime);
 
+    // Switched off until played again: a change of day or a save must not
+    // bring it back.
+    this.active = false;
     if(this.audioEmitter){
+      this.audioEmitter.isActive = false;
       this.audioEmitter.stop(fadeTime);
     }
     return this;
   }
 
   /**
-   * FadeAndStop — deactivate then fade/stop the source.
+   * Sounds set to loop are streamed. Only those fade out, and they always play
+   * at their own pitch.
+   */
+  isStreamed(): boolean {
+    return !!this.looping;
+  }
+
+  /**
+   * FadeAndStop — deactivate, then fade a streamed sound out. Any other stops at once.
    * @param fadeSeconds NWScript fSeconds (converted to ms in; Web Audio uses seconds).
    */
   fadeAndStop(fadeSeconds: number = 0): Sound {
     this.active = false;
     if(this.audioEmitter){
       this.audioEmitter.isActive = this.active && (this.timeOfDayActive ?? true);
-      const t = Math.max(0, fadeSeconds);
+      const t = this.isStreamed() ? Math.max(0, fadeSeconds) : 0;
       this.audioEmitter.stop(t);
     }
     return this;

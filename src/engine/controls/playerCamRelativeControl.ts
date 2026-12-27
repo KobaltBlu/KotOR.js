@@ -66,13 +66,13 @@ export interface PlayerCamRelativeState {
   axisForward: number;
   axisRight: number;
   walking: boolean;
-  /** Persistent world velocity (x,y). */
+  /** Speed along the stick (x left, y forward), kept while the camera turns. */
   velX: number;
   velY: number;
-  /** Last integrated world acceleration (controller state). */
+  /** Last integrated acceleration, in the same directions. */
   accelX: number;
   accelY: number;
-  /** Previous desired world direction (for accel helper). */
+  /** Previous stick direction (for accel helper). */
   prevDesiredX: number;
   prevDesiredY: number;
   /** Facing error sign / degrees leftover. */
@@ -113,7 +113,8 @@ export function createPlayerCamRelativeState(): PlayerCamRelativeState {
 
 /**
  * GetMaxSpeed / GetDriveAcceleration — activity_ bit 0 (stealth) uses
- * DriveAnimWalk + fixed accel 15; otherwise appearance DriveMaxSpeed / DRIVEACCl.
+ * DriveAnimWalk + fixed accel 15, unless the creature can run in stealth (TSL
+ * Stealth Run); otherwise appearance DriveMaxSpeed / DRIVEACCl.
  * Client activity mirrors server activity_ (UpdateLastUpdateObject flags 0x40).
  */
 export function resolvePlayerDriveLimits(
@@ -122,22 +123,13 @@ export function resolvePlayerDriveLimits(
   driveMaxSpeed: number,
   driveAnimWalk: number
 ): { driveAccl: number; maxSpeed: number } {
-  if(stealthMode){
-    return {
-      driveAccl: PLAYER_STEALTH_DRIVE_ACCL,
-      maxSpeed: coalesceDriveAnimWalk(driveAnimWalk),
-    };
-  }
-  // turbo_enabled → GetMaxSpeed returns 15.0
-  if(GameState.turboEnabled){
-    return {
-      driveAccl: coalesceDriveAccl(driveAccl),
-      maxSpeed: PLAYER_TURBO_MAX_SPEED,
-    };
-  }
+  // Turbo wins over stealth for the top speed, not for the acceleration.
+  const maxSpeed = GameState.turboEnabled
+    ? PLAYER_TURBO_MAX_SPEED
+    : stealthMode ? coalesceDriveAnimWalk(driveAnimWalk) : coalesceDriveMaxSpeed(driveMaxSpeed);
   return {
-    driveAccl: coalesceDriveAccl(driveAccl),
-    maxSpeed: coalesceDriveMaxSpeed(driveMaxSpeed),
+    driveAccl: stealthMode ? PLAYER_STEALTH_DRIVE_ACCL : coalesceDriveAccl(driveAccl),
+    maxSpeed,
   };
 }
 
@@ -325,36 +317,22 @@ export function playerIntegrateRk4(
 
 /**
  * Control: when exactly one stick axis is held, kill velocity along the
- * released camera axis immediately (strafe stops when A/D is released while W
+ * released stick axis immediately (strafe stops when A/D is released while W
  * is held). When both axes are released, do nothing — drag coasts until
  * |vx|,|vy| < 0.25.
  */
 export function playerKillReleasedAxisVelocity(
   state: PlayerCamRelativeState,
   axisForward: number,
-  axisRight: number,
-  cameraFacing: number
+  axisRight: number
 ): void {
   const fwdReleased = Math.abs(axisForward) < 1e-4;
   const rightReleased = Math.abs(axisRight) < 1e-4;
   // Full release: leave velocity for GetAcceleration drag (Control).
   if(fwdReleased && rightReleased) return;
 
-  const forwardX = -Math.cos(cameraFacing);
-  const forwardY = -Math.sin(cameraFacing);
-  const rightX = Math.sin(cameraFacing);
-  const rightY = -Math.cos(cameraFacing);
-
-  if(fwdReleased){
-    const along = state.velX * forwardX + state.velY * forwardY;
-    state.velX -= along * forwardX;
-    state.velY -= along * forwardY;
-  }
-  if(rightReleased){
-    const along = state.velX * rightX + state.velY * rightY;
-    state.velX -= along * rightX;
-    state.velY -= along * rightY;
-  }
+  if(rightReleased) state.velX = 0;
+  if(fwdReleased) state.velY = 0;
 }
 
 /**
@@ -366,17 +344,10 @@ export function playerSetSWAnimationSpeedMag(speedMag: number): number {
   return speedMag;
 }
 
-/**
- * Camera yaw (radians, KotOR FollowerCamera.facing) → world desired move dir.
- *
- * Chase camera sits at player + (cos(facing), sin(facing)); "into the screen"
- * (W) is the opposite: (-cos, -sin). Matches legacy WASD
- * setFacing(cam+π/2) + force along facing+π/2.
- */
-export function cameraRelativeDesired(
+/** The stick as the drive takes it: x left, y forward, halved while walking. */
+export function stickDesired(
   axisForward: number,
   axisRight: number,
-  cameraFacing: number,
   walking: boolean
 ): { x: number; y: number } {
   // stick compose: (-left_right, up_down). Normalize only when both
@@ -397,6 +368,23 @@ export function cameraRelativeDesired(
     ix *= PLAYER_WALK_INPUT_SCALE;
     iy *= PLAYER_WALK_INPUT_SCALE;
   }
+  return { x: ix, y: iy };
+}
+
+/**
+ * Camera yaw (radians, KotOR FollowerCamera.facing) → world desired move dir.
+ *
+ * Chase camera sits at player + (cos(facing), sin(facing)); "into the screen"
+ * (W) is the opposite: (-cos, -sin). Matches legacy WASD
+ * setFacing(cam+π/2) + force along facing+π/2.
+ */
+export function cameraRelativeDesired(
+  axisForward: number,
+  axisRight: number,
+  cameraFacing: number,
+  walking: boolean
+): { x: number; y: number } {
+  const { x: ix, y: iy } = stickDesired(axisForward, axisRight, walking);
   // Into screen (away from camera behind the player)
   const forwardX = -Math.cos(cameraFacing);
   const forwardY = -Math.sin(cameraFacing);

@@ -1,5 +1,6 @@
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleItemCostTable } from "@core/enums/module/ModuleItemCostTable";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { resolveDamageBonusFromRow } from "@engine/combat/damageBonus";
 import { SWItemPropsDef } from "@engine/rules/SWItemPropsDef";
 import { SWCostTable } from "@engine/rules/SWCostTable";
@@ -8,6 +9,13 @@ import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropert
 
 /** Property types both games keep in the active (activatable) list; every other type is passive. */
 const ACTIVE_PROPERTY_TYPES = new Set([10, 37, 46, 53]);
+
+/** Uses a day for the costs that are counted that way. */
+const USES_PER_DAY: Record<number, number> = { 8: 1, 9: 2, 10: 3, 11: 4, 12: 5 };
+
+export function isActiveProperty(propertyName: number): boolean {
+  return ACTIVE_PROPERTY_TYPES.has(propertyName);
+}
 
 class SWSubTypeBase {
   id: number;
@@ -140,79 +148,23 @@ export class ItemProperty {
     }
   }
 
-  costTableRandomCheck(){
-    let costTable = this.getCostTable();
-    //Random Cost Check
-    if(this.costValue == 0){
-      let rowCount = costTable.rows.length - 1;
-      let randomCostValue = (Math.floor(Math.random() * rowCount) + 1); 
-      return costTable.rows[randomCostValue];
-    }
-    return this.getCostTableRow();
-  }
-
+  /** What the property is worth; its first row is worth nothing. */
   getValue(){
-    let costTable = this.getCostTable();
-    let costTableRow = this.getCostTableRow();
-    if(costTableRow){
-      switch(this.costTable){
-        case ModuleItemCostTable.Base1:
-
-        break;
-        case ModuleItemCostTable.Bonus:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-
-          return parseInt(costTableRow.value);
-        break;
-        case ModuleItemCostTable.Melee:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-
-          return parseInt(costTableRow.value);
-        break;
-        case ModuleItemCostTable.SpellUse:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-
-        break;
-        case ModuleItemCostTable.Damage:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-          return resolveDamageBonusFromRow(costTableRow);
-        break;
-        case ModuleItemCostTable.Immune:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-          return parseInt(costTableRow.value);
-        break;
-        case ModuleItemCostTable.DamageSoak:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-          return parseInt(costTableRow.amount);
-        break;
-        case ModuleItemCostTable.DamageResist:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-          return parseInt(costTableRow.amount);
-        break;
-        case ModuleItemCostTable.DancingScimitar:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-
-        break;
-        case ModuleItemCostTable.Slots:
-          
-        break;
-        case ModuleItemCostTable.Monster_Cost:
-          //Random Cost Check
-          costTableRow = this.costTableRandomCheck();
-          return resolveDamageBonusFromRow(costTableRow);
-        break;
-
-      }
+    const row = this.getCostTableRow();
+    if(!row) return 0;
+    switch(this.costTable){
+      case ModuleItemCostTable.Bonus:
+      case ModuleItemCostTable.Melee:
+      case ModuleItemCostTable.Immune:
+      case ModuleItemCostTable.Negative_Modifiers:
+        return parseInt(row.value) || 0;
+      case ModuleItemCostTable.DamageSoak:
+      case ModuleItemCostTable.DamageResist:
+        return parseInt(row.amount) || 0;
+      case ModuleItemCostTable.Damage:
+      case ModuleItemCostTable.Monster_Cost:
+        return resolveDamageBonusFromRow(row);
     }
-
     return 0;
   }
 
@@ -249,6 +201,12 @@ export class ItemProperty {
     this.useable = this.template.RootNode.hasField('Useable')
       ? this.template.RootNode.getFieldByLabel('Useable').getValue()
       : (ACTIVE_PROPERTY_TYPES.has(this.propertyName) ? 1 : 0);
+
+    // A power with no count of its own starts with the uses its cost names, ready to use.
+    if(this.propertyName === ModuleItemProperty.CastSpell && this.usesPerDay === 255){
+      this.usesPerDay = USES_PER_DAY[this.costValue] ?? 255;
+      this.useable = 1;
+    }
 
     if(this.template.RootNode.hasField('UpgradeType')){
       const v = this.template.RootNode.getFieldByLabel('UpgradeType').getValue();

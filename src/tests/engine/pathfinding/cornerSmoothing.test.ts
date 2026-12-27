@@ -55,4 +55,21 @@ describe("smoothCornerOptimizeRestartable", () => {
     expect(second.timedOut).toBe(false);
     expect(second.points.length).toBe(full.points.length);
   });
+
+  const smooth = (coords: [number, number][]) => smoothCornerOptimizeRestartable(
+    {} as any,
+    coords.map(([x, y]) => PathPoint.FromVector3(new Vector3(x, y, 0))),
+    undefined,
+    { timeBudgetMs: 1e9 }
+  ).points.map((p) => p.vector);
+
+  it("cuts a hairpin turn", () => {
+    const points = smooth([[0, 0], [5, 0], [0, 0.5]]);
+    expect(Math.max(...points.map((p) => p.x))).toBeLessThan(5);
+  });
+
+  it("leaves a nearly straight joint alone", () => {
+    const points = smooth([[0, 0], [5, 0], [10, 1]]);
+    expect(points.map((p) => [p.x, p.y])).toEqual([[0, 0], [5, 0], [10, 1]]);
+  });
 });

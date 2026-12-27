@@ -13,6 +13,8 @@ export interface IGUIControlEventListeners {
   mouseIn:    Function[],
   mouseOut:   Function[],
   mouseDown:  Function[],
+  /** The right button went down on the control. */
+  rightMouseDown: Function[],
   mouseMove:  Function[],
   mouseUp:    Function[],
   hover:      Function[],

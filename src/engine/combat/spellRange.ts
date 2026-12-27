@@ -1,3 +1,6 @@
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { getCreaturePersonalSpace } from "@engine/combat/attackRange";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -67,21 +70,32 @@ export function resolveSpellCastRange(rangeLetter: string): number {
 }
 
 /**
+ * How far a power reaches from this caster: its range, plus the room the
+ * caster takes up and, when aimed at a creature, the room that one takes up.
+ */
+export function getSpellReach(rangeLetter: string, caster?: GameObject, target?: GameObject): number {
+  let reach = resolveSpellCastRange(rangeLetter);
+  if(isCreature(caster)) reach += getCreaturePersonalSpace(caster) - 0.1;
+  if(isCreature(target)) reach += getCreaturePersonalSpace(target) - 0.1;
+  return reach;
+}
+
+/**
  * Whether caster is in cast range of target.
- * Same-object always in range; otherwise distance < primary (P uses Touch).
+ * Same-object always in range; otherwise within the power's reach (P uses Touch).
  */
 export function isWithinSpellCastRange(
   rangeLetter: string,
   distance: number,
-  sameObject: boolean
+  sameObject: boolean,
+  caster?: GameObject,
+  target?: GameObject
 ): boolean {
   if(sameObject) return true;
-  const max = resolveSpellCastRange(rangeLetter);
-  if(max <= 0) return false;
-  return distance < max;
+  return distance <= getSpellReach(rangeLetter, caster, target);
 }
 
-/** Counter-spell engage distance — SpellRngMed (row 3). */
+/** Counter-spell engage distance: the long spell range. */
 export function getCounterSpellRange(): number {
-  return resolveSpellCastRange('M') || 15.0;
+  return resolveSpellCastRange('L') || 28.0;
 }

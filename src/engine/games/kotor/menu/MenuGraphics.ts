@@ -130,6 +130,8 @@ export class MenuGraphics extends GameMenu {
 
       this.CB_SHADOWS.onValueChanged = (value: any) => {
         GameState.userShadowsEnabled = !!Number(value);
+        // Without shadows there are no soft ones either.
+        if(!Number(value)) GameState.iniConfig.setProperty('Graphics Options.Soft Shadows', 0);
       };
       this.CB_SHADOWS.attachINIProperty('Graphics Options.Shadows');
 

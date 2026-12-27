@@ -104,19 +104,17 @@ describe("isStaticWalkClearDetailed door open mesh", () => {
     expect(result.clear).toBe(true);
   });
 
-  it("closed door with no wok uses facing-plane and can block", () => {
+  it("closed door with no wok does not block either", () => {
     const door = makeDoor({ open: false, faces: 0 });
     const area = {
       doors: [door],
       placeables: [],
       staticBlockerGridDirty: true,
     } as unknown as Area;
-    // Facing 0 → normal along +X; cross from −X to +X through the door box
     const from = new Vector3(-2, 0, 0);
     const to = new Vector3(2, 0, 0);
     const result = isStaticWalkClearDetailed(area, from, to, { skipMesh: true });
-    expect(result.clear).toBe(false);
-    expect(result.blockingObjectId).toBe(door.id);
+    expect(result.clear).toBe(true);
   });
 });
 

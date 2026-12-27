@@ -32,6 +32,7 @@ describe('WaypointSerializer', () => {
     gff.RootNode.addField(new GFFField(GFFDataType.DWORD, 'ObjectId')).setValue(0x1001);
     gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'Commandable')).setValue(1);
     gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'HasMapNote')).setValue(1);
+    gff.RootNode.addField(new GFFField(GFFDataType.CEXOLOCSTRING, 'MapNote'));
     gff.RootNode.addField(new GFFField(GFFDataType.BYTE, 'MapNoteEnabled')).setValue(1);
     gff.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'Tag')).setValue('wp_test');
     gff.RootNode.addField(new GFFField(GFFDataType.RESREF, 'TemplateResRef')).setValue('wp_test');

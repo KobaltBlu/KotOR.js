@@ -17,6 +17,21 @@ import { FollowerCamera } from '@engine/render/FollowerCamera';
 const height = (cameraheightoffset: number) =>
   FollowerCamera.getFolloweeHeadHeight({ getCameraHeight: () => 1, creatureAppearance: { cameraheightoffset } } as any);
 
+describe('a new party leader', () => {
+  it('has the follow camera swing behind it, outside combat and conversations', () => {
+    const leader = { getFacing: () => 1.5 } as any;
+    const turned = (Mode: EngineMode, clientCameraMode: ClientCameraMode) => {
+      Object.assign(game, { Mode, clientCameraMode });
+      FollowerCamera.facing = 3;
+      FollowerCamera.turnBehindNewLeader(leader);
+      return FollowerCamera.facing;
+    };
+    expect(turned(EngineMode.INGAME, ClientCameraMode.ON_A_STICK)).toBeCloseTo(FollowerCamera.behindFacing(leader));
+    expect(turned(EngineMode.INGAME, ClientCameraMode.COMBAT)).toBe(3);
+    expect(turned(EngineMode.DIALOG, ClientCameraMode.ON_A_STICK)).toBe(3);
+  });
+});
+
 describe('chase camera head height', () => {
   it('adds the appearance\u2019s own camera height', () => {
     Object.assign(game, { Mode: EngineMode.INGAME, clientCameraMode: ClientCameraMode.ON_A_STICK });

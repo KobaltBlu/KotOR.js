@@ -1,3 +1,6 @@
+import { logPowerUsed, sendFeedbackTo } from "@engine/combat/combatLog";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -21,7 +24,12 @@ import {
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { isWithinSpellCastRange } from "@engine/combat/spellRange";
 import { shouldFailItemCastForNoUses } from "@engine/combat/itemPropertyUses";
-import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import {
+  convertGrenadeSpellId,
+  hasWristLauncher,
+  isThrownAtSpot,
+  isThrownOrLaunchedItemType,
+} from "@engine/combat/itemCastGrenade";
 import { Vector3 } from "@math";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -112,6 +120,10 @@ export class ActionItemCastSpell extends Action {
     });
     // Decrement item uses — stack / charges / uses-per-day.
     oItem.decrementUses(this.owner, propIndex);
+  }
+
+  private isThrownAtSpot(oItem: Item): boolean {
+    return isThrownAtSpot(oItem.baseItem?.itemType, this.spell?.id ?? -1);
   }
 
   /**
@@ -240,6 +252,7 @@ export class ActionItemCastSpell extends Action {
   private startSpellInstance(castTarget: GameObject | undefined, oItem?: Item){
     // Location-only casts (grenades after non-hostile clear) must not bind the
     // caster as target — that would overwrite the throw point and hide the explosion.
+    logPowerUsed(this.owner, this.spell, { itemName: oItem?.getName?.() });
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, this.spell);
     const x = this.getParameter<number>(2) || 0;
     const y = this.getParameter<number>(3) || 0;
@@ -346,7 +359,9 @@ export class ActionItemCastSpell extends Action {
       oItem?.baseItem?.itemType,
       modeltype,
       distanceSq,
-      ActionItemCastSpell.parseSpellCastTimeMs(this.spell)
+      ActionItemCastSpell.parseSpellCastTimeMs(this.spell),
+      isCreature(this.owner) && hasWristLauncher(this.owner),
+      GameState.GameKey === GameEngineType.TSL && isCreature(this.target) && this.target !== this.owner
     );
     // Droid utility: gate = animation length minus a short lead-in.
     if(timing.postImpactAnim){
@@ -357,6 +372,25 @@ export class ActionItemCastSpell extends Action {
   }
 
   /** Parse spell casttime the same way SpellCastInstance does (ms, or seconds if < 20). */
+  /** The creature aimed at has died or gone down or, in TSL, whatever was aimed at is gone. */
+  private hasLostTarget(targetId: number | undefined): boolean {
+    if(isCreature(this.target)) return this.target.isDead() || this.target.getDeadTemp();
+    return GameState.GameKey === GameEngineType.TSL &&
+      !this.target && !!targetId && targetId !== GameObjectConstant.OBJECT_INVALID;
+  }
+
+  /** Give the cast up. An item already on its way flies on. */
+  private dropCast(owner: Creature): ActionStatus {
+    if(!this.castStarted && this.spellCastInstance && !this.spellCastInstance.completed){
+      this.spellCastInstance.interrupt();
+    }
+    this.spellCastInstance = undefined;
+    owner.setAnimationState(ModuleCreatureAnimState.READY);
+    owner.combatRound?.removeSpellActionFromRound();
+    owner.combatRound?.processPendingCombatActions();
+    return ActionStatus.FAILED;
+  }
+
   private static parseSpellCastTimeMs(spell: any): number {
     const value = spell?.getCastTime?.() ?? spell?.casttime;
     const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
@@ -366,6 +400,10 @@ export class ActionItemCastSpell extends Action {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(isCreature(this.owner)){
+      this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+    }
+
     // Self-stamped casts: prefer this.owner when DWORD id matches this.owner.id so a
     // colliding ObjectList entry (companion on PLAYER_ID) cannot become MoveTo.
     const targetParam = this.parameters[0];
@@ -388,7 +426,8 @@ export class ActionItemCastSpell extends Action {
       this.cachedItem = oItemParam;
     }
     if(!this.cachedSpell){
-      this.cachedSpell = new GameState.TalentSpell(spellId);
+      const caster = isCreature(this.owner) ? this.owner : undefined;
+      this.cachedSpell = new GameState.TalentSpell(convertGrenadeSpellId(caster, spellId));
     }
     this.spell = this.cachedSpell;
     const oItem = this.cachedItem || oItemParam;
@@ -399,7 +438,7 @@ export class ActionItemCastSpell extends Action {
       !this.target &&
       this.isUserAction &&
       isCreature(this.owner) &&
-      !isGrenadeItemType(oItem?.baseItem?.itemType)
+      !isThrownOrLaunchedItemType(oItem?.baseItem?.itemType)
     ){
       const forceHostile = this.spell?.forcehostile ?? -1;
       const hostile =
@@ -427,7 +466,7 @@ export class ActionItemCastSpell extends Action {
       return ActionStatus.FAILED;
     }
 
-    if(this.owner.isDead() || this.owner.isDebilitated()){
+    if(this.owner.isDead() || this.owner.getDeadTemp()){
       if(
         !this.castStarted &&
         this.spellCastInstance &&
@@ -438,6 +477,12 @@ export class ActionItemCastSpell extends Action {
       this.spellCastInstance = undefined;
       return ActionStatus.ERROR;
     }
+
+    if(this.hasLostTarget(rawTargetId)){
+      return this.dropCast(this.owner);
+    }
+
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
 
     if(this.spellCastInstance){
       if(this.spellCastInstance.interrupted){
@@ -464,7 +509,8 @@ export class ActionItemCastSpell extends Action {
       : isWithinSpellCastRange(
           this.spell.range,
           this.owner.position.distanceTo(targetPosition),
-          false
+          false,
+          this.owner
         );
     if(!this.castStarted && !inRange){
       const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(-1, this.groupId);
@@ -474,10 +520,11 @@ export class ActionItemCastSpell extends Action {
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target?.area?.id ?? 0);
       actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target ? this.target.id : GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange());
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange(this.owner, this.target));
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
+      noteCombatApproach(this.owner, targetPosition);
       return ActionStatus.IN_PROGRESS;
     }
 
@@ -513,6 +560,8 @@ export class ActionItemCastSpell extends Action {
       // Non-hostile → activity mode 2; hostile → mode 1 + combat state.
       // Grenades force an engaged combat round start.
       const hostile = (this.spell.hostilesetting | 0) === 1;
+      // Once it is being used, new orders no longer take it back.
+      this.clearable = false;
       this.owner.activityManager(hostile ? 1 : 2);
       if(hostile){
         this.owner.setCombatState(true, ExcitedDurationRow.SpellCast);
@@ -551,10 +600,17 @@ export class ActionItemCastSpell extends Action {
         isCreature(this.target)
           ? this.target
           : this.owner;
-      animTarget.setAnimationState(timing.animation);
+      if(timing.animation === ModuleCreatureAnimState.WRIST_LAUNCH){
+        // The launch only moves the arm, over the ready pose.
+        this.owner.setAnimationState(ModuleCreatureAnimState.READY);
+        this.owner.applyAnimationByMode(timing.animation);
+      }else{
+        animTarget.setAnimationState(timing.animation);
+      }
       // Grenade: spawn mesh on hand as soon as the throw pose starts.
-      if(timing.grenade && oItem && !this.castStarted){
-        this.beginGrenadeHandHold(this.target || undefined, oItem);
+      // What a wrist launcher fires only appears when it leaves.
+      if(timing.grenade && oItem && !this.castStarted && this.isThrownAtSpot(oItem)){
+        this.beginGrenadeHandHold(undefined, oItem);
       }
     }
 
@@ -606,7 +662,7 @@ export class ActionItemCastSpell extends Action {
           costValue: prop?.costValue,
         });
         this.owner.setAnimationState(ModuleCreatureAnimState.READY);
-        GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_ITEM_NO_USES);
+        sendFeedbackTo(this.owner, FEEDBACK_ITEM_NO_USES);
         if(this.spellCastInstance && !this.spellCastInstance.completed){
           this.spellCastInstance.interrupt();
         }
@@ -617,7 +673,7 @@ export class ActionItemCastSpell extends Action {
       }
 
       // Object target only when present — never fall back to this.owner (location casts)
-      const castTarget = this.target || undefined;
+      const castTarget = this.isThrownAtSpot(oItem) ? undefined : this.target || undefined;
       if(
         timing.grenade &&
         !this.releaseGrenadeIntoFlight(castTarget, oItem)

@@ -81,6 +81,13 @@ export function chromeTextureGuiSize(texture: OdysseyTexture | null | undefined)
   return 0;
 }
 
+/** Width and height of a picture, for an animated one those of the whole sheet; undefined when not known. */
+export function fillTileSize(texture: OdysseyTexture | null | undefined): { width: number; height: number } | undefined {
+  if(!isOdysseyTexture(texture)) return undefined;
+  const source = [(texture as any).header, texture.image].find((s: any) => s?.width > 0 && s?.height > 0);
+  return source ? { width: source.width | 0, height: source.height | 0 } : undefined;
+}
+
 const HAS_UNIFORM: Record<GUIChromeMapSlot, string> = {
   edgeMap: 'hasEdgeMap',
   cornerMap: 'hasCornerMap',

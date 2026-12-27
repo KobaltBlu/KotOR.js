@@ -1,7 +1,7 @@
 import { Box3, Matrix4, Quaternion, Vector3 } from '@math';
 import { Geometry } from '@gpu/scene/Geometry';
 import { queryStaticBlockersInAabb, invalidateStaticBlockerGrid } from '@engine/pathfinding/staticBlockerGrid';
-import { creatureSpeedTable, getCreatureSpeedRates } from '@engine/pathfinding/movementRate';
+import { getCreatureSpeedRates } from '@engine/pathfinding/movementRate';
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import { Node } from '@gpu/scene/Node';
 
@@ -50,14 +50,13 @@ describe('static blocker queries', () => {
 });
 
 describe('creature speeds', () => {
-  it('builds the table once a rule set, and finds rows by name', () => {
-    const speeds = [{ walkrate: '1.5', runrate: '5', twoDAName: 'PLAYER' }, { walkrate: '2', runrate: '6', twoDAName: 'NORM' }];
-    const table = creatureSpeedTable(speeds);
-    expect(creatureSpeedTable(speeds)).toBe(table);
+  it('finds rows by name, afresh for another table', () => {
+    const rows = [{ walkrate: '1.5', runrate: '5', '2daname': 'PLAYER' }, { walkrate: '2', runrate: '6', '2daname': 'NORM' }];
+    const table = { rows };
     expect(getCreatureSpeedRates(7, 'norm', table)).toEqual({ walk: 2, run: 6, rowIndex: 1 });
     expect(getCreatureSpeedRates(7, 'NOSUCH', table).rowIndex).toBe(0);
     expect(getCreatureSpeedRates(7, 'norm', table).rowIndex).toBe(1);
-    expect(getCreatureSpeedRates(7, 'NORM', creatureSpeedTable([speeds[1], speeds[0]])).rowIndex).toBe(0);
+    expect(getCreatureSpeedRates(7, 'NORM', { rows: [rows[1], rows[0]] }).rowIndex).toBe(0);
   });
 });
 

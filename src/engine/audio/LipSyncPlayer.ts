@@ -1,5 +1,14 @@
+import { Quaternion, Vector3 } from "@math";
 import { LIPObject } from "@core/resource/LIPObject";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+
+const LIP_SHAPES = 16;
+const _lastShape = new Quaternion();
+const _nextShape = new Quaternion();
+const _key = new Quaternion();
+
+const _restPosition = new Vector3();
+const _restQuaternion = new Quaternion();
 
 /**
  * Minimal host surface for lip-sync playback against a loaded Odyssey model:
@@ -15,6 +24,9 @@ export interface LipSyncModelHost {
   /** When present, posed nodes are marked dirty here instead of updating their matrix directly. */
   animationManager?: { markNodeTransformDirty?: (node?: any) => void };
 }
+
+/** Seconds the last mouth shape takes to ease away once a line is over. */
+export const LIP_FADE_OUT = 0.5;
 
 /**
  * Applies LIP keyframe shapes to a talking head model over time.
@@ -46,12 +58,12 @@ export class LipSyncPlayer {
 
   /**
    * Advance the LIP clock only (the model poses it itself, e.g.
-   * GpuOdysseyModel.lip). Once it has played out, the owner's lipObject is
-   * cleared.
+   * GpuOdysseyModel.lip). Once it has played out and its last shape has eased
+   * away, the owner's lipObject is cleared.
    */
   static advance(lip: LIPObject, delta: number, owner?: { lipObject?: LIPObject | undefined } | null): void {
     if (!lip) return;
-    if (lip.elapsed >= lip.duration) {
+    if (lip.elapsed >= lip.duration + LIP_FADE_OUT) {
       if (owner && owner.lipObject === lip) owner.lipObject = undefined;
     } else {
       lip.elapsed += delta;
@@ -61,24 +73,29 @@ export class LipSyncPlayer {
 
   /**
    * Pose a model's talk nodes for the LIP's current time, blending between
-   * the surrounding keyframes' mouth shapes. Returns whether any node moved.
+   * the surrounding keyframes' mouth shapes. Past the end the last shape
+   * is held and eases into the pose the nodes already have. Returns whether any node moved.
    */
   static pose(lip: LIPObject, model: LipSyncModelHost): boolean {
     if (!lip?.keyframes.length) return false;
     const anim = lip.anim ?? LipSyncPlayer.talkClip(model);
     if (!anim) return false;
 
+    const weight = Math.min(1, Math.max(0, 1 - (lip.elapsed - lip.duration) / LIP_FADE_OUT));
+    if (weight <= 0) return false;
+    const elapsed = Math.min(lip.elapsed, lip.duration);
+
     let lastFrame = 0;
     const framesLen = lip.keyframes.length;
     for (let f = 0; f < framesLen; f++) {
-      if (lip.keyframes[f].time <= lip.elapsed) {
+      if (lip.keyframes[f].time <= elapsed) {
         lastFrame = f;
       }
     }
 
     let last = lip.keyframes[lastFrame];
     let next = lip.keyframes[lastFrame + 1];
-    if (lastFrame + 1 >= lip.keyframes.length || last.time >= lip.elapsed) {
+    if (lastFrame + 1 >= lip.keyframes.length || last.time >= elapsed) {
       next = lip.keyframes[0];
     }
 
@@ -90,7 +107,7 @@ export class LipSyncPlayer {
       };
     }
 
-    let fl = Math.abs((lip.elapsed - last.time) / (next.time - last.time));
+    let fl = Math.abs((elapsed - last.time) / (next.time - last.time));
     if (fl == Infinity) fl = 1;
     if (isNaN(fl)) fl = 0;
     if (fl > 1) fl = 1;
@@ -105,29 +122,29 @@ export class LipSyncPlayer {
       anim._quaternion.x = anim._quaternion.y = anim._quaternion.z = 0;
       anim._quaternion.w = 1;
       node.controllers.forEach((controller: any) => {
-        let last_frame = controller.data[last.shape];
-        let next_frame = controller.data[next.shape];
-        if (!last_frame) {
-          last_frame = controller.data[0];
-        }
-        if (!next_frame) {
-          next_frame = controller.data[0];
-        }
-
-        // Only interpolate when a previous frame exists
-        if (!last_frame) return;
+        if (!controller.data?.length) return;
+        const rotates = controller.type === OdysseyModelControllerType.Orientation;
+        const last_frame = LipSyncPlayer.sampleShape(controller.data, last.shape, anim.length, rotates, _lastShape);
+        const next_frame = LipSyncPlayer.sampleShape(controller.data, next.shape, anim.length, rotates, _nextShape);
         switch (controller.type) {
           case OdysseyModelControllerType.Position:
+            if (weight < 1) _restPosition.copy(modelNode.position);
             if (modelNode.controllers?.get(OdysseyModelControllerType.Position)) {
               anim._position.copy(modelNode.controllers.get(OdysseyModelControllerType.Position).data[0] as any);
             }
-            modelNode.position.copy(last_frame);
+            modelNode.position.set(last_frame.x, last_frame.y, last_frame.z);
             modelNode.position.add(anim._position);
-            modelNode.position.lerp(anim._position.add(next_frame), fl);
+            anim._position.x += next_frame.x;
+            anim._position.y += next_frame.y;
+            anim._position.z += next_frame.z;
+            modelNode.position.lerp(anim._position, fl);
+            if (weight < 1) modelNode.position.lerp(_restPosition, 1 - weight);
             break;
           case OdysseyModelControllerType.Orientation:
+            if (weight < 1) _restQuaternion.copy(modelNode.quaternion);
             modelNode.quaternion.copy(last_frame);
             modelNode.quaternion.slerp(anim._quaternion.copy(next_frame), fl);
+            if (weight < 1) modelNode.quaternion.slerp(_restQuaternion, 1 - weight);
             break;
         }
         if (typeof model.animationManager?.markNodeTransformDirty === 'function') {
@@ -139,6 +156,31 @@ export class LipSyncPlayer {
       });
     }
     return posed;
+  }
+
+  /**
+   * The talk clip holds the sixteen mouth shapes one after another. A shape is
+   * the clip at that sixteenth of its length, between two keys where it falls so.
+   */
+  private static sampleShape(keys: any[], shape: number, length: number, rotates: boolean, out: Quaternion): Quaternion {
+    const time = (shape + 1) / LIP_SHAPES * length;
+    let i = 0;
+    while (i + 1 < keys.length && keys[i + 1].time <= time) i++;
+    const from = keys[i];
+    const to = keys[i + 1];
+    out.set(from.x, from.y, from.z, rotates ? from.w : 0);
+    if (!to || time <= from.time) return out;
+    const t = (time - from.time) / (to.time - from.time);
+    if (rotates) return out.slerp(_key.set(to.x, to.y, to.z, to.w), t);
+    return out.set(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, from.z + (to.z - from.z) * t, 0);
+  }
+
+  /** The games play a lip file only when its keys run from the very start to the end. */
+  static isComplete(lip: LIPObject): boolean {
+    const keys = lip?.keyframes;
+    if (!keys?.length) return false;
+    const end = keys[keys.length - 1].time / lip.duration;
+    return keys[0].time === 0 && end >= 0.99999 && end < 1.00001;
   }
 
   private static talkClip(model: LipSyncModelHost): any {

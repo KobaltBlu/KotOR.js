@@ -23,6 +23,7 @@ import { CombatData } from '@engine/combat/CombatData';
 import {
   getClientCombatMode,
   hasLivingCombatTarget,
+  rememberFormerLeaderTarget,
   setClientCombatMode,
   updateClientCombatMode,
 } from '@engine/combat/combatEngagement';
@@ -125,6 +126,38 @@ describe('client combat mode', () => {
     foe.destroyed = true; // walked out of the module after yielding
     updateClientCombatMode(self);
     expect(self.clientCombatMode).toBe(false);
+  });
+
+  it('stays on while the leader has a hostile creature or a locked door picked out', () => {
+    const pc = makeCreature(1);
+    (GameState.PartyManager.getCurrentPlayer as jest.Mock).mockReturnValue(pc);
+    const picked = (object: any) => {
+      pc.clientCombatMode = true;
+      (GameState as any).CursorManager = { selectedObject: object };
+      updateClientCombatMode(pc);
+      return pc.clientCombatMode;
+    };
+    const { GameObjectType } = jest.requireActual<any>('@core/enums/module/GameObjectType');
+    expect(picked({ objectType: GameObjectType.Creature, isDead: () => false, isHostile: () => true })).toBe(true);
+    expect(picked({ objectType: GameObjectType.Creature, isDead: () => false, isHostile: () => false })).toBe(false);
+    expect(picked({ objectType: GameObjectType.Door, isDead: () => false, isLocked: () => true })).toBe(true);
+    expect(picked({ objectType: GameObjectType.Door, isDead: () => false, isLocked: () => false })).toBe(false);
+    (GameState as any).CursorManager = undefined;
+  });
+
+  it('a member that stepped back keeps the target it was attacking', () => {
+    const member = makeCreature(3);
+    const { GameObjectType } = jest.requireActual<any>('@core/enums/module/GameObjectType');
+    const foe: any = { objectType: GameObjectType.Creature, isDead: () => false, isHostile: () => true };
+    member.combatData.lastAttackTarget = foe;
+    rememberFormerLeaderTarget(member);
+    member.combatData.lastAttackTarget = undefined;
+    member.clientCombatMode = true;
+    updateClientCombatMode(member);
+    expect(member.clientCombatMode).toBe(true);
+    foe.isDead = () => true;
+    updateClientCombatMode(member);
+    expect(member.clientCombatMode).toBe(false);
   });
 
   it('a spell aimed at yourself does not turn combat mode on', () => {

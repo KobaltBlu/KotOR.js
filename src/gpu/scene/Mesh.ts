@@ -6,6 +6,7 @@ import type { Material } from './Material';
 import type { Skin } from './Skin';
 import type { Dangly } from './Dangly';
 import type { Instances } from './Instances';
+import type { DrawOrder } from '../render/RenderList';
 
 export type MeshTopology = 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list';
 
@@ -23,6 +24,7 @@ export class Mesh extends Node {
   private _material: Material;
   private _topology: MeshTopology = 'triangle-list';
   private _overlay = false;
+  private _shadowOnly = false;
   private _staticVersion = 0;
   private _bundleGroup: string | number = 'default';
   private _skin: Skin | null = null;
@@ -30,7 +32,7 @@ export class Mesh extends Node {
   private _instances: Instances | null = null;
   /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
   lights: number[] | null = null;
-  /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
+  /** Draw into the frame's shadow maps, whatever the material. */
   castShadow = false;
   /** False leaves it out of Renderer.pick (overlays that must not catch clicks). */
   pickable = true;
@@ -52,6 +54,8 @@ export class Mesh extends Node {
    * particles).
    */
   sortBias = 0;
+  /** Its place among the see-through draws before distance counts; null for a plain part of the scene. */
+  order: DrawOrder | null = null;
   /** How the renderer that drew it last draws it (kept by Renderer). */
   drawState: { readonly owner: object } | null = null;
 
@@ -95,6 +99,14 @@ export class Mesh extends Node {
     if (value === this._overlay) return;
     this._overlay = value;
     if (this.bundled) Mesh.bundledChanges++;
+  }
+
+  /** Draw into the shadow maps and nowhere else (a rough stand-in for what is seen). */
+  get shadowOnly(): boolean { return this._shadowOnly; }
+  set shadowOnly(value: boolean) {
+    if (value === this._shadowOnly) return;
+    this._shadowOnly = value;
+    if (this.collected) Node.collectChanges++;
   }
 
   /** Bump via markStaticChanged() when a static mesh's transform or geometry changes. */

@@ -7,20 +7,27 @@
 //
 // Fragment: the ARE 2x2 grass atlas cell picked per card, mip-aware alpha
 // test and root occlusion. Cards overlap many deep and most of their pixels
-// are dropped, so whatever is even across a clump (ARE ambient/diffuse tint,
-// optional lightmap, brightness / dryness) or smooth along a blade (the
+// are dropped, so whatever is even across a clump (the ARE grass colour plus
+// the ground's lightmap, brightness / dryness) or smooth along a blade (the
 // scene's fog) is worked out per vertex.
 //
+// PLAIN_GRASS is the originals' grass: single upright cards, unshaded, whose
+// tops lean with the wind (USE_LEAN) and which end 30 m away. Without it the
+// Enhanced Grass option's clumps draw.
+//
 // Group 1: binding 0 x = this mesh's ObjectData index, binding 1 the
-// clumps (GrassInstance). Material: color rgb tint; params0 x alphaTest,
+// clumps (GrassInstance). Material: color rgb own light; params0 x alphaTest,
 // y quad size, z stiffness, w 1 for the closer card trim; params1 xyz area wind;
 // params2 trample window (xy min corner, z size, w 1 when on); params4 x
-// density (keep fraction scale), y 1 / draw distance scale.
+// density (keep fraction scale), y 1 / draw distance scale, w 1 when the area's ambient light scales the grass colour.
 // Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap',
-// 'gustMap', 'trimMap'.
+// 'gustMap', 'trimMap', 'leanMap'.
 #include <common>
 #include <fog>
 #include <objects>
+#ifdef USE_SHADOWS
+#include <shadows>
+#endif
 #ifdef MOTION_VECTORS
 // Motion vector variant: the same blades, swayed as they were last frame too.
 #include <motion>
@@ -62,6 +69,10 @@ struct GrassInstance {
 #ifdef USE_GUSTS
 @group(2) @binding(GUSTMAP_BINDING) var gustTexture: texture_2d<f32>;
 #endif
+#ifdef USE_LEAN
+// How far blade tops lean (metres), one texel a metre, wrapping.
+@group(2) @binding(LEANMAP_BINDING) var leanTexture: texture_2d<f32>;
+#endif
 #ifdef USE_TRIM
 // Per atlas cell (row) and card row (column): r..g the cell's u span cards
 // keep. Three tables, one below the other (see grassDetail.ts): every texel
@@ -78,6 +89,10 @@ const LOD_MID = 55.0;
 const LOD_FAR = 110.0;
 const LOD_MID_FRACTION = 0.3;
 const LOD_TRANSITION = 0.12;
+// Plain grass is whole up to the first distance and gone at the second,
+// fading evenly over the square of the distance.
+const PLAIN_NEAR = 15.0;
+const PLAIN_FAR = 30.0;
 // Cards per clump and rows per card (GRASS_CLUMP_CARDS, GRASS_BLADE_SEGMENTS + 1).
 const GRASS_CARDS = 3;
 const GRASS_ROWS = 5;
@@ -136,15 +151,19 @@ struct VertexInput {
 
 struct VertexOutput {
   @builtin(position) position: vec4<f32>,
+#ifndef PLAIN_GRASS
   // rgb the fog's own light, a the share of the blade's that gets through it.
   @location(0) fog: vec4<f32>,
-  // x across the card from its middle (1 = its half width at the root), y the
-  // height along the blade.
+#endif
+  // x across the card from its middle (1 = its half width at the root; plain
+  // grass: the cell's own u), y the height along the blade.
   @location(1) card: vec2<f32>,
-  // xy the atlas cell's corner, z the alpha test, w 1 where the card is mirrored.
+  // xy the atlas cell's corner, z the alpha test, w 1 where the card is
+  // mirrored (plain grass: how much of it still shows).
   @location(2) @interpolate(flat) sprite: vec4<f32>,
   // The clump's light and tint.
   @location(3) @interpolate(flat) light: vec3<f32>,
+  @location(4) worldPosition: vec3<f32>,
 #ifdef MOTION_VECTORS
   // Clip positions now and last frame, without the TAA offset.
   @location(5) motionCurrent: vec4<f32>,
@@ -276,10 +295,14 @@ fn vs_main(input: VertexInput) -> VertexOutput {
 
   // Distance LOD (draw distance scales its thresholds), thinned by density.
   let dist = distance(frame.cameraPosition.xyz, root);
+#ifdef PLAIN_GRASS
+  let shown = 1.0 - clamp((dist * dist - PLAIN_NEAR * PLAIN_NEAR) / (PLAIN_FAR * PLAIN_FAR - PLAIN_NEAR * PLAIN_NEAR), 0.0, 1.0);
+#else
   let lod = grass_lod_fraction(dist * material.params4.y);
   let keep = lod * material.params4.x;
   let vis = clamp((keep - clump.quads.w) / LOD_TRANSITION, 0.0, 1.0);
   let widen = clamp(inverseSqrt(max(lod, 0.08)), 1.0, 1.7);
+#endif
 
   // Bend (radians, world XY).
   let wind = material.params1.xyz;
@@ -319,30 +342,57 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   }
 #endif
 
+#ifdef PLAIN_GRASS
+  // The top edge is as much wider as the blade is taller.
+  across = across * mix(1.0, length(upAxis), t);
+  // Only the tops move, pushed over by the wind.
+  var lean = vec2<f32>(0.0);
+#ifdef USE_LEAN
+  let cell2 = vec2<i32>(floor(root.xy));
+  let away = abs(cell2 - vec2<i32>(floor(frame.cameraPosition.xy)));
+  if (max(away.x, away.y) < 15) {
+    lean = textureLoad(leanTexture, ((cell2 % 32) + 32) % 32, 0).xy;
+  }
+#endif
+  let world = root + across + up * h + vec3<f32>(lean * t, 0.0);
+#else
   across = across * widen * vis;
   h = h * vis;
-
   let world = grass_bent(frame.time.x, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
+#endif
 
   var out: VertexOutput;
   out.position = frame.viewProjection * vec4<f32>(world, 1.0);
 #ifdef MOTION_VECTORS
   // Last frame's sway; gusts and trampling change slowly, so this frame's stand in.
+#ifdef PLAIN_GRASS
+  let previousWorld = world;
+#else
   let previousWorld = grass_bent(motion.time.y, root, across, up, h, t, seed, wind, material.params0.z, tr, gust);
+#endif
   out.motionCurrent = motion.currentViewProjection * vec4<f32>(world, 1.0);
   out.motionPrevious = motion.previousViewProjection * vec4<f32>(previousWorld, 1.0);
 #endif
+  out.worldPosition = world;
+  var lightmap = vec3<f32>(1.0);
+#ifdef USE_LIGHTMAP
+  lightmap = textureSampleLevel(lightmapTexture, lightmapSampler, clump.lightmapUv.xy, 0.0).rgb;
+#endif
+  let own = material.color.rgb * mix(vec3<f32>(1.0), frame.ambientColor.rgb, material.params4.w);
+  var light = min(own + lightmap, vec3<f32>(1.0));
+#ifdef PLAIN_GRASS
+  out.card = vec2<f32>(1.0 - mix(cardU, 1.0 - cardU, mirror), t);
+  out.sprite = vec4<f32>(column * 0.5, row * 0.5, material.params0.x, shown);
+  out.light = light;
+#else
   out.fog = grass_fog(out.position, world);
   out.card = vec2<f32>((2.0 * cardU - 1.0) * grass_taper(t), t);
   out.sprite = vec4<f32>(column * 0.5, row * 0.5, material.params0.x, mirror);
-  var light = material.color.rgb;
-#ifdef USE_LIGHTMAP
-  light = light * textureSampleLevel(lightmapTexture, lightmapSampler, clump.lightmapUv.xy, 0.0).rgb;
-#endif
   // Per-clump brightness and a little sun-bleached dryness for variety.
   light = light * clump.look.y * mix(vec3<f32>(1.0), vec3<f32>(1.1, 1.04, 0.78), clump.look.z);
   // Flattened grass catches more light along the blade.
   out.light = light * (1.0 + 0.12 * flatAmt);
+#endif
   return out;
 }
 
@@ -356,9 +406,14 @@ struct FragmentOutput {
 
 @fragment
 fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentOutput {
+#ifdef PLAIN_GRASS
+  let cellU = input.card.x;
+#else
   let u = grass_card_u(input.card);
+  let cellU = mix(1.0 - u, u, input.sprite.w);
+#endif
   // A small inset keeps mip sampling from bleeding across atlas cells.
-  let cellUv = clamp(vec2<f32>(mix(1.0 - u, u, input.sprite.w), input.card.y), vec2<f32>(0.004), vec2<f32>(0.996));
+  let cellUv = clamp(vec2<f32>(cellU, input.card.y), vec2<f32>(0.004), vec2<f32>(0.996));
   let uv = input.sprite.xy + 0.5 * cellUv;
   var texel = textureSample(mapTexture, mapSampler, uv);
   // Mips average alpha toward zero; push it back up with distance so far
@@ -368,14 +423,24 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentO
   let dy = dpdy(uv * texSize);
   let mip = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
   texel.a = texel.a * (1.0 + mip * 0.25);
+#ifdef PLAIN_GRASS
+  texel.a = texel.a * input.sprite.w;
+#endif
   if (texel.a < input.sprite.z) { discard; }
 
   var color = texel.rgb * input.light;
+#ifdef PLAIN_GRASS
+  color = apply_fog(color, input.position.xy, length(input.worldPosition - frame.cameraPosition.xyz));
+#else
   // Self-shadowing deep in the clump, lighter tips.
   let height = input.card.y;
   let occlusion = mix(0.55, 1.0, smoothstep(0.0, 0.7, height));
   color = color * occlusion * (1.0 + 0.1 * height * height);
   color = color * input.fog.a + input.fog.rgb;
+#endif
+#ifdef USE_SHADOWS
+  color = color * shadow_factor_single(input.worldPosition, frame.cameraPosition.xyz);
+#endif
   // Force Sight: luminance times the desaturation factor.
   if (frame.fogParams.z > 0.0) {
     color = vec3<f32>(dot(color, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z);

@@ -5,7 +5,9 @@ import bloomCompositeSource from "@engine/render/gpu/shaders/odysseyBloomComposi
 
 /** Bright-extract target size (the 512² pbuffer). */
 export const BLOOM_EXTRACT_SIZE = 512;
-/** Filtered size the kernel spreads over (the 256² mip). */
+/** The bright parts are halved down to the last of these before they spread. */
+export const BLOOM_SHRINK_SIZES = [256, 128, 64] as const;
+/** Size of the spread result; the kernel steps in texels of the smallest copy. */
 export const BLOOM_SIZE = 256;
 
 /** The bloom compute source with the 5×5 kernel written in. */
@@ -16,15 +18,16 @@ export function bloomShaderSource(kernel: readonly number[] = ODYSSEY_BLOOM_KERN
 
 /**
  * Odyssey convolution bloom as a scene-stage post effect: compute passes
- * bright-extract the scene into 512², filter it to 256² and spread it with
- * the 5×5 bloom kernel; a full-screen draw adds it back over the scene at
+ * bright-extract the scene into 512², shrink it to 64² in three steps and
+ * spread that with the 5×5 bloom kernel, so the glow reaches two 64ths of the
+ * screen from a bright spot; a full-screen draw adds it back over the scene at
  * the bloom filter multiplier (0.35). Runs before force distortion.
  */
 export class GpuBloom implements PostEffect {
   readonly stage = 'scene' as const;
   enabled = true;
   private readonly extractTexture: Texture;
-  private readonly filteredTexture: Texture;
+  private readonly shrunkTextures: Texture[];
   private readonly bloomTexture: Texture;
   private readonly sampler: GPUSampler;
   /** Shared by the compute steps: source texture, linear sampler, storage destination. */
@@ -35,7 +38,7 @@ export class GpuBloom implements PostEffect {
   private readonly compositeModule: GPUShaderModule;
   private readonly viewport: GPUBuffer;
   private readonly drawInto = overlayingPass('bloom-composite');
-  private readonly downsampleGroup: GPUBindGroup;
+  private readonly downsampleGroups: GPUBindGroup[];
   private readonly spreadGroup: GPUBindGroup;
   private compositePipeline: GPURenderPipeline | null = null;
   private compositeFormat: GPUTextureFormat | null = null;
@@ -48,7 +51,7 @@ export class GpuBloom implements PostEffect {
     const storage = TextureUsage.STORAGE_BINDING | TextureUsage.TEXTURE_BINDING;
     const target = (label: string, size: number) => new Texture(device, { label, size: [size, size], format: 'rgba8unorm', usage: storage });
     this.extractTexture = target('bloom-extract', BLOOM_EXTRACT_SIZE);
-    this.filteredTexture = target('bloom-filtered', BLOOM_SIZE);
+    this.shrunkTextures = BLOOM_SHRINK_SIZES.map((size) => target(`bloom-${size}`, size));
     this.bloomTexture = target('bloom', BLOOM_SIZE);
     this.sampler = device.createSampler({ label: 'bloom', minFilter: 'linear', magFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.computeLayout = device.createBindGroupLayout({
@@ -67,8 +70,8 @@ export class GpuBloom implements PostEffect {
     this.spreadPipeline = compute('spread');
     this.compositeModule = device.createShaderModule({ label: 'odyssey-bloom-composite', code: bloomCompositeSource });
     this.viewport = device.createBuffer({ label: 'bloom-viewport', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
-    this.downsampleGroup = this.computeGroup(this.extractTexture, this.filteredTexture);
-    this.spreadGroup = this.computeGroup(this.filteredTexture, this.bloomTexture);
+    this.downsampleGroups = this.shrunkTextures.map((texture, i) => this.computeGroup(i ? this.shrunkTextures[i - 1] : this.extractTexture, texture));
+    this.spreadGroup = this.computeGroup(this.shrunkTextures[this.shrunkTextures.length - 1], this.bloomTexture);
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
@@ -87,7 +90,7 @@ export class GpuBloom implements PostEffect {
       pass.dispatchWorkgroups(Math.ceil(size / 8), Math.ceil(size / 8));
     };
     dispatch(this.extractPipeline, extractGroup, BLOOM_EXTRACT_SIZE);
-    dispatch(this.downsamplePipeline, this.downsampleGroup, BLOOM_SIZE);
+    this.downsampleGroups.forEach((group, i) => dispatch(this.downsamplePipeline, group, BLOOM_SHRINK_SIZES[i]));
     dispatch(this.spreadPipeline, this.spreadGroup, BLOOM_SIZE);
     pass.end();
 
@@ -100,7 +103,7 @@ export class GpuBloom implements PostEffect {
 
   dispose(): void {
     this.extractTexture.dispose();
-    this.filteredTexture.dispose();
+    for (const texture of this.shrunkTextures) texture.dispose();
     this.bloomTexture.dispose();
     this.viewport.destroy();
   }

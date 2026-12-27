@@ -33,6 +33,7 @@ function deadKeepCorpse(unloading: boolean){
     animationState: { index: 0 },
     getBodyBagPlaceable: (): any => undefined,
     setOpacity: jest.fn(),
+    disposeEndingVisuals: jest.fn(),
     setAnimationState: jest.fn(),
     unlinkFromEncounter: jest.fn(),
     disposeCreatureVisuals: jest.fn(),

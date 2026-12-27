@@ -25,7 +25,7 @@ import { MaterialRegistry } from './MaterialRegistry';
 import { ObjectDataBuffer } from './ObjectDataBuffer';
 import { PassCache } from './PassCache';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
-import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
+import { boundsSortDepth, compareOpaque, compareTransparent, hashString, sortTransparent, type DrawOrder } from './RenderList';
 import { RenderTargets } from './RenderTargets';
 import { SceneColor } from './SceneColor';
 import { SceneCollector } from './SceneCollector';
@@ -33,7 +33,7 @@ import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
-import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable, skinnedRecordOf } from './GpuSkinner';
 import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
@@ -73,7 +73,7 @@ export interface RendererOptions {
    * scenes whose hidden content nobody reads world matrices from.
    */
   visibleMatricesOnly?: boolean;
-  /** Shadow map resolution per layer (default 2048). */
+  /** Shadow map resolution per layer (default 4096). */
   shadowMapSize?: number;
 }
 
@@ -92,7 +92,8 @@ export class RenderEnvironment {
   readonly clearColor = new Color(0, 0, 0);
   clearAlpha = 1;
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
-  readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
+  /** `bump`: the sun is also staged as the scene's bump light, which bumped surfaces shade with instead. */
+  readonly sun = { enabled: false, bump: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
   /**
    * Volumetric fog in place of the linear fog while `fog` is on: the same
@@ -431,6 +432,12 @@ function put4(out: Float32Array | Uint32Array, o: number, a: number, b: number, 
   out[o] = a; out[o + 1] = b; out[o + 2] = c; out[o + 3] = d;
 }
 
+/** Let go of the scene a pooled item last drew. */
+function releaseItem(item: DrawItem): void {
+  item.mesh = item.record = item.state = item.pipeline = null as never;
+  item.order = item.shadow = null;
+}
+
 /** Opaque overlay first, then transparent back to front. */
 function compareOverlay(a: DrawItem, b: DrawItem): number {
   const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;
@@ -487,6 +494,9 @@ interface DrawItem {
   record: GeometryRecord;
   objectIndex: number;
   renderOrder: number;
+  order: DrawOrder | null;
+  /** How it draws into the shadow maps; null for one that casts none. */
+  shadow: ShadowDrawState | null;
   pipelineId: number;
   materialId: number;
   /** The material's textureVersion when the pipeline was chosen. */
@@ -517,6 +527,9 @@ interface SkinHistory {
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpX: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  bumpY: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpZ: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
 };
 
 /** A skinned mesh's motion draw: this frame's and last frame's skinned positions. */
@@ -780,6 +793,8 @@ export class Renderer {
   private readonly collector: SceneCollector;
   private readonly staticLists: ReadonlyMap<string | number, readonly Mesh[]>;
   private readonly dynamic: readonly Mesh[];
+  /** Casters that only draw into the shadow maps. */
+  private readonly shadowOnly: Mesh[] = [];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   /** What this frame's transparents ask of the forward pass. */
@@ -800,16 +815,25 @@ export class Renderer {
   private shadowFrameGroup: GPUBindGroup | null = null;
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
+  /** Where the shadow-only casters stood when last staged, from object index `shadowOnlyFirst` on. */
+  private readonly shadowOnlyPlaces: { mesh: Mesh | null; worldVersion: number; geometry: Geometry | null; revision: number; world: Sphere }[] = [];
+  private shadowOnlyFirst = -1;
+  private readonly shadowOnlyStates = new WeakMap<Mesh, { geometry: Geometry; revision: number; topology: string; shadow: ShadowDrawState | null }>();
+  /** Items the last render filled. */
+  private itemsInUse = 0;
   private presentGroup: GPUBindGroup | null = null;
   /** The present pass's parameters: x the display gamma. */
   private presentParams: Buffer | null = null;
   private presentGamma = Number.NaN;
+  private presentedAlpha = false;
   /**
    * Display gamma, applied to the whole frame as it reaches the screen
    * (output = input ^ gamma, after exposure). 1 leaves it as drawn; below 1
    * brightens, above 1 darkens.
    */
   displayGamma = 1;
+  /** Keep the scene's alpha in the output (premultiplied, with a clear clearAlpha), for a view laid over other art. */
+  presentAlpha = false;
   private distortionGroup: GPUBindGroup | null = null;
   private distortionGroupKey = '';
   /** The scene texture the group was made for. */
@@ -896,7 +920,7 @@ export class Renderer {
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
-    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize);
     this.targets = new RenderTargets(device);
     this.sceneColor = new SceneColor(this.targets, this.sceneFormat);
 
@@ -1117,7 +1141,7 @@ export class Renderer {
     const stats = this.stats;
     stats.frame = this.frame++;
     stats.pendingPipelines = this.pipelines.pendingCount;
-    stats.objects = this.bundles.staticCount + this.dynamic.length;
+    stats.objects = this.bundles.staticCount + this.dynamic.length + this.shadowOnly.length;
     stats.materials = this.materials.size;
   }
 
@@ -1369,6 +1393,60 @@ export class Renderer {
     scene.traverseVisible(collector.visit);
     if (roots) for (const root of roots) root.traverseVisible(collector.visit);
     collector.end();
+    this.shadowOnly.length = 0;
+    for (const mesh of collector.shadowOnly) if (mesh.castShadow) this.shadowOnly.push(mesh);
+  }
+
+  /**
+   * Casters no colour pass draws: `first` is their first object index, `pooled`
+   * the first free draw item. `kept`: the staged objects are where they were
+   * last frame, so one that stands still needs no staging.
+   */
+  private prepareShadowOnly(first: number, pooled: number, kept: boolean): void {
+    const meshes = this.shadowOnly, places = this.shadowOnlyPlaces, objects = this.objects, casters = this.casters;
+    if (!casters.wanted) {
+      places.length = 0;
+      return;
+    }
+    if (places.length > meshes.length) places.length = meshes.length;
+    if (!kept || this.shadowOnlyFirst !== first) places.length = 0;
+    this.shadowOnlyFirst = first;
+    let firstChanged = meshes.length, lastChanged = -1;
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i], index = first + i;
+      const place = places[i] ??= { mesh: null, worldVersion: -1, geometry: null, revision: -1, world: new Sphere() };
+      if (place.mesh !== mesh || place.worldVersion !== mesh.worldVersion || place.geometry !== mesh.geometry || place.revision !== mesh.geometry.revision || !mesh.matrixWorldAutoUpdate) {
+        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
+        place.geometry = mesh.geometry; place.revision = mesh.geometry.revision;
+        meshBoundingSphere(mesh, this.localSphere(mesh), place.world);
+        objects.write(index, mesh.matrixWorld, place.world, 0);
+        if (i < firstChanged) firstChanged = i;
+        lastChanged = i;
+      }
+      const item = this.itemPool[pooled + i] ??= {} as DrawItem;
+      item.mesh = mesh;
+      item.record = this.geometries.get(mesh.geometry);
+      item.objectIndex = index;
+      item.indirect = -1;
+      item.skinBase = -1;
+      item.moved = false;
+      if (mesh.shadowDrawCount === 0) continue;
+      const shadow = item.shadow = this.shadowOnlyState(mesh);
+      if (!shadow) continue;
+      shadow.pipeline ??= this.pipelines.requestRender(shadow.pipelineKey, shadow.descriptor) ?? null;
+      casters.add(item, shadow.group, place.world);
+    }
+    objects.upload(first + firstChanged, lastChanged - firstChanged + 1);
+  }
+
+  /** How a shadow-only mesh draws, made anew when its geometry, the layout of it or its topology changes. */
+  private shadowOnlyState(mesh: Mesh): ShadowDrawState | null {
+    const { geometry, topology } = mesh;
+    let held = this.shadowOnlyStates.get(mesh);
+    if (!held || held.geometry !== geometry || held.revision !== geometry.revision || held.topology !== topology) {
+      this.shadowOnlyStates.set(mesh, held = { geometry, revision: geometry.revision, topology, shadow: this.createShadowState(mesh, false) });
+    }
+    return held.shadow;
   }
 
   private prepareObjects(camera: GPUCamera): void {
@@ -1382,7 +1460,8 @@ export class Renderer {
     let staticTotal = 0;
     for (const list of this.staticLists.values()) staticTotal += list.length;
     const objects = this.objects;
-    const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
+    const dynamicCount = this.dynamic.length + this.shadowOnly.length;
+    const grewForStatic = objects.ensureCapacity(staticTotal + dynamicCount);
     const reassigned = this.bundles.sync(this.staticLists, this.recorder, this.collector.staticChanges);
     // Allocate every static geometry now: growing the pool later in the frame
     // (while recording bundles) would leave earlier bundles and skin jobs
@@ -1393,7 +1472,7 @@ export class Renderer {
 
     // Dynamic objects follow the prefix.
     const base = this.bundles.staticCount;
-    const grew = objects.ensureCapacity(base + this.dynamic.length);
+    const grew = objects.ensureCapacity(base + dynamicCount);
     if (grew) objects.upload(0, base);
     const objectsReplaced = grew || grewForStatic;
     this.opaque.length = 0;
@@ -1466,6 +1545,8 @@ export class Renderer {
     // Every geometry drawn is allocated before any is used: growing the pool replaces its buffers.
     const records = this.dynamicRecords;
     for (let n = 0; n < drawnCount; n++) records[n] = this.geometries.get(dynamic[drawn[n]].geometry);
+    if (records.length > drawnCount) records.length = drawnCount;
+    if (casters.wanted) for (const mesh of this.shadowOnly) this.geometries.get(mesh.geometry);
     for (let n = 0; n < drawnCount; n++) {
       const i = drawn[n], index = base + i;
       const mesh = dynamic[i], place = placed[i], world = place.world;
@@ -1507,6 +1588,7 @@ export class Renderer {
       item.record = record;
       item.objectIndex = index;
       item.renderOrder = mesh.renderOrder;
+      item.order = mesh.order;
       item.pipelineId = state.pipelineId;
       item.materialId = material.id;
       item.textureVersion = material.textureVersion;
@@ -1541,8 +1623,8 @@ export class Renderer {
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
       if (instances) this.syncInstances(instances, index, item);
-      else if (casters.wanted && mesh.castShadow && !transparent && material.blending !== 'additive' && mesh.shadowDrawCount !== 0) {
-        const shadow = this.shadowState(item);
+      else if (casters.wanted && mesh.castShadow && mesh.shadowDrawCount !== 0) {
+        const shadow = item.shadow = this.shadowState(item);
         if (shadow) {
           // Asked for even when it lands in no map yet: ready by the time it does.
           shadow.pipeline ??= this.pipelines.requestRender(shadow.pipelineKey, shadow.descriptor) ?? null;
@@ -1551,6 +1633,11 @@ export class Renderer {
         }
       }
     }
+    this.prepareShadowOnly(base + dynamic.length, pooled, kept && !objectsReplaced);
+    // Items left over from a busier frame would keep that scene's models alive.
+    const itemsUsed = pooled + (casters.wanted ? this.shadowOnly.length : 0);
+    for (let i = itemsUsed; i < this.itemsInUse; i++) releaseItem(this.itemPool[i]);
+    this.itemsInUse = itemsUsed;
     objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
     if (motion && dynamic.length) {
       const first = this.motionWhole ? base : this.motionFirst, last = this.motionWhole ? base + dynamic.length - 1 : this.motionLast;
@@ -1562,7 +1649,7 @@ export class Renderer {
     this.materials.flush();
 
     this.opaque.sort(compareOpaque);
-    this.transparent.sort(compareTransparent);
+    sortTransparent(this.transparent);
     this.overlayItems.sort(compareOverlay);
     this.overlay.enabled = this.overlayItems.length > 0;
     if (this.culler) {
@@ -1813,7 +1900,7 @@ export class Renderer {
     const sun = env.sun;
     const d = sun.direction;
     put4(f, at.sunDirection, d.x, d.y, d.z, sun.enabled ? 1 : 0);
-    put4(f, at.sunColor, sun.color.r, sun.color.g, sun.color.b, 1);
+    put4(f, at.sunColor, sun.color.r, sun.color.g, sun.color.b, sun.bump ? 2 : 1);
     put4(f, at.ambientColor, env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1);
     const fog = env.fog;
     put4(f, at.fogColor, fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0);
@@ -2177,10 +2264,10 @@ export class Renderer {
     if (skinBase >= 0) {
       // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
       const output = this.skinner.output.handle;
-      const streams = resolveStreams(state, record, true);
+      const streams = resolveStreams(state, record, true), slots = state.slots;
       for (let slot = 0; slot < streams.length; slot++) {
         const pooled = streams[slot];
-        if (pooled === null) bound.setVertexBuffer(encoder, slot, output, skinBase * SKINNED_VERTEX_STRIDE);
+        if (pooled === null) bound.setVertexBuffer(encoder, slot, output, (skinBase + skinnedRecordOf(slots[slot]) * record.vertexCount) * SKINNED_VERTEX_STRIDE);
         else bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
       }
     } else {
@@ -2379,11 +2466,12 @@ export class Renderer {
   }
 
   private shadowState(item: DrawItem): ShadowDrawState | null {
-    const mesh = item.mesh;
-    const geometry = mesh.geometry;
-    const skinned = item.skinBase >= 0;
     // The draw state is made anew when the geometry, its layout or skinning changes.
-    if (item.state.shadow) return item.state.shadow;
+    return item.state.shadow ??= this.createShadowState(item.mesh, item.skinBase >= 0);
+  }
+
+  private createShadowState(mesh: Mesh, skinned: boolean): ShadowDrawState | null {
+    const geometry = mesh.geometry;
     try {
       const program = this.shaders.get('gpu:shadow', {});
       let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
@@ -2398,7 +2486,7 @@ export class Renderer {
       const pipelineKey = `shadow|${program.key}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}`;
       let group = this.shadowGroups.get(pipelineKey);
       if (group === undefined) this.shadowGroups.set(pipelineKey, group = this.shadowGroups.size);
-      const state: ShadowDrawState = {
+      return {
         pipelineKey,
         group,
         pipeline: null,
@@ -2413,8 +2501,6 @@ export class Renderer {
           depthStencil: { format: SHADOW_MAP_FORMAT, depthWriteEnabled: true, depthCompare: 'less', depthBiasSlopeScale: 1.5 },
         }),
       };
-      item.state.shadow = state;
-      return state;
     } catch (error) {
       const message = `cannot draw shadow for '${mesh.name}'`;
       if (!this.loggedErrors.has(message)) {
@@ -2427,7 +2513,7 @@ export class Renderer {
 
   private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
     const count = item.mesh.shadowDrawCount;
-    const state = item.state.shadow!;
+    const state = item.shadow!;
     const pipeline = state.pipeline;
     if (!pipeline) return;
     const record = item.record;
@@ -2838,9 +2924,10 @@ export class Renderer {
         const color = this.sceneColor.texture;
         const params = this.presentParams ??= new Buffer(this.device, { label: 'present-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
         const gamma = Number.isFinite(this.displayGamma) && this.displayGamma > 0 ? this.displayGamma : 1;
-        if (gamma !== this.presentGamma) {
+        if (gamma !== this.presentGamma || this.presentAlpha !== this.presentedAlpha) {
           this.presentGamma = gamma;
-          params.write(new Float32Array([gamma, 0, 0, 0]));
+          this.presentedAlpha = this.presentAlpha;
+          params.write(new Float32Array([gamma, this.presentAlpha ? 1 : 0, 0, 0]));
         }
         if (!this.presentGroup || this.presentGroupColor !== color) {
           this.presentGroupColor = color;

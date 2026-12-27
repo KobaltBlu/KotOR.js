@@ -33,6 +33,7 @@ export class CharGenFeats extends K1_CharGenFeats {
     this.gui_resref = 'ftchrgen_p';
     this.background = 'blackfill';
     this.voidFill = true;
+    this.acceptsWithA = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

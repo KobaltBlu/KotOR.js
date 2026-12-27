@@ -2,7 +2,7 @@ import type { AudioEngine } from "@engine/audio/AudioEngine";
 import { EventListener } from "@core/utility/EventListener";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioClock } from "@engine/audio/AudioClock";
-import { moveSource, onOtherContext, startSource } from "@engine/audio/audioSourceTiming";
+import { holdSource, moveSource, onOtherContext, releaseSource, startSource } from "@engine/audio/audioSourceTiming";
 
 /**
  * AmbientAudioEmitter class.
@@ -51,6 +51,14 @@ export class AmbientAudioEmitter extends EventListener {
   streamingMusicForMovie: boolean = false;
 
   private priorityVoiceId: number = undefined;
+
+  /** How many times play() has started something here. */
+  private playCount: number = 0;
+
+  /** Playing, fading out or about to play. */
+  get busy(): boolean {
+    return this.playing || !!this.node;
+  }
 
   constructor(engine: AudioEngine){
     super();
@@ -161,6 +169,7 @@ export class AmbientAudioEmitter extends EventListener {
       this.stop();
     }
 
+    this.playCount++;
     this.refreshPriorityGroupVolume();
 
     if(this.priorityGroupId != null && this.engine?.priorityManager){
@@ -169,7 +178,8 @@ export class AmbientAudioEmitter extends EventListener {
         owner: this,
         groupId: this.priorityGroupId,
         distanceSq: 0,
-        is3D: false,
+        stream: true,
+        looping: loop,
         onStolen: () => {
           // InterruptPlayingSound → hard stop (no fadetime).
           this.stop();
@@ -225,6 +235,7 @@ export class AmbientAudioEmitter extends EventListener {
     startSource(node, 0, 0);
     node.connect(this.gainNode);
     this.gainNode.connect(this.destination);
+    if(this.engine.isHeld?.(this)) holdSource(node);
     this.applyEffectiveGain();
     this.playing = true;
     this.loaded = true;
@@ -240,6 +251,16 @@ export class AmbientAudioEmitter extends EventListener {
     };
     this.processEventListener('play');
     return this;
+  }
+
+  /** Stop where it is while the game's sounds are paused, or play on from there. */
+  setHeld(held: boolean): void {
+    if(!this.node){ return; }
+    if(held){
+      holdSource(this.node);
+    }else if(this.gainNode){
+      releaseSource(this.node, this.gainNode);
+    }
   }
 
   private releasePriorityVoice(): void {
@@ -312,12 +333,37 @@ export class AmbientAudioEmitter extends EventListener {
     }
     this.fadeOut(duration);
     const ms = Math.max(0, duration * 1000) + 32;
+    const fading = this.playCount;
     return new Promise((resolve) => {
       AudioClock.setTimeout(() => {
-        this.stop(false);
+        // Something else may have started here since; it plays on.
+        if(this.playCount === fading) this.stop(false);
         resolve();
       }, ms);
     });
+  }
+
+  /**
+   * Let what is playing die away on its own while this emitter is free for the
+   * next track. It plays straight into `out` at `level`, so muting its channel
+   * does not cut it off.
+   */
+  leaveFading(duration: number, out: AudioNode, level: number): void {
+    const { node, gainNode } = this;
+    if(!this.playing || !node || !gainNode) return;
+    this.node = null;
+    this.gainNode = null;
+    this.playing = false;
+    this.releasePriorityVoice();
+    const now = this.engine.audioCtx.currentTime;
+    const from = gainNode.gain.value * level;
+    gainNode.disconnect();
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(from, now);
+    gainNode.gain.linearRampToValueAtTime(0, now + duration);
+    gainNode.connect(out);
+    node.onended = () => gainNode.disconnect();
+    node.stop(now + duration);
   }
 
   /**

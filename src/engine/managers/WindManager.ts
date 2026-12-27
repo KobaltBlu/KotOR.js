@@ -11,12 +11,23 @@ const WIND_GRID_CELLS = WIND_GRID_SIZE * WIND_GRID_SIZE;
 const MAX_POINT_SOURCES = 16;
 const NOISE_PERIOD = 2.0;
 const DEG2RAD = Math.PI / 180;
+/**
+ * The original games push by a gust's full strength every frame, however
+ * long the frame. Here it is what they do at this many frames a second.
+ */
+const GUST_FRAME_RATE = 60;
+
+/** The wind of the player walking by. */
+const WALKER_WIND_RADIUS = 1.2;
+const WALKER_WIND_STRENGTH = 2.5;
 
 export interface PointSourceWind {
   position: Vector3;
   radius: number;
   time: number;
   strength: number;
+  /** Stirred by the player walking, not by a blast. */
+  walker?: boolean;
 }
 
 /**
@@ -148,6 +159,16 @@ export class WindManager {
     this.updateTimer(delta);
   }
 
+  private readonly walkerPosition = new Vector3();
+
+  /** The player pushes the air aside: for longer the farther they moved since the last frame. */
+  stirAt(position: Vector3): void {
+    const moved = Math.min(1, position.distanceTo(this.walkerPosition));
+    this.walkerPosition.copy(position);
+    this.addPointSourceWind(position, WALKER_WIND_RADIUS, moved, WALKER_WIND_STRENGTH);
+    if(moved > 0) this.pointSourceWinds[this.pointSourceWinds.length - 1].walker = true;
+  }
+
   private updateTimer(elapsed: number): void {
     this.noiseTimer += elapsed;
     if (this.noiseTimer > this.noisePeriod) {
@@ -173,14 +194,13 @@ export class WindManager {
   }
 
   private noiseIndex(coord: number): number {
-    const i = Math.floor(coord);
-    return Math.abs(i * 4) % WIND_GRID_SIZE;
+    return Math.abs(Math.trunc(coord) * 4) % WIND_GRID_SIZE;
   }
 
   private sampleBlendedNoise(x: number, y: number): number {
     const ix = this.noiseIndex(x);
     const iy = this.noiseIndex(y);
-    const idx = iy * WIND_GRID_SIZE + ix;
+    const idx = ix * WIND_GRID_SIZE + iy;
     const current = this.currentNoiseField[idx];
     const next = this.nextNoiseField[idx];
     return current + (next - current) * this.noiseAlpha;
@@ -201,6 +221,7 @@ export class WindManager {
     return this.rotateVectorByTrigLookup(base, horizontalDev, verticalDev);
   }
 
+  /** Turn about the vertical by `horizontalDev` and tilt by `verticalDev`, in steps of a 32nd of a circle. */
   private rotateVectorByTrigLookup(v: Vector3, horizontalDev: number, verticalDev: number): Vector3 {
     const hIdx = Math.round(horizontalDev / TURN_STEP) & 31;
     const vIdx = Math.round(verticalDev / TURN_STEP) & 31;
@@ -210,9 +231,9 @@ export class WindManager {
     const vs = TURN_SIN[vIdx];
 
     const qw = vc * hc;
-    const qx = vc * hs;
-    const qy = vs * hc;
-    const qz = -vs * hs;
+    const qx = vs * hc;
+    const qy = vs * hs;
+    const qz = vc * hs;
 
     const x = v.x, y = v.y, z = v.z;
     const along = 2 * (qx * x + qy * y + qz * z);
@@ -257,10 +278,23 @@ export class WindManager {
     return mag > 5.0 ? 5.0 / mag : 1.0;
   }
 
+  /** Any wind at all: the area's, or a gust. */
+  get blowing(): boolean {
+    return this.globalWind.lengthSq() > 0 || this.pointSourceWinds.length > 0;
+  }
+
+  /** The present noise grid, blended between the last one and the next. */
+  writeNoise(out: Float32Array, offset = 0): void {
+    for (let i = 0; i < WIND_GRID_CELLS; i++) {
+      out[offset + i] = this.currentNoiseField[i] + (this.nextNoiseField[i] - this.currentNoiseField[i]) * this.noiseAlpha;
+    }
+  }
+
+  /** How far the wind and gusts carry something at `position` in `scale` seconds. */
   getGlobalWind(position: Vector3, scale: number): Vector3 {
     const noise = this.sampleBlendedNoise(position.x, position.y);
     this._scratchWind.copy(this.globalWind).multiplyScalar(scale * noise);
-    this._scratchWind.add(this.pointSourceWindVector(position, this._scratchPoint));
+    this._scratchWind.addScaledVector(this.pointSourceWindVector(position, this._scratchPoint), scale * GUST_FRAME_RATE);
 
     if (this._scratchWind.lengthSq() < 1e-12 && this.globalWind.lengthSq() < 1e-12) {
       return new Vector3();

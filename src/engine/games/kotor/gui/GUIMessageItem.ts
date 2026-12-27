@@ -8,10 +8,13 @@ import { chromeFrameDimension } from "@engine/gui/guiChrome";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import type { GFFStruct } from "@core/resource/GFFStruct";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
-/** colorRed — feedback ATTACK rows. */
+/** Lines that stand out, such as the outcome of an attack. */
 const COLOR_RED = { r: 1, g: 0, b: 0 };
+const COLOR_RED_TSL = { r: 0.74, g: 0.11, b: 0 };
 
 /**
  * GUIMessageItem class.
@@ -69,7 +72,7 @@ export class GUIMessageItem extends GUIProtoItem {
       const entry = node as FeedbackMessageEntry;
       this.setText(entry.message || '');
       if(entry.color === FeebackMessageColor.ATTACK){
-        this.defaultColor.setRGB(COLOR_RED.r, COLOR_RED.g, COLOR_RED.b);
+        this.defaultColor.setRGB(...rgbArgs(GameState.GameKey === GameEngineType.TSL ? COLOR_RED_TSL : COLOR_RED));
       }else{
         this.defaultColor.setRGB(...rgbArgs(guiTextPalette().standard));
       }

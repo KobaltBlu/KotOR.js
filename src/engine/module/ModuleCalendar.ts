@@ -10,6 +10,12 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class ModuleCalendar {
+  /** The date of a module that gives none, or one that can't be. */
+  static readonly DEFAULT_YEAR = 1340;
+  static readonly DEFAULT_MONTH = 6;
+  private static readonly LAST_START_YEAR = 32000;
+  private static readonly LAST_SHOWN_YEAR = 32767;
+
   minutesPerHour = 2;
   year = 0;
   month = 0;
@@ -20,6 +26,8 @@ export class ModuleCalendar {
   milisecond = 0;
   pauseDay = 0;
   pauseTime = 0;
+  /** Played time not yet a whole millisecond, in microseconds. */
+  private leftoverMicroseconds = 0;
 
   clone(){
     let calendar = new ModuleCalendar();
@@ -37,7 +45,11 @@ export class ModuleCalendar {
   }
 
   advanceDeltaTime(delta = 0){
-    this.advanceDayAndTime(0, Math.trunc(ModuleCalendar.MILISECONDS_IN_SECOND * delta));
+    // Frames are rarely whole milliseconds long: what is left over counts towards the next one.
+    const elapsed = this.leftoverMicroseconds + Math.round(delta * 1000000);
+    const milliseconds = Math.trunc(elapsed / 1000);
+    this.leftoverMicroseconds = elapsed - milliseconds * 1000;
+    this.advanceDayAndTime(0, milliseconds);
   }
 
   advanceDayAndTime(day = 0, milliseconds = 0){
@@ -51,16 +63,24 @@ export class ModuleCalendar {
     this.updateCalendarDateTime();
   }
 
+  /** Out of range parts are brought back in: the last hour or minute of its kind, second 56. */
   pauseTimeFromCalendar(){
-    return  ( this.hour * this.minutesPerHour * ModuleCalendar.SECONDS_IN_MINUTE * ModuleCalendar.MILISECONDS_IN_SECOND ) + 
-            ( this.minute * ModuleCalendar.SECONDS_IN_MINUTE * ModuleCalendar.MILISECONDS_IN_SECOND ) + 
-            ( this.second * ModuleCalendar.MILISECONDS_IN_SECOND ) + this.milisecond;
+    const hour = Math.min(this.hour, ModuleCalendar.HOURS_IN_DAY - 1);
+    const minute = Math.min(this.minute, 59);
+    const second = this.second >= ModuleCalendar.SECONDS_IN_MINUTE ? 56 : this.second;
+    return  ( hour * this.minutesPerHour * ModuleCalendar.SECONDS_IN_MINUTE * ModuleCalendar.MILISECONDS_IN_SECOND ) + 
+            ( minute * ModuleCalendar.SECONDS_IN_MINUTE * ModuleCalendar.MILISECONDS_IN_SECOND ) + 
+            ( second * ModuleCalendar.MILISECONDS_IN_SECOND ) + this.milisecond;
   }
 
+  /** A year too late to be true is 1340, a month that does not exist the sixth, a day that does not the first. */
   pauseDayFromCalendar(){
-    return  ( this.year * ModuleCalendar.MONTHS_IN_YEAR * ModuleCalendar.DAYS_IN_MONTH ) + 
-            ( ( this.month - 1 ) * ModuleCalendar.DAYS_IN_MONTH) + 
-            ( this.day - 1 );
+    const year = this.year > ModuleCalendar.LAST_START_YEAR ? ModuleCalendar.DEFAULT_YEAR : this.year;
+    const month = this.month < 1 || this.month > ModuleCalendar.MONTHS_IN_YEAR ? ModuleCalendar.DEFAULT_MONTH : this.month;
+    const day = this.day < 1 || this.day > ModuleCalendar.DAYS_IN_MONTH ? 1 : this.day;
+    return  ( year * ModuleCalendar.MONTHS_IN_YEAR * ModuleCalendar.DAYS_IN_MONTH ) + 
+            ( ( month - 1 ) * ModuleCalendar.DAYS_IN_MONTH) + 
+            ( day - 1 );
   }
 
   setCalendarDateTime(){
@@ -107,7 +127,8 @@ export class ModuleCalendar {
   }
 
   getYearFromPauseDay(){
-    return (this.pauseDay / ModuleCalendar.DAYS_IN_MONTH / ModuleCalendar.MONTHS_IN_YEAR) | 0;
+    const year = (this.pauseDay / ModuleCalendar.DAYS_IN_MONTH / ModuleCalendar.MONTHS_IN_YEAR) | 0;
+    return year > ModuleCalendar.LAST_SHOWN_YEAR ? ModuleCalendar.DEFAULT_YEAR : year;
   }
 
   /**

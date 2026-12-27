@@ -15,6 +15,8 @@ export class SWPlaceableAppearance {
   strref: number = -1;
   modelname: string = '';
   lightcolor: number = 0xFFFFFF;
+  /** Whether the row names a light colour. No shipped row does. */
+  haslight: boolean = false;
   lightoffsetx: number = 0;
   lightoffsety: number = 0;
   lightoffsetz: number = 0;
@@ -41,8 +43,10 @@ export class SWPlaceableAppearance {
       appearance.strref = TwoDAObject.normalizeValue(row.strref, 'number', -1);
     if(row.hasOwnProperty('modelname'))
       appearance.modelname = TwoDAObject.normalizeValue(row.modelname, 'string', '');
-    if(row.hasOwnProperty('lightcolor'))
+    if(row.hasOwnProperty('lightcolor')){
       appearance.lightcolor = TwoDAObject.normalizeValue(row.lightcolor, 'number', 0xFFFFFF);
+      appearance.haslight = TwoDAObject.normalizeValue(row.lightcolor, 'number', -1) !== -1;
+    }
     if(row.hasOwnProperty('lightoffsetx'))
       appearance.lightoffsetx = TwoDAObject.normalizeValue(row.lightoffsetx, 'number', 0);
     if(row.hasOwnProperty('lightoffsety'))

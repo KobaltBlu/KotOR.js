@@ -1,3 +1,4 @@
+import { orderSwitchWeapons } from "@engine/actions/orderSwitchWeapons";
 import { Camera } from "@gpu/scene/Camera";
 import { Scene } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
@@ -15,6 +16,9 @@ import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
+import { GUIDrag } from "@engine/gui/GUIDrag";
+import { TooltipGate } from "@engine/gui/tooltipGate";
+import { tickScriptInputHold } from "@engine/controls/scriptInputHold";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
@@ -28,7 +32,7 @@ import { GamepadQuickMenu, type QuickMenuAvailability, type QuickMenuEntry } fro
 import { Mouse } from "@engine/controls/Mouse";
 import { minigamePrimaryPress } from "@engine/controls/minigamePrimaryPress";
 import { padCameraLookAllowed } from "@engine/controls/padCameraLook";
-import { KeyMapper } from "@engine/controls/KeyMapper";
+import { KeyMapper, type Keymap } from "@engine/controls/KeyMapper";
 import type { KeyInput } from "@engine/controls/KeyInput";
 import { AnalogInput } from "@engine/controls/AnalogInput";
 import { TGAObject } from "@core/resource/TGAObject";
@@ -49,7 +53,25 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
+import { nextScreenshotName } from "@engine/controls/screenshotName";
+import { getClientCombatMode } from "@engine/combat/combatEngagement";
+import { isSaving } from "@engine/save/saveInProgress";
+import { askSoloMode } from "@engine/menu/soloModeQuery";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
+
+/** Quick load is held back this long after a quick save. */
+const QUICKLOAD_HOLD_MS = 1000;
+/** TSL with a pad plugged in: how long a still mouse keeps its cursor. */
+const PAD_CURSOR_IDLE_SECONDS = 0.4;
+
+/** "You can't access the Start Menu while controlling an unconscious character." */
+const TLK_NO_MENU_WHILE_DOWN = 42628;
+
+const TUTORIAL_PAUSE = 6;
+const TUTORIAL_OPTIONS = 7;
+
+const MENU_ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -86,11 +108,18 @@ function resolvePlayerForwardAxis(): number {
   return forward;
 }
 
+/** The arrow keys steer minigames alongside the player's own keys: the two add up, to at most 1. */
+function addMinigameArrows(axis: number, positive: KeyMapAction, negative: KeyMapAction): number {
+  if(KeyMapper.Actions[positive]?.keyboardInput?.down) axis += 1;
+  if(KeyMapper.Actions[negative]?.keyboardInput?.down) axis -= 1;
+  return Math.max(-1, Math.min(1, axis));
+}
+
 /**
  * Build swoop/turret lateral axis from A+D together (same race-avoidance as resolveKeyboardForwardAxis).
  * Keys contribute ±1 to the minigame lateral axis.
  */
-function resolveMinigameKeyAxisX(): number {
+export function resolveMinigameKeyAxisX(): number {
   const left = !!KeyMapper.Actions[KeyMapAction.MGActionLeft]?.keyboardInput?.down
     || !!KeyMapper.Actions[KeyMapAction.MGActionLeft]?.gamepadInput?.pressed;
   const right = !!KeyMapper.Actions[KeyMapAction.MGActionRight]?.keyboardInput?.down
@@ -98,13 +127,13 @@ function resolveMinigameKeyAxisX(): number {
   let x = 0;
   if(left) x -= 1;
   if(right) x += 1;
-  return x;
+  return addMinigameArrows(x, KeyMapAction.ArrowRight, KeyMapAction.ArrowLeft);
 }
 
 /**
  * Turret pitch axis from W+S / d-pad up+down.
  */
-function resolveMinigameKeyAxisZ(): number {
+export function resolveMinigameKeyAxisZ(): number {
   const up = !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.keyboardInput?.down
     || !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.gamepadInput?.pressed;
   const down = !!KeyMapper.Actions[KeyMapAction.MGActionDown]?.keyboardInput?.down
@@ -112,7 +141,7 @@ function resolveMinigameKeyAxisZ(): number {
   let z = 0;
   if(up) z += 1;
   if(down) z -= 1;
-  return z;
+  return addMinigameArrows(z, KeyMapAction.ArrowUp, KeyMapAction.ArrowDown);
 }
 
 /**
@@ -128,6 +157,16 @@ function isMinigameYAxisReversed(): boolean {
 
 /** Mouse delta scale applied before minigame mouse update. */
 const MG_MOUSE_POLL_SCALE = 20;
+
+/**
+ * Swoop steering, -1 to 1. K1 adds the stick and the keys. TSL steers with the
+ * mouse and the stick, and reads the keys only when neither moves.
+ */
+export function resolveSwoopSteering(isTSL: boolean, mouseX: number, stickX: number, keyX: number): number {
+  const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+  if(!isTSL) return clamp(stickX + keyX);
+  return clamp(mouseX / MG_MOUSE_POLL_SCALE + stickX) || clamp(keyX);
+}
 
 /**
  * IngameControls class.
@@ -286,6 +325,7 @@ export class IngameControls {
         this.keyboard.releaseAll();
         return;
       }
+      if(GameState.areaTransitionPending || isSaving()) return;
       this.notifyKeyboardOrMouseInput();
       FollowerCamera.setNavigateKey(e.code, true);
       // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
@@ -328,24 +368,11 @@ export class IngameControls {
       const ae = GameState.MenuManager.activeGUIElement as { editable?: boolean } | undefined;
       const editingTextField = !!(ae && ae.editable === true);
 
-      if(
-        !editingTextField &&
-        (GameState.Mode == EngineMode.GUI || GameState.Mode == EngineMode.DIALOG) &&
-        (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'UpArrow' || e.code === 'DownArrow')
-      ){
-        const fg = GameState.MenuManager.GetForegroundMenu();
-        if(fg){
-          if(e.code === 'ArrowUp' || e.code === 'UpArrow'){
-            fg.triggerControllerDUpPress();
-          }else{
-            fg.triggerControllerDDownPress();
-          }
-          e.preventDefault();
-        }
-      }
-
       // Overlay modals (save name, confirm) must receive keys — not the menu underneath.
+      // Looked up first: a menu opened by this key must not get the key as well.
       const foreground = GameState.MenuManager.GetForegroundMenu();
+      if(!editingTextField && this.pressMenuKey(e, !!overlayOwner)) e.preventDefault();
+
       if(foreground){
         foreground.triggerEventListener('keydown', e);
       }
@@ -371,27 +398,19 @@ export class IngameControls {
        * Generate a TGA Screenshot of the Game canvas and export it to the game directory
        */
       if(e.key == 'PrintScreen'){
-        if(GameState.iniConfig.getProperty('Game Options.EnableScreenShot') != 1){
+        // TSL takes them whatever the option says.
+        const isK1 = GameState.GameKey == GameEngineType.KOTOR;
+        if(isK1 && GameState.iniConfig.getProperty('Game Options.EnableScreenShot') != 1){
           return;
         }
         const width = GameState.ResolutionManager.getViewportWidth();
         const height = GameState.ResolutionManager.getViewportHeight();
         // Drawn now (without the cursor); read back asynchronously.
-        const ssCanvas = GameplayCapture.captureScreen(width, height);
+        const ssCanvas = GameplayCapture.captureScreen(width, height, !isK1 || GameplayCapture.screenshotShowsGUI());
 
         void (async () => {
           const tga = TGAObject.FromCanvas(await ssCanvas);
-          /**
-           * Generate the export filename
-           */
-          const count = (await GameFileSystem.readdir('')).filter( (file) => {
-            return !!file.match(/KotOR\d{4}.tga/);
-          }).length;
-          const isK1 = GameState.GameKey == 'KOTOR';
-          const ssName = isK1 ? 'KotOR' : 'K2_';
-          const ssNumber = "00000" + count;
-          const ssMaxDigits = isK1 ? 4 : 5;
-          const ssFilename = `${ssName}${ssNumber.substring(ssNumber.length-ssMaxDigits)}.tga`;
+          const ssFilename = nextScreenshotName(await GameFileSystem.readdir(''), isK1);
 
           /**
            * Export the generated TGAObject as a TGA Image
@@ -406,6 +425,12 @@ export class IngameControls {
         if(typeof GameState.MenuManager.activeGUIElement.onKeyUp === 'function'){
           GameState.MenuManager.activeGUIElement.onKeyUp(e);
         }
+      }
+
+      // Letting go of the Enter that worked a menu is not a key for the next one.
+      if((e.code === 'Enter' || e.code === 'NumpadEnter') && this.menuEnterHeld){
+        this.menuEnterHeld = false;
+        return;
       }
 
       const foreground = GameState.MenuManager.GetForegroundMenu();
@@ -428,7 +453,9 @@ export class IngameControls {
 
       const logical = Mouse.mapBrowserButton(event.button);
       Mouse.updateButtonStateFromEvent(event);
+      if(logical === 'left') this.pressTurnsCamera = Mouse.isCameraHoldDesired();
       this.primaryDownAt(event.clientX, event.clientY, !!event.shiftKey, logical === 'left', event.target == this.element);
+      if(logical === 'right') this.rightDownOnGui();
       if(
         logical === 'left' && event.target == this.element &&
         GameState.Mode == EngineMode.MINIGAME &&
@@ -472,6 +499,7 @@ export class IngameControls {
       // Real mouse motion restores the cursor after gamepad use (any target).
       if(event.movementX || event.movementY){
         this.notifyKeyboardOrMouseInput();
+        this.pointerIdle = 0;
       }
 
       // Allow look while pointer-locked; otherwise only track when over the canvas
@@ -495,7 +523,7 @@ export class IngameControls {
         GameState.Mode == EngineMode.FREELOOK ||
         (
           GameState.Mode == EngineMode.MINIGAME &&
-          GameState.module?.area?.miniGame?.type === MiniGameType.TURRET
+          this.minigameUsesMouse()
         );
 
       if(trackLookDeltas && (event.movementX || event.movementY)){
@@ -541,6 +569,9 @@ export class IngameControls {
         GameState.scene_cursor_holder.visible = true;
       }
 
+      if(Mouse.leftDown && Mouse.clickItem?.drag){
+        GUIDrag.track(Mouse.clickItem, event.clientX, event.clientY);
+      }
       this.forwardDragToDownItem();
     });
 
@@ -552,7 +583,7 @@ export class IngameControls {
       }
 
       // Block GUI and in-game selection while a movie is playing
-      if(GameState.VideoManager.isMoviePlaying() && event.button == 0){
+      if(GameState.VideoManager.isMoviePlaying() && Mouse.mapBrowserButton(event.button) === 'left'){
         if(this.isGameCanvasMouseTarget(event)){
           GameState.VideoManager.skipMovie();
         }
@@ -569,9 +600,13 @@ export class IngameControls {
 
       // Only logical left release drives GUI / world click / dialog skip
       if(logical !== 'left'){
+        if(logical === 'right'){
+          GameState.MenuManager.GetForegroundMenu()?.onRightClick();
+        }
         return;
       }
 
+      if(Mouse.isCameraHoldDesired()) this.pressTurnsCamera = true;
       this.primaryUpAt(event.clientX, event.clientY);
     });
 
@@ -580,6 +615,9 @@ export class IngameControls {
       if(!this.isGameCanvasMouseTarget(e)){
         return;
       }
+      // Sideways scrolling is not a wheel step.
+      if(!e.deltaY) return;
+      TooltipGate.onWheel();
       if(e.deltaY < 0){
         if(BitWise.InstanceOf(GameState.MenuManager.hoveredGUIElement?.objectType, GUIControlTypeMask.GUIListBox)){
           (GameState.MenuManager.hoveredGUIElement as GUIListBox).scrollUp();
@@ -610,7 +648,7 @@ export class IngameControls {
    * listener and touch input; button state must already be set by the caller.
    * Non-primary presses only refresh the cursor position and clear GUI state.
    */
-  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true){
+  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true, doubleClickSlop?: number){
     if(!Mouse.pointerLock){
       Mouse.Update(clientX, clientY);
     }
@@ -620,15 +658,21 @@ export class IngameControls {
 
     const customEvent = GUIControlEventFactory.generateEventObject();
 
+    TooltipGate.onPress();
+    GUIDrag.cancel();
     Mouse.downItem = null;
     Mouse.clickItem = null;
     Mouse.shiftKey = !!shift;
+
+    // On the way out of the area, or while a save is written, the player's controls are off.
+    if(GameState.areaTransitionPending || isSaving()) return;
 
     // GUI / world action clicks (logical left). Camera hold is RMB-only
     // (Mouse Look inverts RMB sense per-frame — never steals LMB).
     if(!isPrimary){
       return;
     }
+    Mouse.registerPress(clientX, clientY, doubleClickSlop);
     const uiControls = this.MenuGetActiveUIElements();
     for(let i = 0; i < uiControls.length; i++){
       if(!customEvent.propagate)
@@ -655,6 +699,30 @@ export class IngameControls {
     }
   }
 
+  /** Turrets aim with the mouse in both games; only TSL steers a swoop with it. */
+  private minigameUsesMouse(): boolean {
+    const type = GameState.module?.area?.miniGame?.type;
+    return type === MiniGameType.TURRET || (type === MiniGameType.SWOOPRACE && GameState.GameKey == GameEngineType.TSL);
+  }
+
+  /** Put the cursor back in the middle each frame, unless the game is paused. */
+  private recentreMinigameMouse(){
+    if(GameState.State != EngineState.RUNNING){
+      Mouse.OldMouseX = Mouse.MouseX;
+      Mouse.OldMouseY = Mouse.MouseY;
+      return;
+    }
+    const cx = (this.element?.clientWidth || window.innerWidth) * 0.5;
+    const cy = (this.element?.clientHeight || window.innerHeight) * 0.5;
+    const ox = this.element?.offsetLeft || 0;
+    const oy = this.element?.offsetTop || 0;
+    Mouse.Update(ox + cx, oy + cy);
+    Mouse.MouseX = cx;
+    Mouse.MouseY = cy;
+    Mouse.OldMouseX = cx;
+    Mouse.OldMouseY = cy;
+  }
+
   /** Send a held primary-button drag to the GUI control that took the press (sliders, scrollbars). */
   forwardDragToDownItem(){
     if(Mouse.downItem && Mouse.leftDown && !(Mouse.cameraHoldActive && !Mouse.isMouseLookEnabled())){
@@ -670,17 +738,40 @@ export class IngameControls {
    * Primary (logical left) release at a client position: GUI mouseUp/click,
    * then world selection / use on the in-game overlay.
    */
+  /** Tell the topmost control under the pointer that takes it about a right press. */
+  rightDownOnGui(){
+    for(const control of this.MenuGetActiveUIElements()){
+      if(!control.isVisible()) continue;
+      if(control.processEventListener('rightMouseDown')) return;
+    }
+  }
+
+  /** The mouse is turning the camera, so a click means nothing to the world. */
+  private pressTurnsCamera = false;
+
   primaryUpAt(clientX: number, clientY: number){
+    if(GameState.areaTransitionPending || isSaving()){
+      GUIDrag.cancel();
+      Mouse.downItem = null;
+      Mouse.clickItem = null;
+      return;
+    }
+
     Mouse.leftClick = true;
+    const turnsCamera = this.pressTurnsCamera;
+    this.pressTurnsCamera = false;
 
     if(!Mouse.pointerLock){
       Mouse.Update( clientX, clientY );
     }
 
-    //If the NoClickTimer is active then we will return out of this function
-    if(GameState.noClickTimer){
+    // Letting go of a dragged picture drops it instead of clicking.
+    if(GUIDrag.active){
       Mouse.downItem = undefined;
       Mouse.clickItem = undefined;
+      Mouse.doubleClick = false;
+      Mouse.leftClick = false;
+      GUIDrag.drop();
       return;
     }
 
@@ -705,57 +796,53 @@ export class IngameControls {
       }
     }
 
-    // Fire click on the control that received mousedown — do not require the
-    // cursor to still be over it. Floating target menus move with the camera
-    // (edge-turn / focus), so a re-hit-test between down and up drops clicks.
+    // Letting go anywhere but on the pressed control takes the press back.
     if(
       BitWise.InstanceOf(Mouse.clickItem?.objectType, GUIControlTypeMask.GUIControl) &&
       Mouse.clickItem.widget?.visible &&
       !(Mouse.clickItem.widget.parent instanceof Scene)
     ){
       clickCaptured = true;
-      try{
-        const control = Mouse.clickItem;
-        Mouse.clickItem = null;
-        GameState.MenuManager.activeGUIElement = control;
-        control.processEventListener('click', [customEvent]);
-        GameState.guiAudioEmitter.playSoundFireAndForget('gui_click');
-        Mouse.leftClick = false;
-        EventManager.FireEvent('menu.click', {
-          name: control.name,
-          menu: control.menu.constructor.name
-        });
-      }catch(e){
-        console.error(e);
+      const control = Mouse.clickItem;
+      if(this.isReleaseOver(control, clientX, clientY)){
+        try{
+          Mouse.clickItem = null;
+          GameState.MenuManager.activeGUIElement = control;
+          control.processEventListener('click', [customEvent]);
+          if(control.clickSound) GameState.guiAudioEmitter.playSoundFireAndForget(control.clickSound);
+          Mouse.leftClick = false;
+          EventManager.FireEvent('menu.click', {
+            name: control.name,
+            menu: control.menu.constructor.name
+          });
+        }catch(e){
+          console.error(e);
+        }
       }
     }
+    Mouse.doubleClick = false;
 
     let selectedObject = clickCaptured;
 
     if(!clickCaptured && (GameState.Mode != EngineMode.DIALOG)){
-      if(GameState.Mode == EngineMode.INGAME && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
-        const gameObject = GameState.CursorManager.onMouseHitInteractive();
+      if(GameState.Mode == EngineMode.INGAME && !turnsCamera && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
+        const gameObject = isWalkingToTalk(GameState.PartyManager.getCurrentPlayer())
+          ? undefined : GameState.CursorManager.onMouseHitInteractive();
         if(BitWise.InstanceOf(gameObject?.objectType, GameObjectType.GameObject)){
           if(gameObject.isUseable() && gameObject != GameState.PartyManager.getCurrentPlayer()){
 
             selectedObject = true;
 
-            const distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
-            const distanceThreshold = 20;
-
-            if(GameState.CursorManager.selectedObject == gameObject && distance <= distanceThreshold){
+            // A second click carries out the default action, however far off the target is.
+            if(GameState.CursorManager.selectedObject == gameObject){
+              GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actuse');
               if(typeof gameObject.onClick === 'function'){
-                // case-2 attack → AddAttackActions(clear=0) appends with no
-                // ClearAllActions. Only clear the action queue when not already
-                // fighting (exploration → combat), matching ActionManager(1).
                 const pc = GameState.PartyManager.getCurrentPlayer();
-                if(!pc.combatData?.combatState){
-                  pc.clearAllActions(true);
-                }
+                clearOrdersForClick(pc, gameObject);
                 gameObject.onClick(pc);
               }else{
                 let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
-                if(distance > 1.5){
+                if(distance > 1.5 && !(GameState.noClickTimer > 0)){
                   GameState.PartyManager.getCurrentPlayer().clearAllActions();
                   gameObject.clearAllActions();
                   GameState.PartyManager.getCurrentPlayer().actionDialogObject(gameObject);
@@ -780,6 +867,21 @@ export class IngameControls {
 
     Mouse.downItem = undefined;
     Mouse.clickItem = undefined;
+  }
+
+  /**
+   * Is the pointer still on the control it pressed, or on something inside it?
+   * A pointer that has not moved counts as on it: the floating target menu
+   * slides with the camera under a still mouse.
+   */
+  private isReleaseOver(control: GUIControl, clientX: number, clientY: number): boolean {
+    if(!Mouse.movedSincePress(clientX, clientY)) return true;
+    return this.MenuGetActiveUIElements().some((over) => {
+      for(let at: GUIControl | undefined = over; at; at = at.parent){
+        if(at === control) return true;
+      }
+      return false;
+    });
   }
 
   /**
@@ -818,7 +920,7 @@ export class IngameControls {
     };
   }
 
-  /** Show pad button prompts while the pad is the active input; hide them otherwise. */
+  /** Show pad button prompts while the pad is the active input (TSL's on-button symbols: while one is plugged in). */
   updateGamepadPrompts(){
     const promptSetting = GameState.iniConfig?.getProperty?.('Game Options.Controller Prompts');
     const enabled = promptSetting === undefined || promptSetting === null || promptSetting === '' || Number(promptSetting) !== 0;
@@ -832,13 +934,19 @@ export class IngameControls {
     setTouchInputActive(this.touchInputActive);
     // Key tokens in game text (PRESS <Pause> TO CONTINUE) name the pad button while it is in use.
     setPadTextFamily(this.gamePad.gamePad && padInputActive && !this.touchInputActive ? family : undefined, this.gamePad.gamePad?.id);
-    if(!enabled || !this.gamePad.gamePad || !padInputActive || this.touchInputActive || this.quickMenu.isOpen){
+    // TSL keeps the symbols on a screen's buttons while a pad is plugged in, whatever is in use.
+    const showOnControls = padInputActive || GameState.GameKey == GameEngineType.TSL;
+    if(!enabled || !this.gamePad.gamePad || !showOnControls || this.touchInputActive || this.quickMenu.isOpen){
       this.padPrompts.hide();
       this.padButtonGlyphs.hide();
       return;
     }
     const placements = this.placeMenuButtonGlyphs();
     this.padButtonGlyphs.update(placements, family);
+    if(!padInputActive){
+      this.padPrompts.hide();
+      return;
+    }
     // Buttons already drawn on a control are left out of the corner bar.
     const onControls = new Set<string>();
     for(const p of placements) for(const b of p.buttons) onControls.add(b);
@@ -873,6 +981,15 @@ export class IngameControls {
   notifyKeyboardOrMouseInput(){
     this.controllerHidesCursor = false;
     this.touchInputActive = false;
+  }
+
+  /** Seconds since the mouse last moved. */
+  private pointerIdle = 0;
+
+  /** The pad is in use, or (TSL) one is plugged in and the mouse has been still for a moment. */
+  isCursorHidden(): boolean {
+    if(this.controllerHidesCursor) return true;
+    return GameState.GameKey == GameEngineType.TSL && !!this.gamePad.gamePad && this.pointerIdle >= PAD_CURSOR_IDLE_SECONDS;
   }
 
   /** Unlight what the mouse pointer lit, so only the pad's focus shows. */
@@ -1094,12 +1211,21 @@ export class IngameControls {
     //ChangeLeader
     KeyMapper.Actions[KeyMapAction.ChangeChar].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      GameState.PartyManager.ShiftLeader();
+      if(this.leaveFreeLook()) return;
+      // Aboard the Ebon Hawk the character screens go through the crew instead.
+      const menu = GameState.MenuManager?.GetCurrentMenu?.() as { nextCrewMember?(): boolean } | undefined;
+      if(GameState.Mode === EngineMode.GUI && menu?.nextCrewMember?.()) return;
+      GameState.PartyManager.SwitchToNextLivingMember();
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.(GameState.Mode === EngineMode.GUI ? 'gui_scroll' : 'gui_actuse');
     });
 
     KeyMapper.Actions[KeyMapAction.Freelook].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       this.toggleFreelook();
+    });
+
+    KeyMapper.Actions[KeyMapAction.ToolTips]?.setProcessor( (keymap) => {
+      if(keymap.keyboardInput?.down) TooltipGate.instant = true;
     });
 
     KeyMapper.Actions[KeyMapAction.WALKMODIFY].setProcessor( (keymap) => {
@@ -1188,17 +1314,23 @@ export class IngameControls {
       }
     })
 
-    KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    KeyMapper.Actions[KeyMapAction.SelectNext].setProcessor( (keymap, delta = 0) => {
+      if(!keymap.fires(delta) && !this.gamePad.trigger_r.pressed) return;
+      if(this.getTopInputModal()) return;
+      if(this.leaveFreeLook()) return;
       // E rises while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
+      GameState.ActionMenuManager.cancelPartyItem();
       GameState.GameObjectManager.selectNearestObject(false);
     });
 
-    KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    KeyMapper.Actions[KeyMapAction.SelectPrev].setProcessor( (keymap, delta = 0) => {
+      if(!keymap.fires(delta) && !this.gamePad.trigger_l.pressed) return;
+      if(this.getTopInputModal()) return;
+      if(this.leaveFreeLook()) return;
       // Q sinks while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
+      GameState.ActionMenuManager.cancelPartyItem();
       GameState.GameObjectManager.selectNearestObject(true);
     });
 
@@ -1221,7 +1353,9 @@ export class IngameControls {
     KeyMapper.Actions[KeyMapAction.MGshoot].setProcessor( (keymap) => {
       // Held fire — GunBank RoF timer gates spawn (BehaviorFire).
       const pad = keymap.gamepadInput as KeyInput | AnalogInput | undefined;
-      const padDown = !!(pad && ('down' in pad ? pad.down : false) || pad?.pressed);
+      // B fires a turret as A does; on a swoop bike it accelerates instead.
+      const isTurret = GameState.module?.area?.miniGame?.type === MiniGameType.TURRET;
+      const padDown = !!(pad && ('down' in pad ? pad.down : false) || pad?.pressed) || (isTurret && this.gamePad.button_b.down);
       const keyOrPad = !!(keymap.keyboardInput?.down || padDown);
       const mouseFire =
         GameState.Mode === EngineMode.MINIGAME &&
@@ -1245,31 +1379,47 @@ export class IngameControls {
         popup.triggerEscapePress();
         return;
       }
+      this.leaveFreeLook();
+      if(this.isLeaderDown()){
+        if(!GameState.GameOverManager?.GetGameOver?.()){
+          GameState.MenuManager.InGameConfirm.fromStringRef(TLK_NO_MENU_WHILE_DOWN);
+        }
+        return;
+      }
       switch(GameState.Mode){
         case EngineMode.GUI:
           GameState.MenuManager.GetCurrentMenu()?.triggerEscapePress();
         break;
         default:
           GameState.MenuManager.MenuOptions.open();
+          GameState.TutorialManager?.showWindow?.(TUTORIAL_OPTIONS);
         break;
       }
     });
 
-    KeyMapper.Actions[KeyMapAction.Pause1].setProcessor( (keymap) => {
+    const onPauseKey = (keymap: Keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
 
+      this.leaveFreeLook();
+      if(GameState.MenuManager.MenuContainer?.isVisible?.()) return;
       const currentMenu = GameState.MenuManager.GetCurrentMenu();
       if(currentMenu == GameState.MenuManager.InGameOverlay){
         // Pause key — same as the pause overlay button
         GameState.AutoPauseManager.ToggleManualPause();
+        const paused = GameState.State == EngineState.PAUSED;
+        if(!paused || !GameState.TutorialManager?.showWindow?.(TUTORIAL_PAUSE)){
+          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actuse');
+        }
       }else if( currentMenu == GameState.MenuManager.InGameConfirm){
         GameState.MenuManager.InGameConfirm.close();
       }
-    });
+    };
+    KeyMapper.Actions[KeyMapAction.Pause1].setProcessor(onPauseKey);
+    KeyMapper.Actions[KeyMapAction.Pause]?.setProcessor(onPauseKey);
 
     KeyMapper.Actions[KeyMapAction.Flourish].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      GameState.PartyManager.getCurrentPlayer().flourish();
+      GameState.PartyManager.getCurrentPlayer().flourishForPlayer();
     });
 
     // Clear-all (BTN_CLEARALL): keyboard clears all; gamepad B deselects the
@@ -1281,6 +1431,7 @@ export class IngameControls {
         if(keymap.gamepadInput?.pressed) this.toggleFreelook();
         return;
       }
+      if(keymap.keyboardInput?.pressed && this.quitPausedSwoopRace()) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       if(GameState.MenuManager.GetCurrentMenu() != GameState.MenuManager.InGameOverlay) return;
       if(keymap.gamepadInput?.pressed){
@@ -1291,6 +1442,8 @@ export class IngameControls {
         GameState.MenuManager.InGameOverlay.onClearOneButtonPressed();
         return;
       }
+      if(!getClientCombatMode()) return;
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
       GameState.MenuManager.InGameOverlay.onClearAllButtonPressed();
     });
 
@@ -1376,51 +1529,59 @@ export class IngameControls {
     });
     KeyMapper.Actions[KeyMapAction.PartyActive]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+      if(this.leaveFreeLook()) return;
+      if(GameState.Mode != EngineMode.INGAME || this.getTopInputModal()) return;
+      askSoloMode();
     });
     KeyMapper.Actions[KeyMapAction.SwitchWeaps]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
       const pc = GameState.PartyManager.getCurrentPlayer() as Creature | undefined;
       if(!pc || GameState.GameKey !== GameEngineType.TSL) return;
-      GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+      orderSwitchWeapons(pc);
     });
 
     // HUD action-menu activate (Personal*/Target*Act digit binds)
     const actionMenuPressed = (keymap: { keyboardInput?: { pressed?: boolean }; gamepadInput?: { pressed?: boolean } }) =>
       !!(keymap.keyboardInput?.pressed || keymap.gamepadInput?.pressed);
+    // With Shift held a slot key picks the slot's next action instead of using it.
+    const useSlot = (isTarget: boolean, index: number) => {
+      const actions = GameState.ActionMenuManager;
+      if(this.keyboard.isShiftHeld()) actions.stepSlot(isTarget, index, 1);
+      else if(isTarget) actions.onTargetMenuAction(index);
+      else actions.onSelfMenuAction(index);
+    };
     const actionMenuInGame = () =>
       GameState.Mode == EngineMode.INGAME &&
       GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay;
 
     KeyMapper.Actions[KeyMapAction.PersonalPowerAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(0);
+      useSlot(false, 0);
     });
     KeyMapper.Actions[KeyMapAction.PersonalMedicalAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(1);
+      useSlot(false, 1);
     });
     KeyMapper.Actions[KeyMapAction.PersonalOtherAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(2);
+      useSlot(false, 2);
     });
     KeyMapper.Actions[KeyMapAction.PersonalMinesAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onSelfMenuAction(3);
+      useSlot(false, 3);
     });
     KeyMapper.Actions[KeyMapAction.TargetLeftAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(0);
+      useSlot(true, 0);
     });
     KeyMapper.Actions[KeyMapAction.TargetMiddleAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(1);
+      useSlot(true, 1);
     });
     KeyMapper.Actions[KeyMapAction.TargetRightAct].setProcessor( (keymap) => {
       if(!actionMenuPressed(keymap) || !actionMenuInGame()) return;
-      GameState.ActionMenuManager.onTargetMenuAction(2);
+      useSlot(true, 2);
     });
 
     KeyMapper.Actions[KeyMapAction.FlyUp].setProcessor( (keymap, delta = 0) => {
@@ -1465,67 +1626,37 @@ export class IngameControls {
       ViewportController.EventOnResize();
     });
 
-    KeyMapper.Actions[KeyMapAction.Equip].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuEquipment.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Equip].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuEquipment) );
 
-    KeyMapper.Actions[KeyMapAction.Inventory].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuInventory.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Inventory].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuInventory) );
 
-    KeyMapper.Actions[KeyMapAction.Character].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuCharacter.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Character].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuCharacter) );
 
-    KeyMapper.Actions[KeyMapAction.SkillsAndFeats].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuAbilities.open();
-    });
+    KeyMapper.Actions[KeyMapAction.SkillsAndFeats].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuAbilities) );
 
 
-    KeyMapper.Actions[KeyMapAction.Messages].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuMessages.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Messages].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuMessages) );
 
 
-    KeyMapper.Actions[KeyMapAction.Quests].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuJournal.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Quests].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuJournal) );
 
 
-    KeyMapper.Actions[KeyMapAction.Map].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuMap.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Map].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuMap) );
 
-    KeyMapper.Actions[KeyMapAction.Options].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      if(GameState.Mode != EngineMode.INGAME) return;
-      GameState.MenuManager.MenuOptions.open();
-    });
+    KeyMapper.Actions[KeyMapAction.Options].setProcessor( (keymap) => this.pressScreenKey(keymap, GameState.MenuManager.MenuOptions) );
 
     // DoQuickSave / DoQuickLoad
     KeyMapper.Actions[KeyMapAction.Quicksave]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
+      this.quickLoadHeldUntil = Date.now() + QUICKLOAD_HOLD_MS;
       void SaveGame.QuickSave();
     });
 
     KeyMapper.Actions[KeyMapAction.QUICKLOAD]?.setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       if(GameState.Mode != EngineMode.INGAME) return;
+      if(Date.now() < this.quickLoadHeldUntil) return;
       void SaveGame.QuickLoad();
     });
 
@@ -1539,8 +1670,55 @@ export class IngameControls {
     });
   }
 
+  /** Quick load waits this long after a quick save. */
+  private quickLoadHeldUntil = 0;
+
+  /** Go back to the normal camera. True when free look was on. */
+  leaveFreeLook(): boolean {
+    if(GameState.Mode != EngineMode.FREELOOK) return false;
+    this.toggleFreelook();
+    return true;
+  }
+
+  isLeaderDown(): boolean {
+    return !!GameState.PartyManager?.getCurrentPlayer?.()?.isDead?.();
+  }
+
+  /** The key of one of the in-game screens: opens it, goes over to it from another one, or closes it. */
+  pressScreenKey(keymap: Keymap, menu: GameMenu){
+    if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+    this.leaveFreeLook();
+    if(this.isLeaderDown() || this.getTopInputModal()) return;
+    const manager = GameState.MenuManager;
+    if(GameState.Mode == EngineMode.INGAME){
+      menu.open();
+      return;
+    }
+    if(GameState.Mode != EngineMode.GUI) return;
+    const current = manager.GetCurrentMenu();
+    if(!current?.isTabScreen()) return;
+    if(current === menu) menu.close();
+    else manager.MenuTop.changeTab(menu);
+  }
+
+  /** TSL: the cancel combat key, or Y on a pad, gives up a swoop race that is paused. */
+  quitPausedSwoopRace(): boolean {
+    if(GameState.GameKey != GameEngineType.TSL || GameState.Mode != EngineMode.MINIGAME) return false;
+    if(GameState.State != EngineState.PAUSED) return false;
+    if(GameState.module?.area?.miniGame?.type !== MiniGameType.SWOOPRACE) return false;
+    GameState.GlobalVariableManager.SetGlobalBoolean('GBL_QUIT_SWOOP', true);
+    GameState.AutoPauseManager.Unpause();
+    return true;
+  }
+
   /** Enter or leave free look (freelook key, pad quick menu). */
   toggleFreelook(){
+    // It only starts for a leader standing idle in a running game.
+    if(GameState.Mode != EngineMode.FREELOOK && (GameState.clientCameraMode | 0) !== ClientCameraMode.NAVIGATE){
+      const pc = GameState.PartyManager.getCurrentPlayer();
+      if(!pc || pc.actionQueue.length || GameState.State == EngineState.PAUSED) return;
+      if(GameState.GameOverManager?.GetGameOver?.()) return;
+    }
     // freelook key: hsMode==1 → SetNavigateCamera + hsMode++
     if(GameState.cameraHsMode === 1
       && (GameState.clientCameraMode | 0) !== ClientCameraMode.FREELOOK
@@ -1601,19 +1779,20 @@ export class IngameControls {
         this.toggleFreelook();
         break;
       case 'solo':
-        GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+        askSoloMode();
         break;
       case 'stealth':
         GameState.MenuManager.InGameOverlay?.onStealthToggle?.();
         break;
       case 'quicksave':
+        this.quickLoadHeldUntil = Date.now() + QUICKLOAD_HOLD_MS;
         void SaveGame.QuickSave();
         break;
       case 'menu':
         GameState.MenuManager.MenuOptions.open();
         break;
       case 'switchweapons':
-        if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+        if(pc) orderSwitchWeapons(pc);
         break;
     }
   }
@@ -1659,6 +1838,70 @@ export class IngameControls {
    */
   getPadMenu(): GameMenu | undefined {
     return this.getTopInputModal() ?? GameState.MenuManager?.GetCurrentMenu();
+  }
+
+  /** Enter pressed something in a menu and has not been let go since. */
+  private menuEnterHeld = false;
+  /** A held arrow key went round the end of a list, which ends its repeat. */
+  private menuRepeatStopped = false;
+
+  /**
+   * Enter and the arrow keys work menus the way the pad's A button and d-pad
+   * do. `listOpen`: an open drop-down already took the key. True when a menu
+   * got it.
+   */
+  pressMenuKey(e: KeyboardEvent, listOpen: boolean = false): boolean {
+    const isEnter = e.code === 'Enter' || e.code === 'NumpadEnter';
+    if(!isEnter && !MENU_ARROW_KEYS.includes(e.code)) return false;
+    if(e.altKey || e.ctrlKey || e.metaKey) return false;
+    if(!e.repeat) this.menuRepeatStopped = false;
+    if(GameState.VideoManager?.isMoviePlaying?.()) return false;
+    if(!isEnter && e.repeat && this.menuRepeatStopped) return true;
+    if(isEnter && e.repeat && this.menuEnterHeld){
+      // Still the press that worked the last menu: it must not work the next one.
+      this.useUpKey(e.code);
+      return true;
+    }
+
+    const modal = this.getTopInputModal();
+    const mode = GameState.Mode;
+    if(!modal && mode != EngineMode.GUI && mode != EngineMode.DIALOG) return false;
+    // In a conversation Enter skips the line or takes the reply (DialogSkip).
+    if(isEnter && !modal && mode == EngineMode.DIALOG) return false;
+    // Left and right have nothing to do in a conversation.
+    if(!modal && mode == EngineMode.DIALOG && (e.code === 'ArrowLeft' || e.code === 'ArrowRight')) return false;
+
+    const menu = modal ?? GameState.MenuManager.GetCurrentMenu();
+    if(!menu || menu.padTarget().ownsMenuKey(e)) return false;
+
+    if(isEnter){
+      // A closed drop-down opens on Enter and an open one closes, both on their own.
+      if(e.repeat || listOpen || menu.overlay) return false;
+      this.menuEnterHeld = true;
+      menu.triggerControllerAPress();
+      this.useUpKey(e.code);
+      return true;
+    }
+    switch(e.code){
+      case 'ArrowUp': menu.triggerControllerDUpPress(); break;
+      case 'ArrowDown': menu.triggerControllerDDownPress(); break;
+      case 'ArrowLeft': menu.triggerControllerDLeftPress(); break;
+      case 'ArrowRight': menu.triggerControllerDRightPress(); break;
+    }
+    return true;
+  }
+
+  /** The held arrow key or stick does nothing more until it is pressed again. */
+  stopMenuRepeat(){
+    this.menuRepeatStopped = true;
+    const pad = this.gamePad;
+    for(const input of [pad?.stick_l_y, pad?.stick_r_y, pad?.button_d_up, pad?.button_d_down]) input?.stopRepeat?.();
+  }
+
+  /** A key a menu took must not also fire what it is bound to in play. */
+  private useUpKey(code: string){
+    const input = (this.keyboard?.action as any)?.[code];
+    if(input) input.pressed = false;
   }
 
   /** The top popup that takes input; barks and the pause overlay do not. */
@@ -1711,6 +1954,10 @@ export class IngameControls {
   }
 
   MenuGetActiveUIElements(): GUIControl[] {
+    // Only the top popup takes the mouse, not what it covers.
+    const popup = this.getTopInputModal();
+    if(popup) return popup.getActiveControls();
+
     let elements: GUIControl[] = [];
 
     for(let i = 0, len = GameState.MenuManager.activeModals.length; i < len; i++){
@@ -1736,6 +1983,18 @@ export class IngameControls {
     return elements.reverse();
   }
 
+  /** One frame with the controls off: nothing pressed counts, and a character under direct control stops. */
+  holdInput(delta: number = 0){
+    this.keyboard.releaseAll();
+    const control = GameState.PartyManager.party[0]?.playerControl;
+    if(control) setPlayerAxes(control, 0, 0, control.walking);
+    this.keyboard.onFrameEnd(delta);
+    Mouse.leftClick = false;
+    Mouse.rightClick = false;
+    Mouse.OldMouseX = Mouse.MouseX;
+    Mouse.OldMouseY = Mouse.MouseY;
+  }
+
   Update(delta: number = 0){
 
     let xoffset = 0;
@@ -1757,7 +2016,13 @@ export class IngameControls {
     }
     this.gamePad.updateState(delta);
     this.pollGamepadHidesCursor();
+    this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
+
+    if(tickScriptInputHold(delta) || GameState.areaTransitionPending || isSaving()){
+      this.holdInput(delta);
+      return;
+    }
 
     // GUI menus only — INGAME overlay pad actions go through KeyMapper (pad HUD layout).
     // Bumpers use PrevMenu/NextMenu processors (avoid double-fire).
@@ -1827,6 +2092,7 @@ export class IngameControls {
 
     this.touch?.update(delta);
 
+    TooltipGate.instant = false;
     KeyMapper.ProcessMappings(GameState.Mode, delta);
 
     // look state: RMB hold, or always-on when Mouse Look (inverted RMB)
@@ -1890,11 +2156,12 @@ export class IngameControls {
         const stickY = this.gamePad.stick_l_y.value;
         const keyX = resolveMinigameKeyAxisX();
         const reverseY = isMinigameYAxisReversed();
+        if(this.gamePad.button_y.pressed) this.quitPausedSwoopRace();
 
         if(mg.type === MiniGameType.SWOOPRACE){
-          // Stick and keys sum, then clamp to ±1
-          const x = Math.max(-1, Math.min(1, stickX + keyX));
-          mg.updateAxis(x, 0, 0, delta);
+          const mouseX = this.minigameUsesMouse() ? Mouse.MouseX - Mouse.OldMouseX : 0;
+          mg.updateAxis(resolveSwoopSteering(GameState.GameKey == GameEngineType.TSL, mouseX, stickX, keyX), 0, 0, delta);
+          if(this.minigameUsesMouse()) this.recentreMinigameMouse();
           // Swoop accelerate (W / MGActionUp / pad up) → OnAccelerate every frame while held.
           // onaccelerate.ncs gates on MIN_RACE_GEAR / speed thresholds (gear 0 → 1+).
           // TSL only: K1 never runs OnAccelerate from held input —
@@ -1904,7 +2171,8 @@ export class IngameControls {
             !!KeyMapper.Actions[KeyMapAction.MGActionUp]?.keyboardInput?.down
             || !!mgUpPad?.pressed
             || !!(mgUpPad && 'down' in mgUpPad && mgUpPad.down)
-            || !!KeyMapper.Actions[KeyMapAction.ActionUp]?.keyboardInput?.down;
+            || !!KeyMapper.Actions[KeyMapAction.ActionUp]?.keyboardInput?.down
+            || this.gamePad.button_b.pressed;
           if(
             GameState.GameKey == GameEngineType.TSL &&
             accelHeld && GameState.State == EngineState.RUNNING && mg.player?.running
@@ -1926,18 +2194,7 @@ export class IngameControls {
             if(reverseY){ my = -my; }
             mg.updateMouse(mx, my, delta);
           }
-          // recenter cursor unless combat-paused.
-          if(GameState.State == EngineState.RUNNING){
-            const cx = (this.element?.clientWidth || window.innerWidth) * 0.5;
-            const cy = (this.element?.clientHeight || window.innerHeight) * 0.5;
-            const ox = this.element?.offsetLeft || 0;
-            const oy = this.element?.offsetTop || 0;
-            Mouse.Update(ox + cx, oy + cy);
-            Mouse.MouseX = cx;
-            Mouse.MouseY = cy;
-            Mouse.OldMouseX = cx;
-            Mouse.OldMouseY = cy;
-          }
+          this.recentreMinigameMouse();
         }
       }
     }
@@ -1974,11 +2231,7 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx || ry){
-        const speed = FollowerCamera.FREELOOK_PAD_SPEED;
-        FollowerCamera.setFreeLookAxes(
-          rx ? -rx * speed : 0,
-          ry ? -ry * speed : 0
-        );
+        FollowerCamera.setFreeLookAxes(rx ? -rx : 0, ry ? -ry : 0);
       }
       GameState.scene_cursor_holder.visible = false;
     }
@@ -2022,6 +2275,14 @@ export class IngameControls {
     const vpW = GameState.ResolutionManager.getViewportWidth();
     const edge = Math.max(2, Math.floor(vpW * 0.02));
     const x = Mouse.positionViewport.x;
+    // TSL also looks up and down, unless a controller is plugged in.
+    if(GameState.GameKey == GameEngineType.TSL && !GamePad.CurrentGamePad){
+      const vpH = GameState.ResolutionManager.getViewportHeight();
+      const edgeV = Math.max(2, Math.floor(vpH * 0.02));
+      const y = Mouse.positionViewport.y;
+      if(y <= edgeV) FollowerCamera.tiltDir = 1;
+      else if(y >= vpH - edgeV) FollowerCamera.tiltDir = -1;
+    }
     if(x <= edge){
       FollowerCamera.clearFocusObject();
       FollowerCamera.turning = true;
@@ -2035,7 +2296,7 @@ export class IngameControls {
 
   /**
    * HandleZMouse — wheel over action buttons
-   * cycles the matching ActionMenuPanel (BTN_TARGET* / BTN_ACTION*).
+   * cycles the matching ActionMenuPanel, as its arrows do.
    */
   cycleHoveredActionMenu(direction: number){
     const controls = this.MenuGetActiveUIElements();
@@ -2046,29 +2307,19 @@ export class IngameControls {
 
       let panelIndex = -1;
       let isTarget = false;
-      let match = name.match(/^BTN_TARGET(?:UP|DOWN)?(\d+)$/);
+      let match = name.match(/^(?:BTN|LBL)_TARGET(?:UP|DOWN)?(\d+)$/);
       if(match){
         isTarget = true;
         panelIndex = parseInt(match[1], 10);
       }else{
-        match = name.match(/^BTN_ACTION(?:UP|DOWN)?(\d+)$/);
+        match = name.match(/^(?:BTN|LBL)_ACTION(?:UP|DOWN)?(\d+)$/);
         if(match){
           panelIndex = parseInt(match[1], 10);
         }
       }
       if(panelIndex < 0) continue;
 
-      const panels = isTarget
-        ? GameState.ActionMenuManager.ActionPanels.targetPanels
-        : GameState.ActionMenuManager.ActionPanels.selfPanels;
-      const panel = panels?.[panelIndex];
-      if(!panel || panel.actions.length <= 1) return;
-
-      if(direction < 0){
-        panel.previousAction();
-      }else{
-        panel.nextAction();
-      }
+      GameState.ActionMenuManager.stepSlot(isTarget, panelIndex, direction);
       return;
     }
   }
@@ -2150,7 +2401,7 @@ export class IngameControls {
       const chosen = xbox.chosenSlot();
       if(chosen < 0) return;
       this.selectedActionPanelIndex = chosen;
-      xbox.cycleWithinSlot(chosen, direction);
+      if(xbox.cycleWithinSlot(chosen, direction)) GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_actscroll');
       GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
       return;
     }
@@ -2163,13 +2414,8 @@ export class IngameControls {
     const entry = this.getActionPanelAtSlot(this.selectedActionPanelIndex);
     if(!entry?.panel || entry.panel.actions.length <= 1) return;
 
-    if(direction < 0){
-      entry.panel.previousAction();
-    }else{
-      entry.panel.nextAction();
-    }
+    GameState.ActionMenuManager.stepSlot(entry.slot.isTarget, entry.slot.index, direction);
     this.refreshSelectedActionPanelUI(entry.slot.isTarget, entry.slot.index);
-    GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
   }
 
   activateSelectedActionPanel(){

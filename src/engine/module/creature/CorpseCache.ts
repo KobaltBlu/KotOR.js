@@ -13,8 +13,9 @@ export class CorpseCache {
   /** ring holds 4 slots with one empty sentinel → 3 live corpses. */
   static readonly CAPACITY = 3;
 
-  /** SetDesiredFadeState eviction fade length (seconds). */
-  static readonly EVICT_FADE_SEC = 1.0;
+  /** Seconds a body pushed out of the ring still lies there, and then takes to fade. */
+  static readonly EVICT_DELAY_SEC = 1;
+  static readonly EVICT_FADE_SEC = 2;
 
   private shells: Creature[] = [];
 
@@ -83,7 +84,7 @@ export class CorpseCache {
     ){
       (bag as Placeable).setBodyBagVisible(true);
     }
-    creature.beginRetainedCorpseFadeOut?.(CorpseCache.EVICT_FADE_SEC);
+    creature.beginRetainedCorpseFadeOut?.(CorpseCache.EVICT_FADE_SEC, CorpseCache.EVICT_DELAY_SEC);
   }
 
   update(delta: number = 0){

@@ -9,6 +9,8 @@
  * @file MiniGameObjectArray.ts
  */
 
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from '@engine/module/game-object/GameObject';
 
 export class MiniGameObjectArray {
@@ -21,8 +23,10 @@ export class MiniGameObjectArray {
   /** findNextEmptyIndex cursor (wraps at 0xff). */
   static index = 0;
 
+  /** TSL ignores case when it looks a name up; K1 does not. */
   static normalizeName(name: string | undefined | null): string {
-    return String(name ?? '').replace(/\0[\s\S]*$/g, '').toLowerCase();
+    const text = String(name ?? '').replace(/\0[\s\S]*$/g, '');
+    return GameState.GameKey == GameEngineType.TSL ? text.toLowerCase() : text;
   }
 
   static clear(){
@@ -107,7 +111,7 @@ export class MiniGameObjectArray {
 
   /**
    * GetMiniGameObjectByName
-   * linear scan of live slots; name compare is case-insensitive.
+   * linear scan of live slots; name compare ignores case in TSL only.
    */
   static getByName(name: string | undefined | null): GameObject | undefined {
     const n = MiniGameObjectArray.normalizeName(name);

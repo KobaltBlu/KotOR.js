@@ -1,5 +1,6 @@
 import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
-import { MainMovies as K1_MainMovies, GUIMovieItem } from "@engine/games/kotor/menu/MainMovies";
+import { setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
+import { MainMovies as K1_MainMovies, GUIMovieItem, MOVIE_ROW_HEIGHT } from "@engine/games/kotor/menu/MainMovies";
 
 /**
  * MainMovies class (TSL).
@@ -40,7 +41,7 @@ export class MainMovies extends K1_MainMovies {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
-      this.LB_MOVIES.protoItem.extent.height = 64;
+      setGuiControlExtent(this.LB_MOVIES.protoItem.control, { height: MOVIE_ROW_HEIGHT });
       this.LB_MOVIES.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.protoItem.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.onClicked = (movie: GUIMovieItem) => {

@@ -9,11 +9,15 @@ import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GFFObject } from "@core/resource/GFFObject";
+import type { GFFStruct } from "@core/resource/GFFStruct";
 
 import { MiniGameGunBullet } from "@engine/module/minigame/MiniGameGunBullet";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
-import { MathUtils, Quaternion, Vector3 } from "@math";
+import { gunAimAt, gunTurn, isWithinSpread, type GunAim } from "@engine/module/minigame/gunAim";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { Quaternion, Vector3 } from "@math";
 import { playMG3DOneShot } from "@engine/module/minigame/MGBulletHit";
+import { playMiniGameAnimation } from "@engine/module/minigame/mgOverlayAnimations";
 
 /**
 * MiniGameGunBank class.
@@ -67,11 +71,7 @@ export class MiniGameGunBank extends GameObject {
   private static readonly _jitterScratch = new Vector3();
   private static readonly _aimDirScratch = new Vector3();
   private static readonly _toTargetScratch = new Vector3();
-  private static readonly _rightScratch = new Vector3();
-  private static readonly _upScratch = new Vector3();
-  private static readonly _parentFwdScratch = new Vector3();
   private static readonly _targetAimScratch = new Vector3();
-  private static readonly _worldQScratch = new Quaternion();
   private static readonly _parentQScratch = new Quaternion();
   private static readonly _yForward = new Vector3(0, 1, 0);
   private static readonly _gunBankNameRe = /^gunbank(\d+)(?:-|$)/i;
@@ -89,9 +89,59 @@ export class MiniGameGunBank extends GameObject {
 
   }
 
-  /** IsGunBankTargetting — Sensing_Radius > 0. */
+  /**
+   * The banks of a Gun_Banks list. An entry with something missing is left
+   * out, and so is one whose BankID is already taken.
+   */
+  static fromStructs(structs: GFFStruct[], owner: GameObject, isPlayer: boolean): MiniGameGunBank[] {
+    const taken = new Set<number>();
+    const banks: MiniGameGunBank[] = [];
+    for(const struct of structs){
+      const id = Number(struct.getFieldByLabel('BankID')?.getValue() ?? -1) | 0;
+      if(id < 0 || taken.has(id) || !MiniGameGunBank.isComplete(struct, isPlayer)){ continue; }
+      taken.add(id);
+      const bank = new MiniGameGunBank(GFFObject.FromStruct(struct), owner, isPlayer);
+      bank.bankID = id;
+      banks.push(bank);
+    }
+    return banks;
+  }
+
+  private static isComplete(struct: GFFStruct, isPlayer: boolean): boolean {
+    const field = struct.getFieldByLabel('Bullet');
+    const bullet = field?.getFieldStruct?.() || field?.getChildStructs?.()?.[0];
+    const isNamed = (from: GFFStruct, label: string) => !!String(from.getFieldByLabel(label)?.getValue() ?? '').replace(/\0[\s\S]*$/g, '').trim();
+    return !!bullet && isNamed(struct, 'Gun_Model') && isNamed(bullet, 'Bullet_Model')
+      && ['Damage', 'Lifespan', 'Rate_Of_Fire', 'Speed', 'Target_Type'].every((label) => bullet.hasField(label))
+      && (isPlayer || ['Sensing_Radius', 'Horiz_Spread', 'Vert_Spread'].every((label) => struct.hasField(label)));
+  }
+
+  /** Change the time between shots. A wait that is already running moves by the difference. */
+  setRateOfFire(rate: number){
+    const bullet = this.proto_bullet;
+    if(!bullet || !(rate >= 0)){ return; }
+    const old = bullet.rate_of_fire || 0;
+    bullet.rate_of_fire = rate;
+    this.gunFireTimers = this.gunFireTimers.map((wait) => wait > 0 && wait < old ? Math.max(0, wait - (old - rate)) : wait);
+  }
+
+  /** Put another gun model on each mount, in place of the one that is there. */
+  async setGunModel(resref: string): Promise<void> {
+    this.gunModel = resref;
+    for(const old of [...this.guns]){
+      const mount = old.parent;
+      if(!mount || !(await this.addGun(mount))){ continue; }
+      if(this.disabled){
+        this.removeGunAt(this.guns.length - 1);
+        return;
+      }
+      this.removeGunAt(this.guns.indexOf(old));
+    }
+  }
+
+  /** Enemy banks always track the player, whatever their Sensing_Radius; the player's never do. */
   isTargetting(): boolean {
-    return this.sensingRadius > 0;
+    return !this.isPlayer;
   }
 
   /**
@@ -113,71 +163,29 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * Enemy targeting banks always lock the MiniGame player (CreateGunBank arg6).
-   * Sensing_Radius distance + optional Horiz/Vert_Spread cone (degrees; 0/-1 = no cone).
+   * Enemy targeting banks always lock the minigame player. A gun may fire once
+   * the player is within Sensing_Radius and both spread limits, measured from
+   * the part the gun is mounted on.
    */
-  isPlayerInSensingRange(player?: MiniGamePlayer): boolean {
+  isPlayerInSensingRange(player?: MiniGamePlayer, gunIndex: number = 0): boolean {
     if(!this.isTargetting()){ return false; }
     const target = player || getDefaultRuntimeContext().getModule()?.area?.miniGame?.player;
     if(!target?.alive){ return false; }
-    const origin = MiniGameGunBank._aimScratch;
-    const src = this.guns[0] || this.model;
-    if(src){
-      src.getWorldPosition(origin);
-    }else if((this.owner as any)?.container?.getWorldPosition){
-      (this.owner as any).container.getWorldPosition(origin);
-    }else if(this.owner?.position){
-      origin.copy(this.owner.position);
-    }else{
-      return false;
-    }
-    const aimPoint = typeof target.getTargetAimPoint === 'function'
-      ? target.getTargetAimPoint(MiniGameGunBank._targetAimScratch)
-      : (target.sphere?.center || target.position);
-    const r = this.sensingRadius;
-    if(origin.distanceToSquared(aimPoint) > r * r){ return false; }
+    const gun = this.guns[gunIndex] || this.model;
+    if(!gun){ return false; }
+    const aim = this.aimGunAt(gun, target);
+    return aim.distance <= this.sensingRadius && isWithinSpread(aim, this.horizSpread, this.vertSpread);
+  }
 
-    // Cone from gun forward. Spreads ≤0 or −1 → unbounded (SetHorizontalSpread allows −1).
-    const hSpread = this.horizSpread;
-    const vSpread = this.vertSpread;
-    if((hSpread > 0 || vSpread > 0) && src){
-      const forward = MiniGameGunBank._jitterScratch;
-      const hook = this.gunHooks[0] || this.bullet_hook;
-      if(hook){
-        hook.getWorldDirection(forward);
-      }else{
-        src.getWorldDirection(forward);
-      }
-      if(forward.lengthSq() > 0){
-        forward.normalize();
-        const toTarget = MiniGameGunBank._toTargetScratch
-          .copy(aimPoint)
-          .sub(origin);
-        if(toTarget.lengthSq() > 0){
-          toTarget.normalize();
-          const right = MiniGameGunBank._rightScratch.crossVectors(forward, MiniGameGunBank._yForward);
-          if(right.lengthSq() < 1e-8){
-            right.crossVectors(forward, MiniGameGunBank._aimScratch.set(1, 0, 0));
-          }
-          right.normalize();
-          const trueUp = MiniGameGunBank._upScratch.crossVectors(right, forward).normalize();
-          const localX = toTarget.dot(right);
-          const localY = toTarget.dot(forward);
-          const localZ = toTarget.dot(trueUp);
-          if(localY <= 0){ return false; }
-          if(hSpread > 0){
-            const horizDeg = MathUtils.radToDeg(Math.atan2(localX, localY));
-            if(Math.abs(horizDeg) > hSpread){ return false; }
-          }
-          if(vSpread > 0){
-            const vertDeg = MathUtils.radToDeg(Math.atan2(localZ, localY));
-            if(Math.abs(vertDeg) > vSpread){ return false; }
-          }
-        }
-      }
-    }
-
-    return true;
+  /** The turn from a gun's mount to the player. */
+  private aimGunAt(gun: Node, player: MiniGamePlayer): GunAim {
+    gun.getWorldPosition(MiniGameGunBank._aimScratch);
+    return gunAimAt(
+      MiniGameGunBank._aimScratch,
+      gun.parent?.getWorldQuaternion(MiniGameGunBank._parentQScratch),
+      player.getTargetPosition(MiniGameGunBank._targetAimScratch),
+      player.targetOffset
+    );
   }
 
   update(delta = 0){
@@ -259,6 +267,8 @@ export class MiniGameGunBank extends GameObject {
         this.removeGunAt(i);
         continue;
       }
+      // It stops tracking and turns back to its mount's direction.
+      gun.quaternion.identity();
       const dieAnim = gun.odysseyAnimationMap?.get?.('die');
       if(!dieAnim){
         this.removeGunAt(i);
@@ -282,6 +292,7 @@ export class MiniGameGunBank extends GameObject {
       const damage = gun.odysseyAnimationMap?.get?.('damage');
       if(damage){
         gun.playAnimation(damage, false);
+        this.queueReady(gun);
       }
     }
   }
@@ -321,8 +332,9 @@ export class MiniGameGunBank extends GameObject {
    * Fire → Fire
    * when timer==0: set rate timer, play fire+ready, fire SFX. Bullets spawn from
    * Fire callback on anim events `fire` / `fire%d`.
+   * canFire holds back single guns of the bank.
    */
-  fire(){
+  fire(canFire: (gunIndex: number) => boolean = () => true){
     if(this.disabled){ return; }
 
     const rate = this.proto_bullet?.rate_of_fire || 0;
@@ -334,7 +346,7 @@ export class MiniGameGunBank extends GameObject {
     if(!gunModels.length){
       // No gun Gob yet — legacy immediate spawn from bank hook. There is no
       // anim to carry "startfire", so OnFire runs here when the bank fires.
-      if(!(this.gunFireTimers[0] > 0)){
+      if(!(this.gunFireTimers[0] > 0) && canFire(0)){
         this.gunFireTimers[0] = rate;
         if(sfx){ this.playFireSound(sfx, this.bullet_hook || this.gunHooks[0]); }
         this.onFireScript();
@@ -345,7 +357,7 @@ export class MiniGameGunBank extends GameObject {
     }
 
     for(let i = 0; i < gunModels.length; i++){
-      if(this.gunFireTimers[i] > 0){ continue; }
+      if(this.gunFireTimers[i] > 0 || !canFire(i)){ continue; }
       this.gunFireTimers[i] = rate;
       const gun = gunModels[i];
       if(gun instanceof GpuOdysseyModel){
@@ -361,12 +373,7 @@ export class MiniGameGunBank extends GameObject {
         if(fireAnim){
           this.onGunAnimEvent(i, 'startfire');
         }
-        const ready =
-          gun.odysseyAnimationMap?.get?.('ready') ||
-          gun.odysseyAnimationMap?.get?.('Ready_01');
-        if(ready){
-          // queues ready after fire (overlay/flag 0x20).
-        }
+        this.queueReady(gun);
         if(!hasFireEvents){
           // No fire* anim events — spawn immediately (the fire callback would never run).
           this.spawnBulletFromGun(i, 0);
@@ -380,6 +387,12 @@ export class MiniGameGunBank extends GameObject {
         this.playFireSound(sfx, gun);
       }
     }
+  }
+
+  /** Go back to the looping "ready" once the clip that is playing has finished. */
+  private queueReady(gun: GpuOdysseyModel){
+    const name = ['ready', 'ready_01'].find((key) => gun.odysseyAnimationMap?.get?.(key));
+    if(name){ playMiniGameAnimation([], [gun], name, true, true, false); }
   }
 
   private static readonly _fireSoundPos = new Vector3();
@@ -457,7 +470,7 @@ export class MiniGameGunBank extends GameObject {
       return;
     }
     const bullet = new MiniGameGunBullet( this.bulletTemplate, this );
-    bullet.load().then( () => {
+    bullet.load(this.proto_bullet).then( () => {
       if(this.disabled || !hook || !bullet.model){ return; }
       // Fire callback — GetPartPosition(bullethook) → pos + ori.
       hook.updateMatrixWorld?.(true);
@@ -471,6 +484,8 @@ export class MiniGameGunBank extends GameObject {
         // Motion uses quaternion (+Y forward); keep direction in sync for debug/LOS.
         bullet.direction.set(0, 1, 0).applyQuaternion(bullet.quaternion);
       }
+
+      this.addPlayerMotion(bullet);
 
       // : PlayAnimation("ready") → AttachToScene → SetPosition/Orientation.
       // Sync mesh before the next bank update or the bolt sits at world origin for a frame.
@@ -504,84 +519,37 @@ export class MiniGameGunBank extends GameObject {
   }
 
   /**
-   * Control
-   * when player is within Sensing_Radius, yaw/pitch gun toward them; clamp to
-   * Horiz_Spread / Vert_Spread (degrees; ≤0 or −1 = unbound). Still orients when
-   * outside the fire cone (clears TrackAndFire flag but keeps clamped aim).
+   * TSL only: the player's shots add the player's own speed and fly the way the
+   * player's ship or turret faces, whichever way the gun part points. The
+   * Peragus hangar turret relies on it: its shots have a speed of 0.2 alone.
+   */
+  private addPlayerMotion(bullet: MiniGameGunBullet){
+    if(GameState.GameKey !== GameEngineType.TSL){ return; }
+    const player = getDefaultRuntimeContext().getModule()?.area?.miniGame?.player;
+    if(!player || this.owner !== (player as GameObject)){ return; }
+    const speed = bullet.speed + player.speed;
+    if(speed >= 0){ bullet.speed = speed; }
+    const body = player.models[0];
+    if(!body){ return; }
+    body.getWorldQuaternion(bullet.quaternion);
+    bullet.direction.set(0, 1, 0).applyQuaternion(bullet.quaternion);
+  }
+
+  /**
+   * Turn each gun to the player while they are within Sensing_Radius, stopping
+   * at Horiz_Spread / Vert_Spread. Out of range, a gun rests on its mount.
    */
   updateGunTracking(){
     const player = getDefaultRuntimeContext().getModule()?.area?.miniGame?.player;
-    if(!player?.alive || !player.sphere){ return; }
-
-    const r = this.sensingRadius;
-    if(r <= 0){ return; }
-    const target = typeof player.getTargetAimPoint === 'function'
-      ? player.getTargetAimPoint(MiniGameGunBank._targetAimScratch)
-      : (player.sphere?.center || player.position);
-    const hSpread = this.horizSpread;
-    const vSpread = this.vertSpread;
-
+    if(!player?.alive){ return; }
     for(let i = 0; i < this.guns.length; i++){
       const gun = this.guns[i];
       if(!gun){ continue; }
-
-      gun.getWorldPosition(MiniGameGunBank._aimScratch);
-      if(MiniGameGunBank._aimScratch.distanceToSquared(target) > r * r){ continue; }
-
-      const desired = MiniGameGunBank._aimDirScratch
-        .copy(target)
-        .sub(MiniGameGunBank._aimScratch);
-      if(desired.lengthSq() <= 0){ continue; }
-      desired.normalize();
-
-      const parent = gun.parent;
-      if((hSpread > 0 || vSpread > 0) && parent){
-        const forward = MiniGameGunBank._parentFwdScratch
-          .copy(MiniGameGunBank._yForward)
-          .applyQuaternion(parent.getWorldQuaternion(MiniGameGunBank._parentQScratch));
-        if(forward.lengthSq() > 0){
-          forward.normalize();
-          // Prefer world +Z as up for Odyssey +Y-forward guns.
-          const right = MiniGameGunBank._rightScratch.crossVectors(
-            forward,
-            MiniGameGunBank._upScratch.set(0, 0, 1)
-          );
-          if(right.lengthSq() < 1e-8){
-            right.crossVectors(forward, MiniGameGunBank._upScratch.set(1, 0, 0));
-          }
-          right.normalize();
-          const up = MiniGameGunBank._upScratch.crossVectors(right, forward).normalize();
-          let yaw = MathUtils.radToDeg(
-            Math.atan2(desired.dot(right), desired.dot(forward))
-          );
-          let pitch = MathUtils.radToDeg(
-            Math.atan2(desired.dot(up), desired.dot(forward))
-          );
-          if(hSpread > 0 && Math.abs(yaw) > hSpread){
-            yaw = Math.sign(yaw) * hSpread;
-          }
-          if(vSpread > 0 && Math.abs(pitch) > vSpread){
-            pitch = Math.sign(pitch) * vSpread;
-          }
-          desired.copy(forward)
-            .addScaledVector(right, Math.tan(MathUtils.degToRad(yaw)))
-            .addScaledVector(up, Math.tan(MathUtils.degToRad(pitch)))
-            .normalize();
-        }
-      }
-
-      MiniGameGunBank._worldQScratch.setFromUnitVectors(
-        MiniGameGunBank._yForward,
-        desired
-      );
-      if(parent){
-        parent.getWorldQuaternion(MiniGameGunBank._parentQScratch);
-        gun.quaternion
-          .copy(MiniGameGunBank._parentQScratch)
-          .invert()
-          .multiply(MiniGameGunBank._worldQScratch);
+      const aim = this.aimGunAt(gun, player);
+      if(aim.distance <= this.sensingRadius){
+        gunTurn(aim, this.horizSpread, this.vertSpread, gun.quaternion);
       }else{
-        gun.quaternion.copy(MiniGameGunBank._worldQScratch);
+        gun.quaternion.identity();
       }
     }
   }
@@ -683,7 +651,7 @@ export class MiniGameGunBank extends GameObject {
           model.odysseyAnimationMap?.get?.('ready') ||
           model.odysseyAnimationMap?.get?.('Ready_01');
         if(ready){
-          model.playAnimation(ready, false);
+          model.playAnimation(ready, true);
         }
       }
       const hook =

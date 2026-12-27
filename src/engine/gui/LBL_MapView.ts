@@ -4,18 +4,27 @@ import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import type { GUIControl, GUILabel } from "@engine/gui";
 import { MapNorthAxis } from "@core/enums/engine/MapNorthAxis";
 import { MapMode } from "@core/enums/engine/MapMode";
-import { Box2, Color, Vector2, Vector3 } from "@math";
+import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
-import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUIMask, type GUISprite } from "@engine/gui/GUIDrawState";
+import { GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUISprite, type GUISpriteCells } from "@engine/gui/GUIDrawState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GUIGroup, GUINode } from "@engine/gui/GUINode";
+import { guiTextPalette, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 
-const FOG_SIZE = 64;
-const FOG_SIZE_HALF = FOG_SIZE/2;
+/** Each unexplored spot is covered by a soft black dot this many cells across. */
+const FOG_DOT_CELLS = 4;
+/** Map pins, in map pixels: the one picked is drawn larger. */
+const NOTE_SIZE = 14;
+const NOTE_SIZE_SELECTED = 20;
+const PARTY_DOT_SIZE = 16;
+/** TSL's orange for the pin pointed at or picked. */
+const TSL_NOTE_HIGHLIGHT: GUIRGB = { r: 0.95, g: 0.66, b: 0.3 };
+/** The companions' dots, in both games. */
+const PARTY_DOT: GUIRGB = { r: 0.98, g: 0.45, b: 0 };
 
 /**
  * LBL_MapView class.
@@ -36,9 +45,9 @@ export class LBL_MapView {
   readonly guiTargetKind = '2d';
   /** Renderer-neutral draw records for the map art, fog, arrow and markers. */
   private readonly mapSprite: GUISprite = { texture: null, color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
-  private readonly fogSprite: GUISprite = { texture: 'blackdot', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT, mask: null, tileX: 1, tileY: 1 };
+  private readonly fogSprite: GUISprite = { texture: 'blackdot', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT, cells: null };
   private readonly arrowSprite: GUISprite = { texture: 'mm_barrow', color: { r: 1, g: 1, b: 1 }, opacity: 1, ...UNIT_RECT };
-  private readonly fogMask: GUIMask;
+  private readonly fogCells: GUISpriteCells;
 
   LBL_MAPVIEW: GUILabel;
   control: GUIControl;
@@ -78,11 +87,7 @@ export class LBL_MapView {
   position: Vector3 = new Vector3(0, 0, 0);
   arrowAngle: number = 0;
 
-  mapNoteSize = 32;
-  mapNodeHoverScale = 0.75;
-  mapNoteDefaultScale = 0.5;
   mapNoteSelected: Waypoint;
-  bounds: Box2 = new Box2();
 
   _mapCoordinates: Vector2 = new Vector2(0, 0);
   mousePosition: Vector2 = new Vector2(0, 0);
@@ -116,14 +121,13 @@ export class LBL_MapView {
 
     GUI_RENDER_TARGETS.set(this.textureName, this);
     const view = this;
-    this.fogMask = {
-      name: `${GUI_MASK_PREFIX}mapfog_${LBL_MapView.nextId++}`,
+    LBL_MapView.nextId++;
+    this.fogCells = {
+      span: FOG_DOT_CELLS,
       get data() { return view.areaMap?.fogAlphaPixelData ?? NO_FOG; },
-      get width() { return view.areaMap ? view.areaMap.mapResX + 1 : 1; },
-      get height() { return view.areaMap ? view.areaMap.mapResY + 1 : 1; },
-      get revision() { return view.areaMap?.fogAlphaRevision ?? -1; },
+      get columns() { return view.areaMap ? view.areaMap.mapResX + 1 : 1; },
+      get rows() { return view.areaMap ? view.areaMap.mapResY + 1 : 1; },
     };
-    GUI_RENDER_TARGETS.set(this.fogMask.name, this.fogMask);
     this.clearColor = new Color(0x000000);
 
     this.currentCamera = this.camera;
@@ -135,7 +139,7 @@ export class LBL_MapView {
     commitGuiTransform(this.mapPlane);
     this.mapGroup.add(this.mapPlane);
 
-    //FOG: blackdot tiles masked by the area's explored-cell alpha.
+    //FOG: a black dot over each spot of the area not explored yet.
     this.fogPlane = new GUINode();
     this.fogPlane.userData.guiSprite = this.fogSprite;
     this.fogPlane.position.set(0, 0, 0);
@@ -150,11 +154,11 @@ export class LBL_MapView {
     commitGuiTransform(this.arrowPlane);
     this.scene.add(this.arrowPlane);
 
-    const pmSprite: GUISprite = { texture: 'lbl_mapcircle', color: new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
+    const pmSprite: GUISprite = { texture: 'lbl_mapcircle', color: new Color(...rgbArgs(PARTY_DOT)), opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
       const pmCircle = new GUINode();
       pmCircle.userData.guiSprite = pmSprite;
-      pmCircle.scale.set(16, 16, 1);
+      pmCircle.scale.set(PARTY_DOT_SIZE, PARTY_DOT_SIZE, 1);
       commitGuiTransform(pmCircle);
       this.partyGroup.add(pmCircle);
     }
@@ -235,9 +239,9 @@ export class LBL_MapView {
 
   setTexture(texture: OdysseyTexture){
     this.mapTexture = texture;
+    this.mapSprite.texture = this.mapTexture?.name || null;
+    this._rttDirty = true;
     if(!this.mapTexture) return;
-
-    this.mapSprite.texture = this.mapTexture.name || null;
 
     this.applyMapPlaneScale();
     this._rttDirty = true;
@@ -277,15 +281,13 @@ export class LBL_MapView {
     this._rttDirty = true;
     if(!this.areaMap) return;
 
-    this.fogSprite.mask = this.fogMask;
-    this.fogSprite.tileX = (this.areaMap.mapResX + 1) / 2;
-    this.fogSprite.tileY = (this.areaMap.mapResY + 1) / 2;
+    this.fogSprite.cells = this.fogCells;
     this.applyMapPlaneScale();
 
     if(this.mode == MapMode.FULLMAP){
       this.areaMap.addEventListener('mapNoteAdded', (note: Waypoint) => {
         const noteMesh = new GUINode();
-        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color().copy(this.LBL_MAPVIEW.defaultColor), opacity: 1, ...UNIT_RECT } satisfies GUISprite;
+        noteMesh.userData.guiSprite = { texture: 'whitetarget', color: new Color(...rgbArgs(guiTextPalette().standard)), opacity: 1, ...UNIT_RECT } satisfies GUISprite;
         this.mapNotes.push(noteMesh);
         this.scene.add(noteMesh);
         noteMesh.userData.gameObject = note;
@@ -297,8 +299,7 @@ export class LBL_MapView {
           asExtentInt(scaleSize.height * mapPos.y),
           10
         );
-        const noteScale = Math.max(1, asExtentInt(this.mapNoteSize * this.mapNoteDefaultScale));
-        noteMesh.scale.set(noteScale, noteScale, 1);
+        noteMesh.scale.set(NOTE_SIZE, NOTE_SIZE, 1);
         commitGuiTransform(noteMesh);
         if(!this.mapNoteSelected) this.mapNoteSelected = note;
       });
@@ -325,23 +326,29 @@ export class LBL_MapView {
     this.mousePosition.set(x, y);
   }
 
+  /** With the map revealed by cheat, TSL shows every pin, seen or not and switched on or not. */
+  revealsEveryNote(): boolean {
+    return !!GameState.cheatRevealMap && GameState.GameKey === GameEngineType.TSL;
+  }
+
+  private isNoteShown(note: Waypoint): boolean {
+    if(this.revealsEveryNote()) return true;
+    return note.mapNoteEnabled && this.areaMap.isMapPositionExplored(note.position.x, note.position.y);
+  }
+
+  private isMouseOverNote(mesh: GUINode, selected: boolean): boolean {
+    const half = truncDiv(selected ? NOTE_SIZE_SELECTED : NOTE_SIZE, 2);
+    return Math.abs(asExtentInt(this.mousePosition.x) - asExtentInt(mesh.position.x)) <= half
+      && Math.abs(asExtentInt(this.mousePosition.y) - asExtentInt(mesh.position.y)) <= half;
+  }
+
   onClick(){
     for(let i = 0, len = this.mapNotes.length; i < len; i++){
       const mesh = this.mapNotes[i];
       const note = mesh.userData.gameObject;
-      if(this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){
-        const half = truncDiv(asExtentInt(this.mapNoteDefaultScale * this.mapNoteSize), 2);
-        const mx = asExtentInt(mesh.position.x);
-        const my = asExtentInt(mesh.position.y);
-        this.bounds.min.set(mx - half, my - half);
-        this.bounds.max.set(mx + half, my + half);
-        const px = asExtentInt(this.mousePosition.x);
-        const py = asExtentInt(this.mousePosition.y);
-        if(px >= this.bounds.min.x && px <= this.bounds.max.x &&
-           py >= this.bounds.min.y && py <= this.bounds.max.y){
-          this.mapNoteSelected = note;
-          return note;
-        }
+      if(this.isNoteShown(note) && this.isMouseOverNote(mesh, note === this.mapNoteSelected)){
+        this.mapNoteSelected = note;
+        return note;
       }
     }
   }
@@ -356,7 +363,7 @@ export class LBL_MapView {
 
     // Fog reveal can change alpha even when pose is static — always try reveal,
     // then decide whether the RTT needs a redraw.
-    this.areaMap.revealPosition(this.position.x, this.position.y, 1);
+    this.areaMap.updateParty(GameState.PartyManager.party);
 
     const pulse = this.mode == MapMode.FULLMAP ? GameState.MenuManager.pulseOpacity : Number.NaN;
     const cheat = !!GameState.cheatRevealMap;
@@ -376,39 +383,39 @@ export class LBL_MapView {
 
     this.updateFog();
 
+    const drawn = this.areaMap.available && !!this.mapTexture;
+    this.mapGroup.visible = drawn;
+    // Companions are marked on the full map only.
+    this.partyGroup.visible = drawn && this.mode == MapMode.FULLMAP;
+    if(!drawn){
+      this.fogPlane.visible = false;
+      this.arrowPlane.visible = false;
+      for(const note of this.mapNotes) note.visible = false;
+      flushGuiMatrices();
+      this.ensureFillBound();
+      this._rttDirty = false;
+      this.captureRttState();
+      return;
+    }
+
     if(this.fogPlane){
-      this.fogPlane.visible = !GameState.cheatRevealMap;
+      // The cheat lifts the fog from the full map, not from the minimap.
+      this.fogPlane.visible = !(cheat && this.mode == MapMode.FULLMAP);
     }
 
     this.applyMapPlaneScale();
     const scaleSize = this.getMapTextureScaleSize();
 
-    const mapPos = this.areaMap.toMapCoordinates(this.position.x, this.position.y);
+    // Someone off the map stays at the last place they had on it.
+    const leaderPos = this.areaMap.getPartyMapCoordinates(0);
+    const mapPos = leaderPos ?? this.areaMap.toMapCoordinates(this.position.x, this.position.y);
     this.currentCamera.position.x = asExtentInt(scaleSize.width * mapPos.x);
     this.currentCamera.position.y = asExtentInt(scaleSize.height * mapPos.y);
-    const minX = truncDiv(asExtentInt(this.width), 2);
-    const maxX = Math.max(minX, asExtentInt(scaleSize.width) - minX);
-
-    if(this.currentCamera.position.x < minX){
-      this.currentCamera.position.x = minX;
-    }
-
-    if(this.currentCamera.position.x > maxX){
-      this.currentCamera.position.x = maxX;
-    }
-
-    const minY = truncDiv(asExtentInt(this.height), 2);
-    const maxY = Math.max(minY, asExtentInt(scaleSize.height) - minY);
-
-    if(this.currentCamera.position.y < minY){
-      this.currentCamera.position.y = minY;
-    }
-
-    if(this.currentCamera.position.y > maxY){
-      this.currentCamera.position.y = maxY;
-    }
+    // The minimap keeps the leader in the middle; the full map stays put.
+    if(this.mode == MapMode.FULLMAP) this.keepViewOnMap(scaleSize);
 
     if(this.arrowPlane){
+      this.arrowPlane.visible = !!leaderPos;
       this.arrowPlane.position.set(
         asExtentInt(scaleSize.width * mapPos.x),
         asExtentInt(scaleSize.height * mapPos.y),
@@ -421,14 +428,14 @@ export class LBL_MapView {
       }
     }
 
-    // Draw — companion dots for party[1..] on both minimap and full map
+    // Companion dots for party[1..]
     for(let i = 0; i < 2; i++){
       const pm = GameState.PartyManager.party[i+1];
       const mesh = this.partyGroup.children[i];
 
-      if(pm){
+      const pos = pm ? this.areaMap.getPartyMapCoordinates(i + 1) : undefined;
+      if(pos){
         mesh.visible = true;
-        const pos = this.areaMap.toMapCoordinates(pm.position.x, pm.position.y);
         mesh.position.set(
           asExtentInt(scaleSize.width * pos.x),
           asExtentInt(scaleSize.height * pos.y),
@@ -445,35 +452,15 @@ export class LBL_MapView {
         const mesh = this.mapNotes[i];
         const color = (mesh.userData.guiSprite as GUISprite).color as Color;
         const note = mesh.userData.gameObject;
-        mesh.visible = note.mapNoteEnabled;
-        if(this.areaMap.isMapPositionExplored(note.position.x, note.position.y)){
-          const half = truncDiv(asExtentInt(this.mapNoteDefaultScale * this.mapNoteSize), 2);
-          const mx = asExtentInt(mesh.position.x);
-          const my = asExtentInt(mesh.position.y);
-          this.bounds.min.set(mx - half, my - half);
-          this.bounds.max.set(mx + half, my + half);
-
-          if(this.mapNoteSelected == note){
-            color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
-            mesh.scale.set(this.mapNoteSize*this.mapNodeHoverScale, this.mapNoteSize*this.mapNodeHoverScale, 1);
-            commitGuiTransform(mesh);
-          }else if(
-            asExtentInt(this.mousePosition.x) >= this.bounds.min.x &&
-            asExtentInt(this.mousePosition.x) <= this.bounds.max.x &&
-            asExtentInt(this.mousePosition.y) >= this.bounds.min.y &&
-            asExtentInt(this.mousePosition.y) <= this.bounds.max.y
-          ){
-            color.copy(this.LBL_MAPVIEW.defaultHighlightColor);
-            mesh.scale.set(this.mapNoteSize*this.mapNoteDefaultScale, this.mapNoteSize*this.mapNoteDefaultScale, 1);
-            commitGuiTransform(mesh);
-          }else{
-            color.copy(this.LBL_MAPVIEW.defaultColor);
-            mesh.scale.set(this.mapNoteSize*this.mapNoteDefaultScale, this.mapNoteSize*this.mapNoteDefaultScale, 1);
-            commitGuiTransform(mesh);
-          }
-        }else{
-          mesh.visible = false;
-        }
+        mesh.visible = this.isNoteShown(note);
+        if(!mesh.visible) continue;
+        const selected = this.mapNoteSelected == note;
+        const size = selected ? NOTE_SIZE_SELECTED : NOTE_SIZE;
+        const palette = guiTextPalette();
+        const highlight = GameState.GameKey === GameEngineType.TSL ? TSL_NOTE_HIGHLIGHT : palette.highlight;
+        color.setRGB(...rgbArgs(selected || this.isMouseOverNote(mesh, false) ? highlight : palette.standard));
+        mesh.scale.set(size, size, 1);
+        commitGuiTransform(mesh);
       }
     }
 
@@ -486,6 +473,17 @@ export class LBL_MapView {
     this._rttDirty = false;
     this.captureRttState();
     RenderPerfStats.noteMinimapRtt();
+  }
+
+  /** Hold the view inside the map, or in the middle of one smaller than it. */
+  private keepViewOnMap(mapSize: { width: number, height: number }){
+    const { position } = this.currentCamera;
+    const minX = truncDiv(asExtentInt(this.width), 2);
+    const maxX = Math.max(minX, asExtentInt(mapSize.width) - minX);
+    const minY = truncDiv(asExtentInt(this.height), 2);
+    const maxY = Math.max(minY, asExtentInt(mapSize.height) - minY);
+    position.x = Math.min(Math.max(position.x, minX), maxX);
+    position.y = Math.min(Math.max(position.y, minY), maxY);
   }
 
   /**

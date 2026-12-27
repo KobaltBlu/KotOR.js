@@ -1,4 +1,5 @@
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
+import { GUIKeyMapItem } from "@engine/games/tsl/gui/GUIKeyMapItem";
 import { MenuKeyboardMapping as K1_MenuKeyboardMapping } from "@engine/games/kotor/menu/MenuKeyboardMapping";
 
 /**
@@ -29,6 +30,10 @@ export class MenuKeyboardMapping extends K1_MenuKeyboardMapping {
     this.gui_resref = 'optkeymapping_p';
     this.background = 'blackfill';
     this.voidFill = true;
+  }
+
+  protected getKeyItemClass(): typeof GUIKeyMapItem {
+    return GUIKeyMapItem;
   }
 
 }

@@ -1,3 +1,4 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -7,9 +8,13 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
+import { SSFType } from "@core/enums/resource/SSFType";
+import { remarkOnLock } from "@engine/actions/lockPicking";
+import { setOffMineByUse } from "@engine/actions/minedObject";
+import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 
 /** PlayAnimation id 0x28bd during DoorSaber timing bar. */
 const DOOR_SABER_ANIM = 0x28bd;
@@ -83,9 +88,11 @@ export class ActionDoorSaber extends Action {
     const faced = this.getParameter<number>(1) || 0;
     const timingStarted = this.getParameter<number>(2) || 0;
 
+    this.owner.activityManager?.(2);
     this.powerSabers(this.owner);
+    this.owner.setCombatState?.(true, ExcitedDurationRow.SpellCast);
 
-    if(queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
+    if(!timingStarted && queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
       return ActionStatus.IN_PROGRESS;
     }
 
@@ -120,12 +127,21 @@ export class ActionDoorSaber extends Action {
       return ActionStatus.COMPLETE;
     }
 
-    // Timing finished — open locked door (clears lock then OpenDoor)
-    if(this.target.isLocked() || this.target.locked){
-      this.target.setLocked(false);
+    // Cut through: only now does it show whether the door is mined.
+    if(setOffMineByUse(this.target, this.owner)){
+      this.stopBar(this.owner);
+      return ActionStatus.FAILED;
+    }
+    if(!isInUseRange(this.owner, this.target)){
+      this.stopBar(this.owner);
+      return ActionStatus.COMPLETE;
+    }
+    if(this.target.isLocked()){
+      this.target.unlock(this.owner);
       this.target.openDoor(this.owner);
+      remarkOnLock(this.owner, SSFType.UNLOCK_SUCCESS);
     }else{
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0xe);
+      sendFeedbackTo(this.owner, 0xe);
       this.stopBar(this.owner);
       return ActionStatus.ERROR;
     }

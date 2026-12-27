@@ -10,6 +10,26 @@
 import { ModulePlaceableAnimState } from '@core/enums/module/ModulePlaceableAnimState';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 
+const isAnimLoop = (state: number) =>
+  state >= ModulePlaceableAnimState.ANIMLOOP01 && state <= ModulePlaceableAnimState.ANIMLOOP10;
+
+/**
+ * animations.2da row of the clip that leads from one placeable pose into the
+ * next, such as off2on before "on", or undefined. The opening and closing
+ * states are such clips themselves.
+ */
+export function placeableLeadInRow(from: number, to: number): number | undefined {
+  const { DEAD, ACTIVATE, DEACTIVATE, OPEN, CLOSE_OPEN, OPEN_CLOSE } = ModulePlaceableAnimState;
+  if(from === to || [from, to].some((state) => state === CLOSE_OPEN || state === OPEN_CLOSE)) return undefined;
+  if(to === DEAD) return 306;
+  if(isAnimLoop(to)) return undefined;
+  if(from === ACTIVATE) return 314;
+  if(to === ACTIVATE || from === DEACTIVATE) return 315;
+  if(to === DEACTIVATE) return 314;
+  if(from === OPEN) return 313;
+  return to === OPEN ? 312 : undefined;
+}
+
 /**
  * Resolve a placeable animation constant using animationIdMap (keyed by 2DA
  * `__rowlabel` / animationId), not the animations array row index.

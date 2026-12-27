@@ -21,7 +21,12 @@ function keys(next: () => number, count: number, quaternion: boolean) {
   const out: any[] = [];
   for (let i = 0; i < count; i++) {
     const time = i * 0.2;
-    if (!quaternion) out.push({ time, x: next() * 4 - 2, y: next() * 4 - 2, z: next() * 4 - 2 });
+    if (!quaternion) {
+      const key: any = { time, x: next() * 4 - 2, y: next() * 4 - 2, z: next() * 4 - 2 };
+      // Some curve in and out.
+      if (next() < 0.3) Object.assign(key, { isBezier: true, b: { x: next(), y: -next(), z: next() }, c: { x: -next(), y: next(), z: next() } });
+      out.push(key);
+    }
     else {
       // Now and then a repeat, a near repeat and the identity: each has its own rule.
       const kind = next();
@@ -148,16 +153,14 @@ describe('the keys kept between samples', () => {
     expect(faded).toBeGreaterThan(100);
   });
 
-  it('leave a fading bone with curved keys, or an emitter, to the controllers', () => {
+  it('leave a fading emitter to the controllers', () => {
     const { model, manager, bound } = build(6, true);
     const animation = bound.animation as any;
     expect(bound.nodes.every((node) => node.plainBlend)).toBe(true);
-    const curved = animation.nodes.findIndex((node: any) => node.controllers.get(OdysseyModelControllerType.Position)?.frameCount > 1);
-    animation.nodes[curved].controllers.get(OdysseyModelControllerType.Position).data[2].isBezier = true;
-    const emitting = (curved + 1) % animation.nodes.length;
+    const emitting = 1;
     model.nodes.get(`bone${emitting}`).emitter = {};
     manager.invalidateBoundAnimations();
-    manager.boundAnimation(animation).nodes.forEach((node, i) => expect(node.plainBlend).toBe(i !== curved && i !== emitting));
+    manager.boundAnimation(animation).nodes.forEach((node, i) => expect(node.plainBlend).toBe(i !== emitting));
   });
 
   it('put back a bone something else turned', () => {
@@ -178,7 +181,7 @@ describe('the keys kept between samples', () => {
     const turn = unit(random(77));
     for (const node of bound.nodes) for (const { controller } of node.controllers) for (const key of controller.data as any[]) {
       if (controller.type === OdysseyModelControllerType.Orientation) Object.assign(key, { x: turn.x, y: turn.y, z: turn.z, w: turn.w });
-      else Object.assign(key, { x: 1, y: 2, z: 3 });
+      else Object.assign(key, { x: 1, y: 2, z: 3, isBezier: false });
     }
     manager.update(1 / 60);
     for (let frame = 0; frame < 60; frame++) {

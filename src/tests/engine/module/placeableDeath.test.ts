@@ -36,6 +36,7 @@ function makePlaceable(overrides: Record<string, any> = {}){
     min1HP: false,
     destroyed: false,
     deathApplied: false,
+    combatData: {},
     scripts: { [ScriptHook.PlaceableOnDeath]: onDeath },
     getHP: () => hp,
     setHP: (v: number) => { hp = v; },

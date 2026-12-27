@@ -48,6 +48,25 @@ const errorOf = (fn: () => unknown) => {
   return undefined;
 };
 
+describe('comparing events', () => {
+  const event = (over: any = {}): any => ({ type: 11, intList: [5], floatList: [], objectList: [3], stringList: ['a'], ...over });
+  const same = (a: any, b: any) => [CALL_EQUAL, CALL_NEQUAL].map((op) => {
+    const script = { stack: new NWScriptStack() } as any;
+    script.stack.push(a, NWScriptDataType.EVENT);
+    script.stack.push(b, NWScriptDataType.EVENT);
+    op.call(script, t(NWScriptTypes.EVEV) as any);
+    return script.stack.stack.map((cell: any) => cell.value);
+  });
+
+  it('looks at the values they carry, not their type', () => {
+    expect(same(event(), event())).toEqual([[1], [0]]);
+    expect(same(event(), event({ type: 7 }))).toEqual([[1], [0]]);
+    for(const other of [{ intList: [6] }, { intList: [5, 0] }, { floatList: [1] }, { objectList: [4] }, { stringList: ['A'] }]){
+      expect(same(event(), event(other))).toEqual([[0], [1]]);
+    }
+  });
+});
+
 describe('int arithmetic', () => {
   it('wraps at 32 bits', () => {
     expect(run(CALL_ADD, t(NWScriptTypes.II), 2147483647, 1)).toEqual([-2147483648]);

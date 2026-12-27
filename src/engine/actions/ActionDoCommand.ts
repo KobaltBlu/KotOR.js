@@ -3,6 +3,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { Action } from "@engine/actions/Action";
+import { isOwnerDown } from "@engine/actions/ownerDown";
 
 /**
  * ActionDoCommand class.
@@ -25,6 +26,7 @@ export class ActionDoCommand extends Action {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(isOwnerDown(this.owner)) return ActionStatus.FAILED;
     const script = this.getParameter<NWScriptInstance>(0);
     if(!script){
       console.error('ActionDoCommand: Not an instanceof NWScriptInstance');

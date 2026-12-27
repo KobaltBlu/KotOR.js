@@ -60,10 +60,10 @@ export function buildConsoleCommands(m: Manager): ConsoleCommand[] {
       original(name, `Set the controlled character's ${ABILITY_NAMES[index]} (0-99).`, (args) => m.setAbility(index, args), '<value>')),
     ...SKILLS.map(([name, skill, label]) =>
       original(name, `Set the controlled character's ${label} rank (0-99).`, (args) => m.setSkill(skill, args), '<rank>')),
-    { ...original('addexp', 'Give the controlled character experience.', (args) => m.addEXP(intArg(args)), '<points>'), aliases: ['addxp'] },
-    original('addlevel', 'Give the controlled character enough experience for the next level.', () => m.addLevel()),
+    { ...original('addexp', 'Give the party experience.', (args) => m.addEXP(intArg(args)), '<points>'), aliases: ['addxp'] },
+    original('addlevel', 'Give the party the experience total of the next level.', () => m.addLevel()),
     original('turbo', 'Toggle running faster.', () => m.turbo()),
-    original('invulnerability', 'Toggle the party taking no damage.', () => m.invulnerability()),
+    original('invulnerability', 'Toggle the current party being unable to take damage or die.', () => m.invulnerability()),
     original('restartminigame', 'Restart the current minigame.', () => { void m.restartMiniGame(); }),
     original('bright', 'Force the area\'s sun and moon to full brightness.', () => m.bright()),
     { ...original('addlightside', 'Move the controlled character toward the light side (up to 100).', (args) => m.addLightSide(intArg(args)), '<points>'), aliases: ['addlight'] },

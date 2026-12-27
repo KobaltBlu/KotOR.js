@@ -11,17 +11,16 @@
 import { ParticleStore } from "@engine/render/gpu/ParticleStore";
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { createShaderComposer, Material } from "@gpu";
+import { createShaderComposer, DrawLayer, Material } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import {
   configureEmitterMaterial, createGpuEmitter, createParticleQuad, EMITTER_HEADER_FLOATS, emitterBlend, FRAME_BLEND_PASSES,
-  GpuEmitter, GpuRibbonEmitter, packEmitterHeader, punchAlphaRef, PUNCH_TEXTURE_ALPHA_REF,
+  GpuEmitter, packEmitterHeader, registerParticleRecords, punchAlphaRef, PUNCH_TEXTURE_ALPHA_REF,
 } from "@engine/render/gpu/GpuParticles";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
-import odysseyRibbonSource from "@engine/render/gpu/shaders/odysseyRibbon.wgsl";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -55,7 +54,6 @@ function fakeSystem() {
     },
     quad: createParticleQuad(),
     emitters: new Set(),
-    ribbons: new Set(),
     environment: {},
     collision: { loaded: false },
   };
@@ -150,12 +148,12 @@ describe("emitter header draw values", () => {
     const e = new OdysseyParticleEmitter(emitterNode());
     e.tick(0.05, at(0));
     const full = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
-    expect(full[3]).toBeCloseTo(e.step.alpha);
+    expect(full[3]).toBe(1);
     expect(full[11]).toBe(0);
     const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 0.25, alphaRef: 0.35 });
-    expect(faded[3]).toBeCloseTo(e.step.alpha * 0.25);
+    expect(faded[3]).toBeCloseTo(0.25);
     expect(faded[11]).toBeCloseTo(0.35);
-    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
+    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBe(1);
   });
 });
 
@@ -203,36 +201,99 @@ describe("GpuEmitter draws", () => {
     const alpha = headers.at(-1)![3];
     expect(alpha).toBeGreaterThan(0);
     const count = headers.length;
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
     expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.5);
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
   });
 
-  it("gives trails the blend rules but no frame passes", () => {
+  it("gives trails, streaks and bolts the blend rules but no frame passes", () => {
     const { system } = fakeSystem();
-    const ribbon = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', blendMode: 'Punch-Through', frameBlending: 1 }, FOUNTAIN), textureCache(), []) as GpuRibbonEmitter;
-    expect(ribbon).toBeInstanceOf(GpuRibbonEmitter);
-    expect(ribbon.material.blending).toBe('none');
-    expect(ribbon.material.defines.PARTICLE_ALPHA_TEST).toBe(true);
-    expect(ribbon.material.defines.FRAME_BLEND).toBeUndefined();
+    for (const extra of [{ renderMode: 'Linked' }, { renderMode: 'Motion_Blur' }, { renderMode: 'Linked', updateMode: 'Lightning' }]) {
+      const strip = createGpuEmitter(system, emitterNode({ ...extra, blendMode: 'Punch-Through', frameBlending: 1 }, FOUNTAIN), textureCache(), []) as GpuEmitter;
+      expect(strip.material.blending).toBe('none');
+      expect(strip.material.side).toBe('double');
+      expect(strip.material.defines.PARTICLE_ALPHA_TEST).toBe(true);
+      expect(strip.material.defines.FRAME_BLEND).toBeUndefined();
+      expect(strip.framePasses ?? []).toEqual([]);
+    }
+  });
+
+  it("draws a trail as one quad between each pair of neighbours, moved without a simulation step", () => {
+    const { system } = fakeSystem();
+    const trail = createGpuEmitter(system, emitterNode({ renderMode: 'Linked' }, FOUNTAIN), textureCache(), []) as GpuEmitter;
+    for (let i = 0; i < 10; i++) trail.update(0.05, at(i));
+    expect(trail.control.liveCount).toBeGreaterThan(2);
+    expect(trail.mesh.instances!.count).toBe(trail.control.liveCount - 1);
+    expect(trail.takeStep()).toBe(0);
+  });
+
+  it("fades a bolt with the model it belongs to", () => {
+    const { system, headers } = fakeSystem();
+    const bolt = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', updateMode: 'Lightning' }, [[OdysseyModelControllerType.LightningSubDiv, 2]]), textureCache(), []) as GpuEmitter;
+    bolt.update(0.05, at(0), at(5), 1);
+    const alpha = headers.at(-1)![3];
+    bolt.update(0.05, at(0), at(5), 0.25);
+    expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.25);
+    expect(bolt.mesh.instances!.count).toBe(bolt.control.liveCount - 1);
+    expect(bolt.takeStep()).toBe(0);
+  });
+
+  it("shows only the front of flat quads unless the node is two-sided", () => {
+    const { system } = fakeSystem();
+    const side = (extra: Record<string, unknown>) => (createGpuEmitter(system, emitterNode(extra, FOUNTAIN), textureCache(), []) as GpuEmitter).material.side;
+    expect(side({ renderMode: 'Billboard_to_Local_Z' })).toBe('front');
+    expect(side({ renderMode: 'Billboard_to_Local_Z', twoSidedTex: 1 })).toBe('double');
+  });
+
+  it("starts already running when warmed before its first update, and only then", () => {
+    const { system } = fakeSystem();
+    const warm = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textureCache(), []) as GpuEmitter;
+    warm.warm();
+    warm.update(0.05, at(0));
+    expect(warm.control.liveCount).toBeGreaterThan(20);
+    const cold = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textureCache(), []) as GpuEmitter;
+    cold.update(0.05, at(0));
+    cold.warm();
+    cold.update(0.05, at(0));
+    expect(cold.control.liveCount).toBeLessThan(5);
+  });
+});
+
+describe("particle draw order", () => {
+  it("sorts an object's emitters by where it stands, a room's by their own place", () => {
+    const { system } = fakeSystem();
+    const emitter = new GpuEmitter(system, emitterNode({ renderOrder: 3, blendMode: 'Lighten' }, FOUNTAIN), textureCache(), []);
+    expect(emitter.mesh.renderOrder).toBe(0);
+    expect(emitter.mesh.order).toMatchObject({ layer: DrawLayer.PARTICLES, late: true, rank: 3 });
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(5);
+    emitter.order.group = {};
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(2);
   });
 });
 
 describe("particle shaders", () => {
   const composer = createShaderComposer();
   composer.register('odyssey_soft_particles', softParticlesSource);
+  registerParticleRecords(composer);
 
   it("fogs and alpha-tests only under their defines", () => {
-    for (const source of [odysseyParticleSource, odysseyRibbonSource]) {
-      const plain = composer.compose(source, { MAP_BINDING: 0 });
-      expect(plain).not.toContain("rgb = apply_fog(");
-      expect(plain).not.toContain("alpha <= input.alphaTest");
-      const full = composer.compose(source, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
-      expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
-      expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
-    }
+    const plain = composer.compose(odysseyParticleSource, { MAP_BINDING: 0 });
+    expect(plain).not.toContain("rgb = apply_fog(");
+    expect(plain).not.toContain("alpha <= input.alphaTest");
+    const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
+    expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
+    expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
+  });
+
+  it("turn grey under Force Sight, before the fog", () => {
+    const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true });
+    const grey = full.indexOf("dot(rgb, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z");
+    expect(grey).toBeGreaterThan(0);
+    expect(full.indexOf("rgb = apply_fog(rgb, input")).toBeGreaterThan(grey);
   });
 
   it("weights the frame-blend passes", () => {
@@ -245,6 +306,6 @@ describe("particle shaders", () => {
   });
 
   it("no longer hides particles by dead space at draw time", () => {
-    expect(composer.compose(odysseyParticleSource, { MAP_BINDING: 0 })).not.toContain("deadSpace");
+    expect(composer.compose(odysseyParticleSource, { MAP_BINDING: 0 })).not.toContain("colorMid.w");
   });
 });

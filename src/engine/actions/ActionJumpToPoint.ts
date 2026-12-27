@@ -60,14 +60,19 @@ export class ActionJumpToPoint extends Action {
     this.x = this.getParameter<number>(0);
     this.y = this.getParameter<number>(1);
     this.z = this.getParameter<number>(2);
-    const areaParam = this.getParameter<any>(3);
+    // The object when it is known by its id, else the id itself.
+    const areaParam = this.getParameter<any>(3) ?? this.parameters[3]?.value;
     const ox = this.getParameter<number>(6) || 0;
     const oy = this.getParameter<number>(7) || 0;
-    this.facing = jumpFacingFromOrientation(ox, oy);
 
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }
+
+    // A jump that names no direction leaves the creature facing as it was.
+    this.facing = typeof this.getParameter<number>(6) === 'number'
+      ? jumpFacingFromOrientation(ox, oy)
+      : this.owner.rotation.z;
 
     // Leave limbo when jumping from an area-less state.
     if(GameState.module?.isObjectInLimbo(this.owner) && !this.owner.area){
@@ -96,9 +101,7 @@ export class ActionJumpToPoint extends Action {
       }
     }
 
-    if(!destArea){
-      destArea = this.owner.area;
-    }
+    if(!destArea) return ActionStatus.FAILED;
 
     const classified = classifyJumpDestination(
       this.owner.area,

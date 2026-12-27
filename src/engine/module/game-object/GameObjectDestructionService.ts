@@ -1,6 +1,7 @@
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { isCreature } from '@engine/module/guards/isCreature';
+import { isProtectedFromDestroy } from '@engine/module/creature/destroyProtection';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import {
@@ -23,13 +24,42 @@ export class GameObjectDestructionService {
   updateDestroy(delta: number = 0){
     if(!this.host.willDestroy || this.host.destroyed) return;
     this.host.timeSinceDestroyStarted += delta;
+    if(this.isKeptByProtection()){
+      this.host.willDestroy = false;
+      return;
+    }
     this.host.updateDestroyFade(delta);
     const fadeEnd = this.host.noFadeOnDestroy
       ? 0
       : this.getFadeStart() + DESTROY_FADE_LENGTH;
     if(this.host.timeSinceDestroyStarted >= Math.max(this.host.delayUntilDestroy, fadeEnd)){
+      this.tellOthersItIsGone();
       this.host.destroy();
     }
+  }
+
+  /** Creatures that saw or heard this one notice it vanish, then forget it. */
+  private tellOthersItIsGone(){
+    if(!isCreature(this.host)) return;
+    for(const other of (this.host.area?.creatures ?? []).slice()){
+      if(other === this.host || !other.perceptionList?.some((entry) => entry.object === this.host)) continue;
+      if(!other.isDead()){
+        other.notifyPerceptionHeardObject(this.host, false);
+        other.notifyPerceptionSeenObject(this.host, false);
+      }
+      const index = other.perceptionList.findIndex((entry) => entry.object === this.host);
+      if(index >= 0) other.perceptionList.splice(index, 1);
+    }
+  }
+
+  /** Protection counts when the destroy delay runs out, not when it was ordered. */
+  private isKeptByProtection(): boolean {
+    const host = this.host;
+    if(!isCreature(host) || host.serverDestroyed) return false;
+    if(host.timeSinceDestroyStarted < host.delayUntilDestroy) return false;
+    if(!isProtectedFromDestroy(host)) return false;
+    host.corpseDestroyScheduled = false;
+    return true;
   }
 
   updateDestroyFade(_delta: number = 0){
@@ -86,6 +116,7 @@ export class GameObjectDestructionService {
         this.host.model.dispose();
         this.host.model = undefined;
       }
+      this.host.disposeEndingVisuals();
       this.host.audioEmitter?.destroy();
       this.host.audioEmitter = undefined;
       this.host.footstepEmitter?.destroy();
@@ -99,7 +130,6 @@ export class GameObjectDestructionService {
       });
       this.host.scripts = {};
       this.host.actionQueue?.clear();
-      this.host.actionQueue = undefined;
       this.host.setComputedPath(undefined);
       if(this.host.perceptionList) this.host.perceptionList.length = 0;
       if(this.host.inventory){

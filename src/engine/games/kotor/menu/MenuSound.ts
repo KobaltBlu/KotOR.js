@@ -3,14 +3,14 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUISlider } from "@engine/gui";
 
-const DEFAULT_GAIN = 0.75;
+const DEFAULT_GAIN = 0.85;
+const DEFAULT_MOVIE_GAIN = 1;
 
 /** sound options description TLKs (K1). */
 const TLK_DESC_MUSIC = 42311;
 const TLK_DESC_VO = 42312;
 const TLK_DESC_FX = 42313;
 const TLK_DESC_MOVIE = 47921;
-const TLK_DESC_ADVANCED = 49073;
 
 /**
  * MenuSound class.
@@ -73,7 +73,7 @@ export class MenuSound extends GameMenu {
       this.SLI_MUSIC.setValue(AudioEngine.GAIN_MUSIC = DEFAULT_GAIN);
       this.SLI_VO.setValue(AudioEngine.GAIN_VO = DEFAULT_GAIN);
       this.SLI_FX.setValue(AudioEngine.GAIN_SFX = DEFAULT_GAIN);
-      this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE = DEFAULT_GAIN);
+      this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE = DEFAULT_MOVIE_GAIN);
     });
 
     this.SLI_MUSIC.onValueChanged = (value: any) => {
@@ -106,7 +106,6 @@ export class MenuSound extends GameMenu {
     this.SLI_FX.addEventListener('hover', () => this.setDescription(TLK_DESC_FX));
     this.LBL_MOVIE.addEventListener('hover', () => this.setDescription(TLK_DESC_MOVIE));
     this.SLI_MOVIE.addEventListener('hover', () => this.setDescription(TLK_DESC_MOVIE));
-    this.BTN_ADVANCED.addEventListener('hover', () => this.setDescription(TLK_DESC_ADVANCED));
   }
 
   show() {
@@ -116,6 +115,7 @@ export class MenuSound extends GameMenu {
     this.SLI_FX.setValue(AudioEngine.GAIN_SFX);
     this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE);
     this.setDescription(TLK_DESC_MUSIC);
+    this.openOnControl(this.SLI_MUSIC);
   }
   
 }

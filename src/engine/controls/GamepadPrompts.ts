@@ -26,11 +26,11 @@ export function computePrompts(ctx: GamepadPromptContext): GamepadPrompt[] {
         { button: 'a', label: 'Use' },
         { button: 'x', label: 'Switch Leader' },
         { button: 'y', label: 'Quick Menu' },
-        { button: 'lt', label: 'Prev Target' },
-        { button: 'rt', label: 'Next Target' },
+        { button: 'lb', label: 'Prev Target' },
+        { button: 'rb', label: 'Next Target' },
         { button: 'dpad_horizontal', label: 'Actions' },
-        { button: 'back', label: 'Pause' },
-        { button: 'start', label: 'Options' },
+        { button: 'start', label: 'Pause' },
+        { button: 'back', label: 'Options' },
       ];
     case 'actionPanel':
       return [

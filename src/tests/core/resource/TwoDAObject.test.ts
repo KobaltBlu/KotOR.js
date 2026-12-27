@@ -53,4 +53,27 @@ describe('TwoDAObject', () => {
       expect(TwoDAObject.normalizeValue('maybe', 'boolean', true)).toBe(true);
     });
   });
+
+  it('reads column names and row labels in any case, the first of two alike', () => {
+    const bytes = TwoDAObject.fromCSV('__rowlabel,aaaaa,bbbbb,ccccc\n0,1,2,3\n1,4,5,6\n').toExportBuffer();
+    // Same lengths, so the names can be changed in place.
+    const rename = (from: string, to: string) => {
+      const at = Buffer.from(bytes).indexOf(from);
+      expect(at).toBeGreaterThan(0);
+      bytes.set(Buffer.from(to), at);
+    };
+    rename('aaaaa', 'Label');
+    rename('bbbbb', 'LABEL');
+    rename('ccccc', 'Other');
+    rename('0\t1\t', 'F\tB\t');
+    const table = new TwoDAObject(bytes);
+    expect(table.columns).toEqual(['__rowlabel', 'label', 'other']);
+    expect(table.getByID('b')).toMatchObject({ label: '4', other: '6' });
+    expect(table.getByID('F')).toMatchObject({ label: '1', other: '3' });
+  });
+
+  it('reads whole numbers as far as they go', () => {
+    expect(['1.7', '0x10', '0X10', '010', '-3', '12abc', '0xFFFFFFFF', 'abc', '****', '', null, undefined].map(TwoDAObject.readInteger))
+      .toEqual([1, 16, 16, 8, -3, 12, -1, 0, 0, 0, 0, 0]);
+  });
 });

@@ -29,21 +29,21 @@ describe('ShadowCasters', () => {
     const casters = new ShadowCasters<Vector3[]>();
     for (let round = 0; round < 200; round++) {
       const focus = new Vector3(between(-50, 50), between(-50, 50), between(-5, 5));
-      // A lamp's perspective map and a sun's orthographic one.
+      // A lamp's map and a sun's.
       const lights = [between(4, 40), 500].map((radius) => fitShadowCamera(
-        new Vector3(focus.x + between(-10, 10), focus.y + between(-10, 10), focus.z + between(2, 20)), radius, focus, new Matrix4()).viewProjection);
-      casters.begin(mapsOf(lights));
-      const all: Vector3[][] = [];
+        new Vector3(focus.x + between(-10, 10), focus.y + between(-10, 10), focus.z + between(2, 20)), radius, focus, new Matrix4()));
+      const all: [Vector3[], Sphere][] = [];
       for (let i = 0; i < 40; i++) {
         const center = new Vector3(focus.x + between(-60, 60), focus.y + between(-60, 60), focus.z + between(-20, 40)), radius = between(0.1, 8);
         // Corners on the sphere itself: its bounds are as tight as they get.
         const corners = [0, 1, 2].map(() => new Vector3(between(-1, 1), between(-1, 1), between(-1, 1)).normalize().multiplyScalar(radius).add(center));
-        all.push(corners);
-        casters.add(corners, i % 3, new Sphere(center, radius));
+        all.push([corners, new Sphere(center, radius)]);
       }
-      lights.forEach((matrix, map) => {
-        const drawn = new Set(listed(casters, map));
-        for (const corners of all) {
+      lights.forEach((matrix) => {
+        casters.begin(mapsOf([matrix]));
+        all.forEach(([corners, bounds], i) => casters.add(corners, i % 3, bounds));
+        const drawn = new Set(listed(casters, 0));
+        for (const [corners] of all) {
           if (drawn.has(corners)) kept++;
           else { left++; expect(mayDraw(corners, matrix)).toBe(false); }
         }
@@ -53,33 +53,30 @@ describe('ShadowCasters', () => {
     expect(kept).toBeGreaterThan(1000);
   });
 
-  it('groups by pipeline, tests each map by itself and draws unbounded casters in all', () => {
-    const at = (x: number) => fitShadowCamera(new Vector3(x, 0, 10), 10, new Vector3(x, 0, 0), new Matrix4()).viewProjection;
+  it('groups by pipeline, follows its light and draws unbounded casters anywhere', () => {
+    const at = (x: number) => fitShadowCamera(new Vector3(x, 0, 10), 10, new Vector3(x, 0, 0), new Matrix4());
     const casters = new ShadowCasters<string>();
-    casters.begin(mapsOf([at(0), at(500)]));
-    casters.add('a', 2, new Sphere(new Vector3(0, 0, 0), 1));
-    casters.add('b', 0, new Sphere(new Vector3(500, 0, 0), 1));
-    casters.add('c', 0, null);
-    casters.add('d', 2, new Sphere(new Vector3(1, 0, 0), 1));
-    casters.add('e', 0, new Sphere(new Vector3(0, 0, 1), 1));
-    casters.add('f', 1, new Sphere(new Vector3(-300, 0, 0), 1));
-    expect(listed(casters, 0)).toEqual(['c', 'e', 'a', 'd']);
-    expect(listed(casters, 1)).toEqual(['b', 'c']);
-    casters.begin(mapsOf([at(500)]));
-    casters.add('a', 2, new Sphere(new Vector3(0, 0, 0), 1));
-    casters.add('b', 0, new Sphere(new Vector3(500, 0, 0), 1));
-    expect(listed(casters, 0)).toEqual(['b']);
-    // A map whose light moved is judged by where it is now, and one that comes back empty starts empty.
-    casters.begin(mapsOf([at(0), at(500)]));
-    casters.add('a', 2, new Sphere(new Vector3(0, 0, 0), 1));
-    casters.add('b', 0, new Sphere(new Vector3(500, 0, 0), 1));
-    expect([listed(casters, 0), listed(casters, 1)]).toEqual([['a'], ['b']]);
+    const add = () => {
+      casters.add('a', 2, new Sphere(new Vector3(0, 0, 0), 1));
+      casters.add('b', 0, new Sphere(new Vector3(500, 0, 0), 1));
+      casters.add('c', 0, null);
+      casters.add('d', 2, new Sphere(new Vector3(1, 0, 0), 1));
+      casters.add('e', 0, new Sphere(new Vector3(0, 0, 1), 1));
+      casters.add('f', 1, new Sphere(new Vector3(-300, 0, 0), 1));
+    };
     casters.begin(mapsOf([at(0)]));
-    casters.begin(mapsOf([at(0), at(0)]));
-    expect([listed(casters, 0), listed(casters, 1)]).toEqual([[], []]);
+    add();
+    expect(listed(casters, 0)).toEqual(['c', 'e', 'a', 'd']);
+    // A map whose light moved is judged by where it is now.
+    casters.begin(mapsOf([at(500)]));
+    add();
+    expect(listed(casters, 0)).toEqual(['b', 'c']);
     casters.begin(mapsOf([]));
     expect(casters.wanted).toBe(false);
     casters.add('c', 0, null);
+    expect(listed(casters, 0)).toEqual([]);
+    // One that comes back starts empty.
+    casters.begin(mapsOf([at(0)]));
     expect(listed(casters, 0)).toEqual([]);
   });
 });

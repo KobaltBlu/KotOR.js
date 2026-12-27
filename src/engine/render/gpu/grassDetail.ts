@@ -15,6 +15,8 @@ export interface GrassDetail {
   distanceScale: number;
   /** Trim cards closer (computeGrassTrim) than the spans that hold every texel (computeGrassSpans). */
   trim: boolean;
+  /** The originals' grass: every blade up to GRASS_PLAIN_FAR_DIST, none past it. */
+  plain?: boolean;
 }
 
 /** Grass Quality: Low, Medium, High. */
@@ -28,6 +30,7 @@ export const GRASS_QUALITY_LEVELS: readonly { density: number; trim: boolean }[]
 export const GRASS_DISTANCE_SCALES: readonly number[] = [0.5, 0.75, 1];
 
 export const GRASS_DETAIL_HIGH: GrassDetail = { density: 1, distanceScale: 1, trim: false };
+export const GRASS_DETAIL_PLAIN: GrassDetail = { density: 1, distanceScale: 1, trim: false, plain: true };
 
 /** The detail for the menu's Grass Quality and Draw Distance values (0 Low .. 2 High). */
 export function grassDetail(quality: number, distance: number): GrassDetail {

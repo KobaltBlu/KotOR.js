@@ -2,6 +2,7 @@ import { GameMenu, GUIButton, GUIControl, GUILabel, GUIProtoItem } from "@engine
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { GameState } from "@engine/runtime/GameState";
+import { TSL_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 import { GameEngineType } from "@core/enums/engine";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
@@ -67,6 +68,10 @@ export class GUIInventoryItem extends GUIProtoItem {
     return { left: 0, top: 0, width, height };
   }
 
+  protected getRowText(): string {
+    return this.node.getName();
+  }
+
   buildChrome(){}
   buildText(){}
 
@@ -85,25 +90,36 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.buttonLabel = new GUIButton(this.menu, this.control, this, this.scale);
       this.buttonLabel.setExtentLeft(5);
       this.buttonLabel.setExtentWidth(labelWidth);
+      // The layout's sample row is taller or shorter, and the first row would take its height.
+      this.buttonLabel.setExtentHeight(iconHeight);
       if(!isContainer){
         this.buttonLabel.setTextAlignment(GUIControlAlignment.HorizontalCenter | GUIControlAlignment.VerticalCenter);
       }else{
         this.buttonLabel.setTextAlignment(GUIControlAlignment.HorizontalLeft | GUIControlAlignment.VerticalCenter);
       }
-      this.buttonLabel.setText(this.node.getName());
+      this.buttonLabel.setText(this.getRowText());
       this.buttonLabel.autoCalculatePosition = false;
       this.buttonLabel.disableHover = true;
       this.children.push(this.buttonLabel);
 
       const _buttonWidget = this.buttonLabel.createControl();
       // Entries that can't be used yet (workbench components, lab recipes) are listed greyed.
-      if(this.node?.__upgradeLocked || this.node?.__unusable){
+      const list = getItemRowList(this.menu.gui_resref);
+      this.rowChrome = getItemRowChrome(this.node, list);
+      if((list === 'upgrade' && this.node?.__upgradeLocked) || this.node?.__unusable){
         // Hover and deselect put the row's default colour back, so grey that
         // too; the selected colour stays the highlight.
-        this.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
-        this.buttonLabel.defaultColor?.setRGB?.(0.5, 0.5, 0.5);
-        this.buttonLabel.setBorderColor?.(0.5, 0.5, 0.5);
-        this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
+        const olive = this.node.__unusable || GameState.GameKey == GameEngineType.TSL;
+        const grey: [number, number, number] = olive ? rgbArgs(TSL_TEXT_PALETTE.disabled) : [0.5, 0.5, 0.5];
+        this.defaultColor?.setRGB?.(...grey);
+        this.buttonLabel.defaultColor?.setRGB?.(...grey);
+        this.buttonLabel.setBorderColor?.(...grey);
+        this.buttonLabel.setTextColor(...grey);
+      }else if(this.rowChrome?.text){
+        const { r, g, b } = this.rowChrome.text;
+        this.defaultColor?.setRGB?.(r, g, b);
+        this.buttonLabel.defaultColor?.setRGB?.(r, g, b);
+        this.buttonLabel.setTextColor(r, g, b);
       }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;
@@ -134,8 +150,11 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       this.iconSprite = createGuiSpriteNode();
       this.spriteGroup = new GUIGroup();
-      this.iconSprite.node.scale.x = asExtentInt(iconWidth * 0.9);
-      this.iconSprite.node.scale.y = asExtentInt(iconHeight * 0.9);
+      // TSL's store draws the picture as large as its frame.
+      const fillsFrame = GameState.GameKey == GameEngineType.TSL && list === 'store';
+      const iconScale = fillsFrame ? 1 : 0.9;
+      this.iconSprite.node.scale.x = asExtentInt(iconWidth * iconScale);
+      this.iconSprite.node.scale.y = asExtentInt(iconHeight * iconScale);
       this.iconSprite.node.position.z = 2;
       commitGuiTransform(this.iconSprite.node);
 
@@ -150,7 +169,6 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       applyProtoItemHexMap(this.hexSprite, this.node?.getStackSize?.() ?? 1);
 
-      this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,
@@ -175,6 +193,17 @@ export class GUIInventoryItem extends GUIProtoItem {
       console.error(e);
     }
     return this.widget;
+  }
+
+  /** The item is no longer new: the row takes its usual colours. */
+  refreshRowChrome(): void {
+    this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
+    this.onSelect?.call(this);
+  }
+
+  /** An item row is a button even where the layout's sample row is not (K1's container). */
+  pulsesSelectedText(): boolean {
+    return true;
   }
 
   update(delta: number){

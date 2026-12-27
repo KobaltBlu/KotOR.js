@@ -1,5 +1,10 @@
 import { GameEffect } from "@engine/effects/GameEffect";
+import { sendFeedbackToBoth } from "@engine/combat/combatLog";
+import { floatHealing } from "@engine/combat/floatingNumbers";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+
+const FEEDBACK_HEALED = 0x97;
 
 /**
  * EffectHeal class.
@@ -16,6 +21,7 @@ export class EffectHeal extends GameEffect {
     this.type = GameEffectType.EffectHeal;
     
     //intList[0] : heal amount
+    //intList[2] : 1 = leaves no line in the message log
 
   }
 
@@ -25,8 +31,13 @@ export class EffectHeal extends GameEffect {
       
     super.onApply();
     
-    if(!this.object) return;
-    this.object.addHP(this.getAmount());
+    // The fallen are past healing.
+    const target = this.object;
+    if(!isCreature(target) || target.getHP() <= 0) return;
+    const healed = Math.min(this.getAmount(), target.getMaxHP() - target.getOwnHP());
+    floatHealing(target, healed);
+    target.addHP(healed);
+    if(this.getInt(2) !== 1) sendFeedbackToBoth(target, this.creator, FEEDBACK_HEALED, [target, healed]);
   }
 
   getAmount(){

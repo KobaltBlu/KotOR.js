@@ -1,3 +1,6 @@
+import { findAwayVector } from '@engine/pathfinding/awayVector';
+import { handOverBeforeDestroy, isProtectedFromDestroy } from '@engine/module/creature/destroyProtection';
+import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -7,7 +10,9 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectSubType } from "@core/enums/effects/GameEffectSubType";
+import { getEffectTypeConstant } from "@engine/effects/effectTypeConstant";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { GameState } from "@engine/runtime/GameState";
@@ -44,16 +49,22 @@ import {
   versusAlignmentEffect,
   versusRacialTypeEffect,
   versusTrapEffect,
-  nextListedEffect,
+  nextEffectForScript,
 } from "@engine/nwscript/versusEffect";
+import { firstInPersistentObject, nextInPersistentObject } from "@engine/nwscript/persistentZone";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { prepareStartConversation, isConversationActive } from "@engine/nwscript/startConversation";
+import { prepareStartConversation, isConversationActive, pauseConversationFor } from "@engine/nwscript/startConversation";
+import { canCastForScript, isDebilitatedForScript } from "@engine/nwscript/creatureChecks";
 import { queueAssignCommand } from "@engine/nwscript/assignCommand";
+import { createGroundItem, createWaypoint, playCreatureEntrance, standCreatedCreature } from "@engine/nwscript/createObject";
+import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
+import { leaveUnattributed, scriptVisualEffectId } from "@engine/nwscript/effectCreation";
 import { isModuleSignalTarget, moduleLocalTarget } from "@engine/nwscript/moduleSignal";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
-import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { difficultyMineDC } from "@engine/actions/mineSkill";
 import { CreatureClass } from "@engine/combat/CreatureClass";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 import { areWordFromRgb } from "@engine/module/area/AreaRenderSettings";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
@@ -63,10 +74,19 @@ import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
+import { ModulePlaceableState } from "@core/enums/module/ModulePlaceableState";
 import { DLGObject } from "@engine/dialog/DLGObject";
+import { sayOneLiner } from "@engine/dialog/oneLinerVoice";
 import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
-import { giveItemNow } from "@engine/actions/itemTransfer";
+import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
+import { queueEquipItem } from "@engine/actions/queueEquipItem";
+import { FEEDBACK_UNEQUIP_ARMOR_IN_COMBAT, queueUnequipItem } from "@engine/actions/queueUnequipItem";
+import { useFeatForScript } from "@engine/combat/scriptedFeat";
+import { isWeaponEffective } from "@engine/combat/weaponChoice";
+import { itemForTalent, useItemPower } from "@engine/combat/useItemPower";
+import { resizeItemStack } from "@engine/actions/resizeItemStack";
+import { disableTrapForScript } from "@engine/actions/mineSkill";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { formatNWScriptFloat } from "@core/nwscript/formatNWScriptFloat";
 import { CombatRound } from "@engine/combat/CombatRound";
@@ -74,15 +94,14 @@ import { BitWise } from "@core/utility/BitWise";
 import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
-import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { NWScriptEventType } from "@core/enums/nwscript/NWScriptEventType";
 import { CreatureClassType } from "@core/enums/nwscript/CreatureClassType";
-import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
+import { isLinkImmune } from "@engine/effects/linkImmunity";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 import { setAreaTransitionBMP } from "@engine/movement/areaTransitionBmp";
 import { setCreatureFormation } from "@engine/pathfinding/partyFormation";
@@ -91,17 +110,21 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
+import { equipMostEffectiveArmour } from "@engine/module/creature/bestArmour";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
+import { getAlignmentShift } from "@engine/nwscript/alignmentShift";
 import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
 import { isDoor } from "@engine/module/guards/isDoor";
+import { getOpenLockDC, queueUnlockThenOpen } from "@engine/actions/lockPicking";
 import { isObjectActionPossible } from "@engine/nwscript/objectActionPossible";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isItem } from "@engine/module/guards/isItem";
 import { isMGEnemy } from "@engine/module/guards/isMGEnemy";
 import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
-import { resolveScriptAnimationConstant } from "@engine/module/animation/resolveScriptAnimationConstant";
+import { setBulletTarget, setBulletValue, setFollowerValue, setTargetingValue, setTrackLoops } from "@engine/module/minigame/miniGameLimits";
+import { resolveCommandAnimation } from "@engine/module/animation/resolveScriptAnimationConstant";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { degreesFromYaw, yawFromDegrees } from "@engine/movement/facing";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -109,21 +132,64 @@ import { isSaveCapable } from "@engine/module/guards/isSaveCapable";
 import { isSound } from "@engine/module/guards/isSound";
 import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { getStandardFaction } from "@engine/nwscript/standardFaction";
+import { INVALID_STANDARD_FACTION, getStandardFaction } from "@engine/nwscript/standardFaction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
-import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { refusesLockOrder } from '@engine/actions/lockOrders';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 import { StatusUpdate } from '@engine/rules/StatusSummary';
+import { isEvilEnding, startEvilEndingMusic } from "@engine/audio/coverMusic";
+
+/** The minigame's player; none outside a minigame. */
+function miniGamePlayer(): MiniGamePlayer | undefined {
+  return GameState.module?.area?.miniGame?.player as MiniGamePlayer | undefined;
+}
 
 /**
  * Resolve a gun bank on a MG player/enemy by index (SWMG gun-bank ops).
  */
 function getGunBank(obj: GameObject, index: number): MiniGameGunBank | undefined {
   if(isMGPlayer(obj) || isMGEnemy(obj)){
-    return (obj as MiniGamePlayer|MiniGameEnemy).gunBanks?.[index];
+    return (obj as MiniGamePlayer|MiniGameEnemy).gunBanks?.find((bank) => bank?.bankID === index);
   }
   return undefined;
+}
+
+const DEGREES_TO_RADIANS = Math.PI / 180;
+
+/** What a script's animation number plays on this object in the running game. */
+function scriptAnimationFor(object: GameObject, id: number): number {
+  return resolveCommandAnimation(id, {
+    creature: isCreature(object),
+    placeable: isPlaceable(object),
+    modelType: isCreature(object) ? object.creatureAppearance?.modeltype : undefined,
+  }, GameState.GameKey === GameEngineType.TSL);
+}
+
+/**
+ * A negative duration: only a looping number does anything, and it shows at
+ * once instead of waiting its turn in the action queue. TSL also takes any
+ * animations.2da row this way.
+ */
+function showLoopingAnimation(object: GameObject, id: number): void {
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  if(!((id >= 0 && id <= (isTSL ? 46 : 32)) || (isTSL && id > 10000))) return;
+  const animation = scriptAnimationFor(object, id);
+  if(!isCreature(object)){
+    object.setAnimationState(animation);
+    return;
+  }
+  const lying = [ModuleCreatureAnimState.DEAD, ModuleCreatureAnimState.DEAD1, ModuleCreatureAnimState.DEAD_PRONE];
+  if(object.isDead() && !lying.includes(animation)) return;
+  object.applyAnimationByMode(animation);
+}
+
+/** The area given, or the one the caller is in; the module itself is in none. */
+function areaToWalk(instance: NWScriptInstance, area: GameObject): Area | undefined {
+  if(isArea(area)){ return area as Area; }
+  if(instance.moduleSelf){ return undefined; }
+  const caller = instance.caller;
+  return isArea(caller) ? caller as Area : caller?.area;
 }
 
 /**
@@ -168,6 +234,14 @@ function ActionFactoryGetAQActionID(type: number): number {
     case ActionType.ActionSwitchWeapons: return 44;           // engine 0x47
     default: return 65535;
   }
+}
+
+/** Times a creature told to run away looks for somewhere further off. */
+const MOVE_AWAY_TRIES = 10;
+
+/** Whether the last thing the calling creature noticed was of this kind. */
+function perceivedLast(caller: GameObject, kind: PerceptionMask): number {
+  return isCreature(caller) && caller.lastPerceived && (caller.lastPerceived.data & kind) ? NW_TRUE : NW_FALSE;
 }
 
 /**
@@ -306,7 +380,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isCreature(this.caller))
+      if(isGameObject(this.caller))
         this.caller.clearAllActions(true);
     }
   },
@@ -317,6 +391,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       if(!isGameObject(this.caller)) return;
+      if(isCreature(this.caller)) this.caller.releaseFacingLock?.(false);
       // Degrees from east; creatures turn toward it, other objects snap.
       this.caller.setFacing(yawFromDegrees(args[0]), !isCreature(this.caller));
     }
@@ -347,15 +422,14 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      const pm = GameState.PartyManager.GetPMByNPCId(args[0]);
-      if(!pm){ return NW_FALSE; }
-
-      return GameState.PartyManager.party.unshift(
-        GameState.PartyManager.party.splice(
-          GameState.PartyManager.party.indexOf(pm), 
-          1
-        )[0]
-      ) ? NW_TRUE : NW_FALSE;
+      if(args[0] === -1){
+        GameState.PartyManager.LeadWithPlayer();
+        return NW_TRUE;
+      }
+      const index = GameState.PartyManager.party.findIndex((member) => member.npcId === args[0]);
+      if(index < 0){ return NW_FALSE; }
+      if(index > 0) GameState.PartyManager.SwitchLeaderAtIndex(index);
+      return NW_TRUE;
     }
   },
   14:{
@@ -420,7 +494,9 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(isCreature(this.caller)){
+        if(!this.caller.area || !this.caller.getCommadable()) return;
         const action = new GameState.ActionFactory.ActionRandomWalk();
+        action.setHome(this.caller.position, this.caller.area.id);
         this.caller.actionQueue.add(action);
       }
     }
@@ -464,37 +540,11 @@ NWScriptDefK1.Actions = {
       }
 
       const caller = this.caller as Creature;
-      const fleeFrom = args[0];
-      const bRun = !!args[1];
-      const range = args[2] || 10.0;
-
-      // Calculate a point that is range meters from fleeFrom, along the
-      // direction from fleeFrom through the caller
-      const dx = caller.position.x - fleeFrom.position.x;
-      const dy = caller.position.y - fleeFrom.position.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1.0;
-
-      // Already far enough away
-      if(dist >= range){
-        return;
-      }
-
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const targetX = fleeFrom.position.x + nx * range;
-      const targetY = fleeFrom.position.y + ny * range;
-      const targetZ = caller.position.z;
-
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, targetX);
-      action.setParameter(1, ActionParameterType.FLOAT, targetY);
-      action.setParameter(2, ActionParameterType.FLOAT, targetZ);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, 0);
-      action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.0);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
+      const action = new GameState.ActionFactory.ActionCheckMoveAwayFromObject();
+      action.setParameter(0, ActionParameterType.DWORD, args[0].id);
+      action.setParameter(1, ActionParameterType.INT, args[1] ? 1 : 0);
+      action.setParameter(2, ActionParameterType.FLOAT, args[2]);
+      action.setParameter(3, ActionParameterType.INT, MOVE_AWAY_TRIES);
       caller.actionQueue.add(action);
     }
   },
@@ -504,7 +554,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return GameState.module.area;
+      if(isArea(args[0])) return args[0];
+      return isGameObject(args[0]) ? args[0].area : undefined;
     }
   },
   25:{
@@ -513,7 +564,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.enteringObject;
+      return this.caller?.lastEnteringObject;
     }
   },
   26:{
@@ -522,7 +573,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.exitingObject;
+      return this.caller?.lastExitingObject;
     }
   },
   27:{
@@ -599,21 +650,25 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0, 1],
     action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
+      if(!isCreature(args[1]) && !isPlaceable(args[1]) && !isStore(args[1])) return undefined;
+      if(args[2] < 1) return undefined;
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
       if(buffer){
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
         // Load fully first: adding it to an inventory loads it, and loading
         // an item that is not loaded yet re-reads its template stack size.
         item.load();
-        item.setStackSize(args[2]);
+        item.setStackSize(Math.min(args[2], item.baseItem?.stacking || 1));
         if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
-          GameState.InventoryManager.acquireItem(item);
+          const held = GameState.InventoryManager.acquireItem(item);
+          if(held) notifyModuleItemAcquired(held, args[1]);
           // TSL's bHideMessage keeps the item off the Status Summary.
           if(!args[3]){
             GameState.StatusSummaryManager?.AddItemReceived(item.getName?.() ?? '');
           }
         }else{
           args[1].addItem(item);
+          notifyModuleItemAcquired(item, args[1]);
         }
         return item;
       }
@@ -635,59 +690,7 @@ NWScriptDefK1.Actions = {
         return;
       }
       
-      let slot = args[1];
-      const obj = this.caller as Creature;
-      switch(args[1]){
-        case 0: // INVENTORY_SLOT_HEAD
-          slot = ModuleCreatureArmorSlot.HEAD;
-          break;
-        case 1: // INVENTORY_SLOT_BODY
-          slot = ModuleCreatureArmorSlot.ARMOR;
-          break;
-        case 3: // INVENTORY_SLOT_HANDS
-          slot = ModuleCreatureArmorSlot.ARMS;
-          break;
-        case 4: // INVENTORY_SLOT_RIGHTWEAPON
-          slot = ModuleCreatureArmorSlot.RIGHTHAND;
-          break;
-        case 5: // INVENTORY_SLOT_LEFTWEAPON
-          slot = ModuleCreatureArmorSlot.LEFTHAND;
-          break;
-        case 7: // INVENTORY_SLOT_LEFTARM
-          slot = ModuleCreatureArmorSlot.LEFTARMBAND;
-          break;
-        case 8: // INVENTORY_SLOT_RIGHTARM
-          slot = ModuleCreatureArmorSlot.RIGHTARMBAND;
-          break;
-        case 9: // INVENTORY_SLOT_IMPLANT
-          slot = ModuleCreatureArmorSlot.IMPLANT;
-          break;
-        case 10: // INVENTORY_SLOT_BELT
-          slot = ModuleCreatureArmorSlot.BELT;
-          break;
-        case 14: // INVENTORY_SLOT_CWEAPON_L
-          slot = ModuleCreatureArmorSlot.CLAW1;
-          break;
-        case 15: // INVENTORY_SLOT_CWEAPON_R
-          slot = ModuleCreatureArmorSlot.CLAW2;
-          break;
-        case 16: // INVENTORY_SLOT_CWEAPON_B
-          slot = ModuleCreatureArmorSlot.CLAW3;
-          break;
-        case 17: // INVENTORY_SLOT_CARMOUR
-          slot = ModuleCreatureArmorSlot.HIDE;
-          break;
-      }
-      const action = new GameState.ActionFactory.ActionEquipItem();
-      action.setParameter(0, ActionParameterType.DWORD, args[0]);
-      action.setParameter(1, ActionParameterType.INT, slot);
-      action.setParameter(2, ActionParameterType.INT, args[2] ? NW_TRUE : NW_FALSE);
-      // AddEquipItemActions: defer to combat round while in combat
-      if(obj.combatData?.combatState && obj.combatRound && !args[2]){
-        obj.combatRound.addEquipAction(args[0] as Item, slot, false);
-      }else{
-        obj.actionQueue.addFront(action);
-      }
+      queueEquipItem(this.caller, args[0], args[1], !!args[2]);
     }
   },
   33:{
@@ -697,7 +700,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(typeof args[0] !== 'object'){
+      if(!isItem(args[0])){
         return;
       }
 
@@ -705,19 +708,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      const obj = this.caller as Creature;
-
-      const action = new GameState.ActionFactory.ActionUnequipItem();
-      action.setParameter(0, ActionParameterType.DWORD, args[0]);
-      action.setParameter(1, ActionParameterType.DWORD, undefined);
-      action.setParameter(2, ActionParameterType.INT, args[1] ? NW_TRUE : NW_FALSE);
-
-      // AddUnequipActions: defer to combat round while in combat (non-instant)
-      if(obj.combatData?.combatState && obj.combatRound && !args[1]){
-        obj.combatRound.addUnequipAction(args[0] as Item, false);
-      }else{
-        obj.actionQueue.addFront(action);
-      }
+      queueUnequipItem(this.caller, args[0], !!args[1]);
     }
   },
   34:{
@@ -757,6 +748,13 @@ NWScriptDefK1.Actions = {
       }
 
       const obj = this.caller as Creature;
+      if(!isItem(args[0]) || !obj.area) return;
+
+      if(obj.combatData?.combatState && obj.equipment.ARMOR === args[0]){
+        if(obj.isPartyMember()) GameState.FeedbackMessageManager?.SendFeedbackMessage(FEEDBACK_UNEQUIP_ARMOR_IN_COMBAT);
+        return;
+      }
+      if(!obj.getCommadable()) return;
 
       const action = new GameState.ActionFactory.ActionDropItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
@@ -771,11 +769,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isCreature(args[0])){
-        return args[0].combatData.lastAttacker;
-      }else{
-        return undefined;
-      }
+      return isGameObject(args[0]) ? args[0].combatData?.lastAttacker : undefined;
     }
   },
   37:{
@@ -785,10 +779,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isCreature(args[0])){
+      if(isCreature(this.caller) && (isCreature(args[0]) || isDoor(args[0]) || isPlaceable(args[0]))){
         this.caller.attackCreature(args[0]);
-      }else{
-        console.error('ActionAttack target undefined')
       }
     }
   },
@@ -800,8 +792,8 @@ NWScriptDefK1.Actions = {
     defaults: [null, null, 0, 1, -1, -1, -1, -1],
     action: function(this: NWScriptInstance, args: [number, number, GameObject, number, number, number, number, number]){
       return GameState.GameObjectManager.GetNearestCreature(
-        args[0], args[1], args[2], 
-        args[3], args[4], args[5], args[6],
+        args[0], args[1], args[2],
+        args[3], args[4], args[5], args[6], args[7],
       );
     }
   },
@@ -833,8 +825,14 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      if(args[2] < 0){
+        showLoopingAnimation(this.caller, args[0]);
+        return;
+      }
+      if(!this.caller.commandable) return;
+
       const action = new GameState.ActionFactory.ActionPlayAnimation();
-      action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(args[0]));
+      action.setParameter(0, ActionParameterType.INT, scriptAnimationFor(this.caller, args[0]));
       action.setParameter(1, ActionParameterType.FLOAT, args[1] || 1.0);
       action.setParameter(2, ActionParameterType.FLOAT, args[2]);
       this.caller.actionQueue.add(action);
@@ -905,7 +903,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      if(!isDoor(args[0])){
+      if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
 
@@ -972,7 +970,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [null, null, 0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject, number, number, number, number, number]){
-      if(!isGameObject(this.caller)){
+      if(!isGameObject(this.caller) || !isGameObject(args[1])){
         return;
       }
 
@@ -980,11 +978,9 @@ NWScriptDefK1.Actions = {
       const bCheat = !!args[3];
       const classIndex = bCheat
         ? -1
-        : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0);
-      // Without bCheat the caster has to be able to pay for the power (both games).
-      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        : (isCreature(this.caller) ? this.caller.getSpellClassIndex(args[0]) : 0);
+      // Without bCheat the caster has to know the power and be able to pay for it (both games).
+      if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
       }
       const action = new GameState.ActionFactory.ActionCastSpell();
@@ -1173,7 +1169,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return args[0].toUpperCase();
+      // Both games change only the letters A to Z.
+      return args[0].replace(/[a-z]+/g, (letters) => letters.toUpperCase());
     }
   },
   61:{
@@ -1182,7 +1179,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return args[0].toLowerCase();
+      return args[0].replace(/[A-Z]+/g, (letters) => letters.toLowerCase());
     }
   },
   62:{
@@ -1209,11 +1206,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING, NWScriptDataType.STRING, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [string, string, number]){
-      return [
-      args[0].slice(0, args[2]), 
-      args[1], 
-      args[0].slice(args[2])
-      ].join('');
+      const [text, inserted, position] = args;
+      if(position < 0 || position >= text.length) return text;
+      return text.slice(0, position) + inserted + text.slice(position);
     }
   },
   65:{
@@ -1222,7 +1217,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.STRING, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [string, number, number]){
-      return args[0].substr( args[1], args[2] );
+      const [text, start, count] = args;
+      if(start < 0) return '';
+      return count < 0 ? text.slice(start) : text.slice(start, start + count);
     }
   },
   66:{
@@ -1231,9 +1228,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.STRING, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string, string]){
-      return args[0].indexOf(
-      args[1]
-      );
+      // Looking for empty text finds nothing.
+      return args[1] ? args[0].indexOf(args[1]) : -1;
     }
   },
   67:{
@@ -1251,7 +1247,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.cos(args[0]);
+      return Math.cos(args[0] * DEGREES_TO_RADIANS);
     }
   },
   69:{
@@ -1260,7 +1256,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.sin(args[0]);
+      return Math.sin(args[0] * DEGREES_TO_RADIANS);
     }
   },
   70:{
@@ -1269,7 +1265,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.tan(args[0]);
+      return Math.tan(args[0] * DEGREES_TO_RADIANS);
     }
   },
   71:{
@@ -1278,7 +1274,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.acos(args[0]);
+      return Math.abs(args[0]) <= 1 ? Math.acos(args[0]) / DEGREES_TO_RADIANS : 0;
     }
   },
   72:{
@@ -1287,7 +1283,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.asin(args[0]);
+      return Math.abs(args[0]) <= 1 ? Math.asin(args[0]) / DEGREES_TO_RADIANS : 0;
     }
   },
   73:{
@@ -1296,7 +1292,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.atan(args[0]);
+      return Math.atan(args[0]) / DEGREES_TO_RADIANS;
     }
   },
   74:{
@@ -1305,7 +1301,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.log(args[0]);
+      return args[0] > 0 ? Math.log(args[0]) : 0;
     }
   },
   75:{
@@ -1314,7 +1310,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number, number]){
-      return Math.pow(args[0], args[1]);
+      return args[0] === 0 && args[1] < 0 ? 0 : Math.pow(args[0], args[1]);
     }
   },
   76:{
@@ -1323,7 +1319,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return Math.sqrt(args[0]);
+      return args[0] > 0 ? Math.sqrt(args[0]) : 0;
     }
   },
   77:{
@@ -1419,7 +1415,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isArea(GameState.module?.area)){
+      if(isCreature(args[0]) && args[0].isPartyMember() && isArea(GameState.module?.area)){
         return GameState.module.area.restrictMode ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
@@ -1437,6 +1433,7 @@ NWScriptDefK1.Actions = {
         if(c.itemSpellCastActive){
           return c.baseClassLevel | 0;
         }
+        if(c.abilityCasterLevel !== undefined) return c.abilityCasterLevel;
         // Prefer spellcaster class levels; else total level
         const spellLv = c.getSpellCasterLevel?.() || 0;
         return spellLv > 0 ? spellLv : (c.getTotalClassLevel?.() || 0);
@@ -1462,10 +1459,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        const index = nextListedEffect(args[0].effects, 0);
-        this.creatureEffectIndex.set(args[0].id, index);
-        return args[0].effects[index];
+      if(isGameObject(args[0])){
+        args[0].effectCursor = 0;
+        return nextEffectForScript(args[0]);
       }else{
         return undefined;
       }
@@ -1477,10 +1473,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        const nextId = nextListedEffect(args[0].effects, (this.creatureEffectIndex.get(args[0].id) ?? -1) + 1);
-        this.creatureEffectIndex.set(args[0].id, nextId);
-        return args[0].effects[nextId];
+      if(isGameObject(args[0])){
+        return nextEffectForScript(args[0]);
       }else{
         return undefined;
       }
@@ -1492,8 +1486,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.EFFECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameEffect]){
-      if(isCreature(args[0]) && typeof args[1] === 'object'){
-        args[0].removeEffect(args[1]);
+      if(isGameObject(args[0]) && args[1] && typeof args[1] === 'object'){
+        scheduleRemoveEffect(args[0], args[1]);
       }
     }
   },
@@ -1503,7 +1497,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.EFFECT],
     action: function(this: NWScriptInstance, args: [GameEffect]){
-      return args[0] ? NW_TRUE : NW_FALSE;
+      const effect = args[0];
+      return effect?.isExposed && effect.type !== GameEffectType.EffectInvalidEffect ? NW_TRUE : NW_FALSE;
     }
   },
   89:{
@@ -1558,7 +1553,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
-      return GameState.GameObjectManager.GetFirstObjectInArea( args[0], args[1] );
+      return GameState.GameObjectManager.GetFirstObjectInArea( areaToWalk(this, args[0]), args[1] );
     }
   },
   94:{
@@ -1568,7 +1563,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 1],
     action: function(this: NWScriptInstance, args: [Area, number]){
-      return GameState.GameObjectManager.GetNextObjectInArea( args[0], args[1] );
+      return GameState.GameObjectManager.GetNextObjectInArea( areaToWalk(this, args[0]), args[1] );
     }
   },
   95:{
@@ -1691,7 +1686,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(!isGameObject(args[0])){
-        return -1;
+        return 0;
       }
       if(isCreature(args[0])) return NWModuleObjectType.CREATURE;
       if(isItem(args[0])) return NWModuleObjectType.ITEM;
@@ -1703,7 +1698,7 @@ NWScriptDefK1.Actions = {
       if(isStore(args[0])) return NWModuleObjectType.STORE;
       if(isEncounter(args[0])) return NWModuleObjectType.ENCOUNTER;
       if(isSound(args[0])) return NWModuleObjectType.SOUND;
-      return -1;
+      return 0;
     }
   },
   107:{
@@ -1725,7 +1720,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].fortitudeSave(args[1], args[2], args[3]);
 
       return 0;
@@ -1738,7 +1733,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].reflexSave(args[1], args[2], args[3]);
 
       return 0;
@@ -1751,7 +1746,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].willSave(args[1], args[2], args[3]);
 
       return 0;
@@ -1764,13 +1759,13 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       if(isCreature(this.caller)){
-        return (this.caller as Creature).getSpellSaveDC();
+        return (this.caller as Creature).getSpellSaveDC(this.getSpellId());
       }
       if(isAreaOfEffect(this.caller)){
         const aoe = this.caller as AreaEffect;
         const creator = aoe.creator;
         if(isCreature(creator)){
-          return (creator as Creature).getSpellSaveDC();
+          return (creator as Creature).getSpellSaveDC(this.getSpellId());
         }
         return aoe.spellSaveDC ?? 14;
       }
@@ -1956,10 +1951,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Creature]){
-      if(typeof args[0] === 'undefined')
-        return -1;
-
-      return args[0].getGoodEvil();
+      return isCreature(args[0]) ? args[0].getGoodEvil() : -1;
     }
   },
   126:{
@@ -1977,15 +1969,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Creature]){
-      
-      if(args[0].getGoodEvil() < 25){
-        return 3;
-      }else if(args[0].getGoodEvil() < 75){
-        return 0;
-      }else{
-        return 2;
-      }
-  
+      if(!isCreature(args[0])) return -1;
+      const goodEvil = args[0].getGoodEvil();
+      if(goodEvil < 41) return 3; // ALIGNMENT_EVIL
+      return goodEvil < 60 ? 1 : 2; // ALIGNMENT_NEUTRAL : ALIGNMENT_GOOD
     }
   },
   128:{
@@ -1995,7 +1982,11 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.FLOAT, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.VECTOR],
     defaults: [null, null, null, 0, 1, [0, 0, 0]],
     action: function(this: NWScriptInstance, args: [number, number, EngineLocation, number, number, Vector3]){
-      this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], args[5]);
+      // Spell cylinders (0) and spell cones (3) always start at the caller,
+      // whatever origin the script gives.
+      const fromCaller = (args[0] === 0 || args[0] === 3) && isGameObject(this.caller);
+      const origin = fromCaller ? this.caller.position : args[5];
+      this.objectInShapeResults = GameState.GameObjectManager.GetObjectsInShape(args[0], args[1], args[2], !!args[3], args[4], origin);
       this.objectInSphapeIndex.set(args[0], 0);
       return this.objectInShapeResults[0];
     }
@@ -2084,12 +2075,14 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.EFFECT,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1],
-    action: function(this: NWScriptInstance, args: [number, number]){
+    // TSL's third argument keeps the body where it falls, and nobody learns from the kill.
+    action: function(this: NWScriptInstance, args: [number, number, number?]){
       let effect = new GameState.GameEffectFactory.EffectDeath();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       effect.setInt(1, args[1]);
+      effect.setInt(2, args[2] ?? 0);
       return effect.initialize();
     }
   },
@@ -2119,11 +2112,16 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      const oItem = args[0] as Item;
+      if(!holdsItem(this.caller, oItem) || !this.caller.getCommadable()){
+        return;
+      }
+
       const action = new GameState.ActionFactory.ActionGiveItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0].id); //oItem
       action.setParameter(1, ActionParameterType.DWORD, args[1].id); //oGiveTo
       action.setParameter(2, ActionParameterType.INT, -1); // nCount whole stack
-      action.setParameter(3, ActionParameterType.INT, 0); // bDisplayStatus
+      action.setParameter(3, ActionParameterType.INT, 1); // bDisplayStatus
       this.caller.actionQueue.add(action);
     }
   },
@@ -2141,10 +2139,18 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      if(findItemHolder(args[0] as Item) === this.caller || !this.caller.getCommadable()){
+        return;
+      }
+      // Walk over first, at a run when the source is more than 5 m off
+      if(isCreature(this.caller)){
+        this.caller.moveToObject(args[1], this.caller.position.distanceTo(args[1].position) > 5, 1);
+      }
+
       const action = new GameState.ActionFactory.ActionTakeItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0].id); //oItem
       action.setParameter(1, ActionParameterType.DWORD, args[1].id); //oTakeFrom
-      action.setParameter(2, ActionParameterType.INT, 0); // bDisplayStatus
+      action.setParameter(2, ActionParameterType.INT, 1); // bDisplayStatus
       this.caller.actionQueue.add(action);
     }
   },
@@ -2201,9 +2207,12 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
         return args[0].isDead() ? NW_TRUE : NW_FALSE;
-      }else{
-        return 1;
       }
+      if(!isGameObject(args[0])) return NW_TRUE;
+      // A plot placeable never counts as destroyed; a door goes by its hit points.
+      if(isPlaceable(args[0]) && args[0].plot) return NW_FALSE;
+      if(isPlaceable(args[0]) || isDoor(args[0])) return args[0].isDead() ? NW_TRUE : NW_FALSE;
+      return NW_FALSE;
     }
   },
   141:{
@@ -2321,8 +2330,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isItem(args[0])){
-        const obj = args[0] as Item;
-        obj.setStackSize(args[1] || 1);
+        resizeItemStack(args[0], args[1]);
       }
     }
   },
@@ -2385,35 +2393,8 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
-        const obj = args[1] as Creature;
-        switch(args[0]){
-          case 0:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.HEAD);
-          case 1:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.ARMOR);
-          case 3:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.ARMS);
-          case 4:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
-          case 5:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.LEFTHAND);
-          case 7:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.LEFTARMBAND);
-          case 8:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.RIGHTARMBAND);
-          case 9:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.IMPLANT);
-          case 10:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.BELT);
-          case 14:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.CLAW1);
-          case 15:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.CLAW2);
-          case 16:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.CLAW3);
-          case 17:
-            return obj.getItemInSlot(ModuleCreatureArmorSlot.HIDE);
-        }
+        // INVENTORY_SLOT_* counts through the slot bits, weapon set 2 included
+        return (args[1] as Creature).getItemInSlot(1 << args[0]) ?? undefined;
       }
   
       return undefined;
@@ -2467,7 +2448,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 7); // Choke State
       return effect.initialize();
@@ -2608,7 +2589,16 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!args[0] || !args[1]) return 0;
       // The spell being resisted is the one this script runs for.
-      return args[1].resistForce(args[0], this.talent as { userType?: number; inate?: number } | undefined);
+      const talent = this.talent as { id: number; userType?: number; inate?: number; name?: number } | undefined;
+      const result = args[1].resistForce(args[0], talent);
+      if(result === 2){
+        // "<target> is immune to <power>", told to the one the player controls.
+        const leader = GameState.PartyManager.getCurrentPlayer();
+        if(leader === args[0] || leader === args[1]){
+          GameState.FeedbackMessageManager.AddStrRef(1458, [args[1].getName(), GameState.TLKManager.GetStringById(talent?.name)?.Value ?? '']);
+        }
+      }
+      return result;
     }
   },
   170:{
@@ -2617,11 +2607,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.EFFECT],
     action: function(this: NWScriptInstance, args: [GameEffect]){
-      if(typeof args[0] != 'undefined'){
-        return args[0].type || GameEffectType.EffectInvalidEffect;
-      }else{
-        return GameEffectType.EffectInvalidEffect;
-      }
+      return getEffectTypeConstant(args[0]);
     }
   },
   171:{
@@ -2648,10 +2634,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0]) && isCreature(args[1])){
-        return args[0].faction == args[1].faction;
-      }
-      return false;
+      const faction = getStandardFaction(args[0]);
+      return faction != INVALID_STANDARD_FACTION && faction == getStandardFaction(args[1]);
     }
   },
   173:{
@@ -2674,7 +2658,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return args[0].getIsListening();
+      return isGameObject(args[0]) ? args[0].getIsListening() : NW_FALSE;
     }
   },
   175:{
@@ -2760,7 +2744,7 @@ NWScriptDefK1.Actions = {
       let effect = new GameState.GameEffectFactory.EffectVisualEffect();
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
-      effect.setInt(0, args[0]);
+      effect.setInt(0, scriptVisualEffectId(args[0]));
       effect.setInt(2, args[1] ? NW_TRUE : NW_FALSE);
       return effect.initialize();
     }
@@ -2775,7 +2759,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getWeakestMember(!!args[1]);
+          return faction.getWeakestMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2791,7 +2775,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getStrongestMember(!!args[1]);
+          return faction.getStrongestMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2807,7 +2791,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getMostDamagedMember(!!args[1]);
+          return faction.getMostDamagedMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2823,7 +2807,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getLeastDamagedMember(!!args[1]);
+          return faction.getLeastDamagedMember(args[1] ? args[0] : undefined);
         }
       }
       return undefined;
@@ -2947,7 +2931,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getWorstACMember(!!args[1]);
+          return faction.getWorstACMember(args[1] ? args[0] : undefined);
         }
       }
 
@@ -2964,7 +2948,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          return faction.getBestACMember(!!args[1]);
+          return faction.getBestACMember(args[1] ? args[0] : undefined);
         }
       }
 
@@ -2986,7 +2970,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.listenPatternNumber;
+      return this.caller?.lastListenPatternNumber ?? 0;
     }
   },
   196:{
@@ -2996,7 +2980,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(!(isCreature(this.caller))) return;
+      if(!(isCreature(this.caller)) || !this.caller.getCommadable()) return;
       if(!(isGameObject(args[0]))) return;
 
       const action = new GameState.ActionFactory.ActionJumpToObject();
@@ -3035,8 +3019,8 @@ NWScriptDefK1.Actions = {
       if(isDoor(obj)){
         const door = obj as Door;
         const tag = (door.getLinkedTo?.() || door.linkedTo || '').trim();
-        if(!tag) return undefined;
-        return GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.DOOR);
+        if(!tag || ![1, 2].includes(door.linkedToFlags | 0)) return undefined;
+        return GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.ALL);
       }
       return undefined;
     }
@@ -3050,6 +3034,7 @@ NWScriptDefK1.Actions = {
       let effect = new GameState.GameEffectFactory.EffectLink(args[0], args[1]);
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
+      effect.updateLinked();
       return effect.initialize();
     }
   },
@@ -3068,11 +3053,13 @@ NWScriptDefK1.Actions = {
     name: "AdjustAlignment",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [Creature, number, number]){
+    action: function(this: NWScriptInstance, args: [Creature, number, number, number?]){
       if(isCreature(args[0])){
-        const before = args[0].getGoodEvil();
-        args[0].adjustAlignment(args[2], args[1]);
-        GameState.StatusSummaryManager?.AlignmentShifted(args[0], args[0].getGoodEvil() - before);
+        const shift = getAlignmentShift(args[0].getGoodEvil(), args[2], args[1]);
+        // TSL's fourth argument keeps the shift from the story and the companions.
+        const quiet = !!args[3];
+        args[0].adjustAlignment(args[2], args[1], quiet);
+        if(!quiet) GameState.StatusSummaryManager?.AlignmentShifted(args[0], shift);
       }
     }
   },
@@ -3099,6 +3086,8 @@ NWScriptDefK1.Actions = {
     defaults: [null, ""],
     action: function(this: NWScriptInstance, args: [number, string]){
       // SetAreaTransitionBMP â†’ SetAreaTransitionBMP
+      // Only the player's own character can change the picture.
+      if(!isCreature(this.caller) || !this.caller.isPC) return;
       setAreaTransitionBMP(args[0] | 0, args[1] ?? '');
     }
   },
@@ -3120,7 +3109,7 @@ NWScriptDefK1.Actions = {
         // (DialogObject also skips approach when action param3 stays 1.)
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
           .filter((s) => typeof s === 'string' && s.trim().length > 0);
-        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames );
+        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], ignoreNames, -1, -1, !!args[11] );
       }else{
         console.error('ActionStartConversation', 'Caller is not an instance of GameObject');
       }
@@ -3134,7 +3123,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // ActionPauseConversation — sets
       // immediately (does not AddAction). Resume stays queued.
-      GameState.CutsceneManager.pauseConversation();
+      pauseConversationFor(this.caller);
     }
   },
   206:{
@@ -3171,10 +3160,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0]) && isCreature(args[1])){
-        return GameState.FactionManager.GetReputation(args[0], args[1]);
-      }
-      return -1;
+      if(!isGameObject(args[1])) return -1;
+      return GameState.FactionManager.GetReputation(args[0], args[1]);
     }
   },
   209:{
@@ -3238,23 +3225,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.LOCATION],
     action: function(this: NWScriptInstance, args: [EngineLocation]){
-      if(!(isCreature(this.caller))) return;
-
-      if(!(args[0] instanceof EngineLocation)){
-        return;
+      if(isCreature(this.caller) && this.caller.getCommadable()){
+        this.caller.jumpToLocation(args[0]);
       }
-
-      const action = new GameState.ActionFactory.ActionJumpToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, args[0].position.x);
-      action.setParameter(1, ActionParameterType.FLOAT, args[0].position.y);
-      action.setParameter(2, ActionParameterType.FLOAT, args[0].position.z);
-      const areaId = args[0].area?.id ?? this.caller.area?.id ?? 0;
-      action.setParameter(3, ActionParameterType.DWORD, areaId);
-      action.setParameter(4, ActionParameterType.INT, 0);
-      action.setParameter(5, ActionParameterType.FLOAT, 20.0);
-      action.setParameter(6, ActionParameterType.FLOAT, args[0].rotation.x);
-      action.setParameter(7, ActionParameterType.FLOAT, args[0].rotation.y);
-      this.caller.actionQueue.add(action);
     }
   },
   215:{
@@ -3279,6 +3252,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.EFFECT, NWScriptDataType.LOCATION, NWScriptDataType.FLOAT],
     defaults: [null, null, null, 0],
     action: function(this: NWScriptInstance, args: [number, GameEffect, EngineLocation, number]){
+      if(!args[1] || !args[2]){ return; }
       // The script keeps its effect value; the location gets a copy of its own.
       const effect = args[1].copy();
       effect.setDurationType(args[0]);
@@ -3370,28 +3344,12 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.LOCATION,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // Prefer the talent's object target when present
-      if(
-        BitWise.InstanceOfObject(this.talent, TalentObjectType.TalentObject) &&
-        isGameObject(this.talent.oTarget)
-      ){
-        return this.talent.oTarget.getLocation();
-      }
-      // spell_target_position on the caster when target is OBJECT_INVALID
+      // Where the power landed, facing the way the caster does.
       const caster = this.caller;
-      if(isGameObject(caster) && caster.spellTargetPosition){
-        const p = caster.spellTargetPosition;
-        const rot = caster.getRotationFromBearing?.() || { x: 0, y: 0, z: 0 };
-        return new EngineLocation(
-          p.x, p.y, p.z,
-          rot.x, rot.y, rot.z,
-          caster.area
-        );
-      }
-      if(isGameObject(caster)){
-        return caster.getLocation();
-      }
-      return new EngineLocation();
+      if(!isCreature(caster) && !isPlaceable(caster)) return new EngineLocation();
+      const place = caster.spellTargetPosition;
+      const facing = caster.getRotationFromBearing();
+      return new EngineLocation(place.x, place.y, place.z, facing.x, facing.y, facing.z, caster.area);
     }
   },
   223:{
@@ -3413,7 +3371,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectBodyFuel();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       return effect.initialize();
     }
@@ -3489,7 +3447,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      return parseInt(args[0] as any);
+      return args[0] | 0;
     }
   },
   232:{
@@ -3498,7 +3456,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return parseInt(args[0]);
+      // Leading digits only; text without any is 0.
+      return Number(/^\s*([+-]?\d+)/.exec(args[0])?.[1] ?? 0) | 0;
     }
   },
   233:{
@@ -3507,7 +3466,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [string]){
-      return parseFloat(args[0]);
+      return Math.fround(Number(/^\s*([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)/i.exec(args[0])?.[1] ?? 0));
     }
   },
   234:{
@@ -3525,11 +3484,9 @@ NWScriptDefK1.Actions = {
       const bCheat = !!args[3];
       const classIndex = bCheat
         ? -1
-        : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0);
-      // Without bCheat the caster has to be able to pay for the power (both games).
-      if(!bCheat && isCreature(this.caller) && !(this.caller as Creature).hasForcePointsFor(new GameState.TalentSpell(args[0]))){
+        : (isCreature(this.caller) ? this.caller.getSpellClassIndex(args[0]) : 0);
+      // Without bCheat the caster has to know the power and be able to pay for it (both games).
+      if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
       }
       const action = new GameState.ActionFactory.ActionCastSpell();
@@ -3555,11 +3512,10 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0])){
-        return args[1].isHostile(args[0]) ? NW_TRUE : NW_FALSE;
-      }else{
-        return 0;
-      }
+      if(!isGameObject(args[0])) return NW_FALSE;
+      // Of placeables only the hostile kinds (turrets and the like) are enemies
+      if(isPlaceable(args[0]) && !args[0].placeableAppearance?.hostile) return NW_FALSE;
+      return args[0].isHostile(args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   236:{
@@ -3569,13 +3525,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0])){
-        if( ( GameState.PartyManager.party.indexOf(args[0] as any) >= 0 ? NW_TRUE : NW_FALSE ) && ( GameState.PartyManager.party.indexOf(args[1] as any) >= 0 ? NW_TRUE : NW_FALSE ) ){
-          return NW_TRUE;
-        }
-        return args[1].isFriendly(args[0]) ? NW_TRUE : NW_FALSE;
-      }
-      return NW_FALSE;
+      if(!isGameObject(args[0])) return NW_FALSE;
+      return args[0].isFriendly(args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   237:{
@@ -3585,13 +3536,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0])){
-        if( ( GameState.PartyManager.party.indexOf(args[0] as any) >= 0 ? NW_TRUE : NW_FALSE ) && ( GameState.PartyManager.party.indexOf(args[1] as any) >= 0 ? NW_TRUE : NW_FALSE ) ){
-          return NW_TRUE;
-        }
-        return args[1].isFriendly(args[0]) || args[1].isNeutral(args[0]) ? NW_TRUE : NW_FALSE;
-      }
-      return NW_FALSE;
+      if(!isGameObject(args[0])) return NW_FALSE;
+      return args[0].isNeutral(args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   238:{
@@ -3659,13 +3605,19 @@ NWScriptDefK1.Actions = {
       // The destroy event fires after fDelay. Unless bNoFade is set the model
       // then stays visible for fDelayUntilFade and fades out over two
       // seconds; the default arguments still fade.
+      if(isCreature(args[0]) && handOverBeforeDestroy(args[0])){
+        return;
+      }
+      // A protected creature stays as it is, and carries on, unless the
+      // protection is gone by the time the destroy event runs.
       if(isCreature(args[0]) || isPlaceable(args[0])){
-        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
-        const bNoFade = !!args[2];
         const fDelayUntilFade = typeof args[3] === 'number' && args[3] > 0 ? args[3] : 0;
-        args[0].setWillDestroy(true);
-        args[0].setNoFadeOnDestroy(bNoFade);
+        args[0].setNoFadeOnDestroy(!!args[2]);
         args[0].setFadeOutTime(fDelayUntilFade);
+      }
+      if((isCreature(args[0]) && !isProtectedFromDestroy(args[0])) || isPlaceable(args[0])){
+        const fDelay = typeof args[1] === 'number' && args[1] > 0 ? args[1] : 0;
+        args[0].setWillDestroy(true);
         args[0].setDelayUntilFade(fDelay);
         args[0].setDelayUntilDestroy(fDelay);
         return;
@@ -3720,8 +3672,9 @@ NWScriptDefK1.Actions = {
             const creature = new GameState.Module.Area.Creature(new GFFObject(buffer));
             creature.load();
             creature.clearAllActions();
-            if(location?.position) creature.position.copy(location.position);
+            if(location?.position) standCreatedCreature(creature, area, location.position);
             creature.setFacing(facing, true);
+            if(args[3]) playCreatureEntrance(creature);
             area.attachObject(creature);
             
             creature.loadModel().then( (model: GpuOdysseyModel) => {
@@ -3740,6 +3693,11 @@ NWScriptDefK1.Actions = {
             return undefined;
           }
         break;
+        case 2: //Item
+          return createGroundItem(args[1], area, location);
+        case 32: //Waypoint — made, but never handed back to the script
+          createWaypoint(args[1], area, location);
+          return undefined;
         case 64: //Placeable
           buffer = ResourceLoader.loadCachedResource(ResourceTypes['utp'], args[1]);
           if(buffer){
@@ -3748,31 +3706,31 @@ NWScriptDefK1.Actions = {
             if(location?.position) plc.position.copy(location.position);
             plc.rotation.set(0, 0, facing);
 
-            plc.loadModel().then( (model: GpuOdysseyModel) => {
-              if(!model){
-                area.attachObject(plc);
-                plc.getCurrentRoom();
-                plc.onSpawn();
-                return;
-              }
-              plc.loadWalkmesh(model.name).then((pwk: OdysseyWalkMesh) => {
-                plc.model.userData.gameObject = plc;
-                
+            area.attachObject(plc);
+
+            plc.loadModel().then( async (model: GpuOdysseyModel) => {
+              if(plc.destroyed) return;
+              if(model){
+                const walkmeshName = model.name;
+                model.userData.gameObject = plc;
                 model.hasCollision = true;
                 model.name = plc.getTag();
-                GameState.group.placeables.add( model );
-                area.attachObject(plc);
-
+                // The container carries the position; the model sits at its origin.
+                GameState.group.placeables.add( plc.container );
                 try{
-                  model.userData.walkmesh = pwk;
+                  model.userData.walkmesh = await plc.loadWalkmesh(walkmeshName);
                 }catch(e){
-                  console.error('Failed to add pwk', model.name, pwk);
+                  console.error('Failed to add pwk', model.name, e);
                 }
-
-                plc.getCurrentRoom();
-                plc.onSpawn();
-
-              });
+                if(plc.destroyed) return;
+              }
+              plc.getCurrentRoom();
+              plc.markCollisionBoundsDirty('placement');
+              plc.computeBoundingBox();
+              plc.room?.markCollisionPlaceablesDirty?.();
+              // Paths planned while the walkmesh was loading don't know it yet.
+              invalidateStaticBlockerGrid(area);
+              plc.onSpawn();
             });
 
             return plc;
@@ -3820,7 +3778,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.lastSpellAttacker;
+      return this.caller?.lastSpellCaster;
     }
   },
   246:{
@@ -3829,7 +3787,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.lastSpell?.id ? this.lastSpell.id : 0;
+      return this.caller?.lastSpellId ?? -1;
     }
   },
   247:{
@@ -3838,7 +3796,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.scriptVar;
+      return isGameObject(this.caller) ? this.caller.userDefinedEventNumber : -1;
     }
   },
   248:{
@@ -3901,7 +3859,12 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      if(isCreature(args[0])){
+        return args[0].getFullName();
+      }else if(isTrigger(args[0])){
+        // A mine too: its trap's name is only for the player's eyes.
+        return args[0].getLocalizedName();
+      }else if(isGameObject(args[0])){
         return args[0].getName();
       }else{
         return '';
@@ -3914,7 +3877,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.listenPatternSpeaker;
+      return isCreature(this.caller) ? this.caller.lastSpeaker : undefined;
     }
   },
   255:{
@@ -3924,7 +3887,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT],
     defaults: ["", 1],
     action: function(this: NWScriptInstance, args: [string, GameObject]){
-      // BeginConversation
+      // One conversation at a time: OnDialog runs before its own one starts
+      if(isConversationActive()) return NW_FALSE;
+
       let listener = args[1];
       if(!(isGameObject(listener))){
         listener = this.listenPatternSpeaker;
@@ -3939,6 +3904,13 @@ NWScriptDefK1.Actions = {
       if(!isGameObject(caller)){
         console.warn('BeginConversation', 'caller is not an instanceof GameObject');
         return NW_FALSE;
+      }
+
+      // Both sides stop what they were doing; the player character is left alone
+      for(const speaker of [listener, caller]){
+        if(!isCreature(speaker) || speaker === GameState.PartyManager.Player) continue;
+        speaker.clearAllActions(true);
+        speaker.setAnimationState(ModuleCreatureAnimState.IDLE);
       }
 
       const dialogOwner = resolveDialogStartOwner(caller, listener);
@@ -3959,10 +3931,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isCreature(this.lastPerceived?.object)){
-        return this.lastPerceived.object;
-      }
-      return undefined;
+      return isCreature(this.caller) ? this.caller.lastPerceived?.object : undefined;
     }
   },
   257:{
@@ -3972,10 +3941,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // GetLastPerception â€” returns event flag int (creature)
-      if(isGameObject(this.lastPerceived?.object)){
-        return !!(this.lastPerceived.data & PerceptionMask.HEARD) ? 1 : 0;
-      }
-      return 0;
+      return perceivedLast(this.caller, PerceptionMask.HEARD);
     }
   },
   258:{
@@ -3984,10 +3950,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isGameObject(this.lastPerceived?.object)){
-        return !!(this.lastPerceived.data & PerceptionMask.INAUDIBLE) ? 1 : 0;
-      }
-      return 0;
+      return perceivedLast(this.caller, PerceptionMask.INAUDIBLE);
     }
   },
   259:{
@@ -3997,9 +3960,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // Was buggy `!isDead || SEEN` â€” always true while alive. is flag-only.
-      if(isCreature(this.lastPerceived?.object))
-        return !!(this.lastPerceived.data & PerceptionMask.SEEN) ? 1 : 0;
-      return 0;
+      return perceivedLast(this.caller, PerceptionMask.SEEN);
     }
   },
   260:{
@@ -4021,10 +3982,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isGameObject(this.lastPerceived?.object)){
-        return !!(this.lastPerceived.data & PerceptionMask.INVISIBLE) ? 1 : 0;
-      }
-      return 0;
+      return perceivedLast(this.caller, PerceptionMask.INVISIBLE);
     }
   },
   262:{
@@ -4034,15 +3992,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        this.persistentObjectIndex.set(args[0].id, 0)
-        return args[0].objectsInside[0];
-      }else{
-        return undefined;
-      }
+      return firstInPersistentObject(args[0], args[1], args[2]);
     }
   },
   263:{
@@ -4052,16 +4002,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [0, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        const nextId = this.persistentObjectIndex.get(args[0].id) + 1;
-        this.persistentObjectIndex.set(args[0].id, nextId)
-        return args[0].objectsInside[nextId];
-      }else{
-        return undefined;
-      }
+      return nextInPersistentObject(args[0], args[1], args[2]);
     }
   },
   264:{
@@ -4172,9 +4113,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].getName();
+        return args[0].id.toString(16);
       }else{
-        return 'OBJECT_INVALID';
+        return GameObjectConstant.OBJECT_INVALID.toString(16);
       }
     }
   },
@@ -4237,8 +4178,10 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).active;
+        return (args[0] as Encounter).active ? 1 : 0;
       }
+      // Both games answer 1 when there is no such encounter.
+      return 1;
     }
   },
   277:{
@@ -4249,7 +4192,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).active = (args[0] ? NW_TRUE : NW_FALSE);
+        (args[1] as Encounter).setActive(args[0]);
       }
     }
   },
@@ -4261,8 +4204,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).maxCreatures;
+        return (args[0] as Encounter).respawns;
       }
+      return 1;
     }
   },
   279:{
@@ -4273,7 +4217,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).maxCreatures = args[0];
+        (args[1] as Encounter).respawns = args[0];
       }
     }
   },
@@ -4285,8 +4229,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).currentSpawns;
+        return (args[0] as Encounter).currentSpawns || 0;
       }
+      return 1;
     }
   },
   281:{
@@ -4371,8 +4316,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      const feat = new GameState.TalentFeat(args[0]);
-      feat.useTalentOnObject(args[1], this.caller);
+      useFeatForScript(this.caller, args[0], args[1]);
     }
   },
   288:{
@@ -4485,7 +4429,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isEncounter(args[1])){
-        (args[1] as Encounter).difficultyIndex = args[0];
+        (args[1] as Encounter).setDifficulty(args[0]);
       }
     }
   },
@@ -4497,8 +4441,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isEncounter(args[0])){
-        return (args[0] as Encounter).difficultyIndex;
+        return (args[0] as Encounter).difficulty;
       }
+      return 1;
     }
   },
   298:{
@@ -4532,7 +4477,9 @@ NWScriptDefK1.Actions = {
       }
       const result = target.reflexSave(nDC, nSaveType, oVersus);
       if(result !== 0){
-        damage = Math.floor(damage / 2);
+        // TSL: Evasion leaves nothing of a saved hit.
+        const evades = GameState.GameKey === GameEngineType.TSL && isCreature(args[1]) && args[1].getHasFeat(CombatFeatType.EVASION);
+        damage = evades ? 0 : Math.floor(damage / 2);
         const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
         vfx.setCreator(oVersus || this.caller);
         vfx.setSpellId(this.getSpellId());
@@ -4551,8 +4498,15 @@ NWScriptDefK1.Actions = {
     defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
       if(isGameObject(this.caller)){
+        if(args[2] < 0){
+          showLoopingAnimation(this.caller, args[0]);
+          return;
+        }
+        if(!this.caller.commandable) return;
+
+        this.caller.clearAllActions(true);
         let action = new GameState.ActionFactory.ActionPlayAnimation();
-        action.setParameter(0, ActionParameterType.INT, resolveScriptAnimationConstant(args[0]))
+        action.setParameter(0, ActionParameterType.INT, scriptAnimationFor(this.caller, args[0]))
         action.setParameter(1, ActionParameterType.FLOAT, args[1])
         action.setParameter(2, ActionParameterType.FLOAT, args[2])
         this.caller.actionQueue.addFront(action);
@@ -4593,15 +4547,10 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
-      if(isGameObject(args[1])){
-        for(let i = 0, len = args[1].effects.length; i < len; i++){
-          const effect = args[1].effects[i];
-          if(effect.getSpellId() == args[0]){
-            return NW_TRUE;
-          }
-        }
-      }
-      return NW_FALSE;
+      // -1 marks an effect no spell made (an item's, a feat's). Scripts pass it
+      // for "no spell", and the answer is always no.
+      if(args[0] == -1 || !isGameObject(args[1])){ return NW_FALSE; }
+      return args[1].effects.some((effect) => effect.spellId == args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   305:{
@@ -4663,7 +4612,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.TALENT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [TalentObject, GameObject]){
-      if(isCreature(this.caller))
+      if(isCreature(this.caller) && isCreature(args[1]))
         (this.caller as Creature).useTalent(args[0], args[1]);
     }
   },
@@ -4676,18 +4625,22 @@ NWScriptDefK1.Actions = {
       if(!isCreature(this.caller)){
         return;
       }
-      if(!args[0] || !args[1]){
+      if(!args[0] || !args[1] || !this.caller.area || this.caller.getCommadable?.() === false){
         return;
       }
 
       const talent = args[0];
       const location = args[1];
 
-      // Spells at a location use the cast-spell location path (handles range itself).
+      // Only powers can be used on a spot; a feat or skill needs a creature.
       if(talent.objectType & TalentObjectType.TalentSpell){
-        const classIndex = typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0;
+        const carried = itemForTalent(this.caller, talent);
+        if(carried){
+          this.caller.clearAllActions(true);
+          useItemPower(this.caller, carried, talent.id, undefined, location.position);
+          return;
+        }
+        const classIndex = this.caller.getSpellClassIndex(talent.id);
         const action = new GameState.ActionFactory.ActionCastSpell();
         action.setParameter(0, ActionParameterType.INT, talent.id);
         action.setParameter(1, ActionParameterType.INT, classIndex);
@@ -4704,20 +4657,6 @@ NWScriptDefK1.Actions = {
         this.caller.actionQueue.add(action);
         return;
       }
-
-      // Feats/skills: close distance, then use talent once in range.
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, location.position.x);
-      action.setParameter(1, ActionParameterType.FLOAT, location.position.y);
-      action.setParameter(2, ActionParameterType.FLOAT, location.position.z);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
-      action.setParameter(5, ActionParameterType.INT, 1);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.5);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
-      this.caller.actionQueue.add(action);
-      (this.caller as Creature).useTalent(talent, this.caller);
     }
   },
   311:{
@@ -4752,8 +4691,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.LOCATION],
     action: function(this: NWScriptInstance, args: [EngineLocation]){
-      if(isCreature(this.caller))
-        this.caller.JumpToLocation(args[0]);
+      if(isCreature(this.caller) && this.caller.getCommadable()){
+        this.caller.jumpToLocation(args[0], true);
+      }
     }
   },
   314:{
@@ -4843,7 +4783,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-        if(isGameObject(args[1])){
+        if(isGameObject(args[0]) && isGameObject(args[1])){
           return new Vector2( args[0].position.x, args[0].position.y)
             .distanceTo( new Vector2( args[1].position.x, args[1].position.y ) );
         }else{
@@ -4884,10 +4824,11 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isCreature(args[0])){
-        args[0].addGold(args[1] || 0);
+      const amount = args[1] | 0;
+      if(isCreature(args[0]) && amount > 0){
+        args[0].addGold(amount);
         if(args[0].isPartyMember()){
-          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, args[1] | 0);
+          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, amount);
         }
       }
     }
@@ -4899,10 +4840,13 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
-      if(isCreature(this.caller)){
-        this.caller.isDestroyable = !!args[0];
-        this.caller.isRaisable = !!args[1];
-        this.caller.isDeadSelectable = !!args[2];
+      if(!isGameObject(this.caller)) return;
+      this.caller.isDestroyable = !!args[0];
+      this.caller.isRaisable = !!args[1];
+      this.caller.isDeadSelectable = !!args[2];
+      // A body kept until now goes the way any other does.
+      if(args[0] && isCreature(this.caller) && this.caller.isDead()){
+        this.caller.scheduleDestroyAsCorpse();
       }
     }
   },
@@ -4983,9 +4927,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if((isPlaceable(this.caller)) || (isDoor(this.caller))){
-        return (this.caller as Door|Placeable).lastUsedBy || undefined;
-      }
+      if(isPlaceable(this.caller)) return this.caller.lastUsedBy || undefined;
+      // A door answers with whoever opened it, not whoever only tried.
+      if(isDoor(this.caller)) return this.caller.lastObjectOpened || undefined;
 
       return undefined;
     }
@@ -5103,11 +5047,25 @@ NWScriptDefK1.Actions = {
       if(isDoor(args[0])){
         switch(args[1]){
           // OPEN
-          case 0: args[0].openDoor(this.caller); break;
+          case 0:
+            if(isCreature(this.caller)){
+              const action = new GameState.ActionFactory.ActionOpenDoor();
+              action.setParameter(0, ActionParameterType.DWORD, args[0].id);
+              this.caller.actionQueue.addFront(action);
+            }
+            break;
           // UNLOCK
-          case 1: args[0].attemptUnlock(this.caller); break;
+          case 1: queueUnlockThenOpen(this.caller, args[0]); break;
           // BASH
-          case 2: this.caller.attackCreature(args[0]); break;
+          case 2:
+            if(isCreature(this.caller) && !args[0].isDead()){
+              // Ahead of whatever the door was in the way of
+              if(!this.caller.actionQueue.actionTypeExists(ActionType.ActionCombat)){
+                this.caller.actionQueue.addFront(new GameState.ActionFactory.ActionCombat(undefined, 0xFFFF));
+              }
+              this.caller.attackCreature(args[0]);
+            }
+            break;
           // IGNORE — path_find_info ignore door id
           case 3:
             if(isCreature(this.caller)){
@@ -5152,7 +5110,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      // A store never shows its stock to a script.
+      if(isGameObject(args[0]) && !isStore(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           this.objectInventoryIndex.set(-1, 0);
           return GameState.InventoryManager.inventory[0];
@@ -5172,7 +5131,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      // A store never shows its stock to a script.
+      if(isGameObject(args[0]) && !isStore(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           const nextId = this.objectInventoryIndex.get(-1) + 1;
           this.objectInventoryIndex.set(-1, nextId);
@@ -5278,11 +5238,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isCreature(this.caller)){
-        return this.caller.combatData.lastDamager;
-      }else{
-        return undefined;
-      }
+      return this.caller?.combatData?.lastDamager;
     }
   },
   347:{
@@ -5305,7 +5261,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.lastDisturbed;
+      return this.caller?.lastDisturbed;
     }
   },
   349:{
@@ -5375,6 +5331,8 @@ NWScriptDefK1.Actions = {
     defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
       const oItem = args[0];
+      // Anything but an item (or nothing at all) opens no screen.
+      if(isGameObject(oItem) && !isItem(oItem)) return;
       const forcedItem = isItem(oItem)
         ? (oItem as Item)
         : undefined;
@@ -5417,7 +5375,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Creature]){
-      return args[0].getGender();
+      return isCreature(args[0]) ? args[0].getGender() : -1;
     }
   },
   359:{
@@ -5445,29 +5403,32 @@ NWScriptDefK1.Actions = {
 
       const caller = this.caller as Creature;
       const from = args[0].position;
-      const bRun = !!args[1];
-      const range = args[2] || 10.0;
-
-      const dx = caller.position.x - from.x;
-      const dy = caller.position.y - from.y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1.0;
-      if(dist >= range){
+      const range = args[2];
+      if(caller.position.distanceToSquared(from) > range * range){
         return;
       }
 
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const action = new GameState.ActionFactory.ActionMoveToPoint();
-      action.setParameter(0, ActionParameterType.FLOAT, from.x + nx * range);
-      action.setParameter(1, ActionParameterType.FLOAT, from.y + ny * range);
-      action.setParameter(2, ActionParameterType.FLOAT, caller.position.z);
-      action.setParameter(3, ActionParameterType.DWORD, GameState.module.area.id);
-      action.setParameter(4, ActionParameterType.DWORD, 0);
-      action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, 1.0);
-      action.setParameter(7, ActionParameterType.INT, 0);
-      action.setParameter(8, ActionParameterType.FLOAT, 30.0);
-      caller.actionQueue.add(action);
+      const away = findAwayVector(caller, from, range);
+      const move = new GameState.ActionFactory.ActionMoveToPoint();
+      move.setParameter(0, ActionParameterType.FLOAT, away.x);
+      move.setParameter(1, ActionParameterType.FLOAT, away.y);
+      move.setParameter(2, ActionParameterType.FLOAT, away.z);
+      move.setParameter(3, ActionParameterType.DWORD, caller.area?.id ?? GameState.module.area.id);
+      move.setParameter(4, ActionParameterType.DWORD, GameObjectConstant.OBJECT_INVALID);
+      move.setParameter(5, ActionParameterType.INT, args[1] ? 1 : 0);
+      move.setParameter(6, ActionParameterType.FLOAT, 0);
+      move.setParameter(7, ActionParameterType.INT, 0);
+      move.setParameter(8, ActionParameterType.FLOAT, 0);
+      caller.actionQueue.add(move);
+
+      const check = new GameState.ActionFactory.ActionCheckMoveAwayFromLocation();
+      check.setParameter(0, ActionParameterType.FLOAT, from.x);
+      check.setParameter(1, ActionParameterType.FLOAT, from.y);
+      check.setParameter(2, ActionParameterType.FLOAT, from.z);
+      check.setParameter(3, ActionParameterType.INT, args[1] ? 1 : 0);
+      check.setParameter(4, ActionParameterType.FLOAT, range);
+      check.setParameter(5, ActionParameterType.INT, MOVE_AWAY_TRIES);
+      caller.actionQueue.add(check);
     }
   },
   361:{
@@ -5476,7 +5437,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.caller.combatData.lastAttemptedAttackTarget;
+      return isCreature(this.caller) ? (this.caller as Creature).combatData.lastAttemptedAttackTarget : undefined;
     }
   },
   362:{
@@ -5575,7 +5536,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.CameraShakeManager.playRumblePattern(args[0]);
+      // Only a pad's motors would answer, and the PC games leave them still.
       return NW_TRUE;
     }
   },
@@ -5585,8 +5546,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.CameraShakeManager.stopRumblePattern(args[0]);
-      return NW_TRUE;
+      return GameState.CameraShakeManager.stopRumblePattern(args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   372:{
@@ -5596,7 +5556,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectDamageForcePoints();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       return effect.initialize();
@@ -5609,7 +5569,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
       let effect = new GameState.GameEffectFactory.EffectHealForcePoints();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
       return effect.initialize();
@@ -5621,12 +5581,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      GameState.FeedbackMessageManager.AddMessage(
-        args[1],
-        FeebackMessageColor.INFO,
-        0,
-        { bypassStatusSummary: true },
-      );
+      if(!isCreature(args[0])) return;
+      GameState.FeedbackMessageManager.AddMessage(args[1], FeebackMessageColor.INFO);
     }
   },
   375:{
@@ -5635,7 +5591,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.caller.combatData.lastAttemptedSpellTarget;
+      return isCreature(this.caller) ? (this.caller as Creature).combatData.lastAttemptedSpellTarget : undefined;
     }
   },
   376:{
@@ -5659,7 +5615,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       if(isCreature(args[1])){
-        return (args[1] as Creature).getHasSpell(args[0]) ? NW_TRUE : NW_FALSE;
+        return (args[1] as Creature).canCastKnownSpell(args[0]) ? NW_TRUE : NW_FALSE;
       }else{
         return NW_FALSE;
       }
@@ -5683,7 +5639,8 @@ NWScriptDefK1.Actions = {
       menu.setBonusMarkUp(args[2]);
       menu.setBonusMarkDown(args[3]);
       // sellMode / Examine visibility set by MenuStore.initializeStoreType (BuySellFlag)
-      menu.open();
+      // Nothing opens over another screen or a conversation, but the store still counts as opened.
+      if(!GameState.MenuManager.hasGuiPauseMenu() && !GameState.CutsceneManager.holdsScreens()) menu.open();
       // also queues SignalEvent OnOpen (0x16) on the store
       const openResRef = typeof store.onOpenStore === 'string' ? store.onOpenStore : store.onOpenStore?.name;
       if(openResRef){
@@ -5704,6 +5661,10 @@ NWScriptDefK1.Actions = {
         return;
       }
 
+      if((this.caller as Creature).getIsPC?.()){
+        return;
+      }
+
       const action = new GameState.ActionFactory.ActionSurrenderToEnemies();
       this.caller.actionQueue.add(action);
     }
@@ -5718,8 +5679,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          this.factionMemberIndex.set(faction.id, 0);
-          return faction.getFactionMemberByIndex(0, !!args[1]);
+          return faction.getFirstMember(!!args[1]);
         }
       }
       return undefined;
@@ -5735,9 +5695,7 @@ NWScriptDefK1.Actions = {
       if(isCreature(args[0])){
         let faction = GameState.FactionManager.GetCreatureFaction(args[0]);
         if(faction){
-          const nextId = this.factionMemberIndex.get(faction.id) + 1;
-          this.factionMemberIndex.set(faction.id, nextId);
-          return faction.getFactionMemberByIndex(nextId, !!args[1]);
+          return faction.getNextMember(!!args[1]);
         }
       }
       return undefined;
@@ -5790,8 +5748,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      console.log('JumpToObject', args);
-      if(!(isCreature(this.caller))) return;
+      if(!(isCreature(this.caller)) || !this.caller.getCommadable()) return;
       if(!(isGameObject(args[0]))) return;
 
       // args[1] = bWalkStraight → findOpenWalkLocation requireLOS; default TRUE
@@ -5833,12 +5790,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      const panel = args[1] | 0;
-      GameOverManager.PopUpGUIPanel(args[0], panel);
-      if(panel !== 0){
-        console.warn('PopUpGUIPanel: unhandled panel', args[1]);
-      }
-      return;
+      // Neither game shows anything for it.
     }
   },
   389:{
@@ -5901,39 +5853,7 @@ NWScriptDefK1.Actions = {
       if(!isCreature(target) || !effect){
         return NW_FALSE;
       }
-      const creature = target as Creature;
-      const check = (e: GameEffect): number => {
-        if(!e) return NW_FALSE;
-        if(e.type === GameEffectType.EffectLink){
-          const link = e as any;
-          if(check(link.effect1)) return NW_TRUE;
-          if(check(link.effect2)) return NW_TRUE;
-          return NW_FALSE;
-        }
-        if(e.type === GameEffectType.EffectVisualEffect){
-          return NW_FALSE;
-        }
-        // gameeffects.2da immunity columns 1..0x20 — walk EffectImmunity on the creature
-        const table = GameState.TwoDAManager?.datatables?.get?.('gameeffects');
-        if(table?.rows){
-          const row = table.rows[e.type];
-          if(row){
-            for(let imm = 0; imm < 0x21; imm++){
-              const col = row[`immunity${imm}`] ?? row[`Immunity${imm}`] ?? row[String(imm + 1)];
-              const flag = typeof col === 'number' ? col : parseInt(col, 10);
-              if(flag && creature.combatRound?.hasEffectImmunity?.(creature, imm)){
-                return NW_TRUE;
-              }
-            }
-          }
-        }
-        // Fallback: immunity type stored on EffectImmunity matching effect int[0] when used as type id
-        if(creature.combatRound?.hasEffectImmunity?.(creature, e.getInt?.(0) | 0)){
-          return NW_TRUE;
-        }
-        return NW_FALSE;
-      };
-      return check(effect);
+      return isLinkImmune(target as Creature, effect) ? NW_TRUE : NW_FALSE;
     }
   },
   391:{
@@ -5943,7 +5863,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 3); // Droid Stun State
       return effect.initialize();
@@ -5982,7 +5902,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number]){
-      args[0].setXP(args[1])
+      // Experience never goes down.
+      if(!isCreature(args[0]) || !(args[1] >= args[0].getXP())) return;
+      args[0].setXP(args[1]);
     }
   },
   395:{
@@ -5991,7 +5913,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [Creature]){
-      return args[0].getXP();
+      return isCreature(args[0]) ? args[0].getXP() : 0;
     }
   },
   396:{
@@ -6000,12 +5922,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      let number = Number(args[0] ? args[0] : 0)
-
-      if (number < 0)
-        number = 0xFFFFFFFF + number + 1;
-      
-      return number.toString(16).padStart(8, '0').toLocaleUpperCase();
+      return '0x' + (args[0] >>> 0).toString(16).padStart(8, '0');
     }
   },
   397:{
@@ -6045,35 +5962,11 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
-      // EquipMostDamagingMeleeWeapon — used by GN_EquipAppropriateWeapon.
-      if(!isCreature(this.caller)){
+      if(!isCreature(this.caller) || this.caller.isSimpleCreature()){
         return;
       }
-
-      const creature = this.caller as Creature;
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const offHand = !!args[1];
-      const slot = offHand ? ModuleCreatureArmorSlot.LEFTHAND : ModuleCreatureArmorSlot.RIGHTHAND;
-      const equipped = offHand ? creature.equipment.LEFTHAND : creature.equipment.RIGHTHAND;
-      const weapon = creature.findMostDamagingMelee(offHand);
-      if(!weapon || weapon === equipped){
-        return;
-      }
-
-      // Same combat deferral as ActionEquipItem (opcode 32).
-      if(creature.combatData?.combatState && creature.combatRound){
-        creature.combatRound.addEquipAction(weapon, slot, false);
-      }else{
-        const action = new GameState.ActionFactory.ActionEquipItem();
-        action.setParameter(0, ActionParameterType.DWORD, weapon);
-        action.setParameter(1, ActionParameterType.INT, slot);
-        action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-        creature.actionQueue.addFront(action);
-      }
+      const versus = isGameObject(args[0]) ? args[0] : undefined;
+      this.caller.equipMostDamagingMelee(versus, args[1] === NW_TRUE);
     }
   },
   400:{
@@ -6083,32 +5976,12 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      // oVersus (args[0]) is optional combat-target context; the subject is always OBJECT_SELF.
-      // EquipMostDamagingRangedWeapon — used by GN_EquipAppropriateWeapon.
-      if(!isCreature(this.caller)){
+      if(!isCreature(this.caller) || this.caller.isSimpleCreature()){
         return;
       }
-
-      const creature = this.caller as Creature;
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const equipped = creature.equipment.RIGHTHAND;
-      const weapon = creature.findMostDamagingRanged();
-      if(!weapon || weapon === equipped){
-        return;
-      }
-
-      const slot = ModuleCreatureArmorSlot.RIGHTHAND;
-      if(creature.combatData?.combatState && creature.combatRound){
-        creature.combatRound.addEquipAction(weapon, slot, false);
-      }else{
-        const action = new GameState.ActionFactory.ActionEquipItem();
-        action.setParameter(0, ActionParameterType.DWORD, weapon);
-        action.setParameter(1, ActionParameterType.INT, slot);
-        action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-        creature.actionQueue.addFront(action);
+      const versus = isGameObject(args[0]) ? args[0] : undefined;
+      if(!this.caller.equipMostDamagingRanged(versus)){
+        this.caller.equipMostDamagingMelee(versus);
       }
     }
   },
@@ -6145,7 +6018,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isArea(args[0])){
-        (args[0] as Area).areaMap.revealEntireMap();
+        (args[0] as Area).areaMap?.revealEntireMap();
       }
     }
   },
@@ -6155,40 +6028,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      console.log('ActionEquipMostEffectiveArmor', args);
-      if(!isCreature(this.caller)){
-        return;
-      }
-
-      const creature = this.caller as Creature;
-      if(GameState.PartyManager.party.indexOf(creature) >= 0){
-        return;
-      }
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const inventory = creature.getInventory();
-      const equipped = creature.equipment.ARMOR;
-      let armor: Item = equipped;
-
-      for(let i = 0, len = inventory.length; i < len; i++){
-        const item = inventory[i];
-        if(!item?.baseItem){ continue; }
-        if(!armor || item.getACBonus() > armor.getACBonus()){
-          armor = item;
-        }
-      }
-
-      if(!armor || armor == equipped){
-        return;
-      }
-
-      const action = new GameState.ActionFactory.ActionEquipItem();
-      action.setParameter(0, ActionParameterType.DWORD, armor);
-      action.setParameter(1, ActionParameterType.INT, ModuleCreatureArmorSlot.ARMOR);
-      action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-      creature.actionQueue.add(action);
+      if(isCreature(this.caller)) equipMostEffectiveArmour(this.caller);
     }
   },
   405:{
@@ -6284,6 +6124,11 @@ NWScriptDefK1.Actions = {
         args[0].faction = GameState.FactionManager.factions.get(args[1]);
         args[0].factionId = args[1];
         GameState.FactionManager.AddCreatureToFaction(args[0]);
+      }else if(isPlaceable(args[0])){
+        const faction = GameState.FactionManager.factions.get(args[1]);
+        if(!faction) return;
+        args[0].faction = faction;
+        args[0].factionId = args[1];
       }
     }
   },
@@ -6324,9 +6169,9 @@ NWScriptDefK1.Actions = {
     name: "SoundObjectSetPosition",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.VECTOR],
-    action: function(this: NWScriptInstance, args: [GameObject, EngineLocation]){
+    action: function(this: NWScriptInstance, args: [GameObject, Vector3]){
       if(isSound(args[0])){
-        (args[0] as Sound).setPosition(args[1].position.x, args[1].position.y, args[1].position.z);
+        (args[0] as Sound).setPosition(args[1].x, args[1].y, args[1].z);
       }
     }
   },
@@ -6352,11 +6197,9 @@ NWScriptDefK1.Actions = {
       dlg.listener = isGameObject(args[1])
         ? args[1]
         : this.caller;
-      const idx = dlg.getNextEntryIndex(dlg.startingList);
-      if(idx === undefined) return;
-      const entry = dlg.getEntryByIndex(idx);
+      const entry = dlg.getOneLinerEntry();
       if(!entry) return;
-      GameState.MenuManager.InGameBark?.bark?.(entry);
+      void sayOneLiner(this.caller, entry).catch((e) => console.error(e));
       entry.runScript1?.();
       entry.runScript2?.();
     }
@@ -6368,7 +6211,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return args[0].getGold();
+      return isGameObject(args[0]) ? args[0].getGold() : 0;
     }
   },
   419:{
@@ -6400,7 +6243,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, null, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).weaponPowered(true);
+        (args[0] as Creature).overrideWeaponPower(!!args[1], !!args[2], !!args[3], GameState.GameKey === GameEngineType.KOTOR);
       }
     }
   },
@@ -6414,16 +6257,7 @@ NWScriptDefK1.Actions = {
       if(!isCreature(this.caller)){
         return NW_FALSE;
       }
-      if(!isGameObject(args[0])){
-        return NW_FALSE;
-      }
-      const creature = this.caller as Creature;
-      if(typeof (creature as any).getIsWeaponEffective === 'function'){
-        return (creature as any).getIsWeaponEffective(args[0], args[1]) ? NW_TRUE : NW_FALSE;
-      }
-      // Optimistic default: plot targets are immune; otherwise assume effective.
-      if(args[0].plot) return NW_FALSE;
-      return NW_TRUE;
+      return isWeaponEffective(this.caller, isGameObject(args[0]) ? args[0] : undefined, !!args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   423:{
@@ -6432,7 +6266,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.lastSpellHarmful ? NW_TRUE : NW_FALSE;
+      return this.caller?.lastSpellHarmful ? NW_TRUE : NW_FALSE;
     }
   },
   424:{
@@ -6600,12 +6434,12 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // GetLastKiller â€” killer id
       if(!isGameObject(this.caller)){
         return undefined;
       }
-      const data = (this.caller as any).combatData;
-      return data?.lastDamager ?? data?.lastAttacker ?? undefined;
+      const data = this.caller.combatData;
+      if(isCreature(this.caller)) return data?.lastKiller;
+      return data?.lastKiller ?? data?.lastDamager;
     }
   },
   438:{
@@ -6663,11 +6497,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isDoor(args[0]) || isPlaceable(args[0])){
-        return (args[0] as Door|Placeable).isOpen() ? NW_TRUE : NW_FALSE;
-      }else{
-        return 0;
-      }
+      // A destroyed door counts as open, a destroyed placeable does not.
+      if(isDoor(args[0])) return args[0].isPassable() ? NW_TRUE : NW_FALSE;
+      if(isPlaceable(args[0])) return args[0].getOpenState() == ModulePlaceableState.OPEN ? NW_TRUE : NW_FALSE;
+      return NW_FALSE;
     }
   },
   444:{
@@ -6677,19 +6510,25 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [number, Creature, number]){
-      if(isCreature(args[1])){
+      if(!isCreature(args[1]) || !isGameObject(this.caller)) return;
+      // Nobody gives more than they carry.
+      const amount = Math.min(args[0] | 0, args[1].getGold());
+      if(amount <= 0) return;
 
-        //Remove nGold from the target
-        args[1].removeGold(args[0]);
-        if(args[1].isPartyMember()){
-          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, -(args[0] | 0));
+      args[1].removeGold(amount);
+      if(args[1].isPartyMember()){
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, -amount);
+      }
+      if(args[2]) return;
+
+      if(isCreature(this.caller)){
+        this.caller.addGold(amount);
+      }else if(isPlaceable(this.caller) && this.caller.hasInventory){
+        const credits = GameState.Module.Area.Item.FromResRef('g_i_credits001');
+        if(credits){
+          credits.setStackSize(amount);
+          this.caller.addItem(credits);
         }
-
-        //If the gold is returned to the caller
-        if(!args[2] && isCreature(this.caller)){
-          this.caller.addGold(args[0]);
-        }
-
       }
     }
   },
@@ -6874,6 +6713,7 @@ NWScriptDefK1.Actions = {
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
+      effect.setInt(1, GameState.SWRuleSet.racialTypeCount);
       return effect.initialize();
     }
   },
@@ -6927,6 +6767,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      // Outside a conversation, or for a camera the area does not have, the shot stays as it is.
+      if(!isConversationActive() || !GameState.CutsceneManager.getCameraById(args[0])) return;
       GameState.CutsceneManager.setPlaceableCamera(args[0]);
     }
   },
@@ -7003,7 +6845,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.stealthXPMax = args[0] || 0;
+      GameState.module?.area?.setStealthXPMax(args[0]);
     }
   },
   469:{
@@ -7040,7 +6882,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: []){
       console.log('EffectHorrified', this.caller);
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 8);
       return effect.initialize();
@@ -7098,7 +6940,7 @@ NWScriptDefK1.Actions = {
       if(isItem(args[0])){
         return (args[0] as Item).getStackSize();
       }else{
-        return 0;
+        return -1;
       }
     }
   },
@@ -7139,7 +6981,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.stealthXP = args[0] || 0;
+      GameState.module?.area?.setStealthXP(args[0]);
     }
   },
   479:{
@@ -7149,8 +6991,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).getAppearance().sizecategory;
+        return (args[0] as Creature).getAppearance()?.sizecategory || 0;
       }
+      return 0;
     }
   },
   480:{
@@ -7163,7 +7006,8 @@ NWScriptDefK1.Actions = {
       const area = GameState.module?.area;
       if(!area || !area.stealthXPEnabled || !area.stealthXP) return;
       if(!isCreature(args[0])) return;
-      (args[0] as Creature).addXP(area.stealthXP, ExperienceType.STEALTH);
+      // Whoever is named, the whole party gets it. No plot XP icon: the status line below has its own.
+      GameState.PartyManager.GiveXP(area.stealthXP, false);
       GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.STEALTH_XP, area.stealthXP | 0);
       area.stealthXP = 0;
       area.setStealthXPEnabled(false);
@@ -7196,6 +7040,7 @@ NWScriptDefK1.Actions = {
       if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
+      if(refusesLockOrder(this.caller, true)) return;
 
       const action = new GameState.ActionFactory.ActionUnlockObject();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
@@ -7211,6 +7056,7 @@ NWScriptDefK1.Actions = {
       if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
+      if(refusesLockOrder(this.caller, false)) return;
 
       const action = new GameState.ActionFactory.ActionLockObject();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
@@ -7409,8 +7255,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!isCreature(args[0])) return;
       if(!isCreature(args[1])) return;
-      (args[0] as any).appearance = (args[1] as any).appearance;
-      return;
+      args[0].copyHeadFrom(args[1]);
     }
   },
   501:{
@@ -7537,7 +7382,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).headTrackingEnabled = !args[1];
+        const creature = args[0] as Creature;
+        creature.headLockedInDialog = args[1] === 1;
+        if(creature.headLockedInDialog) creature.lookAt(undefined);
       }
     }
   },
@@ -7570,6 +7417,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      GameState.VideoEffectManager.setByScript = true;
       GameState.VideoEffectManager.SetVideoEffect(!isNaN(args[0]) ? args[0] : -1);
     }
   },
@@ -7589,6 +7437,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
+      GameState.VideoEffectManager.setByScript = false;
       GameState.VideoEffectManager.SetVideoEffect(-1);
     }
   },
@@ -7656,7 +7505,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
     defaults: [[0, 0, 0], -1],
     action: function(this: NWScriptInstance, args: [Vector3, number]){
-      GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
+      GameState.module.area.areaMap?.revealPosition(args[0].x, args[0].y, args[1]);
     }
   },
   516:{
@@ -7674,17 +7523,16 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      // K1 scripts historically pass a few non-row ids that map into tutorial.2da.
-      // Default: treat arg as 2DA row (CharGen ShowTutorialWindow(0x12), etc.).
+      // K1 scripts pass their own numbers, not tutorial.2da rows; any other number shows nothing.
       switch(args[0]){
         case 2: // Movement_Keys - end_m01aa - k_pend_pctut.ncs
           GameState.TutorialManager.showWindow(42);
           break;
+        case 1: // Return_To_Base - tar_m03aa - k_ptar_transhelp.ncs
+          GameState.TutorialManager.showWindow(40);
+          break;
         case 0: // Start_Swoop_Race - tar_m03mg - heartbeat.ncs
           GameState.TutorialManager.showWindow(9);
-          break;
-        default:
-          GameState.TutorialManager.showWindow(args[0]);
           break;
       }
     }
@@ -7693,14 +7541,11 @@ NWScriptDefK1.Actions = {
     comment: "518: StartCreditSequence\nStarts the credits sequence.  If bTransparentBackground is TRUE, the credits will be displayed\nwith a transparent background, allowing whatever is currently onscreen to show through.  If it\nis set to FALSE, the credits will be displayed on a black background.\n",
     name: "StartCreditSequence",
     type: NWScriptDataType.VOID,
-    args: [NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [number]){
-      if(GameState.module){
-        GameState.module.creditSequenceInProgress = true;
-      }
-      if(GameState.MenuManager?.MenuCredits){
-        GameState.MenuManager.MenuCredits.show();
-      }
+    args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING],
+    defaults: [null, ''],
+    action: function(this: NWScriptInstance, args: [number, string]){
+      // The second argument, which only some scripts pass, names the music.
+      GameState.MenuManager?.MenuCredits?.startSequence(!!args[0], args[1] ?? '');
     }
   },
   519:{
@@ -7741,10 +7586,6 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-
-      if(args[0] == undefined)
-        args[0] = this.caller;
-
       if(isGameObject(args[0])){
         const queue = args[0].actionQueue;
         if(!queue || queue.length === 0){
@@ -7862,7 +7703,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapFlag ? NW_TRUE : NW_FALSE;
+        return args[0].trapFlagged ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }
@@ -7922,7 +7763,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapDisarmDC;
+        const dc = args[0].trapDisarmDC ?? (args[0] as any).disarmDC ?? 0;
+        return GameState.GameKey === GameEngineType.TSL ? difficultyMineDC(dc) : dc;
       }
       return NW_FALSE;
     }
@@ -7934,7 +7776,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapDetectDC;
+        const dc = args[0].trapDetectDC ?? 0;
+        return GameState.GameKey === GameEngineType.TSL ? difficultyMineDC(dc) : dc;
       }
       return NW_FALSE;
     }
@@ -7982,7 +7825,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isDoor(args[0]) || isPlaceable(args[0])){
-        return ((args[0] as Door | Placeable).openLockDC | 0) & 0xff;
+        return getOpenLockDC(args[0] as Door | Placeable);
       }
       return 0;
     }
@@ -8046,7 +7889,10 @@ NWScriptDefK1.Actions = {
     defaults: [0, 1],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isPlaceable(args[0])){
-        (args[0] as Placeable).lightState = args[1] ? true : false;
+        const placeable = args[0] as Placeable;
+        if(placeable.placeableAppearance?.haslight){
+          placeable.lightState = !!args[1];
+        }
       }
       return;
     }
@@ -8059,7 +7905,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isPlaceable(args[0])){
-        return (args[0] as Placeable).lightState ? NW_TRUE : NW_FALSE;
+        // A light is on until a script turns it off.
+        const placeable = args[0] as Placeable;
+        return placeable.placeableAppearance?.haslight && placeable.lightState !== false ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }
@@ -8085,7 +7933,7 @@ NWScriptDefK1.Actions = {
           case 0: (args[0] as Placeable).use(this.caller); 
           break;
           //PLACEABLE_ACTION_UNLOCK_OBJECT
-          case 1: (args[0] as Placeable).attemptUnlock(this.caller); 
+          case 1: queueUnlockThenOpen(this.caller, args[0]);
           break;
           //PLACEABLE_ACTION_BASH
           case 2: (this.caller as Creature).attackCreature(args[0] as Placeable); break;
@@ -8164,6 +8012,7 @@ NWScriptDefK1.Actions = {
       let eLink = new GameState.GameEffectFactory.EffectLink(args[0], eIcon);
       eLink.setCreator(this.caller);
       eLink.setSpellId(this.getSpellId());
+      eLink.updateLinked();
       return eLink.initialize();
     }
   },
@@ -8175,10 +8024,12 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!isGameObject(args[0])) return;
       if(!isGameObject(args[1])) return;
-      const facing = Math.atan2(
-        args[0].position.y - args[1].position.y,
-        args[0].position.x - args[1].position.x
-      );
+      if(args[0].area !== args[1].area) return;
+      const dx = args[0].position.x - args[1].position.x;
+      const dy = args[0].position.y - args[1].position.y;
+      // On the same spot there is no way to face away.
+      if(dx * dx + dy * dy <= 0.0001) return;
+      const facing = Math.atan2(dy, dx);
       args[0].setFacing(facing, false);
       return;
     }
@@ -8190,13 +8041,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING],
     defaults: [null, 1, 1, 0, ""],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, number, string]){
-      GameOverManager.PopUpDeathGUIPanel(
-        args[0],
-        !!args[1],
-        !!args[2],
-        args[3] | 0,
-        args[4] ?? '',
-      );
+      // Neither game shows anything for it.
     }
   },
   555:{
@@ -8205,10 +8050,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
-        (args[0] as any).trapFlag = false;
-      }
-      return;
+      if(isGameObject(args[0])) disableTrapForScript(args[0], this.caller);
     }
   },
   556:{
@@ -8218,12 +8060,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      // GetLastHostileActor — last_hostile_actor_id only
-      const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
-      if(!isGameObject(target)){
-        return undefined;
-      }
-      return target.getLastHostileActor();
+      return isGameObject(args[0]) ? args[0].getLastHostileActor() : undefined;
     }
   },
   557:{
@@ -8246,7 +8083,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.day;
       }
-      return -1;
+      return 0;
     }
   },
   559:{
@@ -8258,7 +8095,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.night;
       }
-      return -1;
+      return 0;
     }
   },
   560:{
@@ -8277,6 +8114,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
+      // TSL names the module by its file: several there share one display name.
+      if(GameState.GameKey === GameEngineType.TSL) return GameState.module.filename;
       return GameState.module.name.getValue();
     }
   },
@@ -8309,7 +8148,6 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
-      // EndGame â†’ SetEndGamePending(+ SetGameOver if show GUI)
       GameOverManager.EndGame(!!args[0]);
     }
   },
@@ -8319,7 +8157,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.scriptVar;
+      return GameState.runScriptVar;
     }
   },
   566:{
@@ -8329,11 +8167,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        if(args[0].isDebilitated()){
-          return 1; //IMMOBILE
-        }else{
-          return 0; //PC
-        }
+        return args[0].getMovementType();
       }
       return 1; //IMMOBILE
     }
@@ -8347,8 +8181,9 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         const area = args[0] as Area;
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
+        if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.dayVolume = nVolume;
-        AudioEngine.GetAudioEngine().setAmbientDayVolume(nVolume / 100);
+        AudioEngine.GetAudioEngine().setAmbientDayVolume(nVolume / 127);
       }
     }
   },
@@ -8361,8 +8196,9 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         const area = args[0] as Area;
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
+        if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.nightVolume = nVolume;
-        AudioEngine.GetAudioEngine().setAmbientNightVolume(nVolume / 100);
+        AudioEngine.GetAudioEngine().setAmbientNightVolume(nVolume / 127);
       }
     }
   },
@@ -8375,7 +8211,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         return (args[0] as Area).audio.music.battle;
       }
-      return -1;
+      return 0;
     }
   },
   570:{
@@ -8431,7 +8267,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // RemoveFromParty â€” RemoveMember.
-      if(isCreature(args[0])){
+      // Only the player's own character leaves; companions stay with the party's faction.
+      if(isCreature(args[0]) && args[0].isPC){
         const creature = args[0] as Creature;
         creature.faction?.removeMember?.(creature);
       }
@@ -8443,11 +8280,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
-      if(isCreature(args[1])){
-        GameState.PartyManager.AddCreatureToParty(args[0], (args[1] as Creature));
-        return NW_TRUE;
-      }
-      return NW_FALSE;
+      return isCreature(args[1]) && GameState.PartyManager.JoinParty(args[0], args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   575:{
@@ -8462,7 +8295,7 @@ NWScriptDefK1.Actions = {
         return GameState.PartyManager.RemovePartyMemberCreature(arg as Creature, true)
           ? NW_TRUE : NW_FALSE;
       }
-      return GameState.PartyManager.RemoveNPCById(arg as number, true) ? NW_TRUE : NW_FALSE;
+      return GameState.PartyManager.DismissMember(arg as number) ? NW_TRUE : NW_FALSE;
     }
   },
   576:{
@@ -8846,8 +8679,6 @@ NWScriptDefK1.Actions = {
         (this.caller as MiniGamePlayer).onDamaged(true);
       }else if(isMGEnemy(this.caller)){
         (this.caller as MiniGameEnemy).onDamaged(true);
-      }else if(isMGObstacle(this.caller)){
-        (this.caller as MiniGameObstacle).applyQueuedHitPoints();
       }
     }
   },
@@ -8863,9 +8694,6 @@ NWScriptDefK1.Actions = {
       if(isMGEnemy(this.caller)){
         return (this.caller as MiniGameEnemy).lastHPChange || 0;
       }
-      if(isMGObstacle(this.caller)){
-        return (this.caller as MiniGameObstacle).lastHPChange || 0;
-      }
       return 0;
     }
   },
@@ -8875,8 +8703,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).removeAnimation(args[1]);
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
+        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).removeAnimation(args[1]);
       }
     }
   },
@@ -8933,7 +8761,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player;
+      return miniGamePlayer();
     }
   },
   612:{
@@ -8942,7 +8770,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.enemies.length;
+      return GameState.module?.area?.miniGame?.enemies?.length ?? 0;
     }
   },
   613:{
@@ -8951,7 +8779,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      return GameState.module.area.miniGame.enemies[ args[0] ];
+      return GameState.module?.area?.miniGame?.enemies?.[ args[0] ];
     }
   },
   614:{
@@ -8960,7 +8788,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.obstacles.length;
+      return GameState.module?.area?.miniGame?.obstacles?.length ?? 0;
     }
   },
   615:{
@@ -8969,7 +8797,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      return GameState.module.area.miniGame.obstacles[args[0]];
+      return GameState.module?.area?.miniGame?.obstacles?.[args[0]];
     }
   },
   616:{
@@ -8978,8 +8806,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).hit_points;
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        return (args[0] as MiniGamePlayer|MiniGameEnemy).hit_points;
       }
       return 0;
     }
@@ -8990,8 +8818,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps;
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        return (args[0] as MiniGamePlayer|MiniGameEnemy).max_hps;
       }
       return 0;
     }
@@ -9002,8 +8830,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps = args[1];
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        if(args[1] > 0){ (args[0] as MiniGamePlayer|MiniGameEnemy).max_hps = args[1]; }
       }
     }
   },
@@ -9026,7 +8854,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).sphere_radius = args[1];
+        setFollowerValue(args[0] as MiniGamePlayer|MiniGameEnemy, 'sphere_radius', args[1]);
       }
     }
   },
@@ -9049,7 +8877,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).num_loops = args[1];
+        setTrackLoops(args[0] as MiniGamePlayer|MiniGameEnemy, args[1], isMGPlayer(args[0]));
       }
     }
   },
@@ -9086,7 +8914,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy).gunBanks?.length || 0;
+        // Banks are counted up to the highest BankID, gaps included.
+        return Math.max(0, ...((args[0] as MiniGamePlayer|MiniGameEnemy).gunBanks ?? []).map((bank) => bank.bankID + 1));
       }
       return 0;
     }
@@ -9181,7 +9010,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, string]){
       const bank = getGunBank(args[0], args[1]);
       if(bank){
-        bank.gunModel = args[2] || '';
+        void bank.setGunModel(args[2] || '');
       }
     }
   },
@@ -9204,9 +9033,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank?.proto_bullet){
-        bank.proto_bullet.rate_of_fire = args[2] || 0;
-      }
+      bank?.setRateOfFire(args[2]);
     }
   },
   636:{
@@ -9217,7 +9044,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.lifespan = args[2] || 0;
+        setBulletValue(bank.proto_bullet, 'lifespan', args[2]);
       }
     }
   },
@@ -9229,7 +9056,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.speed = args[2] || 0;
+        setBulletValue(bank.proto_bullet, 'speed', args[2]);
       }
     }
   },
@@ -9241,7 +9068,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
       if(bank?.proto_bullet){
-        bank.proto_bullet.target_type = args[2] || 0;
+        setBulletTarget(bank.proto_bullet, args[2]);
       }
     }
   },
@@ -9275,7 +9102,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // offset (degrees for turret, meters for swoop) — KeepInTunnel space.
-      return GameState.module.area.miniGame.player.playerOffset.clone();
+      return miniGamePlayer()?.playerOffset.clone() ?? new Vector3(0, 0, 0);
     }
   },
   642:{
@@ -9284,7 +9111,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.invince || 0;
+      // How long the player is left alone after a hit, not what is left of it.
+      return miniGamePlayer()?.invince_period || 0;
     }
   },
   643:{
@@ -9293,7 +9121,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed;
+      return miniGamePlayer()?.speed ?? 0;
     }
   },
   644:{
@@ -9302,7 +9130,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed_min;
+      return miniGamePlayer()?.speed_min ?? 0;
     }
   },
   645:{
@@ -9312,7 +9140,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // acceleration (speed/s) derived at Load, not the raw Accel_Secs field.
-      return GameState.module.area.miniGame.player.accelPerSec;
+      return miniGamePlayer()?.accelPerSec ?? 0;
     }
   },
   646:{
@@ -9321,7 +9149,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnel.pos;
+      const t = miniGamePlayer()?.tunnel.pos;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -9331,18 +9160,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const player = GameState.module.area.miniGame.player;
-      if(GameState.module.area.miniGame.type == 2){
-        player.rotation.set(
-          MathUtils.degToRad(args[0].x),
-          MathUtils.degToRad(args[0].y),
-          MathUtils.degToRad(args[0].z)
-        );
-      }else{
-        player.playerOffset.copy(args[0]);
-        player.keepInTunnel(player.playerOffset);
-        player.applySwoopTunnelOffset();
-      }
+      miniGamePlayer()?.setOffset(args[0]);
     }
   },
   648:{
@@ -9351,8 +9169,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.invince = args[0];
-      GameState.module.area.miniGame.player.invince_period = args[0];
+      // Both games look for an object before the number. The documented call
+      // passes none, which ends the script here.
+      this.running = false;
     }
   },
   649:{
@@ -9362,7 +9181,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       // SetSpeed â€” update speed + track anim rate (speed*0.01).
-      GameState.module.area.miniGame.player.setFollowerSpeed(args[0]);
+      miniGamePlayer()?.setFollowerSpeed(args[0]);
     }
   },
   650:{
@@ -9371,7 +9190,10 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.speed_min = args[0];
+      // TSL takes any speed and acceleration here, K1 none below 0.
+      if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
+      const player = miniGamePlayer();
+      if(player) player.speed_min = args[0];
     }
   },
   651:{
@@ -9380,7 +9202,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.accelPerSec = args[0];
+      if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
+      const player = miniGamePlayer();
+      if(player) player.accelPerSec = args[0];
     }
   },
   652:{
@@ -9389,7 +9213,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnel.pos;
+      const t = miniGamePlayer()?.tunnel.pos;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -9401,7 +9226,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnel.neg;
+      const t = miniGamePlayer()?.tunnel.neg;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -9411,7 +9237,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnel.neg;
+      const t = miniGamePlayer()?.tunnel.neg;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -9423,7 +9250,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const o = GameState.module.area.miniGame.player.origin;
+      const o = miniGamePlayer()?.origin;
+      if(!o) return new Vector3(0, 0, 0);
       return new Vector3(o.x, o.y, o.z);
     }
   },
@@ -9433,10 +9261,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const o = GameState.module.area.miniGame.player.origin;
-      o.x = args[0].x;
-      o.y = args[0].y;
-      o.z = args[0].z;
+      miniGamePlayer()?.setOrigin(args[0]);
     }
   },
   657:{
@@ -9486,7 +9311,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.horizSpread = args[2];
+      if(bank) setTargetingValue(bank, 'horizSpread', args[2]);
     }
   },
   662:{
@@ -9496,7 +9321,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.vertSpread = args[2];
+      if(bank) setTargetingValue(bank, 'vertSpread', args[2]);
     }
   },
   663:{
@@ -9506,7 +9331,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.sensingRadius = args[2];
+      if(bank) setTargetingValue(bank, 'sensingRadius', args[2]);
     }
   },
   664:{
@@ -9516,7 +9341,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [GameObject, number, number]){
       const bank = getGunBank(args[0], args[1]);
-      if(bank) bank.inaccuracy = args[2];
+      if(bank) setTargetingValue(bank, 'inaccuracy', args[2]);
     }
   },
   665:{
@@ -9525,8 +9350,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGObstacle(args[0]) || isMGEnemy(args[0]) || isMGPlayer(args[0])){
-        return ((args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).invince > 0) ? NW_TRUE : NW_FALSE;
+      if(isMGEnemy(args[0]) || isMGPlayer(args[0])){
+        return ((args[0] as MiniGamePlayer|MiniGameEnemy).invince > 0) ? NW_TRUE : NW_FALSE;
       }
       return 0;
     }
@@ -9537,8 +9362,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGObstacle(args[0]) || isMGEnemy(args[0]) || isMGPlayer(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).startInvulnerability();
+      if(isMGEnemy(args[0]) || isMGPlayer(args[0])){
+        (args[0] as MiniGamePlayer|MiniGameEnemy).startInvulnerability();
       }
     }
   },
@@ -9548,7 +9373,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed_max;
+      return miniGamePlayer()?.speed_max ?? 0;
     }
   },
   668:{
@@ -9557,7 +9382,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.miniGame.player.speed_max = args[0];
+      const player = miniGamePlayer();
+      if(player && args[0] >= 0) player.speed_max = args[0];
     }
   },
   669:{
@@ -9584,13 +9410,11 @@ NWScriptDefK1.Actions = {
     name: "BarkString",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [GameObject, number]){
-      const tlk = GameState.TLKManager.GetStringById(args[1]);
-      const text = tlk?.Value || '';
-      if(isGameObject(args[0]) && text){
-        args[0].speakString(text, TalkVolume.TALK);
-      }
-      GameState.MenuManager.InGameBark.barkFromStringRef(args[1]);
+    // TSL shares this and may add the bark's left and top.
+    action: function(this: NWScriptInstance, args: [GameObject, number, number?, number?]){
+      // Nothing is barked over a conversation, and creatures listening nearby don't hear a bark.
+      if(isConversationActive()) return;
+      GameState.MenuManager.InGameBark.barkFromStringRef(args[1], args[2], args[3], isGameObject(args[0]) ? args[0] : undefined);
     }
   },
   672:{
@@ -9640,7 +9464,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectPsychicStatic();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       return effect.initialize();
     }
@@ -9674,8 +9498,6 @@ NWScriptDefK1.Actions = {
       if(bAllPlayers){
         const pcs = GameState.PartyManager.getPCIteratorList();
         for(let i = 0; i < pcs.length; i++) apply(pcs[i]);
-        const party = GameState.PartyManager.party || [];
-        for(let i = 0; i < party.length; i++) apply(party[i]);
         return;
       }
       if(!isCreature(args[1])){
@@ -9885,8 +9707,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveAvailableNPC(args[0]);
-      return NW_TRUE;
+      return GameState.PartyManager.RemoveAvailableNPC(args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   696:{
@@ -9931,7 +9752,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      if(!isGameObject(this.caller)){
+      // Only a creature barks, and not while people are talking.
+      if(!isCreature(this.caller) || isConversationActive()){
         return;
       }
 
@@ -9958,7 +9780,7 @@ NWScriptDefK1.Actions = {
     defaults: [null, 1, 1, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, GameObject, number]){
       let effect = new GameState.GameEffectFactory.EffectLightSaberThrow();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       if(args[0]) effect.setObject(0, args[0]);
       if(args[1]) effect.setObject(1, args[1]);
@@ -9975,7 +9797,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       let effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 10); // Whirlwind State
       return effect.initialize();
@@ -10091,7 +9913,10 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [string, number]){
       const plot = GameState.SWRuleSet.GetPlotByLabel(args[0]);
       if(plot){
-        GameState.PartyManager.GiveXP(plot.xp * (args[1] * 0.01));
+        const amount = Math.ceil(plot.xp * args[1] / 100);
+        if(!(amount > 0)) return;
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, amount);
+        GameState.PartyManager.GiveXP(amount);
       }
     }
   },
@@ -10101,11 +9926,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(!(isCreature(args[0]))) return;
-      if(args[0]){
-        return args[0].min1HP ? NW_TRUE : NW_FALSE;
-      }
-      return 0;
+      return isGameObject(args[0]) && args[0].min1HP ? NW_TRUE : NW_FALSE;
     }
   },
   716:{
@@ -10125,7 +9946,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnelInfinite;
+      const t = miniGamePlayer()?.tunnelInfinite;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -10135,7 +9957,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnelInfinite;
+      const t = miniGamePlayer()?.tunnelInfinite;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -10170,10 +9993,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return args[0].combatData.lastAttackTarget;
-      }else{
-        return this.caller.combatData.lastAttackTarget;
+        return args[0].combatData.lastRound.target;
       }
+      return undefined;
     }
   },
   722:{
@@ -10183,16 +10005,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
-        switch(args[0].combatData.lastAttackAction){
-          case ActionType.ActionPhysicalAttacks:
-            return 3;
-          case ActionType.ActionCastSpell:
-          case ActionType.ActionItemCastSpell:
-            return 4;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.action : 0;
     }
   },
   723:{
@@ -10202,12 +10015,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(args[0].combatData.lastForcePowerUsed){
-          return args[0].combatData.lastForcePowerUsed.id;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.forcePower : 0;
     }
   },
   724:{
@@ -10217,12 +10025,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        if(args[0].combatData.lastCombatFeatUsed){
-          return args[0].combatData.lastCombatFeatUsed.id;
-        }
-      }
-      return -1;
+      return isCreature(args[0]) ? args[0].combatData.lastRound.feat : 0;
     }
   },
   725:{
@@ -10232,7 +10035,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      return args[0].combatData.lastAttackResult || 0;
+      return args[0]?.combatData?.lastAttackResult || 0;
     }
   },
   726:{
@@ -10295,7 +10098,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(!isCreature(this.caller)) {
+      if(!isCreature(this.caller) || !this.caller.isPartyMember()) {
         return;
       }
 
@@ -10310,9 +10113,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [AttackResult, GameObject]){
-      if(isCreature(args[1])) {
-        args[1].combatData.lastAttackResult = args[0]; 
-      }
+      // Both games look for an object where the script passes the reason, so the
+      // command fails: nothing is set and the script stops here.
+      this.running = false;
     }
   },
   732:{
@@ -10323,9 +10126,9 @@ NWScriptDefK1.Actions = {
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return args[0].isDebilitated();
+        return isDebilitatedForScript(args[0]) ? NW_TRUE : NW_FALSE;
       }
-      return 0;
+      return NW_FALSE;
     }
   },
   733:{
@@ -10335,8 +10138,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING],
     action: async function(this: NWScriptInstance, args: [string]){
       console.log('PlayMovie', args[0]);
-      EngineModeController.SetEngineMode(EngineMode.MOVIE);
-      GameState.VideoManager.playMovie(args[0], true);
+      await GameState.VideoManager.playScriptMovie(args[0]);
     }
   },
   734:{
@@ -10354,15 +10156,11 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.TALENT],
     action: function(this: NWScriptInstance, args: [TalentObject]){
-      if(typeof args[0] != 'undefined'){
-        let category = parseInt(args[0].category as any);
-        if(isNaN(category))
-          category = -1;
-
-        return category;
-      }else{
-        return -1;
-      }
+      // Force powers and feats have one; anything else, or a blank one, is 0.
+      const talent = args[0];
+      if(!talent || !(talent.objectType & (TalentObjectType.TalentSpell | TalentObjectType.TalentFeat))) return 0;
+      const category = parseInt(talent.category as any);
+      return category > 0 ? category : 0;
     }
   },
   736:{
@@ -10408,6 +10206,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
+      if(GameState.MenuManager.hasGuiPauseMenu() || GameState.CutsceneManager.holdsScreens()) return;
       Planetary.SetSelectedPlanet(args[0]);
       GameState.MenuManager.MenuGalaxyMap.open();
     }
@@ -10492,11 +10291,13 @@ NWScriptDefK1.Actions = {
     name: "ChangeItemCost",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.FLOAT],
-    action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isItem(args[0])){
-        (args[0] as Item).cost = args[1];
-      }
-      return;
+    action: function(this: NWScriptInstance, args: [string, number]){
+      const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
+      if(!buffer) return;
+      // The named item stands for its kind: everything of that base item changes price.
+      const item = new GameState.Module.Area.Item(new GFFObject(buffer));
+      item.load();
+      if(item.baseItem) item.baseItem.costMultiplier = args[1];
     }
   },
   748:{
@@ -10505,9 +10306,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      // checks Xbox LIVE package alias paths. KotOR.js has no live-content
-      // packages — always unavailable.
-      return NW_FALSE;
+      // The PC release of K1 ships with the first package (the Yavin station).
+      // The others were never released, and TSL has none.
+      return GameState.GameKey !== GameEngineType.TSL && args[0] === 1 ? NW_TRUE : NW_FALSE;
     }
   },
   749:{
@@ -10516,11 +10317,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // Clear the global dialog state.
-      // Clear script-instance conversation / listen context only — do not
-      // tear down CutsceneManager mid-dialog (NSS warning).
-      this.conversation = undefined;
-      this.listenPatternSpeaker = undefined;
+      // A conversation on screen carries on; what one that never started left behind goes.
+      GameState.CutsceneManager.ignoreBarkRange = false;
+      GameState.CutsceneManager.releaseWorldFadeHold();
     }
   },
   750:{
@@ -10532,7 +10331,7 @@ NWScriptDefK1.Actions = {
       if(args[1] > 100) args[1] = 100;
       if(args[1] < 0) args[1] = 0;
 
-      if(args[0]){
+      if(isCreature(args[0])){
         args[0].setGoodEvil(args[1]);
       }
     }
@@ -10640,7 +10439,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.noClickTimer = args[0] || 0;
+      if(args[0] > 0) GameState.noClickTimer = args[0];
     }
   },
   760:{
@@ -10709,7 +10508,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
-      AudioEngine.GAIN_MUSIC = Math.max(0, Math.min(1, args[0] / 100));
+      AudioEngine.SetScriptMusicVolume(args[0]);
     }
   },
   766:{
@@ -10719,27 +10518,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING, NWScriptDataType.LOCATION, NWScriptDataType.INTEGER],
     defaults: [null, null, 0],
     action: function(this: NWScriptInstance, args: [string, EngineLocation, number]){
-      const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, args[0]);
-      if(buffer){
-        let item = new GameState.Module.Area.Item(new GFFObject(buffer));
-        item.placedInWorld = true;
-        item.position.copy(args[1].position);
-        item.rotation.order = 'ZYX';
-        item.rotation.set(args[1].getFacing(), Math.PI/2, 0);
-        item.load();
-        item.loadModel().then( (model: GpuOdysseyModel) => {
-          item.model.userData.gameObject = item;
-          
-          model.name = item.getTag();
-          GameState.group.placeables.add( model );
-          GameState.module.area.items.push(item);
-
-          item.getCurrentRoom();
-        });
-        return true;
-      }
-      console.error('CreateItemOnFloor', 'Failed to load item template', args);
-      return false;
+      const area = GameState.module?.area;
+      return area ? createGroundItem(args[0], area, args[1]) : undefined;
     }
   },
   767:{
@@ -10749,12 +10529,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       const npc = GameState.PartyManager.NPCS[args[0]];
-      if(!npc){
-        return;
-      }
-      if(isCreature(args[1])){
-        npc.gameObject = args[1] as Creature;
-      }
+      if(!npc?.available) return;
+      npc.gameObject = isCreature(args[1]) ? args[1] as Creature : undefined;
     }
   },
   768:{
@@ -10781,10 +10557,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: async function(this: NWScriptInstance, args: [number]){
-      for(const movie of GameState.VideoManager.movieQueue){
-        movie.skippable = args[0] === NW_TRUE;
-      }
-      await GameState.VideoManager.playMovieQueue();
+      if(GameState.VideoManager.movieQueue.some((movie) => isEvilEnding(movie.name))) startEvilEndingMusic();
+      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
     }
   },
   771:{

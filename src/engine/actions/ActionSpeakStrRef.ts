@@ -1,8 +1,7 @@
-import { GameState } from "@engine/runtime/GameState";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { Action } from "@engine/actions/Action";
+import { endStealthToSpeak } from "@engine/actions/endStealthToSpeak";
 
 /**
  * ActionSpeakStrRef class.
@@ -30,24 +29,9 @@ export class ActionSpeakStrRef extends Action {
       return ActionStatus.FAILED;
     }
 
-    const strRef = this.getParameter<number>(0);
-    if(typeof strRef !== 'number'){
-      return ActionStatus.FAILED;
-    }
-
-    const tlk = GameState.TLKManager.GetStringById(strRef);
-    const text = tlk?.Value || '';
-    if(!text){
-      return ActionStatus.FAILED;
-    }
-
-    const volume = this.getParameter<TalkVolume>(1) ?? TalkVolume.TALK;
-    this.owner.speakString(text, volume);
-
-    if(volume !== TalkVolume.SILENT_TALK && volume !== TalkVolume.SILENT_SHOUT){
-      GameState.MenuManager.InGameBark.barkFromStringRef(strRef);
-    }
-
+    // A line given by number reaches no listeners in either game, and neither
+    // game puts it on screen. All it does is end stealth.
+    endStealthToSpeak(this.owner);
     return ActionStatus.COMPLETE;
   }
 

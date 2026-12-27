@@ -41,37 +41,56 @@ interface Job {
   input: SkinInput;
 }
 
-/** Where the skinning pass finds one geometry's streams: position, normal, skinIndex, skinWeight. */
+/** Where the skinning pass finds the streams of one job: position, normal, skinIndex, skinWeight. */
 export interface SkinInput {
   sources: readonly PooledBuffer[];
   /** [base, stride] in floats, a stream after the other. */
   streams: readonly number[];
-  hasNormal: boolean;
+  /** 0 position only, 1 position and normal, 2 two directions (no position). */
+  content: 0 | 1 | 2;
+  /** Directions skinned after it by the same bones, a record per vertex each. */
+  directions: readonly SkinInput[];
   /** The bind group over the sources, as of `groupsVersion` and the buffers it was made for. */
   group: GPUBindGroup | null;
   groupsVersion: number;
   buffers: Buffer[];
 }
 
+/**
+ * The directions a bump map is read along, one attribute each. A skinned mesh
+ * that has them gets two more records per vertex after its positions and
+ * normals: the first two directions, then the third.
+ */
+export const BUMP_FRAME_ATTRIBUTES = ['bumpX', 'bumpY', 'bumpZ'] as const;
+
+/** Which of a skinned mesh's output records an attribute is in. */
+export function skinnedRecordOf(name: string): number {
+  return name === 'bumpZ' ? 2 : name === 'bumpX' || name === 'bumpY' ? 1 : 0;
+}
+
 function skinInput(geometry: Geometry, record: GeometryRecord): SkinInput {
   const pools = record.attributeBuffers;
+  const input = (first: string, second: string | null, content: 0 | 1 | 2, directions: readonly SkinInput[]): SkinInput => {
+    const streams: number[] = [];
+    const add = (name: string) => {
+      const stride = pools.get(name)!.stride! / 4;
+      streams.push(record.baseVertex * stride + (geometry.attributes.get(name)!.offset ?? 0) / 4, stride);
+    };
+    add(first);
+    if (second) add(second);
+    else streams.push(0, 0);
+    add('skinIndex');
+    add('skinWeight');
+    return {
+      sources: [pools.get(first)!, pools.get(second ?? first)!, pools.get('skinIndex')!, pools.get('skinWeight')!],
+      streams, content, directions, group: null, groupsVersion: -1, buffers: [],
+    };
+  };
   const normal = geometry.attributes.get('normal');
   const hasNormal = !!normal && normal.itemSize === 3 && normal.array instanceof Float32Array;
-  const streams: number[] = [];
-  const add = (name: string) => {
-    const stride = pools.get(name)!.stride! / 4;
-    streams.push(record.baseVertex * stride + (geometry.attributes.get(name)!.offset ?? 0) / 4, stride);
-  };
-  add('position');
-  if (hasNormal) add('normal');
-  else streams.push(0, 0);
-  add('skinIndex');
-  add('skinWeight');
-  const position = pools.get('position')!;
-  return {
-    sources: [position, hasNormal ? pools.get('normal')! : position, pools.get('skinIndex')!, pools.get('skinWeight')!],
-    streams, hasNormal, group: null, groupsVersion: -1, buffers: [],
-  };
+  const [x, y, z] = BUMP_FRAME_ATTRIBUTES;
+  const directions = BUMP_FRAME_ATTRIBUTES.every((name) => geometry.attributes.has(name)) ? [input(x, y, 2, []), input(z, z, 2, [])] : [];
+  return input('position', hasNormal ? 'normal' : null, hasNormal ? 1 : 0, directions);
 }
 
 /** True when a geometry has the float32 streams the skinning pass reads. */
@@ -216,20 +235,28 @@ export class GpuSkinner implements TwoViews {
    * vertex (bind the output at `outBase * SKINNED_VERTEX_STRIDE`).
    */
   add(geometry: Geometry, record: GeometryRecord, skin: Skin): number {
-    const job = this.jobs[this.queued] ??= {} as Job;
-    this.queued++;
-    job.vertexCount = record.vertexCount;
-    job.paletteBase = this.paletteTotal;
-    job.outBase = this.vertexTotal;
-    job.input = record.skinInput ??= skinInput(geometry, record);
+    const input = record.skinInput ??= skinInput(geometry, record);
+    const outBase = this.vertexTotal;
+    this.queue(input, record.vertexCount);
+    for (let i = 0; i < input.directions.length; i++) this.queue(input.directions[i], record.vertexCount);
     // At least one (identity) matrix, so a boneless skin never reads another job's palette.
     const bones = Math.max(1, skin.boneCount);
     this.ensurePalette(this.paletteTotal + bones);
     const palette = skin.palette;
     this.paletteData.set(palette.length === bones * 16 ? palette : palette.subarray(0, bones * 16), this.paletteTotal * 16);
     this.paletteTotal += bones;
-    this.vertexTotal += record.vertexCount;
-    return job.outBase;
+    return outBase;
+  }
+
+  /** One job over the palette about to be added, writing after the vertices so far. */
+  private queue(input: SkinInput, vertexCount: number): void {
+    const job = this.jobs[this.queued] ??= {} as Job;
+    this.queued++;
+    job.vertexCount = vertexCount;
+    job.paletteBase = this.paletteTotal;
+    job.outBase = this.vertexTotal;
+    job.input = input;
+    this.vertexTotal += vertexCount;
   }
 
   /**
@@ -291,9 +318,9 @@ export class GpuSkinner implements TwoViews {
       for (let i = 0; i < queued; i++) {
         const job = jobs[i];
         if (job.input.group !== batchGroups[b]) continue;
-        const { streams, hasNormal } = job.input;
+        const { streams, content } = job.input;
         const o = i * SKIN_JOB_WORDS;
-        skinJobs.put(o, job.vertexCount); skinJobs.put(o + 1, job.paletteBase); skinJobs.put(o + 2, job.outBase); skinJobs.put(o + 3, hasNormal ? 1 : 0);
+        skinJobs.put(o, job.vertexCount); skinJobs.put(o + 1, job.paletteBase); skinJobs.put(o + 2, job.outBase); skinJobs.put(o + 3, content);
         for (let s = 0; s < 8; s++) skinJobs.put(o + 4 + s, streams[s]);
         task = putTasks(skinTasks, task, i, job.vertexCount);
       }

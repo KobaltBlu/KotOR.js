@@ -16,6 +16,7 @@ interface CollectedRun {
   materialChanges: number;
   statics: { key: string | number; meshes: Mesh[] }[];
   dynamic: Mesh[];
+  shadowOnly: Mesh[];
 }
 
 /**
@@ -30,12 +31,15 @@ export class SceneCollector {
   /** Static meshes by bundle group, in the order walked. */
   readonly staticLists = new Map<string | number, Mesh[]>();
   readonly dynamic: Mesh[] = [];
+  /** Meshes that only draw into the shadow maps, casting this frame or not. */
+  readonly shadowOnly: Mesh[] = [];
   /** Counts the frames that collected other static lists than the one before (at least one per such frame). */
   staticChanges = 0;
   private readonly fills = new Map<string | number, StaticFill>();
   /** The fill used last: a room's meshes come in a run. */
   private last: StaticFill | null = null;
   private dynamicCount = 0;
+  private shadowOnlyCount = 0;
 
   constructor(readonly device: GPUDevice) {}
 
@@ -44,6 +48,7 @@ export class SceneCollector {
     for (const fill of this.fills.values()) fill.count = 0;
     this.last = null;
     this.dynamicCount = 0;
+    this.shadowOnlyCount = 0;
   }
 
   end(): void {
@@ -58,11 +63,16 @@ export class SceneCollector {
       }
     }
     if (this.dynamic.length !== this.dynamicCount) this.dynamic.length = this.dynamicCount;
+    if (this.shadowOnly.length !== this.shadowOnlyCount) this.shadowOnly.length = this.shadowOnlyCount;
   }
 
   readonly visit = (node: Node): void => {
     const mesh = node as Mesh;
     if (!mesh.isMesh) return;
+    if (mesh.shadowOnly) {
+      this.shadowOnly[this.shadowOnlyCount++] = mesh;
+      return;
+    }
     const material = mesh.material;
     if (!material.visible || !this.texturesOnDevice(material)) return;
     if (isBundled(mesh, material)) {
@@ -106,14 +116,21 @@ export class SceneCollector {
     let count = this.dynamicCount;
     for (let i = 0; i < from.length; i++) dynamic[count++] = from[i];
     this.dynamicCount = count;
+    const casters = sorted.shadowOnly;
+    for (let i = 0; i < casters.length; i++) this.shadowOnly[this.shadowOnlyCount++] = casters[i];
   };
 
   /** Null when a material waits for textures of this device: it is looked at every frame. */
   private sort(nodes: readonly Node[]): CollectedRun | null {
-    const statics = new Map<string | number, Mesh[]>(), dynamic: Mesh[] = [];
+    const statics = new Map<string | number, Mesh[]>(), dynamic: Mesh[] = [], shadowOnly: Mesh[] = [];
     for (const node of nodes) {
       const mesh = node as Mesh;
       if (!mesh.isMesh) continue;
+      if (mesh.shadowOnly) {
+        mesh.collected = true;
+        shadowOnly.push(mesh);
+        continue;
+      }
       const material = mesh.material;
       if (material.visible && !this.texturesOnDevice(material)) return null;
       mesh.collected = material.collected = true;
@@ -125,7 +142,7 @@ export class SceneCollector {
     }
     return {
       owner: this, meshChanges: Node.collectChanges, materialChanges: Material.collectChanges,
-      statics: [...statics].map(([key, meshes]) => ({ key, meshes })), dynamic,
+      statics: [...statics].map(([key, meshes]) => ({ key, meshes })), dynamic, shadowOnly,
     };
   }
 

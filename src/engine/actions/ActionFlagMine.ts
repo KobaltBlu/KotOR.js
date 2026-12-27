@@ -2,11 +2,13 @@ import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
+import { MineSkillResult, reportMineCheck, resolveMineSkillCheck } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -58,13 +60,6 @@ export class ActionFlagMine extends Action {
         GameState.GUITimingBarManager?.stopFor?.(this.owner);
         return ActionStatus.FAILED;
       }
-      if(this.target.trapDetected){
-        GameState.GUITimingBarManager?.stopFor?.(this.owner);
-        return ActionStatus.COMPLETE;
-      }
-    }else if((this.target as any).trapFlag){
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.COMPLETE;
     }
 
     if(queueMoveIntoUseRange(this.owner, this.target, this.groupId, { extraRange: 0.0 })){
@@ -74,12 +69,12 @@ export class ActionFlagMine extends Action {
     if(!this.animQueued){
       this.animQueued = true;
       this.owner.setFacingObject(this.target);
-      // : 0x274b trigger, 0x274c door/placeable
-      const animId = (isDoor || isPlaceable) ? 0x274c : 0x274b;
+      const animId = isTrigger(this.target) ? ModuleCreatureAnimState.GET_LOW : ModuleCreatureAnimState.GET_MID;
       const playAnim = new GameState.ActionFactory.ActionPlayAnimation();
       playAnim.setParameter(0, ActionParameterType.INT, animId);
       playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
+      playAnim.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(playAnim);
       // StartGuiTimingBar(this, 0x1194, 1) — 4500 ms, type 1
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
@@ -89,8 +84,9 @@ export class ActionFlagMine extends Action {
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { flag: true });
+    reportMineCheck(this.owner, SkillCheckName.FLAG_MINE, check);
     if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
-      markTrapDetected(this.target, this.owner);
+      this.target.trapFlagged = true;
     }
 
     GameState.GUITimingBarManager?.stopFor?.(this.owner);

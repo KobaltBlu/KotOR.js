@@ -39,6 +39,7 @@ import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
 import { EngineContext } from "@engine/runtime/EngineContext";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GUIGroup, GUIScene } from "@engine/gui/GUINode";
+import { loadLocalWords } from "@engine/controls/localWords";
 
 // Preserve r149-like color appearance until a dedicated color-management pass.
 ColorManagement.enabled = false;
@@ -145,8 +146,6 @@ export class GameState implements EngineContext {
 
   /** client turbo_enabled — GetMaxSpeed returns 15 when set. */
   static turboEnabled = false;
-  /** party invulnerability cheat (server immortal for party). */
-  static cheatInvulnerable = false;
   /** infiniteuses — skip usable item charge/stack consume. */
   static infiniteUses = false;
   /** revealmap toggle — hide minimap fog overlay without wiping explored data. */
@@ -158,10 +157,10 @@ export class GameState implements EngineContext {
    * Default TRUE to match; cheat console can toggle off for debug scripts.
    */
   static shipBuild = true;
-  /** TSL SetDisableTransit — blocks galaxy map transit when true. */
-  static disableTransit = false;
   /** TSL SetInputClass — current input class id. */
   static inputClass = 0;
+  /** The number last handed to ExecuteScript; every running script reads the same one. */
+  static runScriptVar = 0;
   /** TSL EnableRain. */
   static enableRain = false;
   /** TSL EnableRendering — when false, skip rendering. */
@@ -409,10 +408,12 @@ export class GameState implements EngineContext {
       if(loadGameData){
         await loadGameData();
       }
+      await loadLocalWords();
       GameRuntimeBootstrap.initWorldManagers();
       await GameRuntimeBootstrap.initCursor();
       await GameRuntimeBootstrap.initMenus();
       GameRuntimeBootstrap.queuePreloadTextures();
+      await GameState.CheatConsoleManager?.runStartupFiles?.();
       BootTimeline.mark('menus');
     };
 

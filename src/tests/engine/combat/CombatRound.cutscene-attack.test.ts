@@ -163,9 +163,8 @@ describe('CutsceneAttack duel timing', () => {
     const target: any = {
       objectType: GameObjectType.Creature,
       combatRound: { engaged: true, master: true, duelPartner: attacker },
-      combatData: { lastAttackTarget: attacker },
+      combatData: { lastAttemptedAttackTarget: attacker },
     };
-    // Without the guard, targetLastAttack === attacker would return master=true
     expect(resolveMasterState(attacker, target, true)).toBe(false);
   });
 
@@ -174,7 +173,7 @@ describe('CutsceneAttack duel timing', () => {
     const target: any = {
       objectType: GameObjectType.Creature,
       combatRound: { engaged: false, master: false, duelPartner: undefined },
-      combatData: { lastAttackTarget: attacker },
+      combatData: { lastAttemptedAttackTarget: attacker },
     };
     expect(resolveMasterState(attacker, target, true)).toBe(true);
   });
@@ -423,9 +422,9 @@ describe('duel post-swing READY remainder', () => {
     expect(shouldEndRoundOnPauseExpiry({ hasTarget: true, targetDead: false })).toBe(false);
   });
 
-  it('ends the round when the target is dead or gone', () => {
+  it('ends the round when the target is dead, not when there is none', () => {
     expect(shouldEndRoundOnPauseExpiry({ hasTarget: true, targetDead: true })).toBe(true);
-    expect(shouldEndRoundOnPauseExpiry({ hasTarget: false, targetDead: false })).toBe(true);
+    expect(shouldEndRoundOnPauseExpiry({ hasTarget: false, targetDead: false })).toBe(false);
   });
 });
 

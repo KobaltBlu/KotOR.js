@@ -1,3 +1,4 @@
+import { queueEvent } from "@engine/events/queueEvent";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -33,6 +34,6 @@ export function queueAssignCommand(subject: GameObject, action: StoredAction): b
   event.setTime(now.pauseTime);
   event.setNWScript(action.script);
   event.setInstructionPtr(action.offset);
-  module.eventQueue.push(event);
+  queueEvent(module.eventQueue, event);
   return true;
 }

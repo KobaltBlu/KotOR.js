@@ -19,6 +19,7 @@ function creature(): any {
     stance: CreatureStance.NONE,
     isDead: () => false,
     isDebilitated: () => false,
+    getDeadTemp: () => false,
     clearCombatMode: jest.fn(),
     setAnimationState: jest.fn(),
     setFacingObject: jest.fn(),
@@ -56,6 +57,15 @@ describe('meditative stance', () => {
 });
 
 describe('total defense stance', () => {
+  it('starts the end-of-round script timer again', () => {
+    const owner = creature();
+    owner.endRoundScriptTimer = 100;
+    const action = new ActionStanceTotalDefense();
+    action.setOwner(owner);
+    action.update(0);
+    expect(owner.endRoundScriptTimer).toBe(3000);
+  });
+
   it('holds total defense, which is not meditating, and drops it when cleared', () => {
     const owner = creature();
     const target = { objectType: GameObjectType.GameObject | GameObjectType.Creature };

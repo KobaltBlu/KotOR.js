@@ -66,6 +66,8 @@ export interface GUIChromeState {
   opacity: GUIValue<number>;
   edgeOpacity: GUIValue<number>;
   fillOpacity: GUIValue<number>;
+  /** Extra opacity of the highlight's fill. */
+  highlightFillOpacity?: GUIValue<number>;
   /** 1 while hovered. */
   hovered: GUIValue<number>;
   /** 0 swaps border for highlight, 1 lays the highlight over the border. */
@@ -88,6 +90,16 @@ export interface GUISolidQuad {
   outline?: number;
 }
 
+/** A grid whose corner points sit on the sprite's corners; row 0 is the top one. */
+export interface GUISpriteCells {
+  /** One byte per point, row by row; zero draws nothing there. */
+  readonly data: Uint8Array;
+  readonly columns: number;
+  readonly rows: number;
+  /** Width and height of each copy, in grid steps. */
+  readonly span: number;
+}
+
 /**
  * A textured rectangle in its mesh's space (map art, markers). With a mask
  * it is the map's fog of war: the texture tiled `tileX` × `tileY` times
@@ -103,6 +115,8 @@ export interface GUISprite {
   minY: number;
   maxY: number;
   mask?: GUIMask | null;
+  /** Draw a copy at each set point of a grid laid over the rectangle, in place of one filling it. */
+  cells?: GUISpriteCells | null;
   tileX?: number;
   tileY?: number;
   /** Fade the outer edges to transparent with drifting noise (a menu background over the void). */
@@ -173,4 +187,6 @@ export interface GUITextLayout {
   positions: Float32Array;
   uvs: Float32Array;
   indices: Uint16Array | Uint32Array;
+  /** 1 for each glyph drawn white whatever the text's colour; unset when there are none. */
+  white?: Uint8Array;
 }

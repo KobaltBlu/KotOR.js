@@ -5,10 +5,12 @@
  * (the area view's step while paused) neither births, ages nor queues a
  * simulation step, and lightning keeps its bolt instead of re-randomising.
  */
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { EMITTER_HEADER_FLOATS, createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, GpuRibbonEmitter, packSimParams } from "@engine/render/gpu/GpuParticles";
+import { OdysseyLightningEmitter } from "@engine/odyssey/emitter/OdysseyLightningEmitter";
+import { Node } from "@gpu";
+import { EMITTER_HEADER_FLOATS, createGpuEmitter, createParticleQuad, GpuEmitter, GpuParticleSystem, packSimParams } from "@engine/render/gpu/GpuParticles";
 import { ParticleStore } from "@engine/render/gpu/ParticleStore";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
@@ -32,7 +34,6 @@ function fakeSystem() {
     },
     quad: createParticleQuad(),
     emitters: new Set(),
-    ribbons: new Set(),
     environment: {},
     collision: { loaded: false },
   };
@@ -84,20 +85,67 @@ describe("GpuEmitter while paused", () => {
 
   it("keeps a lightning bolt's shape on a zero delta", () => {
     const { system } = fakeSystem();
-    const node = emitterNode({ updateMode: 'Lightning', renderMode: 'Normal' }, [
-      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1],
+    const node = emitterNode({ updateMode: 'Lightning', renderMode: 'Linked' }, [
+      [OdysseyModelControllerType.LightningSubDiv, 2], [OdysseyModelControllerType.LifeExp, 1],
       [OdysseyModelControllerType.LightningRadius, 0.5], [OdysseyModelControllerType.LightningZigZag, 4],
       [OdysseyModelControllerType.LightningScale, 1],
     ]);
-    const ribbon = createGpuEmitter(system, node, textures, []) as GpuRibbonEmitter;
-    expect(ribbon).toBeInstanceOf(GpuRibbonEmitter);
+    const bolt = createGpuEmitter(system, node, textures, []) as GpuEmitter;
+    expect(bolt.control).toBeInstanceOf(OdysseyLightningEmitter);
     const target = at(5);
-    ribbon.update(0.05, at(0), 0, target);
-    ribbon.update(0.05, at(0), 0, target);
-    expect(ribbon.control.sampleCount).toBeGreaterThan(2);
-    const samples = Array.from((ribbon.control as any).samples as Float32Array);
-    for (let i = 0; i < 10; i++) ribbon.update(0, at(0), 0, target);
-    expect(Array.from((ribbon.control as any).samples as Float32Array)).toEqual(samples);
+    bolt.update(0.05, at(0), target);
+    bolt.update(0.05, at(0), target);
+    expect(bolt.control.liveCount).toBeGreaterThan(2);
+    const samples = Array.from(bolt.control.writeData);
+    for (let i = 0; i < 10; i++) bolt.update(0, at(0), target);
+    expect(Array.from(bolt.control.writeData)).toEqual(samples);
+  });
+});
+
+describe("debris emitters", () => {
+  class FakeModel extends Node {
+    played: string[] = [];
+    updates = 0;
+    disposed = false;
+    lights: number[] | null = null;
+    update() { this.updates++; }
+    prepareFrame() {}
+    playAnimation(name: string) { this.played.push(name); }
+    setLights(indices: number[] | null) { this.lights = indices; }
+    dispose() { this.disposed = true; this.removeFromParent(); }
+  }
+
+  it("gives each particle its own whole model, at the object's scale and upright", async () => {
+    const { system } = fakeSystem();
+    const made: FakeModel[] = [];
+    system.chunkLoader = async () => { const model = new FakeModel(); made.push(model); return model; };
+    const pending: Promise<void>[] = [];
+    const node = emitterNode({ chunkResRef: 'rock' }, [
+      ...FOUNTAIN, [OdysseyModelControllerType.SizeStart, 0.1], [OdysseyModelControllerType.LifeExp, 0.5],
+    ]);
+    const emitter = createGpuEmitter(system, node, textures, pending) as GpuEmitter;
+    await Promise.all(pending);
+    expect(made[0].disposed).toBe(true);
+    emitter.setLights([3]);
+
+    const object = new Matrix4().compose(new Vector3(5, 0, 0), new Quaternion(), new Vector3(2, 2, 2));
+    for (let i = 0; i < 6; i++) { emitter.update(0.05, object, null, 1, object); await Promise.resolve(); await Promise.resolve(); }
+    emitter.update(0.01, object, null, 1, object);
+    const carried = emitter.mesh.children as unknown as FakeModel[];
+    expect(carried.length).toBeGreaterThan(1);
+    expect(carried.length).toBeLessThanOrEqual(emitter.control.liveCount);
+    expect(emitter.mesh.instances!.count).toBe(0);
+    for (const model of carried) {
+      expect(model.played).toEqual(['impact']);
+      expect(model.lights).toEqual([3]);
+    }
+    const first = carried[0];
+    expect(first.updates).toBeGreaterThan(0);
+    expect(first.scale.x).toBeCloseTo(2);
+    expect(Math.abs(first.quaternion.w)).toBeCloseTo(1);
+
+    emitter.dispose();
+    expect(made.every((model) => model.disposed)).toBe(true);
   });
 });
 
@@ -128,7 +176,7 @@ describe("GpuParticleSystem.encode", () => {
       dispatchWorkgroups: (groups: number) => { dispatches.push({ group, groups }); },
     };
     const encoder: any = { beginComputePass: () => pass };
-    const system = new GpuParticleSystem(device, { compose: () => "" } as any);
+    const system = new GpuParticleSystem(device, { compose: () => "", has: () => true } as any);
     return { system, encoder, uploads, dispatches, bindGroups: () => bindGroups };
   }
 
@@ -141,6 +189,7 @@ describe("GpuParticleSystem.encode", () => {
     const emitters = [fountain(system, 400), fountain(system, 0), ...Array.from({ length: 40 }, () => fountain(system, 30))];
     const live = emitters.filter((_, i) => i !== 1);
     for (let i = 0; i < 5; i++) { emitters.forEach((e, n) => e.update(0.05, at(n))); system.encode(encoder); }
+    const random = jest.spyOn(Math, "random").mockReturnValue(0.5);
     uploads.length = dispatches.length = 0;
     const made = bindGroups();
     emitters.forEach((e, n) => e.update(0.05, at(n * 3)));
@@ -154,6 +203,7 @@ describe("GpuParticleSystem.encode", () => {
     live.forEach((emitter, i) => {
       expect(Array.from(steps[0].floats.subarray(i * 36, i * 36 + 36))).toEqual(Array.from(packSimParams(emitter.control, new Float32Array(36))));
     });
+    random.mockRestore();
     // The tasks name every slot of every emitter once, in the emitter's own range.
     const tasks = (system as any).tasks.words as Uint32Array;
     const slots = live.map((): number[] => []);
@@ -165,9 +215,9 @@ describe("GpuParticleSystem.encode", () => {
     }
     live.forEach((emitter, i) => {
       const { range } = emitter.mesh.instances!;
-      const first = range!.offset / 64 + 3;
+      const first = range!.offset / 96 + 2;
       expect(slots[i]).toEqual(Array.from({ length: emitter.control.highWater }, (_, n) => first + n));
-      expect((first + emitter.control.highWater) * 64).toBeLessThanOrEqual(range!.offset + range!.size);
+      expect((first + emitter.control.highWater) * 96).toBeLessThanOrEqual(range!.offset + range!.size);
     });
     expect(live[0].control.highWater).toBeGreaterThan(64);
     expect(bindGroups()).toBe(made); // bound once, not every frame
@@ -207,7 +257,7 @@ describe("GpuParticleSystem.encode", () => {
     expect(uploads[0].words.every((word) => word === 0)).toBe(true);
     old.dispose();
     old.update(0.05, at(0));
-    old.update(0, at(0), 0, null, 0.5);
+    old.update(0, at(0), null, 0.5);
     expect(uploads).toHaveLength(1);
     expect(fountain(system, 30).mesh.instances!.range!.offset).not.toBe(range!.offset);
   });
@@ -231,7 +281,7 @@ describe("ParticleStore", () => {
     const ranges = [1, 4, 5, 100, 3000, 2, 6000].map((n) => s.allocate(n)).sort((a, b) => a.offset - b.offset);
     ranges.forEach((range, i) => {
       expect(range.offset % 256).toBe(0);
-      expect(range.size).toBe((3 + range.capacity) * 64);
+      expect(range.size).toBe((2 + range.capacity) * 96);
       expect(range.offset + range.size).toBeLessThanOrEqual(ranges[i + 1]?.offset ?? s.buffer.size);
     });
   });
@@ -304,10 +354,10 @@ describe("the emitter header", () => {
     const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
     for (let i = 0; i < 5; i++) emitter.update(0.05, at(0));
     const before = count();
-    emitter.update(0, at(0), 0, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(count()).toBe(before + 1);
     expect(last()[3]).toBe(0.5);
-    emitter.update(0.05, at(0), 0, null, 0.5);
+    emitter.update(0.05, at(0), null, 0.5);
     expect(count()).toBe(before + 2);
     expect(last()[3]).toBe(0.5);
   });
@@ -315,7 +365,7 @@ describe("the emitter header", () => {
   it("belongs to a mesh that places itself", () => {
     const { system } = headers();
     const fountain = createGpuEmitter(system, emitterNode({ frameBlending: true }, FOUNTAIN), textures, []) as GpuEmitter;
-    const trail = createGpuEmitter(system, emitterNode({ renderMode: 'Linked' }, FOUNTAIN), textures, []) as GpuRibbonEmitter;
+    const trail = createGpuEmitter(system, emitterNode({ renderMode: 'Linked' }, FOUNTAIN), textures, []) as GpuEmitter;
     expect(fountain.framePasses.length).toBeGreaterThan(0);
     for (const mesh of [fountain.mesh, ...fountain.framePasses, trail.mesh]) expect(mesh.placesItself).toBe(true);
   });

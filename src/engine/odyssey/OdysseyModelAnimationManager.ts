@@ -1,11 +1,12 @@
 import { Quaternion, type QuaternionLike, Vector3 } from "@math";
-import { ensureControllerFrameBezier } from "@engine/odyssey/binary/ensureControllerFrameBezier";
 import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { RenderPerfStats } from "@engine/render/RenderPerfStats";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import { PositionController } from "@engine/odyssey/controllers/PositionController";
+import type { ScaleController } from "@engine/odyssey/controllers/ScaleController";
+import { sampleKeyPair } from "@engine/odyssey/binary/sampleBezierKeys";
 import { OrientationController } from "@engine/odyssey/controllers/OrientationController";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -13,7 +14,9 @@ import { OdysseyModelAnimationManagerState } from "@core/enums/odyssey/OdysseyMo
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import {
   ANIM_RUN_STACK_CAP,
+  ANIM_BLEND_RATE,
   AnimRun,
+  blendRemaining,
   createAnimRun,
   invalidateAnimRunFrameCursors,
   isAdditiveRun,
@@ -43,6 +46,9 @@ const _interp: { last: IOdysseyControllerFrameGeneric; next: IOdysseyControllerF
   fl: 0,
 };
 
+/** Scratch for the value a clip gives a channel. */
+const _sample = {} as IOdysseyControllerFrameGeneric;
+
 /**
  * OdysseyModelAnimationManager — multi-clip AnimRun stack.
  *
@@ -70,7 +76,7 @@ export class OdysseyModelAnimationManager {
 
   model: IAnimatedModel;
 
-  /** AnimRun stack — oldest first, newest last. */
+  /** AnimRun stack, posed in order: base clips oldest first, then queued ones, then overlays. */
   runs: AnimRun[] = [];
 
   /**
@@ -85,6 +91,9 @@ export class OdysseyModelAnimationManager {
 
   headModel: IAnimatedModel;
   headModelNode: IAnimatedNode;
+
+  /** Size of the clip's movements on the node being posed. */
+  positionScale: number = 1;
 
   /** @deprecated Weight ramp replaces transtime dual-clip path. */
   transElapsed: number = 0;
@@ -406,11 +415,8 @@ export class OdysseyModelAnimationManager {
         }
         if(typeof state?.speed === "number") existing.state.speed = state.speed;
         if(state?.animation !== undefined) existing.state.animation = state.animation;
-        existing.weight = 1;
-        if(matchIdx !== this.runs.length - 1){
-          this.runs.splice(matchIdx, 1);
-          this.runs.push(existing);
-        }
+        this.runs.splice(matchIdx, 1);
+        this.insertRun(existing);
         this.purgeOlderNonOverlay(existing);
         this.syncLegacyLastAnimation();
         return existing;
@@ -423,30 +429,27 @@ export class OdysseyModelAnimationManager {
       run.flags |= AuroraAnimationFlag.LOOPING;
     }
 
-    // transtime fades between two clips. With no partner base, weight-0
-    // lerps from a static skeleton (freeze/slide) — start fully visible.
-    // Queued runs stay at weight 0 until promoted.
-    if(!incomingOverlay && !incomingQueued){
-      const hasPartnerBase = this.runs.some(
-        (r) => !isOverlayRun(r) && !r.done && !isQueuedRun(r)
-      );
-      if(!hasPartnerBase){
-        run.weight = 1;
-      }
-    }
-
     this.ensureStackCapacity(incomingOverlay, incomingQueued);
-    this.runs.push(run);
+    this.insertRun(run);
 
-    // Non-overlay non-QUEUE at full weight: purge older bases.
-    // REUSE (0x40) keeps the prior same-name on stack for crossfade until
-    // the new run reaches weight 1 (inserts without same-name remove).
-    if(!incomingOverlay && !incomingQueued && !skipSameName && run.weight >= 1){
+    // The older clips end here. The new one blends in from the pose they left.
+    if(!incomingOverlay && !incomingQueued){
       this.purgeOlderNonOverlay(run);
     }
 
     this.syncLegacyLastAnimation();
     return run;
+  }
+
+  /** Put a run in its place on the stack: overlays last, queued clips before them, the base before those. */
+  private insertRun(run: AnimRun): void {
+    let at = this.runs.length;
+    if(!isOverlayRun(run)){
+      const queued = isQueuedRun(run);
+      const over = this.runs.findIndex((r) => isOverlayRun(r) || (!queued && isQueuedRun(r)));
+      if(over >= 0) at = over;
+    }
+    this.runs.splice(at, 0, run);
   }
 
   /**
@@ -480,7 +483,6 @@ export class OdysseyModelAnimationManager {
     if(state.loop) flags |= AuroraAnimationFlag.LOOPING;
     else flags |= AuroraAnimationFlag.FIRE_FORGET;
 
-    // Keep previous base on stack so weight ramp can crossfade
     this.playAnimation(anim, flags, state);
   }
 
@@ -640,8 +642,11 @@ export class OdysseyModelAnimationManager {
         const run = this.runs[i];
         if(!run.animation || isQueuedRun(run)) continue;
         if(run.weight <= 1e-4) continue;
+        const blend = this.blendOf(run, i);
+        run.left = 1;
+        if(blend <= 1e-4) continue;
         activeRuns++;
-        this.applyRunPose(run, run.weight);
+        this.applyRunPose(run, blend);
       }
       if(perf) RenderPerfStats.animActiveRuns += activeRuns;
 
@@ -667,6 +672,35 @@ export class OdysseyModelAnimationManager {
     }finally{
       this.endMatrixBatch();
     }
+  }
+
+  /** Show every playing clip in full from the next pose on (a model just built has no pose worth blending from). */
+  completeBlends(): void {
+    for(const run of this.runs){
+      if(!isQueuedRun(run) && !run.fadingOut) run.weight = 1;
+    }
+  }
+
+  /** Show the playing base clip in full from the next pose on, rather than blending into it. */
+  completeBaseBlend(): void {
+    const run = this.getActiveBaseRun();
+    if(run) run.weight = 1;
+  }
+
+  /**
+   * How far a run draws the pose so far towards its own. Over a base clip at
+   * full weight, which sets the pose afresh each time, that is an overlay's
+   * weight; otherwise the pose carries over and the mixing adds up.
+   */
+  private blendOf(run: AnimRun, index: number): number {
+    if(run.weight >= 1) return 1;
+    if(isOverlayRun(run)){
+      for(let i = 0; i < index; i++){
+        const under = this.runs[i];
+        if(!isOverlayRun(under) && !isQueuedRun(under) && under.weight >= 1) return run.weight;
+      }
+    }
+    return 1 - run.left;
   }
 
   /**
@@ -744,18 +778,23 @@ export class OdysseyModelAnimationManager {
       // Reverse
       if(state.elapsed < 0){
         if(isLoopingRun(run) && len > 0){
+          this.playEventsBackwards(run.animation, state.lastTime, 0);
           state.elapsed = ((state.elapsed % len) + len) % len;
           state.elapsedCount++;
-          state.events.length = 0;
-          state.lastEvent = -1;
+          this.playEventsBackwards(run.animation, Infinity, state.elapsed);
         }else{
           state.elapsed = 0;
-          run.done = true;
+          state.elapsedCount++;
+          run.fadingOut = true;
+          this.playEventsBackwards(run.animation, state.lastTime, 0);
         }
+      }else{
+        // An event on the very last frame counts for a clip that starts there.
+        this.playEventsBackwards(run.animation, state.lastTime >= len ? Infinity : state.lastTime, state.elapsed);
       }
     }
 
-    this.updateAnimationEvents(run.animation, state);
+    if(rate >= 0) this.updateAnimationEvents(run.animation, state);
 
     // Weight ramp
     const trans = run.transition > 0 ? run.transition : 0;
@@ -769,9 +808,12 @@ export class OdysseyModelAnimationManager {
         run.weight = 0;
         run.done = true;
       }
+      run.left *= Math.pow(1 - run.weight, Math.abs(delta) * ANIM_BLEND_RATE);
     }else if(run.weight < 1){
       if(trans > 0){
-        run.weight = Math.min(1, run.weight + Math.abs(delta) / trans);
+        const before = run.weight;
+        run.weight = Math.min(1, before + Math.abs(delta) / trans);
+        run.left *= blendRemaining(before, run.weight, trans);
       }else{
         run.weight = 1;
       }
@@ -1070,6 +1112,14 @@ export class OdysseyModelAnimationManager {
     }
   }
 
+  /** Fire the events a clip played backwards passed on its way down from `from` to `to`. */
+  private playEventsBackwards(anim: OdysseyModelAnimation, from: number, to: number): void {
+    for(let i = (anim.events?.length ?? 0) - 1; i >= 0; i--){
+      const time = anim.events[i].length;
+      if(time < from && time >= to) this.model.playEvent(anim.events[i].name, i);
+    }
+  }
+
   /**
    * Stack pose path: sample one bound node using per-AnimRun frame cursors.
    */
@@ -1173,6 +1223,7 @@ export class OdysseyModelAnimationManager {
     anim._quaternion.x = anim._quaternion.y = anim._quaternion.z = 0;
     anim._quaternion.w = 1;
 
+    this.positionScale = boundNode.positionScale ?? 1;
     this._prevPosition.copy(this.modelNode.position);
     this._prevQuaternion.copy(this.modelNode.quaternion);
     this._prevScale.copy(this.modelNode.scale);
@@ -1266,6 +1317,7 @@ export class OdysseyModelAnimationManager {
     const controllers = boundNode.controllers;
     const spans = boundNode.spans;
     const kept = !discontinuity && !OdysseyModelAnimationManager.keysMayChange;
+    const scale = boundNode.positionScale;
     let changed = false;
     for(let i = 0, cl = controllers.length; i < cl; i++){
       const bc = controllers[i];
@@ -1274,7 +1326,7 @@ export class OdysseyModelAnimationManager {
         const kind: SpanKind = spans[o + 2];
         let x = spans[o + 3], y = spans[o + 4], z = spans[o + 5];
         if(kind === SpanKind.Curve){
-          if(writeCurve(node, bc.curve, x, y, z, (elapsed - spans[o]) / (spans[o + 1] - spans[o]))) changed = true;
+          if(writeCurve(node, bc.curve, (elapsed - spans[o]) / (spans[o + 1] - spans[o]), blend)) changed = true;
           continue;
         }
         if(kind <= SpanKind.Move){
@@ -1344,50 +1396,23 @@ export class OdysseyModelAnimationManager {
         if(fl !== fl) fl = 0;
         else if(fl > 1) fl = 1;
         else if(fl < 0) fl = 0;
-        if(isPosition && (last.isBezier || next.isBezier)){
-          // Along the first key's curve while drawing in to the point the next one holds.
-          if(last.isBezier){
-            ensureControllerFrameBezier(last);
-            ensureControllerFrameBezier(next);
-          }
-          if(!last.isBezier || !last.bezier || !next.bezier) return changed ? PlainSample.UnhandledChanged : PlainSample.Unhandled;
-          const rest = restKey(node, 'hasPosition', 'position', OdysseyModelControllerType.Position);
-          const bx = rest ? rest.x : 0, by = rest ? rest.y : 0, bz = rest ? rest.z : 0;
-          next.bezier.getPoint(next.lastFrame ? 0 : 0.5, _point);
-          const x = _point.x + bx, y = _point.y + by, z = _point.z + bz;
-          const keep = until !== 0 && until !== Infinity;
-          if(last.isLinearBezier){
-            // Its curve stands at its first point: a straight move from there.
-            last.bezier.getPoint(0, _point);
-            const sx = _point.x + bx, sy = _point.y + by, sz = _point.z + bz;
-            const dx = x - sx, dy = y - sy, dz = z - sz;
-            if(keep){
-              keepSpan(spans, o, from, until, SpanKind.Move, sx, sy, sz, 0);
-              spans[o + 7] = dx; spans[o + 8] = dy; spans[o + 9] = dz;
-            }
-            if(writePosition(node, sx + dx * fl, sy + dy * fl, sz + dz * fl, blend)) changed = true;
-            continue;
-          }
-          const { v0, v1, v2 } = last.bezier;
+        if(isPosition && last !== next && (last.isBezier || next.isBezier)){
+          const rest = restKey(node);
           const curve = bc.curve ??= new Float64Array(12);
-          curve[0] = v0.x; curve[1] = v0.y; curve[2] = v0.z;
-          curve[3] = v1.x; curve[4] = v1.y; curve[5] = v1.z;
-          curve[6] = v2.x; curve[7] = v2.y; curve[8] = v2.z;
-          curve[9] = bx; curve[10] = by; curve[11] = bz;
-          if(keep) keepSpan(spans, o, from, until, SpanKind.Curve, x, y, z, 0);
-          if(writeCurve(node, curve, x, y, z, fl)) changed = true;
+          layCurve(curve, last, next, scale, rest ? rest.x : 0, rest ? rest.y : 0, rest ? rest.z : 0);
+          if(until === Infinity) keepSpan(spans, o, from, until, SpanKind.HoldPosition, curve[9], curve[10], curve[11], 0);
+          else if(until !== 0) keepSpan(spans, o, from, until, SpanKind.Curve, 0, 0, 0, 0);
+          if(writeCurve(node, curve, fl, blend)) changed = true;
           continue;
         }
       }
 
       if(isPosition){
-        const rest = single
-          ? node.controllers.get(OdysseyModelControllerType.Position)?.data[0] as PlainKey | undefined
-          : restKey(node, 'hasPosition', 'position', OdysseyModelControllerType.Position);
+        const rest = restKey(node);
         const bx = rest ? rest.x : 0, by = rest ? rest.y : 0, bz = rest ? rest.z : 0;
-        let x = last.x + bx, y = last.y + by, z = last.z + bz;
+        let x = last.x * scale + bx, y = last.y * scale + by, z = last.z * scale + bz;
         if(!single){
-          const dx = (next.x + bx) - x, dy = (next.y + by) - y, dz = (next.z + bz) - z;
+          const dx = (next.x - last.x) * scale, dy = (next.y - last.y) * scale, dz = (next.z - last.z) * scale;
           if(until !== Infinity && (dx !== 0 || dy !== 0 || dz !== 0)){
             keepSpan(spans, o, from, until, SpanKind.Move, x, y, z, 0);
             spans[o + 7] = dx; spans[o + 8] = dy; spans[o + 9] = dz;
@@ -1403,13 +1428,7 @@ export class OdysseyModelAnimationManager {
       }
 
       let x = last.x, y = last.y, z = last.z, w = last.w;
-      if(single){
-        // An identity key means the bind pose.
-        if(x == 0 && y == 0 && z == 0 && w == 1){
-          const rest = restKey(node, 'hasOrientation', 'orientation', OdysseyModelControllerType.Orientation);
-          if(rest){ x = rest.x; y = rest.y; z = rest.z; w = rest.w; }
-        }
-      }else if(next !== last){
+      if(next !== last){
         let nx = next.x, ny = next.y, nz = next.z, nw = next.w;
         let dot = x * nx + y * ny + z * nz + w * nw;
         if(dot < 0){
@@ -1525,7 +1544,6 @@ export class OdysseyModelAnimationManager {
    * Shared last/next/fl interpolation + blend.
    * Returns true if a transform channel was written (for diagnostics).
    * Dirty marking is owned by updateAnimationNodeBound change detection.
-   * Preserves wasOffscreen setFrame-then-animate for stateful controllers.
    */
   private applyControllerSample(
     anim: OdysseyModelAnimation,
@@ -1557,17 +1575,6 @@ export class OdysseyModelAnimationManager {
     let last: IOdysseyControllerFrameGeneric = controller.data[lastFrame];
     if(!last && controller.frameCount !== 1) return false;
 
-    const stateful =
-      bc?.statefulSample ||
-      controller.type === OdysseyModelControllerType.Scale ||
-      controller.type === OdysseyModelControllerType.Orientation;
-
-    // Keep wasOffscreen setFrame before animate for stateful controllers.
-    if(this.model.wasOffscreen && stateful){
-      const frame = last || controller.data[0];
-      if(frame) controller.setFrame(this, anim, frame);
-    }
-
     const nextRaw: IOdysseyControllerFrameGeneric | undefined =
       controller.frameCount > 1 ? controller.data[lastFrame + 1] : undefined;
     const { last: useLast, next: useNext, fl } = this.computeInterpolationFactor(
@@ -1584,6 +1591,13 @@ export class OdysseyModelAnimationManager {
         controller.setFrame(this, anim, controller.data[0]);
       }else{
         controller.animate(this, anim, useLast, useNext, fl);
+      }
+      const channel = bc?.channel;
+      if(channel){
+        channel.last = useLast;
+        channel.next = useNext;
+        channel.fl = fl;
+        channel.mixed = undefined;
       }
       return (
         controller.type === OdysseyModelControllerType.Position ||
@@ -1650,15 +1664,30 @@ export class OdysseyModelAnimationManager {
       return true;
     }
 
-    // Scale + non-transform: apply when weight is significant (no channel blend)
-    if(w >= 0.5){
-      if(controller.frameCount == 1){
-        controller.setFrame(this, anim, controller.data[0]);
-      }else{
-        controller.animate(this, anim, useLast, useNext, fl);
-      }
-      return controller.type === OdysseyModelControllerType.Scale;
+    if(controller.type === OdysseyModelControllerType.Scale){
+      const size = (controller as ScaleController).sampleScale(this, useLast, useNext, fl);
+      this.modelNode.scale.lerp(this._vec3.setScalar(size), w);
+      return true;
     }
+
+    // Colours, lights, materials and particles blend from the value they have.
+    const channel = bc?.channel;
+    if(!channel) return false;
+    const mixed = channel.mixed ?? {} as IOdysseyControllerFrameGeneric;
+    const known = !!channel.mixed || !!channel.last;
+    if(!channel.mixed && known) sampleFrame(channel.last, channel.next, channel.fl, mixed);
+    sampleFrame(useLast, useNext, fl, _sample);
+    if(!known){
+      Object.assign(mixed, _sample);
+    }else if(typeof _sample.value === "number"){
+      mixed.value += (_sample.value - mixed.value) * w;
+    }else{
+      mixed.x += (_sample.x - mixed.x) * w;
+      mixed.y += (_sample.y - mixed.y) * w;
+      mixed.z += (_sample.z - mixed.z) * w;
+    }
+    channel.mixed = mixed;
+    controller.setFrame(this, anim, mixed);
     return false;
   }
 }
@@ -1681,7 +1710,7 @@ const enum SpanKind {
   /** Near enough to blend straight and normalize. */
   NarrowTurn,
   WideTurn,
-  /** Along BoundController.curve, drawing in to the values at the start. */
+  /** Along BoundController.curve. */
   Curve,
 }
 
@@ -1710,19 +1739,24 @@ function writePosition(node: IAnimatedNode, x: number, y: number, z: number, ble
   return true;
 }
 
-const _point = new Vector3();
+/** The curve joining two keys (see sampleKeyPair), sized and moved to the node's rest position: four points. */
+function layCurve(curve: Float64Array, last: PlainKey, next: PlainKey, scale: number, bx: number, by: number, bz: number): void {
+  const leave = last.c, arrive = next.b;
+  curve[0] = last.x * scale + bx; curve[1] = last.y * scale + by; curve[2] = last.z * scale + bz;
+  curve[3] = curve[0] + (leave?.x || 0) * scale; curve[4] = curve[1] + (leave?.y || 0) * scale; curve[5] = curve[2] + (leave?.z || 0) * scale;
+  curve[9] = next.x * scale + bx; curve[10] = next.y * scale + by; curve[11] = next.z * scale + bz;
+  curve[6] = curve[9] + (arrive?.x || 0) * scale; curve[7] = curve[10] + (arrive?.y || 0) * scale; curve[8] = curve[11] + (arrive?.z || 0) * scale;
+}
 
-/**
- * Place the node `fl` of the way through a curved key: a point on the second
- * half of its curve, `fl` of the way from there to x, y, z. True when that moves it.
- */
-function writeCurve(node: IAnimatedNode, curve: Float64Array, x: number, y: number, z: number, fl: number): boolean {
-  const t = (0.5 * fl) + 0.5, k = 1 - t;
-  const a = k * k, b = 2 * k * t, c = t * t;
-  const px = a * curve[0] + b * curve[3] + c * curve[6] + curve[9];
-  const py = a * curve[1] + b * curve[4] + c * curve[7] + curve[10];
-  const pz = a * curve[2] + b * curve[5] + c * curve[8] + curve[11];
-  return writePosition(node, px + (x - px) * fl, py + (y - py) * fl, pz + (z - pz) * fl, 1);
+/** Place the node `t` of the way along a curve, `blend` of the way there from where it is; true when that moves it. */
+function writeCurve(node: IAnimatedNode, curve: Float64Array, t: number, blend: number): boolean {
+  const s = 1 - t;
+  const a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+  return writePosition(node,
+    a * curve[0] + b * curve[3] + c * curve[6] + d * curve[9],
+    a * curve[1] + b * curve[4] + c * curve[7] + d * curve[10],
+    a * curve[2] + b * curve[5] + c * curve[8] + d * curve[11],
+    blend);
 }
 
 const _turn = new Quaternion(), _turnTo = new Quaternion();
@@ -1743,16 +1777,31 @@ function writeTurn(node: IAnimatedNode, x: number, y: number, z: number, w: numb
 
 type PlainKey = IOdysseyControllerFrameGeneric & { x: number; y: number; z: number; w: number };
 
-/** The first key of the model node's own controller (its rest pose), found once a node. */
 let touchBatches = 0;
 
-function restKey(node: IAnimatedNode, has: 'hasPosition' | 'hasOrientation', name: 'position' | 'orientation', type: OdysseyModelControllerType): PlainKey | undefined {
+/** The first key of the node's own position controller (its rest place), found once a node. */
+function restKey(node: IAnimatedNode): PlainKey | undefined {
   const helpers = node.controllerHelpers;
-  if(helpers[has] === undefined){
-    helpers[name] = node.controllers.get(type);
-    helpers[has] = helpers[name] !== undefined;
+  if(helpers.hasPosition === undefined){
+    helpers.position = node.controllers.get(OdysseyModelControllerType.Position);
+    helpers.hasPosition = helpers.position !== undefined;
   }
-  return helpers[has] ? helpers[name].data[0] : undefined;
+  return helpers.hasPosition ? helpers.position.data[0] : undefined;
+}
+
+/** A channel's value between two keys: a single number, or a colour. */
+function sampleFrame(
+  last: IOdysseyControllerFrameGeneric,
+  next: IOdysseyControllerFrameGeneric,
+  fl: number,
+  out: IOdysseyControllerFrameGeneric
+): void {
+  if(typeof last.value === "number"){
+    out.value = OdysseyController.lerp1(last, next, fl);
+  }else{
+    out.value = undefined;
+    sampleKeyPair(last, next, fl, out);
+  }
 }
 
 /** Mark a bound node's frame cursors unknown, so its next sample searches rather than walks. */

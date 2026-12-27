@@ -2,9 +2,11 @@
 // dispatch. Reads a mesh's position, normal, skinIndex and skinWeight streams
 // straight from the geometry pool (as float arrays with a base and stride in
 // floats) and writes skinned position + normal (6 floats per vertex) into the
-// shared output buffer.
+// floats) and writes skinned position + normal (6 floats per vertex) into the
+// shared output buffer. A job for directions reads two of them in place of the
+// position and normal, and writes both turned with the bones.
 struct Job {
-  // x vertex count, y first palette matrix, z first output vertex, w has normals.
+  // x vertex count, y first palette matrix, z first output vertex, w 1 = has normals, 2 = two directions.
   counts: vec4<u32>,
   // Each stream's first float and stride in floats.
   position: vec2<u32>,
@@ -49,7 +51,7 @@ fn cs_main(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_in
         + palette[base + u32(skinIndices[ii + 1u])] * w.y
         + palette[base + u32(skinIndices[ii + 2u])] * w.z
         + palette[base + u32(skinIndices[ii + 3u])] * w.w;
-  let p = (m * vec4<f32>(read3(job.position, v, 0u), 1.0)).xyz;
+  let p = (m * vec4<f32>(read3(job.position, v, 0u), select(1.0, 0.0, job.counts.w == 2u))).xyz;
   var n = vec3<f32>(0.0, 0.0, 1.0);
   if (job.counts.w != 0u) {
     n = normalize((m * vec4<f32>(read3(job.normal, v, 1u), 0.0)).xyz);

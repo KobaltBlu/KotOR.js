@@ -112,6 +112,27 @@ describe('GameConsole', () => {
     }
   });
 
+  it('keeps a half-typed line when the console key closes it, and drops it on Escape', () => {
+    ini(1);
+    const c = new GameConsoleController();
+    c.handleKeyDown(consoleKey());
+    typeText(c, 'hea');
+    c.handleKeyDown(consoleKey());
+    expect(c.lineActive).toBe(false);
+    c.handleKeyDown(consoleKey());
+    typeText(c, 'l');
+    expect(c.line.text).toBe('heal');
+    c.handleKeyDown(press('Escape'));
+    c.handleKeyDown(consoleKey());
+    expect(c.line.text).toBe('');
+  });
+
+  it('runs the lines of a command file, leaving out comments and empty lines', () => {
+    const run = jest.spyOn(CheatConsoleManager.interpreter, 'run').mockReturnValue({ text: '' });
+    CheatConsoleManager.runCommandFile('# mine\r\n\r\n  heal \r\naddlevel 2');
+    expect(run.mock.calls.map(([line]) => line)).toEqual(['heal', 'addlevel 2']);
+  });
+
   it('closes the line when cheats are turned off', () => {
     ini(1);
     const c = new GameConsoleController();

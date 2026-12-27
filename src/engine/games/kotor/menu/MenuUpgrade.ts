@@ -1,3 +1,6 @@
+import { TERMINAL_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
+import { isSameItem } from "@engine/items/itemStacking";
+import { isAwayFromParty, storeCompanionGear } from "@engine/games/companionGear";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -8,6 +11,7 @@ import { GameMenu, LBL_3DView } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
+import type { BaseItem } from "@engine/items/BaseItem";
 import type { Item } from "@engine/module/Item";
 import { OdysseyModel } from "@engine/odyssey";
 import {
@@ -19,7 +23,9 @@ import {
   applyUpgradeBit,
   TLK_UPGRADE_CANT_EQUIP,
   TLK_UPGRADE_LEVEL_TOO_LOW,
+  TLK_NO_DESCRIPTION,
   buildSessionSlots,
+  findCrystalRowForItem,
   findInventoryItemByTag,
   findUpgradeRowForType,
   getCrystalTemplate,
@@ -31,7 +37,12 @@ import {
   returnInventoryUnit,
   tlk,
 } from "@engine/games/itemUpgrade";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+import type { Creature } from "@engine/module/creature/Creature";
 import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
+
+/** How fast an item with no turntable of its own turns in the preview, in radians a second. */
+const PREVIEW_TURN_SPEED = -70 * Math.PI / 180;
 
 /**
  * MenuUpgrade class.
@@ -90,14 +101,16 @@ export class MenuUpgrade extends GameMenu {
   originalSlots: number[] = [];
   /** The item's property list when the screen opened; Cancel puts it back (TSL upgrades add properties). */
   originalProperties: ItemProperty[] = [];
-  originalTag: string = '';
-  pendingCrystalTemplate: string = '';
 
   /** on 3D_MODEL / 3D_MODEL_LS. */
   _3dView: LBL_3DView;
   _3dViewRoom: GpuOdysseyModel;
   _3dViewLight: GpuOdysseyModel;
   _3dViewItem: GpuOdysseyModel;
+  /** The item is on no turntable, so the preview turns it itself. */
+  private previewTurns = false;
+  /** Counts preview changes, so a model that loads late never joins a newer one. */
+  private previewSerial = 0;
 
   constructor(){
     super();
@@ -111,7 +124,13 @@ export class MenuUpgrade extends GameMenu {
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
+      this.shareDescriptionRow();
+      // Pointing at a component describes it; a click fits it.
+      this.LB_ITEMS.protoClickSelects = false;
       this.LB_ITEMS.onSelected = (node: any) => {
+        this.describeComponent(node);
+      };
+      this.LB_ITEMS.onClicked = (node: any) => {
         this.onComponentSelected(node);
       };
 
@@ -136,6 +155,7 @@ export class MenuUpgrade extends GameMenu {
         btn.addEventListener('hover', () => this.onEnterSlot(i));
       }
 
+      this.BTN_ASSEMBLE.clickSound = 'gui_upgrade';
       this.BTN_ASSEMBLE.addEventListener('click', (e) => {
         e.stopPropagation();
         this.assemble();
@@ -205,17 +225,16 @@ export class MenuUpgrade extends GameMenu {
   }
 
   /**
-   * GetArmorModelAndTextureResRef
-   * appearance.2da row 0x89, columns Model{A–N} / TEX{A–N} from clamped model
-   * variation; texture gets `%02d` textureVariation with Exists fallbacks.
+   * The body and texture armour is shown on: appearance.2da row 137, columns
+   * Model{A–J} / TEX{A–J} (A–N in TSL) for the body variation, the texture
+   * numbered with the armour's texture variation.
    */
   static getArmorModelAndTextureResRef(
-    modelVariation: number,
+    bodyVariation: number,
     textureVariation: number
   ): { model: string; texture: string } {
-    let modelVar = modelVariation | 0;
-    if(modelVar < 1){ modelVar = 1; }
-    else if(modelVar > 0xe){ modelVar = 0xe; }
+    const lastBody = GameState.GameKey === GameEngineType.TSL ? 14 : 10;
+    const modelVar = Math.min(Math.max(bodyVariation | 0, 1), lastBody);
     let texVar = textureVariation | 0;
     if(texVar < 1){ texVar = 1; }
 
@@ -244,15 +263,23 @@ export class MenuUpgrade extends GameMenu {
     return { model, texture };
   }
 
+  /** The base item's body letter as a number: A is 1. */
+  static bodyVariationIndex(base: BaseItem | undefined): number {
+    const letter = String(base?.bodyVar ?? '');
+    return letter ? letter.toUpperCase().charCodeAt(0) - 64 : 0;
+  }
+
   /**
    * Update3DView (Aspyr)
    * RemoveModel item, AddModel from GetModelResRef / armor path, camera on
    * camerahook{itemType}, parent to rotatehook{itemType}, play rotate / powered.
    * itemType = baseitem (baseitems.2da itemtype); specials 0+baseId1 → 0a,
-   * 4+baseId0x14 → 4a, itemType 0x24..0x26 → hook 31; missing node falls back to camerahook.
+   * 4+baseId0x14 → 4a, TSL itemType 0x24..0x26 → hook 31; missing node falls back to camerahook.
    */
   async update3DView(){
     if(!this._3dView || !this.workingItem){ return; }
+    const serial = ++this.previewSerial;
+    const item = this.workingItem;
     this.bind3DViewControl();
 
     if(this._3dViewItem){
@@ -275,7 +302,7 @@ export class MenuUpgrade extends GameMenu {
     }else if(itemType === 4 && baseId === 0x14){
       camHook = 'camerahook4a';
       rotHook = 'rotatehook4a';
-    }else if(itemType === 0x24 || itemType === 0x25 || itemType === 0x26){
+    }else if(GameState.GameKey === GameEngineType.TSL && itemType >= 0x24 && itemType <= 0x26){
       camHook = 'camerahook31';
       rotHook = 'rotatehook31';
     }
@@ -309,16 +336,20 @@ export class MenuUpgrade extends GameMenu {
     }
 
     try{
-      this.workingItem.context = this._3dView as any;
+      item.context = this._3dView as any;
       let itemModel: GpuOdysseyModel | undefined;
 
       if(this.category === UpgradeCategory.ARMOR){
         const armor = MenuUpgrade.getArmorModelAndTextureResRef(
-          this.workingItem.getModelVariation?.() ?? 1,
-          this.workingItem.getTextureVariation?.() ?? 1
+          MenuUpgrade.bodyVariationIndex(base),
+          item.getTextureVariation?.() ?? 1
         );
         if(armor.model){
           try{
+            // A texture number the game has no file for shows the body's own first texture.
+            if(armor.texture && !(await TextureLoader.Load(armor.texture))){
+              armor.texture = `${armor.model}01`;
+            }
             const mdl: OdysseyModel = await MDLLoader.loader.load(armor.model);
             itemModel = await GameModels.create(mdl, {
               context: this._3dView,
@@ -332,12 +363,13 @@ export class MenuUpgrade extends GameMenu {
       }
 
       if(!itemModel){
-        itemModel = await this.workingItem.loadModel();
+        itemModel = await item.loadModel();
       }
-      if(!itemModel){ return; }
+      if(!itemModel || serial !== this.previewSerial){ return; }
       this._3dViewItem = itemModel;
 
       const rot = findHook(rotHook);
+      this.previewTurns = !rot;
       if(rot){
         rot.node.add(itemModel);
         rot.model.playAnimation?.('rotate', true);
@@ -362,6 +394,7 @@ export class MenuUpgrade extends GameMenu {
 
   update(delta = 0){
     super.update(delta);
+    if(this.previewTurns && this._3dViewItem) this._3dViewItem.rotation.z += PREVIEW_TURN_SPEED * delta;
     this._3dView?.render?.(delta);
   }
 
@@ -373,28 +406,23 @@ export class MenuUpgrade extends GameMenu {
     if(this.category === UpgradeCategory.NONE || !source?.item){
       return;
     }
+    // In KotOR a saber whose colour crystal isn't known can't be worked on.
+    if(
+      this.category === UpgradeCategory.LIGHTSABER &&
+      GameState.GameKey === GameEngineType.KOTOR &&
+      findCrystalRowForItem(source.item) < 0
+    ){
+      return;
+    }
 
     // Detach one unit of the item for the upgrade session (SplitItem
     // when stacked; otherwise remove from party repository / equipment).
     let working = source.item;
     if(source.equipped && source.creature && source.equipSlot){
-      source.creature.unequipSlot(source.equipSlot);
-      // unequip returns item to inventory; pull one unit out for editing.
-      if((working.getStackSize?.() || 1) > 1){
-        working = working.clone();
-        source.item.setStackSize(source.item.getStackSize() - 1);
-        source.item = working;
-      }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
-        GameState.InventoryManager.removeItem(working);
-      }else{
-        // It joined a stack of the same item: take that unit back out of the stack.
-        const stock = GameState.InventoryManager.getItemByTag(working.getTag());
-        if(stock) GameState.InventoryManager.removeItem(stock, 1);
-      }
+      working = source.item = this.takeOff(source.creature, source.equipSlot, working);
     }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
       if((working.getStackSize?.() || 1) > 1){
-        working = working.clone();
-        source.item.setStackSize(source.item.getStackSize() - 1);
+        working = working.split(1);
         source.item = working;
       }else{
         GameState.InventoryManager.removeItem(working);
@@ -406,8 +434,6 @@ export class MenuUpgrade extends GameMenu {
     this.originalSlots = [];
     for(let i = 0; i < 6; i++) this.originalSlots.push(source.item.getUpgradeSlot(i));
     this.originalProperties = [...(source.item.properties || [])];
-    this.originalTag = source.item.getTag?.() || '';
-    this.pendingCrystalTemplate = '';
     this.reservedComponents = [];
     this.returnedToInventory = [];
     this.selectedSlotIndex = -1;
@@ -415,6 +441,28 @@ export class MenuUpgrade extends GameMenu {
     this.slots = buildSessionSlots(this.workingItem, this.category);
 
     this.open();
+  }
+
+  /** Take a worn item off its wearer and out of the inventory it lands in. */
+  private takeOff(wearer: Creature, slot: number, item: Item): Item {
+    if(isAwayFromParty(wearer)){
+      // Off the party the item would land in the wearer's own bag: just take it off.
+      item.removingFromPossessor = true;
+      wearer.unequipSlot(slot);
+      item.removingFromPossessor = false;
+      return item;
+    }
+    wearer.unequipSlot(slot);
+    // unequip returns item to inventory; pull one unit out for editing.
+    if((item.getStackSize?.() || 1) > 1) return item.split(1);
+    if(GameState.InventoryManager.inventory.indexOf(item) >= 0){
+      GameState.InventoryManager.removeItem(item);
+    }else{
+      // It joined a stack of the same item: take that unit back out of the stack.
+      const stock = GameState.InventoryManager.inventory.find((held) => isSameItem(held, item));
+      if(stock) GameState.InventoryManager.removeItem(stock, 1);
+    }
+    return item;
   }
 
   open() {
@@ -427,6 +475,7 @@ export class MenuUpgrade extends GameMenu {
     this.updateSlotIcons();
     this.setDescription(this.workingItem?.getPropertyDescription?.() || '');
     this.BTN_ASSEMBLE.disableSelection = false;
+    this.showSlotInfo(0);
     void this.update3DView();
   }
 
@@ -597,6 +646,20 @@ export class MenuUpgrade extends GameMenu {
 
     this.LB_ITEMS.setItems(nodes);
     this.showItems(true);
+    this.LB_ITEMS.setSelectedControl(0, false);
+  }
+
+  /** Describe the component being pointed at; the empty row clears the box. */
+  describeComponent(node: any) {
+    const choice = this.componentChoices[node?.__upgradeChoiceIndex];
+    this.setDescription(choice?.item ? this.getComponentDescription(choice) : '');
+  }
+
+  /** The component's own text, after what a power crystal adds to this saber. */
+  protected getComponentDescription(choice: UpgradeComponentChoice): string {
+    const text = choice.item.getDescription() || tlk(TLK_NO_DESCRIPTION);
+    if(this.category !== UpgradeCategory.LIGHTSABER || this.slots[this.selectedSlotIndex]?.info.isCrystal) return text;
+    return this.workingItem.getKeyedPropertyString(choice.rowIndex) + text;
   }
 
   /** K1 non-lightsaber slots toggle their single upgrade instead of listing components. */
@@ -743,6 +806,7 @@ export class MenuUpgrade extends GameMenu {
 
     // A component above the item's upgrade level only explains why it cannot go in.
     if(choice.locked){
+      GameState.MenuManager.InGameConfirm.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm.fromStringRef(TLK_UPGRADE_LEVEL_TOO_LOW);
       return;
     }
@@ -776,7 +840,7 @@ export class MenuUpgrade extends GameMenu {
     }else if(slot.info.isCrystal){
       if(choice.rowIndex >= 0 && choice.item){
         const taken = this.takeComponent(choice.item);
-        this.pendingCrystalTemplate = getCrystalTemplate(choice.rowIndex, this.workingItem);
+        this.replaceSaber(getCrystalTemplate(choice.rowIndex, this.workingItem));
         slot.upgradeRow = choice.rowIndex;
         slot.component = taken || choice.item;
       }
@@ -797,6 +861,27 @@ export class MenuUpgrade extends GameMenu {
     }
 
     this.closeItems();
+  }
+
+  /** A new colour crystal makes it a different saber at once, with the same upgrades. */
+  protected replaceSaber(template: string) {
+    const saber = GameState.Module?.Area?.Item?.FromResRef?.(template);
+    if(!saber) return;
+    const old = this.workingItem;
+    const upgradeLevel = saber.upgradeLevel;
+    saber.copyUpgradeStateFrom(old);
+    saber.upgradeLevel = upgradeLevel;
+    saber.identified = 1;
+    saber.stolen = old.stolen;
+    if(GameState.GameKey === GameEngineType.TSL){
+      this.slots.forEach((slot, i) => {
+        if(slot.component && !slot.info.isCrystal) saber.addUpgradeProperties(slot.component, i);
+      });
+    }
+    // Loaded, so putting it in the inventory doesn't read the template's upgrades again.
+    saber.loaded = true;
+    this.workingItem = saber;
+    void this.update3DView();
   }
 
   updateSlotIcons() {
@@ -826,6 +911,13 @@ export class MenuUpgrade extends GameMenu {
     }
   }
 
+  /** Only the lightsaber description list comes with a row layout; both lists show the same text label. */
+  shareDescriptionRow() {
+    if(this.LB_DESC && !this.LB_DESC.protoItem && this.LB_DESC_LS?.protoItem){
+      this.LB_DESC.protoItem = this.LB_DESC_LS.protoItem;
+    }
+  }
+
   setDescription(text: string) {
     const isLS = this.category === UpgradeCategory.LIGHTSABER;
     if(isLS){
@@ -838,19 +930,7 @@ export class MenuUpgrade extends GameMenu {
   assemble() {
     if(!this.workingItem || !this.source) return;
 
-    // Crystal replacement: load new template while preserving upgrade bits/slots.
-    if(this.pendingCrystalTemplate && this.pendingCrystalTemplate !== this.originalTag){
-      const ModuleItemClass = GameState.Module?.Area?.Item;
-      const replacement = ModuleItemClass?.FromResRef?.(this.pendingCrystalTemplate);
-      if(replacement){
-        replacement.copyUpgradeStateFrom(this.workingItem);
-        replacement.upgrades = this.workingItem.upgrades;
-        // Destroy / abandon old working item identity; use replacement going forward.
-        this.workingItem = replacement;
-        this.source.item = replacement;
-      }
-    }
-
+    this.source.item = this.workingItem;
     // Reserved components stay in the item; handed-back ones stay in the inventory.
     this.reservedComponents = [];
     this.returnedToInventory = [];
@@ -866,9 +946,23 @@ export class MenuUpgrade extends GameMenu {
     const source = this.source;
     if(item){
       if(source?.equipped && source.creature && source.equipSlot && canCreatureEquipItem(source.creature, item)){
-        source.creature.equipItem(source.equipSlot, item);
-      }else if(GameState.InventoryManager.inventory.indexOf(item) < 0){
-        GameState.InventoryManager.addItem(item);
+        const wearer = source.creature;
+        void Promise.resolve(wearer.equipItem(source.equipSlot, item)).then(() => storeCompanionGear(wearer));
+      }else{
+        if(GameState.InventoryManager.inventory.indexOf(item) < 0){
+          GameState.InventoryManager.addItem(item);
+        }
+        const wearer = source?.equipped ? source.creature : undefined;
+        const other = wearer && source.equipSlot === ModuleCreatureArmorSlot.RIGHTHAND
+          ? wearer.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND)
+          : undefined;
+        if(wearer && other){
+          // With nothing left in the main hand, the other weapon moves over to it.
+          const moved = this.takeOff(wearer, ModuleCreatureArmorSlot.LEFTHAND, other);
+          void Promise.resolve(wearer.equipItem(ModuleCreatureArmorSlot.RIGHTHAND, moved)).then(() => storeCompanionGear(wearer));
+        }else{
+          storeCompanionGear(source?.creature);
+        }
       }
     }
     this.close();
@@ -881,13 +975,14 @@ export class MenuUpgrade extends GameMenu {
   }
 
   cancelPanel() {
-    // Restore original upgrade state.
-    if(this.workingItem){
-      this.workingItem.upgrades = this.originalUpgrades;
+    // Restore the original item, which a new colour crystal leaves aside.
+    const original = this.source?.item;
+    if(original){
+      original.upgrades = this.originalUpgrades;
       for(let i = 0; i < 6; i++){
-        this.workingItem.setUpgradeSlot(i, this.originalSlots[i] ?? -1);
+        original.setUpgradeSlot(i, this.originalSlots[i] ?? -1);
       }
-      if(this.originalProperties) this.workingItem.properties = [...this.originalProperties];
+      if(this.originalProperties) original.properties = [...this.originalProperties];
     }
 
     // Return reserved components.
@@ -902,10 +997,9 @@ export class MenuUpgrade extends GameMenu {
       if(stock) reserveInventoryUnit(stock);
     }
     this.returnedToInventory = [];
-    this.pendingCrystalTemplate = '';
 
     // Put the original item back.
-    this.finishUpgrading(this.source?.item);
+    this.finishUpgrading(original);
   }
 
   close() {

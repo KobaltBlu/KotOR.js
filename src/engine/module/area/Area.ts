@@ -34,7 +34,6 @@ import { TextureLoader } from "@engine/loaders";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
 import { AudioEngine } from "@engine/audio";
 import { disposeAreaEffects } from "@engine/module/area/areaEffectDisposal";
-import { AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS } from "@engine/audio/AudioEngine";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -45,6 +44,7 @@ import { IGrassProperties } from "@core/interface/area/IGrassProperties";
 import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import { CombatProjectile } from "@engine/combat/CombatProjectile";
+import type { ThrownLightsaber } from "@engine/combat/ThrownLightsaber";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";
@@ -70,6 +70,7 @@ import type { Module } from "@engine/module/Module";
 import { IVISRoom } from "@core/interface/module/IVISRoom";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { ModuleDayPhase } from "@core/enums/module/ModuleDayPhase";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { ModuleTimeManager } from "@engine/module/ModuleTimeManager";
 import { CorpseCache } from "@engine/module/creature/CorpseCache";
@@ -86,6 +87,8 @@ import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
 import { hasBlockingFaceNear } from "@engine/pathfinding/blockingFaces";
 import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
+
+const MAX_PARTY_MINES = 15;
 
 export type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
 
@@ -228,8 +231,11 @@ export class Area extends GameObject {
   visObject: VISObject;
   layout: LYTObject;
   areaMap: AreaMap;
-  /** Elapsed ms since last area OnHeartbeat (5999ms). */
-  _areaHeartbeatElapsedMs: number = 0;
+  /** World time of the area's last turn and last OnHeartbeat (every 5999ms). */
+  _areaTurnDay: number = 0;
+  _areaTurnTime: number = 0;
+  _areaHeartbeatDay: number = 0;
+  _areaHeartbeatTime: number = 0;
   _areaHeartbeatInitialized: boolean = false;
   frameLosCache: Map<string, boolean> = new Map();
   /** Sight lines the rooms' walls were asked about (hasVisualLos): rooms never move, so these last. */
@@ -240,7 +246,7 @@ export class Area extends GameObject {
   /** XY cell hash for door/placeable static-blocker queries (see staticBlockerGrid). */
   staticBlockerGrid?: StaticBlockerGrid;
   /** What the X-sorted table was last built from, in order, and the table. */
-  private _sortedMembers: GameObject[] = [];
+  private _sortedMembers?: GameObject[];
   private _sortedTable?: GameObject[];
   staticBlockerGridDirty: boolean = true;
   /** Players currently in this area — drives Increase/DecreaseAILevelPriority. */
@@ -520,8 +526,8 @@ export class Area extends GameObject {
   stealthXPEnabled = 0;
 
   /**
-   * The amount of XP that will be subtracted from the stealthXP if the player is perceived by an enemy
-   * If a player is able to successfully hide from an enemy, the stealthXPLoss will be added to the player's stealthXP after it's divided by two
+   * The amount of XP that is taken off stealthXP 6 seconds after a creature notices the player.
+   * Nothing gives it back.
    */
   stealthXPLoss = 0;
 
@@ -531,7 +537,7 @@ export class Area extends GameObject {
   stealthXPMax = 0;
 
   /**
-   * The amount of stealth XP that the player has gained in this area
+   * The stealth XP still to be earned here. Starts at the maximum and drops when the player is noticed.
    */
   stealthXP = 0;
 
@@ -544,6 +550,8 @@ export class Area extends GameObject {
    * Determines if the player can escape to the hideout
    */
   unescapable: boolean = false;
+  /** TSL: travel out of the area is turned off. TSL's map offers no such travel, so only saves show it. */
+  disableTransit: boolean = false;
   /** The area was entered by loading a save, until its enter script has run. */
   enteredFromSave: boolean = false;
 
@@ -560,7 +568,7 @@ export class Area extends GameObject {
   restrictMode: number;
 
   spellInstances: SpellCastInstance[] = [];
-  combatProjectiles: CombatProjectile[] = [];
+  combatProjectiles: (CombatProjectile | ThrownLightsaber)[] = [];
   textSprites: TextSprite3D[] = [];
 
   roomWalkmeshes: OdysseyWalkMesh[] = [];
@@ -589,7 +597,7 @@ export class Area extends GameObject {
     // While unloading, every object is torn down for good: a dead creature must
     // not turn into a kept corpse (or drop a body bag) and stay in its list.
     this.unloading = true;
-    this.areaMap.dispose();
+    this.areaMap?.dispose();
     this.corpseCache.clear();
 
     // FadeAndStopDialogAmbientTrack — 500ms on UnloadArea.
@@ -597,11 +605,7 @@ export class Area extends GameObject {
 
     if(this.miniGame){
       this.miniGame.dispose();
-      // Dedicated MG stream stopped — resume area BGM if buffers are loaded.
-      const audio = AudioEngine.GetAudioEngine();
-      if(audio.areaMusicLoaded || audio.areaMusicNightLoaded){
-        this.musicBackgroundPlay();
-      }
+      AudioEngine.GetAudioEngine().areaSoundtrack.musicAllowed = true;
     }
 
     disposeAreaEffects(this);
@@ -645,19 +649,27 @@ export class Area extends GameObject {
   }
 
   /**
-   * AIUpdate — weather re-roll + OnHeartbeat every 5999ms.
+   * AIUpdate — weather re-roll + OnHeartbeat every 5999ms, both by the world
+   * clock: the area only gets every other frame.
    */
-  aiUpdate(delta: number = 0){
-    this.weather?.aiUpdate?.(delta);
+  aiUpdate(){
+    const clock = this.module.timeManager;
+    const sinceLastTurn = this._areaHeartbeatInitialized
+      ? clock.getMilisecondsElapsed(this._areaTurnDay, this._areaTurnTime)
+      : 0;
+    this._areaTurnDay = clock.pauseDay;
+    this._areaTurnTime = clock.pauseTime;
+    this.weather?.aiUpdate?.(sinceLastTurn / 1000);
 
     if(!this._areaHeartbeatInitialized){
       this._areaHeartbeatInitialized = true;
-      this._areaHeartbeatElapsedMs = 0;
+      this._areaHeartbeatDay = clock.pauseDay;
+      this._areaHeartbeatTime = clock.pauseTime;
       return;
     }
-    this._areaHeartbeatElapsedMs += 1000 * delta;
-    if(this._areaHeartbeatElapsedMs > 5999){
-      this._areaHeartbeatElapsedMs = 0;
+    if(clock.getMilisecondsElapsed(this._areaHeartbeatDay, this._areaHeartbeatTime) > 5999){
+      this._areaHeartbeatDay = clock.pauseDay;
+      this._areaHeartbeatTime = clock.pauseTime;
       const onHeartbeat = this.scripts[ScriptHook.AreaOnHeartbeat];
       if(onHeartbeat){
         try{
@@ -704,6 +716,8 @@ export class Area extends GameObject {
       this.placeables[i]?.update(delta);
     }
 
+    this.areaMap?.updateParty(party);
+
     //unset party controlled
     for(let i = 0; i < party.length; i++){
       const pm = party[i];
@@ -744,21 +758,12 @@ export class Area extends GameObject {
       }
     }
 
-    const textSpriteIndexer = new Map();
     for(let i = 0, textSpriteCount = this.textSprites.length; i < textSpriteCount; i++){
       const sprite = this.textSprites[i];
       if(!sprite) continue;
-
-      if(!textSpriteIndexer.has(sprite.owner.id)){
-        textSpriteIndexer.set(sprite.owner.id, 0);
-      }
-      const index = textSpriteIndexer.get(sprite.owner.id);
-
+      sprite.followOwner();
       sprite.container.position.copy(sprite.position);
-      sprite.container.position.z = sprite.position.z + (0.1 * index);
-
       sprite.update(delta);
-      textSpriteIndexer.set(sprite.owner.id, index + 1);
     }
 
     let textSpriteIndex = this.textSprites.length;
@@ -784,7 +789,6 @@ export class Area extends GameObject {
     }
 
     this.updateDayNightCycle();
-    this.updateMusic(delta);
   }
 
   /** @deprecated Use update */
@@ -847,7 +851,6 @@ export class Area extends GameObject {
     this.syncObjectModelVisibility();
 
     this.updateDayNightCycle();
-    this.updateMusic(delta);
   }
 
   /**
@@ -886,7 +889,7 @@ export class Area extends GameObject {
           this.lerpColor(moon.fogColor, sun.fogColor, progress),
           this.lerpScalar(moon.fogNear, sun.fogNear, progress),
           this.lerpScalar(moon.fogFar, sun.fogFar, progress),
-          !!(sun.fogOn || moon.fogOn),
+          !!sun.fogOn,
           this.shadowAlpha
         );
       }else{
@@ -907,7 +910,7 @@ export class Area extends GameObject {
           this.lerpColor(sun.fogColor, moon.fogColor, progress),
           this.lerpScalar(sun.fogNear, moon.fogNear, progress),
           this.lerpScalar(sun.fogFar, moon.fogFar, progress),
-          !!(sun.fogOn || moon.fogOn),
+          !!sun.fogOn,
           this.shadowAlpha
         );
       }else{
@@ -1048,14 +1051,13 @@ export class Area extends GameObject {
 
   /**
    * ForceBrightSunAndMoon.
-   * Ambient RGB → 0; diffuse RGB → 1; sun fog off; reapply day/night.
+   * Ambient RGB → 0; diffuse RGB → 1; the fog stays; reapply day/night.
    */
   forceBrightSunAndMoon(){
     this.sun.ambientColor = 0;
     this.moon.ambientColor = 0;
     this.sun.diffuseColor = 0xffffff;
     this.moon.diffuseColor = 0xffffff;
-    this.sun.fogOn = false;
     if(this.lightingIsNight){
       this.setAsNight();
     }else{
@@ -1075,6 +1077,7 @@ export class Area extends GameObject {
     );
   }
 
+  /** SunFogOn decides for the whole day; night only changes the fog's colour and distances. */
   applyMoonLighting(){
     this.applyLightingColors(
       this.moon.ambientColor,
@@ -1082,7 +1085,7 @@ export class Area extends GameObject {
       this.moon.fogColor,
       this.moon.fogNear,
       this.moon.fogFar,
-      !!this.moon.fogOn,
+      !!this.sun.fogOn,
       this.shadowAlpha
     );
   }
@@ -1229,17 +1232,8 @@ export class Area extends GameObject {
   updateAmbientAudioTimeOfDay(){
     const phase = this.module?.timeManager?.dayPhase ?? ModuleDayPhase.Day;
     const useDay = ModuleTimeManager.usesDayAudioTracks(phase);
-    if(this.audioUsesDayTracks === useDay){
-      const audioEngine = AudioEngine.GetAudioEngine();
-      const musicEmitter = useDay ? audioEngine.areaMusicDayAudioEmitter : audioEngine.areaMusicNightAudioEmitter;
-      const ambientEmitter = useDay ? audioEngine.ambientAudioDayEmitter : audioEngine.ambientAudioNightEmitter;
-      if(musicEmitter.playing || ambientEmitter.playing){
-        return;
-      }
-    }
     this.audioUsesDayTracks = useDay;
-    this.musicBackgroundPlay();
-    this.ambientSoundPlay();
+    AudioEngine.GetAudioEngine().areaSoundtrack.setNight(!useDay);
   }
 
   updateSoundObjectsTimeOfDay(){
@@ -1257,104 +1251,68 @@ export class Area extends GameObject {
     }
   }
 
-  updateMusic(delta: number = 0){
-    // Battle music is event-driven from SetExcitedState / UpdateExcitedStateTimer
-    // (AudioEngine.playBattleMusic). AudioEngine.update handles post-fade start delay.
-    void delta;
-  }
-
   /**
    * PlayBattleMusic.
    * NWScript MusicBattlePlay / MusicBattleStop and excited-timer combat music share this path.
    */
   playBattleMusic(play: boolean){
-    AudioEngine.GetAudioEngine().playBattleMusic(play);
+    AudioEngine.GetAudioEngine().areaSoundtrack.playBattle(play);
+  }
+
+  /** The area is ready to be seen: start its music and background sound. */
+  startSounds(){
+    const { soundtrack } = this;
+    this.applyAmbientVolumes();
+    soundtrack.setNight(!this.audioUsesDayTracks);
+    soundtrack.start();
+  }
+
+  private get soundtrack(){
+    return AudioEngine.GetAudioEngine().areaSoundtrack;
+  }
+
+  /** Area volumes run from 0 to 100 on a scale whose loudest is 127. */
+  private applyAmbientVolumes(){
+    const audioEngine = AudioEngine.GetAudioEngine();
+    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 127);
+    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 127);
   }
 
   musicBackgroundPlay(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.setAreaMusicWanted(true);
-    const useDay = this.audioUsesDayTracks;
-    audioEngine.areaMusicPreferNight = !useDay;
-    const active = useDay ? audioEngine.areaMusicDayAudioEmitter : audioEngine.areaMusicNightAudioEmitter;
-    const inactive = useDay ? audioEngine.areaMusicNightAudioEmitter : audioEngine.areaMusicDayAudioEmitter;
-    const fadeSec = AREA_MUSIC_FADE_MS / 1000;
-    if(inactive.playing){
-      void inactive.fadeOutAndStop(fadeSec);
-    }
-    if(!active.playing){
-      active.play(true);
-    }
+    this.soundtrack.playMusic(true);
   }
 
   musicBackgroundStop(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.setAreaMusicWanted(false);
-    void audioEngine.fadeStopAreaMusic();
+    this.soundtrack.playMusic(false);
   }
 
   musicBackgroundSetDelay(delay: number){
+    this.audio.music.delay = delay;
+    this.soundtrack.setMusicDelay(delay);
+  }
+
+  /** Name of the file a row of a sound table plays; empty for a blank or missing row. */
+  private static trackName(table: string, index: number): string {
+    const name = String(GameState.TwoDAManager.datatables.get(table)?.rows?.[index]?.resource ?? '').trim();
+    return name === '****' ? '' : name;
+  }
+
+  private changeMusicTrack(night: boolean, index: number, streamingMusicForMovie: number): Promise<void> {
     const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.bgmLoopTime = delay;
+    const emitter = night ? audioEngine.areaMusicNightAudioEmitter : audioEngine.areaMusicDayAudioEmitter;
+    emitter.streamingMusicForMovie = !!streamingMusicForMovie;
+    const name = Area.trackName('ambientmusic', index);
+    return this.soundtrack.changeMusic(night, name, async () => (await AudioLoader.LoadMusic(name)).buffer as ArrayBuffer);
   }
 
   async musicBackgroundDaySet(index: number, streamingMusicForMovie: number = 0){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const bgMusic = ambientmusic2DA.rows[index];
     this.audio.music.day = index;
-    const prevName = audioEngine.areaMusicDayAudioEmitter?.name || '';
-    const wasPlaying = !!audioEngine.areaMusicDayAudioEmitter?.playing;
-    try{
-      if(bgMusic && bgMusic.resource != '****'){
-        console.log('Loading Background Music', bgMusic.resource);
-        const data = await AudioLoader.LoadMusic(bgMusic.resource);
-        audioEngine.setAudioBuffer('BACKGROUND_MUSIC_DAY', data.buffer as ArrayBuffer, bgMusic.resource);
-        audioEngine.areaMusicDayAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-        // SetMusicDayTrack: if playing & different file → PlayMusic(0) then PlayMusic(1).
-        const newName = (bgMusic.resource || '').toLowerCase();
-        if(wasPlaying && prevName && prevName.toLowerCase() !== newName){
-          await audioEngine.areaMusicDayAudioEmitter.fadeOutAndStop(AREA_MUSIC_FADE_MS / 1000);
-        }
-        if(audioEngine.areaMusicWanted){
-          this.musicBackgroundPlay();
-        }
-      }else{
-        audioEngine.areaMusicDayAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-      }
-    }catch(e){
-      console.log('Background Music not found', bgMusic);
-      console.error(e);
-    }
+    await this.changeMusicTrack(false, index, streamingMusicForMovie);
   }
 
   async musicBackgroundNightSet(index: number, streamingMusicForMovie: number = 0){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const bgMusic = ambientmusic2DA.rows[index];
     this.audio.music.night = index;
-    const prevName = audioEngine.areaMusicNightAudioEmitter?.name || '';
-    const wasPlaying = !!audioEngine.areaMusicNightAudioEmitter?.playing;
-    try{
-      if(bgMusic && bgMusic.resource != '****'){
-        console.log('Loading Background Music', bgMusic.resource);
-        const data = await AudioLoader.LoadMusic(bgMusic.resource);
-        audioEngine.setAudioBuffer('BACKGROUND_MUSIC_NIGHT', data.buffer as ArrayBuffer, bgMusic.resource);
-        audioEngine.areaMusicNightAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-        const newName = (bgMusic.resource || '').toLowerCase();
-        if(wasPlaying && prevName && prevName.toLowerCase() !== newName){
-          await audioEngine.areaMusicNightAudioEmitter.fadeOutAndStop(AREA_MUSIC_FADE_MS / 1000);
-        }
-        if(audioEngine.areaMusicWanted){
-          this.musicBackgroundPlay();
-        }
-      }else{
-        audioEngine.areaMusicNightAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-      }
-    }catch(e){
-      console.log('Background Music not found', bgMusic);
-      console.error(e);
-    }
+    await this.changeMusicTrack(true, index, streamingMusicForMovie);
   }
 
   musicBattlePlay(){
@@ -1366,104 +1324,52 @@ export class Area extends GameObject {
   }
 
   async musicBattleSet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    //Load the battle music
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const battleMusic = ambientmusic2DA.rows[index];
     this.audio.music.battle = index;
-    try{
-      if(battleMusic.resource != '****'){
-        console.log('Loading Battle Music', battleMusic.resource);
-        const data = await AudioLoader.LoadMusic(battleMusic.resource);
-        audioEngine.setAudioBuffer('BATTLE', data.buffer as ArrayBuffer, battleMusic.resource);
+    const name = Area.trackName('ambientmusic', index);
+    await this.soundtrack.changeBattle(name, async () => (await AudioLoader.LoadMusic(name)).buffer as ArrayBuffer);
+
+    const row = GameState.TwoDAManager.datatables.get('ambientmusic')?.rows?.[index];
+    const stingerBuffers: ArrayBuffer[] = [];
+    for(const key of ['stinger1', 'stinger2', 'stinger3']){
+      const resRef = row?.[key];
+      if(!resRef || resRef === '****') continue;
+      try{
+        const data = await AudioLoader.LoadStinger(resRef, GameState.GameKey === GameEngineType.TSL);
+        stingerBuffers.push(data.buffer as ArrayBuffer);
+      }catch(e){
+        console.warn('Battle Stinger not found', resRef, e);
       }
-      // ReadInfo loads Stinger1–3; PlayStinger picks randomly among non-empty
-      const stingerKeys = ['stinger1', 'stinger2', 'stinger3'] as const;
-      const stingerBuffers: ArrayBuffer[] = [];
-      for(let i = 0; i < stingerKeys.length; i++){
-        const key = stingerKeys[i];
-        const resRef = battleMusic[key];
-        if(!resRef || resRef === '****'){
-          continue;
-        }
-        try{
-          console.log('Loading Battle Stinger', resRef);
-          const data = await AudioLoader.LoadStreamSound(resRef);
-          stingerBuffers.push(data.buffer as ArrayBuffer);
-        }catch(e){
-          console.log('Battle Stinger not found', resRef);
-          console.error(e);
-        }
-      }
-      audioEngine.setBattleStingerBuffers(stingerBuffers);
-    }catch(e){
-      console.log('Background Music not found', battleMusic);
-      console.error(e);
     }
+    if(this.audio.music.battle === index) AudioEngine.GetAudioEngine().setBattleStingerBuffers(stingerBuffers);
   }
 
   ambientSoundPlay(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    // Push GIT / script ambient volumes (0–100) into the engine before play.
-    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 100);
-    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 100);
-    const useDay = this.audioUsesDayTracks;
-    const active = useDay ? audioEngine.ambientAudioDayEmitter : audioEngine.ambientAudioNightEmitter;
-    const inactive = useDay ? audioEngine.ambientAudioNightEmitter : audioEngine.ambientAudioDayEmitter;
-    if(inactive.playing){
-      inactive.stop();
-    }
-    if(!active.playing){
-      active.play();
-    }
+    this.applyAmbientVolumes();
+    this.soundtrack.playAmbient(true);
+  }
+
+  /** The background sound is switched on, whether or not one is playing. */
+  isAmbientSoundOn(): boolean {
+    return this.soundtrack.ambientWanted;
   }
 
   ambientSoundStop(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const sec = AMBIENT_SOUND_FADE_MS / 1000;
-    void audioEngine.ambientAudioDayEmitter.fadeOutAndStop(sec);
-    void audioEngine.ambientAudioNightEmitter.fadeOutAndStop(sec);
+    this.soundtrack.playAmbient(false);
+  }
+
+  private changeAmbientTrack(night: boolean, index: number): Promise<void> {
+    const name = Area.trackName('ambientsound', index);
+    return this.soundtrack.changeAmbient(night, name, async () => (await AudioLoader.LoadAmbientSound(name)).buffer as ArrayBuffer);
   }
 
   async ambientSoundDaySet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-
     this.audio.ambient.day = index;
-    const ambientsound2DA = GameState.TwoDAManager.datatables.get('ambientsound');
-    if(ambientsound2DA){
-      //Load the ambient day sound
-      const ambientDay = ambientsound2DA.rows[this.audio.ambient.day];
-      if(!ambientDay || ambientDay.resource == '****'){
-        return;
-      }
-      console.log('Loading Ambient Day Sound', ambientDay.resource);
-      try{
-        const data = await AudioLoader.LoadAmbientSound(ambientDay.resource);
-        audioEngine.setAudioBuffer('AMBIENT_DAY', data.buffer as ArrayBuffer, ambientDay.resource);
-      }catch(e){
-        console.error('Ambient Audio not found', ambientDay);
-      }
-    }
+    await this.changeAmbientTrack(false, index);
   }
 
   async ambientSoundNightSet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-
     this.audio.ambient.night = index;
-    const ambientsound2DA = GameState.TwoDAManager.datatables.get('ambientsound');
-    if(ambientsound2DA){
-      const ambientNight = ambientsound2DA.rows[this.audio.ambient.night];
-      if(!ambientNight || ambientNight.resource == '****'){
-        return;
-      }
-      console.log('Loading Ambient Night Sound', ambientNight.resource);
-      try{
-        const data = await AudioLoader.LoadAmbientSound(ambientNight.resource);
-        audioEngine.setAudioBuffer('AMBIENT_NIGHT', data.buffer as ArrayBuffer, ambientNight.resource);
-      }catch(e){
-        console.error('Ambient Audio not found', ambientNight);
-      }
-    }
+    await this.changeAmbientTrack(true, index);
   }
 
   attachSpellInstance(spellInstance: SpellCastInstance){
@@ -1472,13 +1378,16 @@ export class Area extends GameObject {
     this.spellInstances.push(spellInstance);
   }
 
-  attachCombatProjectile(projectile: CombatProjectile){
+  attachCombatProjectile(projectile: CombatProjectile | ThrownLightsaber){
     if(!projectile) return;
     this.combatProjectiles.push(projectile);
   }
 
   attachTextSprite3D(sprite: TextSprite3D){
     if(!sprite) return;
+    for(const older of this.textSprites){
+      if(older && older.owner === sprite.owner) older.raise();
+    }
     GameState.group.effects.add(sprite.container);
     commitWorldTransform(sprite.container);
     this.textSprites.push(sprite);
@@ -1492,15 +1401,16 @@ export class Area extends GameObject {
    * culls. Room sounds keep following the player's VIS.
    */
   showAllRooms = false;
+  /** An area without a .vis file: with nothing to say what is in sight, every room shows. */
+  missingVis = false;
   private allRoomsShown = false;
 
-  /** GetRoomIndex vertical half-extent (CheckAABBWalkable z±1000). */
+  /** How far above or below the point the floor may be. */
   static readonly ROOM_PROBE_HALF_HEIGHT = 1000;
 
   /**
-   * GetRoomIndex(pos, 0): vertical segment (x,y,z±1000) vs room AABB.
-   * Prefers walkmesh AABB when present (CheckAABBWalkable); else room.box.
-   * Dialog cameras often sit above the walkmesh.
+   * The first room with walkable floor under or over the point. Dialog
+   * cameras often sit well above it; over no floor there is no room.
    */
   getRoomAtPosition(pos: Vector3): AreaRoom | undefined {
     if(!pos){ return undefined; }
@@ -1509,13 +1419,19 @@ export class Area extends GameObject {
     for(let i = 0, roomCount = this.rooms.length; i < roomCount; i++){
       const room = this.rooms[i];
       if(!room){ continue; }
-      const box = room.collisionManager?.walkmesh?.box ?? room.box;
-      if(!box){ continue; }
+      const walkmesh = room.collisionManager?.walkmesh;
+      if(!walkmesh){ continue; }
+      const box = walkmesh.box;
       if(
-        pos.x >= box.min.x && pos.x <= box.max.x &&
-        pos.y >= box.min.y && pos.y <= box.max.y &&
-        box.max.z >= zMin && box.min.z <= zMax
+        box && (
+          pos.x < box.min.x || pos.x > box.max.x ||
+          pos.y < box.min.y || pos.y > box.max.y ||
+          box.max.z < zMin || box.min.z > zMax
+        )
       ){
+        continue;
+      }
+      if(walkmesh.walkableFaces.some((face) => face.pointInFace2d(pos))){
         return room;
       }
     }
@@ -1527,7 +1443,7 @@ export class Area extends GameObject {
     // The fly camera leaves the player behind: show every room and let the
     // frustum cull keep what the camera sees, as a machinima shot does.
     const flying = (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE;
-    const showAll = (this.showAllRooms || flying) && free;
+    const showAll = this.missingVis || ((this.showAllRooms || flying) && free);
     if(this.allRoomsShown && !showAll){
       // Back to the player's VIS set.
       this.allRoomsShown = false;
@@ -1540,6 +1456,27 @@ export class Area extends GameObject {
         if(model) model.userData.visActive = true;
       }
       this.allRoomsShown = true;
+    }
+  }
+
+  /**
+   * A minigame draws the room the player is over and the rooms visible from
+   * it. Off every room, the last one stays; every room shows until there is one.
+   */
+  private updateMiniGameRooms(){
+    const mg = this.miniGame;
+    const position = mg?.player?.models?.[0]?.getWorldPosition(new Vector3());
+    const over = position && this.getRoomAtPosition(position);
+    if(mg && over){ mg.currentRoom = over; }
+    const current = mg?.currentRoom;
+    for(let i = 0, len = this.rooms.length; i < len; i++){
+      const room = this.rooms[i];
+      if(!room) continue;
+      if(!current || room === current || current.linkedRoomsArray.includes(room)){
+        room.show(false);
+      }else{
+        room.hide();
+      }
     }
   }
 
@@ -1561,9 +1498,8 @@ export class Area extends GameObject {
 
         this.lastRoom = cameraRoom;
 
-        if(cameraRoom.envAudio >= 0){
-          AudioEngine.GetAudioEngine().setDesiredEnvironment(cameraRoom.envAudio || 0);
-        }
+        // A negative number turns the reverb off.
+        AudioEngine.GetAudioEngine().setDesiredEnvironment(cameraRoom.envAudio || 0);
         if(Number.isFinite(cameraRoom.ambientScale)){
           AudioEngine.GetAudioEngine().setDesiredAmbientScale(cameraRoom.ambientScale);
         }
@@ -1576,11 +1512,7 @@ export class Area extends GameObject {
       }
       case EngineMode.MINIGAME:
         this.lastRoom = undefined;
-        for(let i = 0, len = this.rooms.length; i < len; i++){
-          const room = this.rooms[i];
-          if(!room) continue;
-          room.show(false);
-        }
+        this.updateMiniGameRooms();
       break;
       case EngineMode.INGAME:
       case EngineMode.FREELOOK:
@@ -1606,9 +1538,7 @@ export class Area extends GameObject {
         this.lastRoom = player.room;
 
         // UpdateRoom — SetDesiredEnvironment + SetDesiredAmbientScale.
-        if(this.lastRoom?.envAudio >= 0){
-          AudioEngine.GetAudioEngine().setDesiredEnvironment(this.lastRoom.envAudio || 0);
-        }
+        AudioEngine.GetAudioEngine().setDesiredEnvironment(this.lastRoom.envAudio || 0);
         if(this.lastRoom && Number.isFinite(this.lastRoom.ambientScale)){
           AudioEngine.GetAudioEngine().setDesiredAmbientScale(this.lastRoom.ambientScale);
         }
@@ -2094,7 +2024,7 @@ export class Area extends GameObject {
       this.creatures, GameState.PartyManager?.party as GameObject[], this.items, this.doors, this.triggers, this.encounters,
       this.waypoints, this.sounds, this.placeables, this.stores, this.areaOfEffects,
     ];
-    const members = this._sortedMembers;
+    const members = this._sortedMembers ??= [];
     let count = 0;
     let same = this.gameObjects === this._sortedTable;
     for(let s = 0; s < sources.length; s++){
@@ -2173,6 +2103,7 @@ export class Area extends GameObject {
    * Call after loadCreatures + loadParty so GetObjectById can find duel partners.
    */
   resolveCombatRoundObjectReferences(){
+    for(const trigger of this.triggers || []) trigger?.resolveTrapCreator?.();
     const creatures = [
       ...(this.creatures || []),
       ...(GameState.PartyManager?.party || []),
@@ -2270,7 +2201,7 @@ export class Area extends GameObject {
 
   /**
    * Load ground items (GIT List) — LoadItems / AddToArea after creatures.
-   * Scene placement matches ActionDropItem (model under placeables group).
+   * Shown the same way as items dropped later.
    */
   async loadItems(): Promise<void> {
     return AreaObjectSceneLoader.loadItems(this);
@@ -2323,7 +2254,9 @@ export class Area extends GameObject {
     this.enteredFromSave = false;
     const nwscript = this.scripts[ScriptHook.AreaOnEnter];
     if(!nwscript){ return; }
-    nwscript.enteringObject = GameState.PartyManager.party[0];
+    // Minigame areas have no party on the field; the player still enters them.
+    nwscript.enteringObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.getFirstPC();
+    this.lastEnteringObject = nwscript.enteringObject;
     // Only this script, and any it runs at once, is told about the load;
     // commands it delays are not.
     GameState.enterScriptFromSave = fromSave;
@@ -2332,6 +2265,15 @@ export class Area extends GameObject {
     }finally{
       GameState.enterScriptFromSave = false;
     }
+  }
+
+  /** The player is leaving for another module: the area's OnExit script, with them as the one leaving. */
+  runOnExitScript(){
+    const nwscript = this.scripts[ScriptHook.AreaOnExit];
+    if(!nwscript){ return; }
+    this.lastExitingObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.Player;
+    nwscript.exitingObject = this.lastExitingObject;
+    nwscript.run(this, 0);
   }
 
   override triggerUserDefinedEvent(event: NWScriptEvent){
@@ -2575,7 +2517,9 @@ export class Area extends GameObject {
     return nearest_point;
   }
 
+  /** Turning restricted mode on brings the whole party out of stealth. */
   setRestrictMode( restrictMode = 0 ){
+    if(restrictMode && restrictMode !== this.restrictMode) GameState.PartyManager.LeaveStealth();
     this.restrictMode = restrictMode;
   }
 
@@ -2583,18 +2527,28 @@ export class Area extends GameObject {
     this.stealthXPEnabled = stealthXPEnabled ? 1 : 0;
   }
 
-  addStealthXP(){
-    this.stealthXP += Math.floor(this.stealthXPLoss/2);
-    if(this.stealthXP > this.stealthXPMax){
-      this.stealthXP = this.stealthXPMax;
-    }
+  /** A lower maximum also lowers what is left to earn. */
+  setStealthXPMax( amount: number ){
+    this.stealthXPMax = amount >>> 0;
+    this.stealthXP = Math.min(this.stealthXP, this.stealthXPMax);
   }
 
-  subtractStealthXP(){
-    this.stealthXP -= this.stealthXPLoss;
-    if(this.stealthXP < 0){
-      this.stealthXP = 0;
+  setStealthXP( amount: number ){
+    this.stealthXP = Math.min(amount >>> 0, this.stealthXPMax);
+  }
+
+  /** The party can have 15 mines on the ground in one area. Mines on doors and containers don't count. */
+  canPartySetMines(): boolean {
+    let mines = 0;
+    for(const trigger of this.triggers){
+      if(trigger.type === ModuleTriggerType.TRAP && trigger.setByPlayerParty && !trigger.linkedToObject) mines++;
     }
+    return mines < MAX_PARTY_MINES;
+  }
+
+  /** Someone has noticed the player: take the area's loss off what stealth would earn. */
+  loseStealthXP(){
+    this.stealthXP = Math.max(0, this.stealthXP - this.stealthXPLoss);
   }
 
   getAreaPropertiesStruct(){
@@ -2622,6 +2576,9 @@ export class Area extends GameObject {
     struct.addField( new GFFField(GFFDataType.BYTE, 'TransPendNextID') ).setValue(this.transPendNextId | 0);
     struct.addField( new GFFField(GFFDataType.BYTE, 'TransPending') ).setValue(this.transPending | 0);
     struct.addField( new GFFField(GFFDataType.BYTE, 'Unescapable') ).setValue(this.unescapable);
+    if(GameState.GameKey === GameEngineType.TSL){
+      struct.addField( new GFFField(GFFDataType.BYTE, 'DisableTransit') ).setValue(this.disableTransit ? 1 : 0);
+    }
     return struct;
   }
 

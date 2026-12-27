@@ -1,4 +1,6 @@
 import { GameMenu, GUIButton, GUIControl, GUIProtoItem, commitGuiTransform } from "@engine/gui";
+import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -10,6 +12,7 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/proto-item/protoItemVisuals";
+import { getPlainRowChrome } from "@engine/gui/proto-item/itemRowChrome";
 import { createGuiSpriteNode, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
 import { GUIGroup } from "@engine/gui/GUINode";
 
@@ -124,8 +127,9 @@ export class GUICreatureSkill extends GUIProtoItem {
 
       this.iconSprite = createGuiSpriteNode();
       const iconNode = this.iconSprite.node;
-      iconNode.scale.x = asExtentInt(iconWidth * 0.5);
-      iconNode.scale.y = asExtentInt(iconHeight * 0.5);
+      const iconSize = GameState.GameKey == GameEngineType.TSL ? asExtentInt(this.extent.height * 0.8) : 32;
+      iconNode.scale.x = iconSize;
+      iconNode.scale.y = iconSize;
       iconNode.position.z = 2;
       commitGuiTransform(iconNode);
 
@@ -148,6 +152,7 @@ export class GUICreatureSkill extends GUIProtoItem {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
           hexSprite: this.hexSprite.sprite,
+          chrome: getPlainRowChrome(),
         });
       };
       this.onSelect.call(this);
@@ -158,6 +163,14 @@ export class GUICreatureSkill extends GUIProtoItem {
       console.error(e);
     }
     return this.widget;
+  }
+
+  update(delta: number){
+    super.update(delta);
+    if(!this.hexSprite) return;
+    // The hexagon behind the icon pulses with the picked row's frame.
+    const opacity = this.disableSelection ? 0.5 : 1;
+    this.hexSprite.sprite.opacity = this.pulsing ? GameState.MenuManager.pulseOpacity * opacity : opacity;
   }
 
   protected onTexturesReady(): void {

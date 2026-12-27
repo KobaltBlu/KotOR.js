@@ -1,6 +1,7 @@
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import { gearOwners } from "@engine/games/companionGear";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
@@ -81,9 +82,9 @@ const K1_SLOT_INFO: Record<UpgradeCategory, UpgradeSlotInfo[]> = {
 const K2_SLOT_INFO: Record<UpgradeCategory, UpgradeSlotInfo[]> = {
   [UpgradeCategory.NONE]: [],
   [UpgradeCategory.LIGHTSABER]: [
-    { upgradeType: 0, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd59, isCrystal: false },
-    { upgradeType: -1, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd58, isCrystal: true },
-    { upgradeType: 0, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd59, isCrystal: false },
+    { upgradeType: 0, emptyIcon: 'i_powerc', nameStrRef: 0xbd59, isCrystal: false },
+    { upgradeType: -1, emptyIcon: 'i_powerc', nameStrRef: 0xbd58, isCrystal: true },
+    { upgradeType: 0, emptyIcon: 'i_powerc', nameStrRef: 0xbd59, isCrystal: false },
     { upgradeType: 1, emptyIcon: 'i_lens', nameStrRef: 0xbd50, isCrystal: false },
     { upgradeType: 2, emptyIcon: 'i_emitter', nameStrRef: 0xbd51, isCrystal: false },
     { upgradeType: 3, emptyIcon: 'i_lsenergy', nameStrRef: 0xbd52, isCrystal: false },
@@ -116,6 +117,8 @@ export const TLK_UPGRADES_LABEL = 0xa42a;
 export const TLK_UPGRADE_CANT_EQUIP = 0xa5f9;
 /** TSL: the component needs a higher item upgrade level. */
 export const TLK_UPGRADE_LEVEL_TOO_LOW = 0x1c7e9;
+/** TLK 32172: shown for a component without a description. */
+export const TLK_NO_DESCRIPTION = 0x7dac;
 
 export function categoryToKey(category: UpgradeCategory): UpgradeCategoryKey {
   switch(category){
@@ -207,22 +210,35 @@ export function isItemUpgradable(item: Item): boolean {
   return getUpgradableType(item) !== UpgradeCategory.NONE;
 }
 
-/** Equipment slots the upgrade screens walk (slot bits 0..17). */
-export const UPGRADE_EQUIP_SLOT_COUNT = 0x12;
-
-/** The player first, then the other party members. */
-function upgradeCreatures(): Creature[] {
-  const party = (GameState.PartyManager?.party || []).filter(Boolean) as Creature[];
-  const player = GameState.PartyManager?.Player as Creature | undefined;
-  if(player && party.includes(player)){
-    return [player, ...party.filter((c) => c !== player)];
+/**
+ * Equipment slots the upgrade screens walk: slot bits 0..17 in K1. TSL adds the
+ * second weapon set (bits 18 and 19) and leaves out claws and hide.
+ */
+export function upgradeEquipSlots(): number[] {
+  const tsl = GameState.GameKey === GameEngineType.TSL;
+  const slots: number[] = [];
+  for(let bit = 0; bit < (tsl ? 20 : 18); bit++){
+    if(tsl && bit >= 14 && bit <= 17) continue;
+    slots.push(1 << bit);
   }
-  return party;
+  return slots;
+}
+
+/** Who wears `item`, and in which slot. */
+export function findUpgradeItemWearer(item: Item): { creature: Creature; equipSlot: number } | undefined {
+  const slots = upgradeEquipSlots();
+  for(const creature of gearOwners()){
+    for(const slot of slots){
+      const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
+      if(equipped === item) return { creature, equipSlot: slot };
+    }
+  }
+  return undefined;
 }
 
 /**
  * Collect upgradable items as the item list orders them: each creature's
- * equipped items (the player, then the party, slot order), then the party
+ * equipped items (the player, then the companions, slot order), then the party
  * inventory.
  */
 export function collectUpgradableItems(filterCategory: UpgradeCategory = UpgradeCategory.NONE): UpgradeItemSource[] {
@@ -239,9 +255,9 @@ export function collectUpgradableItems(filterCategory: UpgradeCategory = Upgrade
     results.push({ item, equipped, creature, equipSlot });
   };
 
-  for(const creature of upgradeCreatures()){
-    for(let slotBit = 0; slotBit < UPGRADE_EQUIP_SLOT_COUNT; slotBit++){
-      const slot = 1 << slotBit;
+  const slots = upgradeEquipSlots();
+  for(const creature of gearOwners()){
+    for(const slot of slots){
       const equipped = creature.GetItemInSlot?.(slot) || creature.getItemInSlot?.(slot);
       if(equipped) consider(equipped, true, creature, slot);
     }
@@ -358,9 +374,7 @@ export function reserveInventoryUnit(item: Item): Item | undefined {
   if(!item) return undefined;
   const stack = item.getStackSize?.() ?? 1;
   if(stack > 1){
-    const clone = item.clone();
-    item.setStackSize(stack - 1);
-    return clone;
+    return item.split(1);
   }
   GameState.InventoryManager.removeItem(item, stack);
   return item;
@@ -368,32 +382,15 @@ export function reserveInventoryUnit(item: Item): Item | undefined {
 
 export function returnInventoryUnit(item: Item): void {
   if(!item) return;
-  // Avoid merge of differently upgraded items.
-  const existing = GameState.InventoryManager.getItemByTag(item.getTag?.() || '');
-  if(existing && !canStackUpgradeItems(existing, item)){
-    item.setStackSize(item.getStackSize?.() || 1);
-    GameState.InventoryManager.inventory.push(item);
-    item.setPossessor(GameState.PartyManager.Player);
-    return;
-  }
   GameState.InventoryManager.addItem(item);
-}
-
-export function canStackUpgradeItems(a: Item, b: Item): boolean {
-  if(!a || !b) return false;
-  if((a.getTag?.() || '').toLowerCase() !== (b.getTag?.() || '').toLowerCase()) return false;
-  if((a.upgrades || 0) !== (b.upgrades || 0)) return false;
-  if((a.upgradeLevel || 0) !== (b.upgradeLevel || 0)) return false;
-  for(let i = 0; i < 6; i++){
-    if(a.getUpgradeSlot(i) !== b.getUpgradeSlot(i)) return false;
-  }
-  return true;
 }
 
 export function buildSessionSlots(item: Item, category: UpgradeCategory): UpgradeSessionSlot[] {
   const infos = getSlotInfos(category);
   const slots: UpgradeSessionSlot[] = [];
   const table = getUpgradeTable();
+  /** Installed rows already shown by an earlier slot of the same type. */
+  const placedRows = new Set<number>();
 
   for(let i = 0; i < infos.length; i++){
     const info = infos[i];
@@ -403,16 +400,17 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
 
     if(info.isCrystal){
       upgradeRow = findCrystalRowForItem(item);
-      if(GameState.GameKey !== GameEngineType.TSL){
-        // The installed colour crystal, handed back when another replaces it.
-        templateTag = getUpcrystalItemTemplate(upgradeRow);
-        component = ModuleItemFromTemplate(templateTag);
-      }
+      // The installed colour crystal, handed back when another replaces it.
+      templateTag = getUpcrystalItemTemplate(upgradeRow);
+      component = ModuleItemFromTemplate(templateTag);
     }else if(GameState.GameKey === GameEngineType.TSL){
       upgradeRow = item.getUpgradeSlot(i);
       if(upgradeRow >= 0){
+        const fitted = findFittedUpgrade(upgradeRow, info.upgradeType);
+        if(fitted.row !== upgradeRow) item.setUpgradeSlot(i, fitted.row);
+        upgradeRow = fitted.row;
         templateTag = getUpgradeRowTemplate(upgradeRow);
-        component = ModuleItemFromTemplate(templateTag);
+        component = fitted.component;
         if(component){
           // Mirror installed row onto temporary component for UI.
           component.setUpgradeSlot(i, upgradeRow);
@@ -430,7 +428,8 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
           const rowType = getUpgradeRowType(rowIndex);
           if(rowType !== info.upgradeType) continue;
           templateTag = getUpgradeRowTemplate(rowIndex);
-          if(item.hasUpgradeBit(rowIndex)){
+          if(item.hasUpgradeBit(rowIndex) && !placedRows.has(rowIndex)){
+            placedRows.add(rowIndex);
             upgradeRow = rowIndex;
             component = ModuleItemFromTemplate(templateTag);
             break;
@@ -491,6 +490,20 @@ function findTemplateForSlotType(upgradeType: number): string {
   return '';
 }
 
+/**
+ * TSL: the component fitted in a slot. Saves of older versions kept only the
+ * low byte of its row, so a row that is no component for this slot stands for
+ * the one 256 rows on.
+ */
+function findFittedUpgrade(row: number, upgradeType: number): { row: number; component?: Item } {
+  const component = ModuleItemFromTemplate(getUpgradeRowTemplate(row));
+  if(row > 255 || (component && getUpgradeRowType(row) === upgradeType)) return { row, component };
+  const fullRow = row + 256;
+  if(getUpgradeRowType(fullRow) !== upgradeType) return { row, component };
+  const fullComponent = ModuleItemFromTemplate(getUpgradeRowTemplate(fullRow));
+  return fullComponent ? { row: fullRow, component: fullComponent } : { row, component };
+}
+
 function ModuleItemFromTemplate(tag: string): Item | undefined {
   if(!tag) return undefined;
   try{
@@ -529,10 +542,7 @@ export function listCompatibleComponents(
     if(!table) return choices;
     const currentRow = findCrystalRowForItem(item);
     const installed = sessionSlots[slotIndex]?.component;
-    // The installed crystal's tag (TSL keeps the crystal item in the saber).
-    const currentTag = GameState.GameKey === GameEngineType.TSL
-      ? (installed?.getTag?.() || item.getTag?.() || '').toLowerCase()
-      : getUpcrystalItemTemplate(currentRow);
+    const currentTag = (installed?.getTag?.() || getUpcrystalItemTemplate(currentRow)).toLowerCase();
     const keys = Object.keys(table.rows);
     // The currently installed crystal comes first.
     choices.push({
@@ -599,6 +609,15 @@ export function listCompatibleComponents(
   }
 
   return choices;
+}
+
+/** The upgrade.2da rows that fit slots of a type. */
+export function getUpgradeRowsOfType(upgradeType: number): number[] {
+  const table = getUpgradeTable();
+  if(!table) return [];
+  return Object.keys(table.rows)
+    .map((key) => TwoDAObject.normalizeValue(table.rows[key].__index, 'number', parseInt(key, 10)) as number)
+    .filter((row) => getUpgradeRowType(row) === upgradeType);
 }
 
 export function applyUpgradeBit(item: Item, rowIndex: number, enabled: boolean): void {

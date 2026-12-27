@@ -2,8 +2,12 @@ import { Node } from "@gpu/scene/Node";
 import { Vector3 } from "@math";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { invalidateStaticBlockerGrid } from "@engine/pathfinding/staticBlockerGrid";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { getWalkHeightAt } from "@engine/pathfinding/walkLineClear";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { Area } from "@engine/module/area/Area";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
+import { showGroundItem } from "@engine/module/groundItem";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
@@ -12,6 +16,30 @@ import {
   getDefaultAreaLoadContext,
   type AreaLoadContext,
 } from "@engine/module/area/AreaLoadContext";
+
+/** How far from its place an area's creature may be put to find it room to stand. */
+const PLACEMENT_RADIUS = 20;
+
+/**
+ * Put a creature on the nearest spot it can stand on. Only the walkmesh and the
+ * creatures placed before it count: doors and placeables come later.
+ */
+function settleOnSafeSpot(area: Area, creature: Creature, index: number): void {
+  const placedSoFar: Area = Object.create(area, {
+    creatures: { value: area.creatures.slice(0, index) },
+    doors: { value: [] },
+    placeables: { value: [] },
+  });
+  const spot = new Vector3();
+  if(findOpenWalkLocation(placedSoFar, creature.position, spot, {
+    radius: PLACEMENT_RADIUS,
+    requireLineOfSight: true,
+    owner: creature,
+    allowPartyCreatures: true,
+  })){
+    creature.position.copy(spot);
+  }
+}
 
 /**
  * Per-type scene asset loaders for area rooms and GIT object lists.
@@ -180,6 +208,9 @@ export class AreaObjectSceneLoader {
     for(let i = 0; i < area.waypoints.length; i++){
       const waypnt = area.waypoints[i];
       waypnt.load();
+      // Waypoints rest on the floor, or at height 0 where there is none.
+      const floor = getWalkHeightAt(area, waypnt.position);
+      waypnt.position.z = Number.isFinite(floor) ? floor : 0;
       const wpObj = new Node();
       wpObj.name = waypnt.getTag();
       wpObj.position.copy(waypnt.position);
@@ -297,6 +328,7 @@ export class AreaObjectSceneLoader {
         model.name = creature.getTag();
         groups.creatures.add( creature.container );
 
+        settleOnSafeSpot(area, creature, i);
         creature.getCurrentRoom();
         creature.settleWalkableAttachment();
         creature.update(0.0000000000000000000001);
@@ -309,7 +341,7 @@ export class AreaObjectSceneLoader {
 
   /**
    * Load ground items (GIT List) — scene placement after creatures.
-   * Placement matches ActionDropItem (model under placeables group).
+   * Shown the same way as items dropped later.
    */
   static async loadItems(
     area: Area,
@@ -317,20 +349,15 @@ export class AreaObjectSceneLoader {
   ): Promise<void> {
     console.log('Loading Items');
     const groups = context.getSceneGroups();
-    for(let i = 0; i < area.items.length; i++){
+    for(const item of area.items.slice()){
       try{
-        const item = area.items[i];
         item.placedInWorld = true;
-        item.load();
-        const model = await item.loadModel();
-        if(!model){ continue; }
-        model.userData.gameObject = item;
-        model.name = item.getTag();
-        model.position.copy(item.position);
-        if(model.parent !== groups.placeables){
-          groups.placeables.add(model);
+        if(!item.load()){
+          area.detachObject(item);
+          item.destroy();
+          continue;
         }
-        item.getCurrentRoom();
+        await showGroundItem(item, groups.placeables);
       }catch(e){
         console.error(e);
       }

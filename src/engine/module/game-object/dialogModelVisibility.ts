@@ -9,6 +9,8 @@ export interface DialogModelVisibilityInput {
   objectCutsceneMode: boolean;
   roomModelVisible: boolean | undefined;
   hasRoom: boolean;
+  /** Playing a cutscene clip placed from the world's origin. */
+  posedInWorld?: boolean;
 }
 
 export function resolveDialogModelVisibility(input: DialogModelVisibilityInput): boolean {
@@ -25,7 +27,8 @@ export function resolveDialogModelVisibility(input: DialogModelVisibilityInput):
   ){
     return false;
   }
-  if(!input.hasRoom){
+  // The clip can carry it far from the room it stands in, so it always draws.
+  if(!input.hasRoom || input.posedInWorld){
     return true;
   }
   return !!input.roomModelVisible;

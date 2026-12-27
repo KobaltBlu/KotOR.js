@@ -18,6 +18,8 @@ export const ActionMenuDisabledReason = {
   NOT_INJURED: 5,
   /** The acting character is dead. */
   PC_DEAD: 6,
+  /** Too little vitality for Force Body's share of the cost. The game shows no text for it. */
+  VITALITY: 7,
 } as const;
 
 /**
@@ -56,9 +58,8 @@ export class ActionMenuItem {
   disabledReason: number = ActionMenuDisabledReason.NONE;
   name: string = '';
   /**
-   * Stable entry id the slot remembers its selection by (personal slots).
-   * Items use their object id, powers their spell id, behaviors/forms/implants
-   * their fixed codes.
+   * Stable entry id the slot remembers its selection by. Items use their
+   * object id, powers and feats their row, everything else a fixed code.
    */
   id?: number;
   /** Stack size; the description reads "Name (N)" above 1. */
@@ -74,6 +75,8 @@ export class ActionMenuItem {
   formId?: number;
   /** TSL swappable implant number (1–4). */
   implant?: number;
+  /** TSL healing item that can be given to anyone in the party. */
+  partyUse: boolean = false;
 
   constructor( props: any = {} ){
     props = Object.assign({
@@ -93,6 +96,7 @@ export class ActionMenuItem {
       aiState: undefined,
       formId: undefined,
       implant: undefined,
+      partyUse: false,
     }, props);
     this.action = props.action;
     this.talent = props.talent;
@@ -108,6 +112,7 @@ export class ActionMenuItem {
     this.aiState = props.aiState;
     this.formId = props.formId;
     this.implant = props.implant;
+    this.partyUse = !!props.partyUse;
   }
 
 }

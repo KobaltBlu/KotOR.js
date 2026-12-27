@@ -13,6 +13,7 @@ import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import {
   bindChromeTexture,
   fillChromeQuad,
@@ -40,6 +41,8 @@ const OPTIONS_TEXT_OFFSET = 0x1e;
 export class GUICheckBox extends GUIControl{
   value: number;
   onValueChanged: Function;
+
+  clickSound: string = 'gui_check';
 
   borderSelected: IGUIControlBorder;
   highlightSelected: IGUIControlBorder;
@@ -376,6 +379,13 @@ export class GUICheckBox extends GUIControl{
     this.list?.markListRttDirty?.();
   }
 
+  /** An options box lights up in the menus' highlight colour, ticked or not. */
+  protected applyChromeHoverState(hovered: boolean){
+    super.applyChromeHoverState(hovered);
+    if(!this.isOptionsStyleLayout() || !this.chrome?.material) return;
+    this.chrome.material.uniforms.highlightDiffuse.value.setRGB(...rgbArgs(guiTextPalette().highlight));
+  }
+
   _onCreate(){
     super._onCreate();
     this.updateCBVisualState();
@@ -384,9 +394,17 @@ export class GUICheckBox extends GUIControl{
     }
   }
 
+  /** In a click-to-select list only the selected row is lit, wherever the cursor is. */
+  private isLitBySelection(): boolean {
+    return !!this.list && (this.list.bitFlags.selectOnLeftClick || this.list.protoClickSelects);
+  }
+
   onHoverOut(){
+    this.mouseOver = false;
+    this.setTooltipVisible(false);
+    if(this.selected && this.isLitBySelection()) return;
     this.hover = false;
-    this.pulsing = false;
+    this.activePulseText = false;
 
     this.text.material.uniforms.diffuse.value.set(this.defaultColor);
 
@@ -399,11 +417,13 @@ export class GUICheckBox extends GUIControl{
 
   /** `silent` lights the box without the hover sound (its list plays it). */
   onHoverIn(silent: boolean = false){
+    this.mouseOver = true;
+    if(!this.selected && this.isLitBySelection()) return;
     if(!this.hover && typeof this.onHover === 'function')
       this.onHover();
 
     this.hover = true;
-    this.pulsing = true;
+    this.activePulseText = true;
 
     this.text.material.uniforms.diffuse.value.set(this.defaultHighlightColor);
 

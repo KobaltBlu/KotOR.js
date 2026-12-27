@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { queueEvent } from "@engine/events/queueEvent";
 import { EventTimedEvent } from "@engine/events";
 
 /**
@@ -27,7 +28,7 @@ export class NWScriptSubroutine {
 
   onEnd(){
     for(let i = 0, len = this.delayCommands.length; i < len; i++){
-      GameState.module.eventQueue.push(this.delayCommands[i]);
+      queueEvent(GameState.module.eventQueue, this.delayCommands[i]);
     }
   }
 

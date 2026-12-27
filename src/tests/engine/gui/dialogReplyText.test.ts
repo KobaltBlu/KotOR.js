@@ -8,6 +8,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 const gameState: any = { controls: { controllerHidesCursor: false, touchInputActive: false } };
 jest.mock('@engine/runtime/GameState', () => ({ GameState: gameState }));
 
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { replyNumbersHidden, replyRowText } from '@engine/gui/dialogReplyText';
 
 function input(pad: boolean, touch = false){
@@ -16,10 +17,13 @@ function input(pad: boolean, touch = false){
 }
 
 describe('reply row text', () => {
-  it('numbers replies 1–9 and marks the rest with a dash, like the PC games', () => {
+  it('numbers replies 1–9 and marks the rest with a dash in K1, counts on in TSL', () => {
     expect(replyRowText(0, 'Hello.', true)).toBe('1. Hello.');
     expect(replyRowText(8, 'Bye.', true)).toBe('9. Bye.');
     expect(replyRowText(9, 'More.', true)).toBe('-. More.');
+    gameState.GameKey = GameEngineType.TSL;
+    expect(replyRowText(9, 'More.', true)).toBe('10. More.');
+    gameState.GameKey = GameEngineType.KOTOR;
   });
 
   it('leaves the number off when asked', () => {

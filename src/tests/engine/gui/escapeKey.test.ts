@@ -44,7 +44,8 @@ jest.mock('@engine/module/Item', () => ({ Item: class {} }));
 jest.mock('@engine/module/creature/chargenPauseCycle', () => ({ chargenPauseCycle: {} }));
 jest.mock('@engine/games/CharGenClasses', () => ({ charGenClasses: {} }));
 jest.mock('@engine/games/itemUpgrade', () => ({
-  UpgradeCategory: { NONE: 0 },
+  UpgradeCategory: { NONE: 0, LIGHTSABER: 2 },
+  findCrystalRowForItem: (item: any) => item.getTag() === 'known' ? 0 : -1,
   getUpgradableType: () => 1,
   buildSessionSlots: (): unknown[] => [],
 }));
@@ -106,6 +107,17 @@ function menuOf<T extends GameMenu>(Type: new () => T, back = button()): any {
   return menu;
 }
 
+/** An open in-game tab screen whose back button closes it for real. */
+function tabMenu<T extends GameMenu>(Type: new () => T): any {
+  const menu = menuOf(Type, { ...button(), click: () => menu.close() });
+  delete menu.close;
+  menu.hide = jest.fn();
+  menu.childMenu = { isVisible: () => false };
+  menu.manager = { MenuTop: menu.childMenu, activeMenus: [menu], Remove: jest.fn() };
+  menu.padTarget = () => menu;
+  return menu;
+}
+
 beforeEach(() => { sounds.length = 0; });
 
 describe('Escape on a menu', () => {
@@ -118,11 +130,8 @@ describe('Escape on a menu', () => {
     expect(sounds).toEqual(['gui_click']);
   });
 
-  it('plays the closing sound on an in-game tab screen', () => {
-    const menu = menuOf(GameMenu);
-    const top = { isVisible: () => false };
-    menu.manager.MenuTop = menu.childMenu = top;
-    menu.padTarget = () => menu;
+  it('plays only the closing sound on an in-game tab screen', () => {
+    const menu = tabMenu(GameMenu);
     menu.triggerEscapePress();
     expect(sounds).toEqual(['gui_close']);
   });
@@ -207,12 +216,13 @@ describe('Escape on particular screens', () => {
   });
 
   it('clicks while choosing an item for a slot and closes with the tab sound otherwise', () => {
-    const menu = menuOf(MenuEquipment);
-    menu.manager.MenuTop = menu.childMenu = {};
-    menu.padTarget = () => menu;
+    const menu = tabMenu(MenuEquipment);
+    const close = menu.findPadBackButton;
+    menu.findPadBackButton = () => button();
     menu.equipmentSelectionActive = true;
     menu.triggerEscapePress();
     menu.equipmentSelectionActive = false;
+    menu.findPadBackButton = close;
     menu.triggerEscapePress();
     expect(sounds).toEqual(['gui_click', 'gui_close']);
   });
@@ -235,7 +245,8 @@ describe('key mapping rows', () => {
       expect(extent.left).toBeGreaterThanOrEqual(0);
       expect(extent.left + extent.width).toBeLessThanOrEqual(607);
     }
-    expect(row.buttonKey.extent.left).toBeGreaterThanOrEqual(row.buttonLabel.extent.width);
+    expect(row.buttonLabel.extent.width).toBe(410);
+    expect(row.buttonKey.extent).toMatchObject({ left: 412, width: 195 });
   });
 });
 
@@ -249,6 +260,40 @@ describe('workbench', () => {
     menu.open = jest.fn();
     menu.openWithItem({ item: worn, equipped: true, equipSlot: 32, creature: { unequipSlot: () => {} } });
     expect(removeItem).toHaveBeenCalledWith(stock, 1);
+    expect(menu.workingItem).toBe(worn);
+  });
+
+  it("doesn't open for a KotOR saber whose colour crystal isn't known", () => {
+    const opens = (key: string, tag: string) => {
+      const item = { getTag: () => tag, getStackSize: () => 1, getUpgradeSlot: () => -1 };
+      gameState.GameKey = key;
+      gameState.InventoryManager = { inventory: [item], removeItem: jest.fn() };
+      const menu = menuOf(MenuUpgrade);
+      menu.open = jest.fn();
+      menu.openWithItem({ item }, 2);
+      // The item stays in the pack when the screen doesn't open.
+      expect(gameState.InventoryManager.removeItem).toHaveBeenCalledTimes(menu.open.mock.calls.length);
+      return menu.open.mock.calls.length === 1;
+    };
+    expect(opens('KOTOR', 'known')).toBe(true);
+    expect(opens('KOTOR', 'odd')).toBe(false);
+    expect(opens('TSL', 'odd')).toBe(true);
+    gameState.GameKey = undefined;
+  });
+
+  it("takes an item straight off a companion who isn't in the party", () => {
+    const stock = { getTag: () => 'blade' };
+    const worn: any = { getTag: () => 'blade', getStackSize: () => 1, getUpgradeSlot: () => -1 };
+    const removeItem = jest.fn();
+    gameState.InventoryManager = { inventory: [stock], removeItem, getItemByTag: () => stock };
+    gameState.PartyManager = { party: [] };
+    let leftToNobody = false;
+    const menu = menuOf(MenuUpgrade);
+    menu.open = jest.fn();
+    menu.openWithItem({ item: worn, equipped: true, equipSlot: 32, creature: { npcId: 2, unequipSlot: () => { leftToNobody = worn.removingFromPossessor; } } });
+    expect(leftToNobody).toBe(true);
+    expect(worn.removingFromPossessor).toBe(false);
+    expect(removeItem).not.toHaveBeenCalled();
     expect(menu.workingItem).toBe(worn);
   });
 });

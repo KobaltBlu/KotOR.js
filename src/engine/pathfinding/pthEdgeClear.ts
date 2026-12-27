@@ -6,6 +6,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { isPthEdgeBlockedByObject } from "@engine/pathfinding/pthEdgeBlock";
 import {
   getPthStaticEdgeTable,
@@ -35,17 +36,19 @@ export function pthEdgeKey(aId: number, bId: number): string {
 }
 
 /**
- * Live thin static test: doors/placeables only (no room non-walk mesh stadium).
+ * Live thin static test: doors/placeables only (no room non-walk mesh stadium),
+ * at the walker's personal space.
  * Returns true when a placeable or static door blocks the chord.
  */
 export function isPthStaticEdgeBlockedLive(
   area: Area,
   from: Vector3,
   to: Vector3,
+  personalSpace: number,
   ignoreObjectIds?: number[]
 ): boolean {
   const polys = isStaticWalkClearDetailed(area, from, to, {
-    personalSpace: 0,
+    personalSpace,
     skipMesh: true,
     ignoreObjectIds,
   });
@@ -59,9 +62,10 @@ export function isPthStaticEdgeBlockedLive(
  */
 export function ensurePthStaticEdgeTable(
   area: Area,
-  points: PathPoint[] | undefined
+  points: PathPoint[] | undefined,
+  personalSpace: number
 ): PTHStaticEdgeTable {
-  let table = getPthStaticEdgeTable(area);
+  let table = getPthStaticEdgeTable(area, personalSpace);
   if(table) return table;
 
   table = new Map();
@@ -78,11 +82,11 @@ export function ensurePthStaticEdgeTable(
         const key = pthEdgeKey(p.id, n.id);
         if(seen.has(key)) continue;
         seen.add(key);
-        table.set(key, isPthStaticEdgeBlockedLive(area, p.vector, n.vector));
+        table.set(key, isPthStaticEdgeBlockedLive(area, p.vector, n.vector, personalSpace));
       }
     }
   }
-  setPthStaticEdgeTable(area, table);
+  setPthStaticEdgeTable(area, personalSpace, table);
   return table;
 }
 
@@ -104,13 +108,14 @@ export function isPthStaticEdgeBlocked(
 ): boolean {
   if(!area || !from?.vector || !to?.vector) return false;
   const ignore = ignoreIdsForOwner(owner);
+  const personalSpace = getPathPersonalSpace(owner);
 
   if(
     !from.isTemp && !to.isTemp &&
     from.id >= 0 && to.id >= 0 &&
     area.path?.points?.length
   ){
-    const table = ensurePthStaticEdgeTable(area, area.path.points);
+    const table = ensurePthStaticEdgeTable(area, area.path.points, personalSpace);
     const key = pthEdgeKey(from.id, to.id);
     const cached = table.get(key);
     if(cached !== undefined){
@@ -119,7 +124,7 @@ export function isPthStaticEdgeBlocked(
     }
   }
 
-  return isPthStaticEdgeBlockedLive(area, from.vector, to.vector, ignore);
+  return isPthStaticEdgeBlockedLive(area, from.vector, to.vector, personalSpace, ignore);
 }
 
 function asPathPoint(v: PathPoint | Vector3): PathPoint | undefined {
@@ -156,5 +161,5 @@ export function isPthThinLineClear(
   if(fromPt && toPt){
     return !isPthStaticEdgeBlocked(area, fromPt, toPt, owner);
   }
-  return !isPthStaticEdgeBlockedLive(area, fromV, toV, ignoreIdsForOwner(owner));
+  return !isPthStaticEdgeBlockedLive(area, fromV, toV, getPathPersonalSpace(owner), ignoreIdsForOwner(owner));
 }

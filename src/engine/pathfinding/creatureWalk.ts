@@ -1,3 +1,4 @@
+import { noteCombatPathBlocked } from "@engine/combat/combatMessages";
 import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
@@ -13,7 +14,7 @@ import {
 } from "@engine/pathfinding/locomotion";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/friendlyNudge";
-import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { goRoundCreature } from "@engine/pathfinding/pathBlocked";
 import { isInUseRange } from "@engine/actions/useRange";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -44,6 +45,8 @@ export interface CreatureWalkOptions {
   followScale?: number;
   /** pathfind state — UseRange early-out target id. */
   useRangeTargetId?: number;
+  /** The walk ends where somebody shuts the way; a chase tries again. */
+  givesUp?: boolean;
 }
 
 /**
@@ -75,8 +78,8 @@ export function tickCreatureWalk(
     }
   }
 
-  const walk = creature.getWalkSpeed?.() || 1.7;
-  const run = creature.getRunSpeed?.() || 5.4;
+  const walk = creature.getWalkSpeed?.() ?? 1.7;
+  const run = creature.getRunSpeed?.() ?? 5.4;
   const base = running ? run : walk;
   const remaining =
     typeof options.remainingDistance === 'number'
@@ -163,16 +166,29 @@ export function tickCreatureWalk(
         );
         if(bumped){
           creature.pathBlockFailCount = 0;
+          // One that steps aside by itself is still in the way for a moment.
+          if(!isCreatureCapsuleClear(creature.area, creature.position, _probe, {
+            owner: creature, allowPartyCreatures: false,
+          }).clear){
+            creature.locomotionScale = savedScale;
+            return DriveUpdateResult.BLOCKED;
+          }
         }else{
           const fails = (creature.pathBlockFailCount | 0) + 1;
           creature.pathBlockFailCount = fails;
+          creature.walkBumpCount = (creature.walkBumpCount | 0) + 1;
           if(fails < 6){
-            const hex = buildPathAroundCreature(creature, blocker as Creature);
-            if(hex.spliced){
+            const wayRound = goRoundCreature(creature, blocker as Creature, options.givesUp);
+            if(wayRound.newOrders){
+              creature.locomotionScale = savedScale;
+              return DriveUpdateResult.BLOCKED;
+            }
+            if(wayRound.spliced){
               creature.pathBlockFailCount = 0;
               creature.locomotionScale = savedScale;
               return DriveUpdateResult.BLOCKED;
             }
+            noteCombatPathBlocked(creature);
             // buildPathAroundCreature return 0 → PauseReady + ResetAtEndOfPath
             // via walk frame distance return-1 / ARRIVED.
             // Clearing here drops a poisoned path (e.g. FindEntryAndExit miss) so
@@ -181,7 +197,7 @@ export function tickCreatureWalk(
             creature.setAnimationState?.(ModuleCreatureAnimState.PAUSE);
             creature.locomotionScale = savedScale;
             creature.blockingTimer = (creature.blockingTimer || 0) + 1;
-            return DriveUpdateResult.BLOCKED;
+            return wayRound.shut ? DriveUpdateResult.SHUT : DriveUpdateResult.BLOCKED;
           }else{
             // : clear path / pause after 6 fails
             creature.setComputedPath?.(undefined);

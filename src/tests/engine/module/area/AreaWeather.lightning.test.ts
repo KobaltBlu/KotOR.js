@@ -53,6 +53,22 @@ describe("AreaWeather lightning", () => {
     expect(w.lightningDelaySec).toBeLessThan(10);
   });
 
+  test("rain that came on in a sheltered room falls once the leader is outside", () => {
+    (GameState as unknown as { PartyManager: unknown }).PartyManager = { getCurrentPlayer: (): unknown => undefined };
+    const { weather, w } = makeWeather(0.5);
+    const inside = jest.spyOn(weather, 'isWeatherDisabledInCurrentRoom').mockReturnValue(true);
+    const state = w as unknown as { targetWeather: WeatherCondition; intensity: number; transitionMs: number; ensureWeatherModels: unknown; ensureLightningModel: unknown };
+    state.ensureWeatherModels = async () => {};
+    state.ensureLightningModel = async () => {};
+    w.appliedWeather = WeatherCondition.CLEAR;
+    Object.assign(state, { targetWeather: WeatherCondition.RAIN, intensity: 100, transitionMs: 0 });
+    weather.update(0.016);
+    expect(w.appliedWeather).toBe(WeatherCondition.CLEAR);
+    inside.mockReturnValue(false);
+    weather.update(0.016);
+    expect(w.appliedWeather).toBe(WeatherCondition.RAIN);
+  });
+
   test("dropping the lightning model mid-flash restores shadows", () => {
     (GameState as unknown as { PartyManager: unknown }).PartyManager = { getCurrentPlayer: () => ({ position: { x: 0, y: 0, z: 0 } }) };
     const { weather, w, area } = makeWeather(0.8);

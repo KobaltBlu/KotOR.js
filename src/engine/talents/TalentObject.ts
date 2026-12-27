@@ -51,7 +51,7 @@ export class TalentObject {
     return true;
   }
 
-  getCastRange(){
+  getCastRange(_oCaster?: GameObject, _oTarget?: GameObject){
     return 1;
   }
 

@@ -1,11 +1,12 @@
+import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { AILevel } from "@core/enums/module/AILevel";
+import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameObject } from "@engine/module/game-object/GameObject";
@@ -18,7 +19,11 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
 import { NWScriptDef } from "@core/nwscript/NWScriptDef";
-import { prepareStartConversation } from "@engine/nwscript/startConversation";
+import { pauseConversationFor, prepareStartConversation } from "@engine/nwscript/startConversation";
+import { changeAppearance } from "@engine/nwscript/changeAppearance";
+import { leaveUnattributed } from "@engine/nwscript/effectCreation";
+import { scheduleRemoveEffect } from "@engine/nwscript/scheduleRemoveEffect";
+import { isInRealCombat, setFakeCombatState } from "@engine/nwscript/fakeCombatState";
 import { NWScriptDefK1 } from "@engine/nwscript/NWScriptDefK1";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -43,7 +48,8 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isPlayer } from "@engine/module/guards/isPlayer";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
-import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { randomDestination } from '@engine/nwscript/randomDestination';
+import { StatusUpdate } from '@engine/rules/StatusSummary';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 
 /**
@@ -1607,7 +1613,7 @@ NWScriptDefK2.Actions = {
       if(isGameObject(this.caller)){
         // bDontClearAllActions (args[14]) only keeps the caller's own queue.
         // Nothing is queued while a conversation is active.
-        if(!prepareStartConversation(this.caller, GameState.PartyManager.party[0], !args[14])){
+        if(!prepareStartConversation(this.caller, GameState.PartyManager.party[0], !args[14], true)){
           return;
         }
         // pops bIgnoreStartRange then forces it to 1 before AddAction.
@@ -1615,7 +1621,7 @@ NWScriptDefK2.Actions = {
           .filter((s) => typeof s === 'string' && s.trim().length > 0);
         // TSL bUseLeader (args[11]) — force party leader as listener/owner pairing
         const bUseLeader = !!args[11];
-        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames, args[12] ?? -1, args[13] ?? -1, bUseLeader );
+        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], ignoreNames, args[12] ?? -1, args[13] ?? -1, bUseLeader );
       }else{
         console.error('ActionStartConversation', 'Caller is not an instance of GameObject');
       }
@@ -1629,7 +1635,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // ActionPauseConversation — sets
       // immediately (does not AddAction). Resume stays queued.
-      GameState.CutsceneManager.pauseConversation();
+      pauseConversationFor(this.caller);
     }
   },
   206: {
@@ -2052,16 +2058,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [0, 1, 0],
-    action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        this.persistentObjectIndex.set(args[0].id, 0);
-        return args[0].objectsInside[0];
-      }
-      return undefined;
-    }
+    action: undefined
   },
   263: {
     comment: '263: Get the next object within oPersistentObject.\n- oPersistentObject\n- nResidentObjectType: OBJECT_TYPE_*\n- nPersistentZone: PERSISTENT_ZONE_ACTIVE. [This could also take the value\n  PERSISTENT_ZONE_FOLLOW, but this is no longer used.]\n* Returns OBJECT_INVALID if no object is found.',
@@ -2069,17 +2066,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [0, 1, 0],
-    action: function(this: NWScriptInstance, args: [GameObject, number, number]){
-      if(
-        isTrigger(args[0]) ||
-        isAreaOfEffect(args[0])
-      ){
-        const nextId = this.persistentObjectIndex.get(args[0].id) + 1;
-        this.persistentObjectIndex.set(args[0].id, nextId);
-        return args[0].objectsInside[nextId];
-      }
-      return undefined;
-    }
+    action: undefined
   },
   264: {
     comment: '264: This returns the creator of oAreaOfEffectObject.\n* Returns OBJECT_INVALID if oAreaOfEffectObject is not a valid Area of Effect object.',
@@ -2530,7 +2517,11 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     defaults: [0, 0],
-    action: undefined
+    action: function(this: NWScriptInstance, args: [GameObject, number]){
+      if(!isCreature(args[0])) return NW_FALSE;
+      const inCombat = args[1] ? isInRealCombat(args[0]) : args[0].combatData.combatState;
+      return inCombat ? NW_TRUE : NW_FALSE;
+    }
   },
   321: {
     comment: '321: Get the last command (ASSOCIATE_COMMAND_*) issued to oAssociate.',
@@ -2779,6 +2770,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
     defaults: [1, 1, 0, 0, ''],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject, number, number, string]){
+      // Anything but an item (or nothing at all) opens no screen.
+      if(isGameObject(args[0]) && !isItem(args[0])) return;
       const forcedItem = isItem(args[0])
         ? (args[0] as Item)
         : undefined;
@@ -3191,7 +3184,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isArea(args[0])){
-        (args[0] as Area).areaMap.revealEntireMap();
+        (args[0] as Area).areaMap?.revealEntireMap();
       }
     }
   },
@@ -4067,7 +4060,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.VECTOR, NWScriptDataType.INTEGER ],
     defaults: [[0, 0, 0], -1],
     action: function(this: NWScriptInstance, args: [Vector3, number]){
-      GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
+      GameState.module.area.areaMap?.revealPosition(args[0].x, args[0].y, args[1]);
     }
   },
   516: {
@@ -4092,7 +4085,8 @@ NWScriptDefK2.Actions = {
     comment: '518: StartCreditSequence\nStarts the credits sequence.  If bTransparentBackground is TRUE, the credits will be displayed\nwith a transparent background, allowing whatever is currently onscreen to show through.  If it\nis set to FALSE, the credits will be displayed on a black background.',
     name: 'StartCreditSequence',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [ null, '' ],
     action: undefined
   },
   519: {
@@ -4376,11 +4370,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      const target = (typeof args[0] != 'undefined') ? args[0] : this.caller;
-      if(!isGameObject(target)){
-        return undefined;
-      }
-      return target.getLastHostileActor();
+      return isGameObject(args[0]) ? args[0].getLastHostileActor() : undefined;
     }
   },
   557: {
@@ -5209,8 +5199,9 @@ NWScriptDefK2.Actions = {
     comment: '671: BarkString\nthis will cause a creature to bark the strRef from the talk table\nIf creature is specefied as OBJECT_INVALID a general bark is made.',
     name: 'BarkString',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [null, null, -1, -1],
+    // Scripts pass either two arguments or all four (the bark's left and top).
     action: undefined
   },
   672: {
@@ -5442,7 +5433,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: []){
       // EffectWhirlwind — SetState int0=10
       const effect = new GameState.GameEffectFactory.EffectSetState();
-      effect.setCreator(this.caller);
+      leaveUnattributed(effect);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, 10);
       return effect.initialize();
@@ -5682,10 +5673,9 @@ NWScriptDefK2.Actions = {
     defaults: [null, 0],
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
-      EngineModeController.SetEngineMode(EngineMode.MOVIE);
       // The second argument (nStreamingMusic) only keeps music playing; the
       // player can always skip a scripted movie, as in KotOR.
-      await GameState.VideoManager.playMovie(args[0], true);
+      await GameState.VideoManager.playScriptMovie(args[0], !!args[1]);
     }
   },
   734: {
@@ -5940,7 +5930,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      return parseInt(this.params[args[0] - 1] as any);
+      return NWScriptInstance.params[args[0] - 1] | 0;
     }
   },
   769: {
@@ -6007,11 +5997,17 @@ NWScriptDefK2.Actions = {
     comment: 'FAK-OEI 12/15/2003\n774: Get the number of chemicals for an item',
     name: 'GetChemicals',
     type: NWScriptDataType.INTEGER,
-    // GetChemical — creature GetChemical / placeable chem stack.
-    // KotOR.js stockpile is PartyManager.ChemicalCount (PT_ITEM_CHEMICAL).
+    // The party shares one count. For a container the game counts repeating
+    // blasters, not chemicals.
     args: [ NWScriptDataType.OBJECT ],
-    action: function(this: NWScriptInstance, _args: [GameObject]){
-      return GameState.PartyManager.ChemicalCount | 0;
+    action: function(this: NWScriptInstance, args: [GameObject]){
+      if(isCreature(args[0])){
+        return (args[0] as Creature).isPartyMember() ? GameState.PartyManager.ChemicalCount | 0 : 0;
+      }
+      if(isPlaceable(args[0])){
+        return args[0].getInventory().find((item) => item.getBaseItemId() === BaseItemType.REPEATING_BLASTER)?.getStackSize() ?? 0;
+      }
+      return 0;
     }
   },
   775: {
@@ -6042,7 +6038,7 @@ NWScriptDefK2.Actions = {
         return 0;
       }
       if(isCreature(this.caller)){
-        return (this.caller as Creature).getAdjustedForcePointCost(spell);
+        return this.caller.getForcePowerPrice(spell).fp;
       }
       return (spell.forcepoints | 0) > 0 ? (spell.forcepoints | 0) : 0;
     }
@@ -6180,7 +6176,8 @@ NWScriptDefK2.Actions = {
       if(isCreature(args[1])){
         const creature = args[1] as Creature;
         const cls = creature.getMainClass?.();
-        if(cls && !creature.getHasSpell(args[0] | 0)){
+        // The player's character only takes a power into a Jedi class.
+        if(cls && (!creature.isPC || cls.isJedi()) && !creature.getHasSpell(args[0] | 0)){
           cls.addSpell(new TalentSpell(args[0] | 0));
         }
       }
@@ -6242,14 +6239,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.VECTOR ],
     action: function(this: NWScriptInstance, args: [Vector3]){
       const player = GameState.module?.area?.miniGame?.player;
-      if(!player || !args[0]){ return args[0]; }
-      // Pseudo-set: write playerOffset (swoop) like SetPlayerOffset; keep tunnel clamp.
-      if(player.playerOffset){
-        player.playerOffset.copy(args[0]);
-        player.keepInTunnel?.(player.playerOffset);
-        player.container?.position?.copy?.(player.playerOffset);
-        return player.playerOffset.clone();
-      }
+      // The given position is ignored.
+      player?.resetToTrackStart();
       return args[0];
     }
   },
@@ -6260,11 +6251,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        const creature = args[0] as Creature;
-        creature.fakeCombatState = !!args[1];
-        if(creature.combatData){
-          creature.combatData.combatState = !!args[1];
-        }
+        setFakeCombatState(args[0], !!args[1]);
       }
     }
   },
@@ -6347,9 +6334,9 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value += parseInt(args[1] as any);
+      // Stops at the top of the range instead of wrapping round.
+      const sum = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) + args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.min(127, sum));
     }	
   },
   800: {
@@ -6358,8 +6345,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value -= parseInt(args[1] as any);
+      const rest = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) - args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.max(-128, rest));
     }	
   },
   801: {
@@ -6369,7 +6356,14 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).bonusForcePoints = args[1] | 0;
+        const creature = args[0] as Creature;
+        const points = args[1] | 0;
+        const change = points - (creature.bonusForcePoints | 0);
+        // The summary names the new bonus, not the change.
+        if(isPlayer(creature) && change){
+          GameState.StatusSummaryManager?.UpdateStatus(change > 0 ? StatusUpdate.MAX_FP_GAINED : StatusUpdate.MAX_FP_LOST, points);
+        }
+        creature.bonusForcePoints = points;
       }
     }
   },
@@ -6382,6 +6376,9 @@ NWScriptDefK2.Actions = {
       if(isCreature(args[0])){
         (args[0] as Creature).bonusForcePoints =
           ((args[0] as Creature).bonusForcePoints | 0) + (args[1] | 0);
+        if(isPlayer(args[0])){
+          GameState.StatusSummaryManager?.UpdateStatus((args[1] | 0) < 0 ? StatusUpdate.MAX_FP_LOST : StatusUpdate.MAX_FP_GAINED, args[1] | 0);
+        }
       }
     }
   },
@@ -6434,10 +6431,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER ],
     defaults: [1],
     action: async function(this: NWScriptInstance, args: [number]){
-      for(const movie of GameState.VideoManager.movieQueue){
-        movie.skippable = args[0] === NW_TRUE;
-      }
-      await GameState.VideoManager.playMovieQueue();
+      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
     }
   },
   808: {
@@ -6498,7 +6492,7 @@ NWScriptDefK2.Actions = {
         return NW_FALSE;
       }
       const creature = args[0] as Creature;
-      if(creature.actionQueue?.actionTypeExists?.(ActionType.ActionStanceTotalDefense)){
+      if(creature.stance === CreatureStance.TOTAL_DEFENSE){
         return NW_TRUE;
       }
       return creature.getCurrentAction() === ActionType.ActionStanceTotalDefense
@@ -6512,8 +6506,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isGameObject(args[0])){
-        this.healTarget = args[1];
+      if(isCreature(args[0])){
+        args[0].healTarget = args[1];
       }
     }	
   },
@@ -6523,7 +6517,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [Creature]){
-      return this.healTarget;
+      return isCreature(args[0]) ? args[0].healTarget : undefined;
     }	
   },
   815: {
@@ -6535,35 +6529,7 @@ NWScriptDefK2.Actions = {
       if(!isCreature(args[0])){
         return new Vector3();
       }
-      const creature = args[0] as Creature;
-      const range = Math.max(0, args[1] | 0);
-      const faces = creature.room?.collisionManager?.walkmesh?.walkableFaces;
-      if(faces?.length){
-        // Prefer a walkable face centroid within range of the creature
-        const candidates: Vector3[] = [];
-        const origin = creature.position;
-        for(let i = 0; i < faces.length; i++){
-          const c = faces[i]?.centroid;
-          if(!c) continue;
-          const dx = c.x - origin.x;
-          const dy = c.y - origin.y;
-          if((dx * dx + dy * dy) <= (range * range) || range <= 0){
-            candidates.push(c);
-          }
-        }
-        const pool = candidates.length ? candidates : faces.map((f: any) => f.centroid).filter(Boolean);
-        if(pool.length){
-          const pick = pool[Math.floor(Math.random() * pool.length)];
-          return new Vector3(pick.x, pick.y, pick.z);
-        }
-      }
-      const angle = Math.random() * Math.PI * 2;
-      const dist = range > 0 ? Math.random() * range : 0;
-      return new Vector3(
-        creature.position.x + Math.cos(angle) * dist,
-        creature.position.y + Math.sin(angle) * dist,
-        creature.position.z
-      );
+      return randomDestination(args[0] as Creature, args[1] | 0);
     }
   },
   816: {
@@ -6624,13 +6590,9 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: [Vector3, Vector3, GameObject, GameObject]){
       const from = args[0];
       const to = args[1];
-      if(!from || !to){
-        return NW_FALSE;
-      }
       const area = GameState.module?.area;
-      if(!area){
-        // No area yet — treat as clear when both endpoints are valid
-        return NW_TRUE;
+      if(!from || !to || !this.caller || !area){
+        return NW_FALSE;
       }
       const fromV = isVector3(from)
         ? from
@@ -6641,7 +6603,7 @@ NWScriptDefK2.Actions = {
       const clear = hasVisualLos(area, fromV, toV, {
         ignoreSource: isGameObject(args[2]) ? args[2] : undefined,
         ignoreObject: isGameObject(args[3]) ? args[3] : undefined,
-        eyeHeight: 1.5,
+        eyeHeight: 0,
       });
       return clear ? NW_TRUE : NW_FALSE;
     }
@@ -6665,6 +6627,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         args[0].triggerHeartbeat();
+        if(isCreature(args[0])) resetHeartbeatTimer(args[0]);
       }
     }
   },
@@ -6728,8 +6691,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).refbonus =
-          ((args[0] as Creature).refbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].refbonus = (((args[0].refbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6740,8 +6703,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).fortbonus =
-          ((args[0] as Creature).fortbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].fortbonus = (((args[0].fortbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6752,8 +6715,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).willbonus =
-          ((args[0] as Creature).willbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].willbonus = (((args[0].willbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6763,7 +6726,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.STRING,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return this.paramString;
+      return NWScriptInstance.paramString;
     }	
   },
   832: {
@@ -6773,7 +6736,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).getPersonalSpace()
+        return (args[0] as Creature).getCreaturePersonalSpace()
       }else{
         return 0.0;
       }
@@ -6806,10 +6769,13 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(!isGameObject(args[0])){
+      if(!isCreature(args[0])){
         return;
       }
-      GameState.module?.aiScheduler?.setAILevel(args[0], args[1] as AILevel);
+      const creature = args[0] as Creature;
+      creature.aiLevelBeforeScript = creature.aiLevel;
+      const known = args[1] >= AILevel.VERY_LOW && args[1] <= AILevel.VERY_HIGH;
+      GameState.module?.aiScheduler?.setAILevel(creature, known ? args[1] as AILevel : AILevel.HIGH);
     }
   },
   835: {
@@ -6818,8 +6784,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isCreature(args[0])){
-        (args[0] as Creature).adjustAILevel();
+      if(isCreature(args[0]) && args[0].aiLevelBeforeScript !== AILevel.INVALID){
+        GameState.module?.aiScheduler?.setAILevel(args[0], args[0].aiLevelBeforeScript);
       }
     }
   },
@@ -6865,7 +6831,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
-      return GameState.PartyManager.AddPartyPuppet(args[0], args[1] as Creature) ? NW_TRUE : NW_FALSE;
+      return isCreature(args[1]) && GameState.PartyManager.AddPartyPuppet(args[0], args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   841: {
@@ -6936,8 +6902,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveNPCById(args[0], true);
-      return 1;
+      return GameState.PartyManager.SendNPCToBase(args[0]) ? NW_TRUE : NW_FALSE;
     }	
   },
   847: {
@@ -6947,7 +6912,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        (args[0] as Creature).flourish();
+        (args[0] as Creature).flourishForScript();
       }
     }	
   },
@@ -6985,7 +6950,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).setAppearance(args[1] | 0);
+        changeAppearance(args[0], args[1] | 0);
       }
     }
   },
@@ -7099,7 +7064,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER ],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.disableTransit = !!args[0];
+      const area = GameState.module?.area;
+      if(area) area.disableTransit = !!args[0];
     }
   },
   861: {
@@ -7138,10 +7104,9 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
     defaults: [null, ''],
     action: function(this: NWScriptInstance, args: [number, string]){
-      void args[1]; // icon resref — InGameConfirm has no icon slot yet
       const confirm = GameState.MenuManager?.InGameConfirm;
-      if(confirm?.fromStringRef){
-        confirm.fromStringRef(args[0] | 0);
+      if(confirm?.showScriptMessage){
+        confirm.showScriptMessage(args[0] | 0, args[1] ?? '');
         return;
       }
       const text = GameState.TLKManager?.GetStringById?.(args[0] | 0)?.Value;
@@ -7187,11 +7152,10 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      const id = args[1] | 0;
-      const effects = args[0].effects?.slice?.() ?? [];
-      for(let i = 0; i < effects.length; i++){
-        if(effects[i]?.id === id){
-          args[0].removeEffect(effects[i]);
+      // The number is the effect's first value: which visual effect it is, for one.
+      for(const effect of args[0].effects.slice()){
+        if(effect?.getInt(0) === args[1]){
+          scheduleRemoveEffect(args[0], effect);
         }
       }
     }
@@ -7206,18 +7170,13 @@ NWScriptDefK2.Actions = {
         return;
       }
       const match = args[1];
-      const effects = args[0].effects?.slice?.() ?? [];
-      for(let i = 0; i < effects.length; i++){
-        const e = effects[i];
-        if(!e) continue;
-        if(
-          e.type === match.type &&
-          e.getInt(0) === match.getInt(0) &&
-          e.getInt(1) === match.getInt(1)
-        ){
-          args[0].removeEffect(e);
-        }
-      }
+      // Only the first match goes; another copy stays.
+      const found = args[0].effects.find((effect) =>
+        effect?.type === match.type &&
+        effect.getInt(0) === match.getInt(0) &&
+        effect.getInt(1) === match.getInt(1)
+      );
+      if(found) scheduleRemoveEffect(args[0], found);
     }
   },
   869: {
@@ -7258,11 +7217,8 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      const enable = !!args[1];
-      args[0].enableRendering = enable;
-      if(args[0].model){
-        args[0].model.visible = enable;
-      }
+      args[0].enableRendering = !!args[1];
+      args[0].updateModelVisibility();
     }
   },
   872: {
@@ -7272,9 +7228,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isCreature(args[0])){
-        return (args[0] as Creature).combatData?.combatQueue?.length
-          ? NW_TRUE
-          : NW_FALSE;
+        return args[0].actionQueue.length ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }

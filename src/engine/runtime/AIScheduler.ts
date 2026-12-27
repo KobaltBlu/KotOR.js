@@ -1,9 +1,9 @@
 import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import type { GameEvent } from "@engine/events/GameEvent";
 import type { Creature } from "@engine/module/creature/Creature";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -136,14 +136,13 @@ export class AIScheduler {
     }
   }
 
-  /** Creatures, AoEs, triggers, transition doors, non-static placeables. */
+  /** Creatures, AoEs, triggers, non-static placeables, and non-static doors with a heartbeat script. */
   shouldPromoteOnAreaEntry(obj: GameObject): boolean {
     if(isCreature(obj)) return true;
     if(isAreaOfEffect(obj)) return true;
     if(isTrigger(obj)) return true;
     if(isDoor(obj)){
-      const door = obj as any;
-      return !!(door.getLinkedToModule?.() || door.linkedToModule);
+      return !obj.static && !!obj.scripts?.[ScriptHook.DoorOnHeartbeat];
     }
     if(isPlaceable(obj)){
       return !(obj as any).static;
@@ -306,7 +305,8 @@ export class AIScheduler {
     const tm = GameState.module?.timeManager;
     if(!tm) return performance.now();
     // pauseTime is the in-module millisecond clock used by event scheduling
-    return (tm.pauseDay ?? 0) * 86400000 + (tm.pauseTime ?? 0);
+    // (which starts over with each game day, however long the module makes it)
+    return (tm.pauseDay ?? 0) * tm.MAX_DAY_TIME + (tm.pauseTime ?? 0);
   }
 
   /**
@@ -320,32 +320,24 @@ export class AIScheduler {
     const tm = module.timeManager;
     if(!tm) return false;
 
-    // Due events run oldest first, so commands assigned one after another
-    // reach their subject's queue in the order the script gave them. Events
-    // added while these run wait for the next drain.
+    // The queue is in order of time, so due events run oldest first and
+    // commands assigned one after another reach their subject in the order the
+    // script gave them. One queued without a delay by an event that is running
+    // still runs now.
     const queue = module.eventQueue;
-    let due: GameEvent[] | null = null;
-    for(let i = 0; i < queue.length;){
-      const event = queue[i];
-      if(event && tm.getMilisecondsElapsed(event.day, event.time) >= 0){
-        (due ??= []).push(event);
-        queue.splice(i, 1);
-      }else{
-        i++;
-      }
-    }
-    if(!due) return false;
-    for(let i = 0; i < due.length; i++){
-      if(GameState.module !== module){ break; }
+    let ran = false;
+    while(queue.length && GameState.module === module && tm.getMilisecondsElapsed(queue[0].day, queue[0].time) >= 0){
+      const event = queue.shift();
+      ran = true;
       // An event whose object has since been removed is dropped unrun.
-      if(due[i].isObjectRemoved()){ continue; }
+      if(event.isObjectRemoved()){ continue; }
       try{
-        due[i].execute();
+        event.execute();
       }catch(e){
         console.error('AIScheduler.drainDueEvents', e);
       }
     }
-    return true;
+    return ran;
   }
 
   /**

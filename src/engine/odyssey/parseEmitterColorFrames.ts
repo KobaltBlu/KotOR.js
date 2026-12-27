@@ -1,7 +1,7 @@
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 
 /**
- * Parse emitter ColorStart / ColorMid / ColorEnd keyframes from the shared
+ * Parse colour keyframes (an emitter's ColorStart / ColorMid / ColorEnd) from the shared
  * controller float buffer.
  *
  * columnCount 1/3 → linear RGB with that stride.
@@ -9,7 +9,7 @@ import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controll
  * Header columnCount can be bogus (e.g. 19 on m05ab_11a animloop ColorMid);
  * never use it as the bezier row stride.
  *
- * Bezier frames store plain xyz; curves are built lazily on first sample.
+ * The same layout holds a mesh's SelfIllumColor.
  */
 export function parseEmitterColorFrames(
   frameCount: number,
@@ -49,7 +49,6 @@ export function parseEmitterColorFrames(
       frame.b = { x: bx, y: by, z: bz };
       frame.c = { x: cx, y: cy, z: cz };
       frame.isBezier = true;
-      frame.bezierMidEqualsStart = !r;
       frame.x = ax;
       frame.y = ay;
       frame.z = az;

@@ -6,12 +6,12 @@ export const ACTION_MENU_NO_SELECTION = -1;
 /**
  * ActionMenuPanel class.
  *
- * One HUD action slot. Entries that carry an `id` (every personal slot) are
- * selected by that id, so the choice follows the entry when the list is
+ * One HUD action slot. Entries that carry an `id` are selected by that id, so the choice follows the entry when the list is
  * rebuilt: using up a medpac does not shift the slot onto a different item,
  * and a remembered entry comes back once it reappears. A remembered id that
  * is missing from the list shows the first entry without being forgotten.
- * Entries without an id (target slots) keep plain index selection.
+ * Target slots remember one choice for each kind of target (`useChoiceFor`).
+ * Entries without an id keep plain index selection.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -24,6 +24,9 @@ export class ActionMenuPanel {
   /** Remembered entry id for id-keyed slots. */
   selectedId: number = ACTION_MENU_NO_SELECTION;
   actions: any[] = [];
+  /** The kind of target `selectedId` belongs to, and what was chosen for the others. */
+  protected choiceKind: number | undefined;
+  protected otherChoices = new Map<number, number>();
 
   constructor(){
 
@@ -91,6 +94,14 @@ export class ActionMenuPanel {
     this.selectedId = id;
   }
 
+  /** Bring back what was last chosen for this kind of target. */
+  useChoiceFor(kind: number){
+    if(kind === this.choiceKind) return;
+    if(this.choiceKind !== undefined) this.otherChoices.set(this.choiceKind, this.selectedId);
+    this.choiceKind = kind;
+    this.selectedId = this.otherChoices.get(kind) ?? ACTION_MENU_NO_SELECTION;
+  }
+
   addAction(action: ActionMenuItem){
     if(!action){ return; }
     this.actions.push(action);
@@ -123,5 +134,7 @@ export class ActionMenuPanel {
   reset(){
     this.selectedIndex = 0;
     this.selectedId = ACTION_MENU_NO_SELECTION;
+    this.choiceKind = undefined;
+    this.otherChoices.clear();
   }
 }

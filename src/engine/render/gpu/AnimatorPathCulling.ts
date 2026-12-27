@@ -4,12 +4,11 @@ import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelCont
 import type { BoundAnimation } from "@engine/odyssey/BoundAnimation";
 import { resolveFrameCursor } from "@engine/odyssey/resolveFrameCursor";
 
-/** What the culling reads of a key: its time and value, or a quadratic bezier's a, b and c. */
+/** What the culling reads of a key: its time and value, and a curved key's value and handles. */
 interface PathFrame {
   time: number;
   x?: number; y?: number; z?: number;
   isBezier?: boolean;
-  bezierMidEqualsStart?: boolean;
   a?: { x?: number; y?: number; z?: number };
   b?: { x?: number; y?: number; z?: number };
   c?: { x?: number; y?: number; z?: number };
@@ -211,7 +210,7 @@ function keyPoints(f: PathFrame, base: { x?: number; y?: number; z?: number } | 
     const a = f.a, b = f.b ?? {}, c = f.c ?? {};
     const ax = a.x ?? 0, ay = a.y ?? 0, az = a.z ?? 0;
     add(ax, ay, az);
-    if (!f.bezierMidEqualsStart) add(ax + (b.x ?? 0), ay + (b.y ?? 0), az + (b.z ?? 0));
+    add(ax + (b.x ?? 0), ay + (b.y ?? 0), az + (b.z ?? 0));
     add(ax + (c.x ?? 0), ay + (c.y ?? 0), az + (c.z ?? 0));
   }
 }

@@ -4,8 +4,8 @@ import { NWModuleObjectType } from "@core/enums/nwscript/NWModuleObjectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
-import { ReputationType } from "@core/enums/nwscript/ReputationType";
 import { BitWise } from "@core/utility/BitWise";
+import { matchesNearestCriteria } from "@engine/managers/nearestCreature";
 import { PartyManager } from "@engine/managers/PartyManager";
 import { Vector3 } from "@math";
 import type { Module } from "@engine/module/Module";
@@ -15,14 +15,13 @@ import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Placeable } from "@engine/module/Placeable";
 import type { Trigger } from "@engine/module/Trigger";
-import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
-import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
+import { TargetFlash } from "@engine/managers/TargetFlash";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -94,8 +93,20 @@ const TARGET_CHANGING_SEC = 1.5;
 /** Enemy / mine sighted latch. */
 const SIGHTED_LATCH_SEC = 10.0;
 
+/** Moving this far on the stick or keys counts as walking away. */
+const WALK_AWAY_INPUT = 0.25;
+/** Walking this long lets go of the selected target. */
+const WALK_AWAY_SEC = 0.5;
+const TUTORIAL_TARGETS = 8;
+const TUTORIAL_ENEMY_SIGHTED = 0x15;
+
 type NearestValid = { ok: boolean; hostile: boolean };
 type NearestLists = { around: GameObject[]; front: GameObject[] };
+
+/** Whether placeables.2da marks a placeable's looks as an enemy's. */
+function isHostilePlaceable(placeable: Placeable): boolean {
+  return !!placeable.getAppearance?.()?.hostile;
+}
 
 /**
  * GameObjectManager class.
@@ -352,30 +363,42 @@ export class GameObjectManager {
     );
   }
 
+  /** Unit vector from a to b; +X when they are the same spot, in both games. */
+  static #direction(a: Vector3, b: Vector3): Vector3 {
+    const dir = b.clone().sub(a);
+    return dir.length() < 1e-9 ? dir.set(1, 0, 0) : dir.normalize();
+  }
+
+  /** Nearest spot to `point` on the endless line through origin and end. */
+  static #onAxis(point: Vector3, origin: Vector3, end: Vector3): Vector3 {
+    const axis = end.clone().sub(origin);
+    const lengthSq = axis.lengthSq();
+    const along = lengthSq ? point.clone().sub(origin).dot(axis) / lengthSq : 0;
+    return origin.clone().addScaledVector(axis, along);
+  }
+
   /**
-   * case 0 — corridor from origin to target end, 1.5m off-axis radius.
+   * case 0 — corridor `length` long from origin toward the target, 1.5m either
+   * side. The target only gives the direction.
    */
   static isInSpellCylinder(
     point: Vector3,
     origin: Vector3,
-    end: Vector3,
+    target: Vector3,
     length: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
-    if(axisLen < 1e-5){
-      return GameObjectManager.isInSphere(point, origin, 1.5);
-    }
-    axis.multiplyScalar(1 / axisLen);
-    const toPoint = point.clone().sub(origin);
-    const along = toPoint.dot(axis);
-    if(along < 0 || along > Math.max(length, axisLen)) return false;
-    const closest = origin.clone().addScaledVector(axis, along);
+    if(!GameObjectManager.isInSphere(point, origin, length)) return false;
+    const dir = target.distanceToSquared(origin) < 1e-8
+      ? new Vector3(0, 1, 0)
+      : GameObjectManager.#direction(origin, target);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) < 0) return false;
+    const closest = GameObjectManager.#onAxis(point, origin, origin.clone().add(dir));
     return point.distanceToSquared(closest) <= SPELLCYLINDER_RADIUS_SQ;
   }
 
   /**
-   * case 1 — cone that widens toward the end.
+   * case 1 — cone that widens toward the end. Both games work out its width
+   * from how far the spot is from the area's 0,0,0, not from the cone's tip.
    */
   static isInCone(
     point: Vector3,
@@ -383,20 +406,17 @@ export class GameObjectManager {
     end: Vector3,
     size: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
+    const axisLen = end.distanceTo(origin);
     if(axisLen < 1e-5) return false;
-    const toPoint = point.clone().sub(origin);
-    const dir = axis.clone().multiplyScalar(1 / axisLen);
-    const along = toPoint.dot(dir);
-    if(along <= 0 || along > axisLen) return false;
-    const closest = origin.clone().addScaledVector(dir, along);
-    const radiusAt = (along / axisLen) * size;
+    const dir = GameObjectManager.#direction(origin, end);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) <= 0) return false;
+    const closest = GameObjectManager.#onAxis(point, origin, end);
+    const radiusAt = closest.length() * size / axisLen;
     return point.distanceToSquared(closest) <= radiusAt * radiusAt;
   }
 
   /**
-   * case 3 — forward cone with cosθ ≥ 0.866 and distance ≤ size.
+   * case 3 — forward cone with cosθ ≥ 0.866, reaching `size` along its axis.
    */
   static isInSpellCone(
     point: Vector3,
@@ -404,15 +424,9 @@ export class GameObjectManager {
     end: Vector3,
     size: number
   ): boolean {
-    const axis = end.clone().sub(origin);
-    const axisLen = axis.length();
-    if(axisLen < 1e-5) return false;
-    const toPoint = point.clone().sub(origin);
-    const distSq = toPoint.lengthSq();
-    if(distSq > size * size) return false;
-    const dir = axis.multiplyScalar(1 / axisLen);
-    const toDir = toPoint.normalize();
-    return dir.dot(toDir) >= SPELLCONE_MIN_DOT;
+    const dir = GameObjectManager.#direction(origin, end);
+    if(dir.dot(GameObjectManager.#direction(origin, point)) < SPELLCONE_MIN_DOT) return false;
+    return GameObjectManager.isInSphere(GameObjectManager.#onAxis(point, origin, end), origin, size);
   }
 
   /**
@@ -739,6 +753,37 @@ export class GameObjectManager {
     });
   }
 
+  /**
+   * The object a conversation means by a tag: the closest one in the origin's
+   * area, within radius metres when one is given.
+   *
+   * Both games walk the area from low X to high X and compare each squared
+   * distance with the plain distance of the best match so far. A later match
+   * therefore only wins when it is much closer, or when both are very near.
+   * In TSL an object set to always update counts from any distance.
+   */
+  public static GetConversationObjectByTag(tag: string, origin: GameObject, radius = 0): GameObject | undefined {
+    const name = (tag || '').toLowerCase();
+    const area = origin?.area;
+    if(!name || !area || !origin.position){
+      return undefined;
+    }
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    let limited = radius !== 0;
+    let limit = radius * radius;
+    let found: GameObject | undefined;
+    area.ensureGameObjectsSorted();
+    for(const object of area.gameObjects){
+      if(object.destroyed || (object.getTag?.() || '').toLowerCase() !== name){ continue; }
+      const distSq = object.position.distanceToSquared(origin.position);
+      if(limited && distSq > limit && !(isTSL && object.forceAlwaysUpdate)){ continue; }
+      found = object;
+      limit = Math.sqrt(distSq);
+      limited = true;
+    }
+    return found;
+  }
+
   public static GetNearestObject(oType = 0, oObject: GameObject, iNum = 0){
     const area = this.module?.area;
     if(!area || !oObject?.position){
@@ -755,163 +800,30 @@ export class GameObjectManager {
     });
   }
 
-  public static GetFirstObjectInArea(oArea = this.module.area, oType = 0){
-
-    if(!(BitWise.InstanceOf(oArea?.objectType, GameObjectType.Area))){
-      console.error(oArea);
-      oArea = this.module.area;
-    }
-      
-
-    GameObjectManager.objSearchIndex = 0;
-
-    let results: GameObject[] = [];
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.ITEM) == NWModuleObjectType.ITEM){
-      results = results.concat(this.module.area.items);
-    }
-    if((oType & NWModuleObjectType.TRIGGER) == NWModuleObjectType.TRIGGER){
-      results = results.concat(this.module.area.triggers);
-    }
-    if((oType & NWModuleObjectType.DOOR) == NWModuleObjectType.DOOR){
-      results = results.concat(this.module.area.doors);
-    }
-    if((oType & NWModuleObjectType.AOE) == NWModuleObjectType.AOE){
-      results = results.concat(this.module.area.areaOfEffects);
-    }
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.WAYPOINT) == NWModuleObjectType.WAYPOINT){
-      results = results.concat(this.module.area.waypoints);
-    }
-    if((oType & NWModuleObjectType.PLACEABLE) == NWModuleObjectType.PLACEABLE){
-      results = results.concat(this.module.area.placeables);
-    }
-    if((oType & NWModuleObjectType.STORE) == NWModuleObjectType.STORE){
-      results = results.concat(this.module.area.stores);
-    }
-    if((oType & NWModuleObjectType.ENCOUNTER) == NWModuleObjectType.ENCOUNTER){
-      results = results.concat(this.module.area.encounters);
-    }
-    if((oType & NWModuleObjectType.SOUND) == NWModuleObjectType.SOUND){
-      results = results.concat(this.module.area.sounds);
-    }
-
-    if(results.length){
-      return results[GameObjectManager.objSearchIndex];
-    }
-    return undefined;
+  /** Restart the walk over an area's objects, west to east. */
+  public static GetFirstObjectInArea(oArea: Area, oType = NWModuleObjectType.ALL): GameObject {
+    oArea?.ensureGameObjectsSorted();
+    GameObjectManager.objSearchIndex = -1;
+    return GameObjectManager.GetNextObjectInArea(oArea, oType);
   }
 
-  public static GetNextObjectInArea(oArea = this.module.area, oType = 0){
-    if(!(BitWise.InstanceOf(oArea?.objectType, GameObjectType.Area))){
-      console.error(oArea);
-      oArea = this.module.area;
-    }
-    ++GameObjectManager.objSearchIndex;
-
-    let results: GameObject[] = [];
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.ITEM) == NWModuleObjectType.ITEM){
-      results = results.concat(this.module.area.items);
-    }
-    if((oType & NWModuleObjectType.TRIGGER) == NWModuleObjectType.TRIGGER){
-      results = results.concat(this.module.area.triggers);
-    }
-    if((oType & NWModuleObjectType.DOOR) == NWModuleObjectType.DOOR){
-      results = results.concat(this.module.area.doors);
-    }
-    if((oType & NWModuleObjectType.AOE) == NWModuleObjectType.AOE){
-      results = results.concat(this.module.area.areaOfEffects);
-    }
-    if((oType & NWModuleObjectType.CREATURE) == NWModuleObjectType.CREATURE){
-      results = results.concat(this.module.area.creatures);
-    }
-    if((oType & NWModuleObjectType.WAYPOINT) == NWModuleObjectType.WAYPOINT){
-      results = results.concat(this.module.area.waypoints);
-    }
-    if((oType & NWModuleObjectType.PLACEABLE) == NWModuleObjectType.PLACEABLE){
-      results = results.concat(this.module.area.placeables);
-    }
-    if((oType & NWModuleObjectType.STORE) == NWModuleObjectType.STORE){
-      results = results.concat(this.module.area.stores);
-    }
-    if((oType & NWModuleObjectType.ENCOUNTER) == NWModuleObjectType.ENCOUNTER){
-      results = results.concat(this.module.area.encounters);
-    }
-    if((oType & NWModuleObjectType.SOUND) == NWModuleObjectType.SOUND){
-      results = results.concat(this.module.area.sounds);
-    }
-
-    if(GameObjectManager.objSearchIndex < results.length-1){
-      return results[GameObjectManager.objSearchIndex];
+  public static GetNextObjectInArea(oArea: Area, oType = NWModuleObjectType.ALL): GameObject {
+    const objects = oArea?.gameObjects || [];
+    while(++GameObjectManager.objSearchIndex < objects.length){
+      const object = objects[GameObjectManager.objSearchIndex] as GameObject & {
+        destroyed?: boolean;
+        serverDestroyed?: boolean;
+        isRetainedCorpse?: boolean;
+      };
+      // Same as GetObjectsInShape: these are only kept for display.
+      if(object.destroyed || object.serverDestroyed || object.isRetainedCorpse){
+        continue;
+      }
+      if(GameObjectManager.getNWObjectTypeMask(object) & oType){
+        return object;
+      }
     }
     return undefined;
-  }
-
-  /**
-   * Single CREATURE_TYPE_* criterion for GetNearestCreature*.
-   */
-  private static creatureMatchesNearestCriterion(
-    creature: Creature,
-    oTarget: GameObject,
-    criteriaType: CreatureType,
-    criteriaValue: any,
-  ): boolean {
-    if(criteriaType < 0 || criteriaValue === 0xffffffff){
-      return true;
-    }
-    switch(criteriaType){
-      case CreatureType.RACIAL_TYPE:
-      case CreatureType.PLAYER_CHAR:
-      case CreatureType.CLASS:
-      case CreatureType.HAS_SPELL_EFFECT:
-      case CreatureType.DOES_NOT_HAVE_SPELL_EFFECT:
-        return false;
-      case CreatureType.REPUTATION:
-        if(!oTarget) return false;
-        switch(criteriaValue){
-          case ReputationType.FRIEND:
-            return creature.isFriendly(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          case ReputationType.ENEMY:
-            return creature.isHostile(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          case ReputationType.NEUTRAL:
-            return creature.isNeutral(oTarget) && !!oTarget.hasLineOfSight?.(creature);
-          default:
-            return false;
-        }
-      case CreatureType.IS_ALIVE:
-        return !creature.isDead();
-      case CreatureType.PERCEPTION:
-        if(!oTarget?.perceptionList) return false;
-        switch(criteriaValue){
-          case 0:// PERCEPTION_SEEN_AND_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN_AND_HEARD) ).length > 0;
-          case 1:// PERCEPTION_NOT_SEEN_AND_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN_AND_HEARD) ).length > 0;
-          case 2:// PERCEPTION_HEARD_AND_NOT_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN) && !!(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 3:// PERCEPTION_SEEN_AND_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN) && !(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 4:// PERCEPTION_NOT_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 5:// PERCEPTION_HEARD
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.HEARD) ).length > 0;
-          case 6:// PERCEPTION_NOT_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !(o.data & PerceptionMask.SEEN) ).length > 0;
-          case 7:// PERCEPTION_SEEN
-            return oTarget.perceptionList.filter( (o) => o.object == creature && !!(o.data & PerceptionMask.SEEN) ).length > 0;
-          default:
-            return false;
-        }
-      default:
-        return false;
-    }
   }
 
   private static isNearestCreatureCandidate(obj: GameObject): obj is Creature {
@@ -920,39 +832,41 @@ export class GameObjectManager {
       || BitWise.InstanceOf(t, GameObjectType.PlayerCharacter);
   }
 
-  public static GetNearestCreature(nFirstCriteriaType: CreatureType, nFirstCriteriaValue: any, oTarget: GameObject, nNth=1, nSecondCriteriaType=-1, nSecondCriteriaValue=-1, nThirdCriteriaType=-1,  nThirdCriteriaValue=-1, _list?: Creature[] ): Creature {
+  /** The nth nearest living creature to oTarget that meets the criteria. */
+  public static GetNearestCreature(
+    nFirstCriteriaType: CreatureType,
+    nFirstCriteriaValue: number,
+    oTarget: GameObject,
+    nNth = 1,
+    nSecondCriteriaType = -1,
+    nSecondCriteriaValue = -1,
+    nThirdCriteriaType = -1,
+    nThirdCriteriaValue = -1,
+  ): Creature {
     const area = this.module?.area;
     if(!area || !oTarget?.position){
       return undefined;
     }
-
-    const matches = (obj: GameObject): boolean => {
-      if(!this.isNearestCreatureCandidate(obj)) return false;
-      const creature = obj as Creature;
-      if(creature.isDead()) return false;
-      if(!this.creatureMatchesNearestCriterion(creature, oTarget, nFirstCriteriaType, nFirstCriteriaValue)) return false;
-      if(nSecondCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, oTarget, nSecondCriteriaType, nSecondCriteriaValue)) return false;
-      if(nThirdCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, oTarget, nThirdCriteriaType, nThirdCriteriaValue)) return false;
-      return true;
-    };
-
     return GameObjectManager.findNearestInArea({
       area,
       origin: oTarget.position,
       nth: Math.max(0, (nNth | 0) - 1),
       excludeId: oTarget.id,
-      matches,
+      matches: (obj) => this.isNearestCreatureCandidate(obj) && matchesNearestCriteria(obj, oTarget, [
+        [nFirstCriteriaType, nFirstCriteriaValue],
+        [nSecondCriteriaType, nSecondCriteriaValue],
+        [nThirdCriteriaType, nThirdCriteriaValue],
+      ]),
     }) as Creature;
   }
 
   /**
-   * Pass AL — GetNearestCreatureToLocation (script command GetNearestObject).
-   * Same criteria as GetNearestCreature; distance sorted vs location XYZ.
-   * Reputation/perception reference the party leader when present.
+   * GetNearestCreature measured from a location. Reputation and perception are
+   * the party leader's.
    */
   public static GetNearestCreatureToLocation(
     nFirstCriteriaType: CreatureType,
-    nFirstCriteriaValue: any,
+    nFirstCriteriaValue: number,
     lLocation: EngineLocation,
     nNth = 1,
     nSecondCriteriaType = -1,
@@ -964,32 +878,16 @@ export class GameObjectManager {
     if(!area || !lLocation?.position){
       return undefined;
     }
-    const oTarget = (PartyManager.party[0] || undefined) as GameObject;
-    if(!oTarget && nFirstCriteriaType !== CreatureType.IS_ALIVE){
-      return undefined;
-    }
-    const criteriaTarget = oTarget;
-
-    const matches = (obj: GameObject): boolean => {
-      if(!this.isNearestCreatureCandidate(obj)) return false;
-      const creature = obj as Creature;
-      if(creature.isDead()) return false;
-      if(nFirstCriteriaType === CreatureType.IS_ALIVE){
-        // IS_ALIVE only needs a live creature; other criteria still apply when set.
-      }else if(!criteriaTarget){
-        return false;
-      }
-      if(!this.creatureMatchesNearestCriterion(creature, criteriaTarget, nFirstCriteriaType, nFirstCriteriaValue)) return false;
-      if(nSecondCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, criteriaTarget, nSecondCriteriaType, nSecondCriteriaValue)) return false;
-      if(nThirdCriteriaType >= 0 && !this.creatureMatchesNearestCriterion(creature, criteriaTarget, nThirdCriteriaType, nThirdCriteriaValue)) return false;
-      return true;
-    };
-
+    const leader = PartyManager.party[0] as GameObject | undefined;
     return GameObjectManager.findNearestInArea({
       area,
       origin: lLocation.position,
       nth: Math.max(0, (nNth | 0) - 1),
-      matches,
+      matches: (obj) => this.isNearestCreatureCandidate(obj) && matchesNearestCriteria(obj, leader, [
+        [nFirstCriteriaType, nFirstCriteriaValue],
+        [nSecondCriteriaType, nSecondCriteriaValue],
+        [nThirdCriteriaType, nThirdCriteriaValue],
+      ]),
     }) as Creature;
   }
 
@@ -1030,7 +928,7 @@ export class GameObjectManager {
         let isTrap = false;
         if(BitWise.InstanceOf(t, GameObjectType.Trigger)){
           const trig = obj as Trigger;
-          isTrap = !trig.detonating && (trig.type == ModuleTriggerType.TRAP || !!trig.trapFlag);
+          isTrap = !trig.spent && (trig.type == ModuleTriggerType.TRAP || !!trig.trapFlag);
         }else if(BitWise.InstanceOf(t, GameObjectType.Door)){
           isTrap = !!(obj as Door).trapFlag;
         }else if(BitWise.InstanceOf(t, GameObjectType.Placeable)){
@@ -1043,8 +941,12 @@ export class GameObjectManager {
     });
   }
 
+  /**
+   * Objects in the shape, west to east. Both games take the line-of-sight
+   * argument and never use it, so walls do not hide anything here.
+   */
   public static GetObjectsInShape(
-    shape = -1, size = 1, target: EngineLocation, lineOfSight = false, oType = -1, origin = new Vector3
+    shape = -1, size = 1, target: EngineLocation, _lineOfSight = false, oType = -1, origin = new Vector3
   ) : GameObject[] {
 
     let object_pool: GameObject[] = [];
@@ -1112,10 +1014,11 @@ export class GameObjectManager {
     }
 
     const center = target?.position || new Vector3();
-    const originPos =
-      (origin && (origin.x !== 0 || origin.y !== 0 || origin.z !== 0))
-        ? origin
-        : center;
+    const originPos = origin || center;
+    // Both cones also stop `size` past their two ends, measured west to east.
+    const cone = shape === ShapeType.CONE || shape === ShapeType.SPELLCONE;
+    const west = cone ? Math.min(originPos.x, center.x) - size : -Infinity;
+    const east = cone ? Math.max(originPos.x, center.x) + size : Infinity;
 
     for(let i = 0, len = object_pool.length; i < len; i++){
       if(BitWise.InstanceOf(object_pool[i]?.objectType, GameObjectType.GameObject)){
@@ -1131,23 +1034,18 @@ export class GameObjectManager {
         if(listed.destroyed || listed.serverDestroyed || listed.isRetainedCorpse){
           continue;
         }
-        if(!GameObjectManager.isPointInShape(shape, object_pool[i].position, center, size, originPos)){
+        const position = object_pool[i].position;
+        if(position.x < west || position.x > east){
           continue;
         }
-        if(lineOfSight){
-          const from = originPos;
-          if(!hasVisualLos(this.module?.area, from, object_pool[i].position, {
-            ignoreObject: object_pool[i],
-            eyeHeight: 1.5,
-          })){
-            continue;
-          }
+        if(!GameObjectManager.isPointInShape(shape, position, center, size, originPos)){
+          continue;
         }
         results.push(object_pool[i]);
       }
     }
 
-    return results;
+    return results.sort((a, b) => (a.position.x - b.position.x) || ((a.id | 0) - (b.id | 0)));
   }
 
   public static GetAttackerByIndex(oTarget: GameObject, index: number = 0): GameObject {
@@ -1235,15 +1133,8 @@ export class GameObjectManager {
       if(trig.type !== ModuleTriggerType.TRAP){
         return { ok: false, hostile: false };
       }
-      // Detected, party-planted, or non-hostile to player
-      if(
-        trig.trapDetected ||
-        trig.setByPlayerParty ||
-        (typeof trig.isHostile === 'function' && !trig.isHostile(player))
-      ){
-        return { ok: true, hostile: true };
-      }
-      return { ok: false, hostile: false };
+      // Never hostile here, so a mine is only noticed within the friendly range.
+      return { ok: !!trig.trapDetected || trig.isFriendlyMine(player), hostile: false };
     }
 
     if(isPlaceable(obj)){
@@ -1251,10 +1142,7 @@ export class GameObjectManager {
       if(!plc.isUseable()){
         return { ok: false, hostile: false };
       }
-      // ValidNearest placeable: hostile only when
-      // != 0 && reputation < 11. That field is not GFF-loaded
-      // and stays 0 for normal containers, so nearest-hostile is never set.
-      return { ok: true, hostile: false };
+      return { ok: true, hostile: isHostilePlaceable(plc) && plc.getReputation(player) <= 10 };
     }
 
     if(isDoor(obj)){
@@ -1336,8 +1224,11 @@ export class GameObjectManager {
         if(distSq > range * range) continue;
 
         const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
-        aroundEntries.push({ obj, yaw, hostile: valid.hostile });
-        this.#nearestHostileFlags.set(obj, valid.hostile);
+        const hostile = isTrigger(obj)
+          ? !(obj as Trigger).isFriendlyMine(player)
+          : isPlaceable(obj) ? isHostilePlaceable(obj as Placeable) : valid.hostile;
+        aroundEntries.push({ obj, yaw, hostile });
+        this.#nearestHostileFlags.set(obj, hostile);
 
         // Front hemisphere relative to player
         const frontDot = this.#tmpDelta.x * this.#tmpForward.x + this.#tmpDelta.y * this.#tmpForward.y;
@@ -1350,7 +1241,7 @@ export class GameObjectManager {
           this.#tmpDelta.y * this.#tmpForward.y +
           this.#tmpDelta.z * this.#tmpForward.z;
         if(coneDot > FRONT_CONE_DOT){
-          frontEntries.push({ obj, distSq, hostile: valid.hostile });
+          frontEntries.push({ obj, distSq, hostile });
         }
       }
     }
@@ -1374,7 +1265,9 @@ export class GameObjectManager {
     if(!player || !obj) return false;
     return player.hasLineOfSight(obj, NEAREST_OBJECT_RANGE, {
       ignorePerceptionRange: true,
-      eyeHeight: 1.5,
+      eyeHeight: isPlaceable(obj) ? obj.getAppearance()?.canseeheight ?? 1.5 : 1.5,
+      seePastPlaceables: true,
+      everySurface: true,
     });
   }
 
@@ -1400,6 +1293,10 @@ export class GameObjectManager {
     }
 
     GameState.CursorManager.setReticleSelectedObject(obj, { lookAt: doLookAt });
+
+    if(doLookAt && isCreature(obj) && GameState.CursorManager.isClientCombatMode?.() && this.isNearestHostile(obj)){
+      TargetFlash.start(obj);
+    }
 
     this.#currentVisibleObject = obj;
     this.#currentVisibleObjectIndex = this.playerSelectableObjects.indexOf(obj);
@@ -1449,6 +1346,11 @@ export class GameObjectManager {
     return this.playerSelectableObjects;
   }
 
+  /** The short moment after the selected enemy died in which the next target is picked. */
+  static isTargetChanging(): boolean {
+    return this.#targetChanging > 0;
+  }
+
   /** True when object is a trap trigger suitable for mine first-sight force-pick. */
   static #isMineTarget(obj: GameObject): boolean {
     return (
@@ -1473,7 +1375,7 @@ export class GameObjectManager {
     const front = this.#cachedFront;
     let last = GameState.CursorManager.selectedObject;
     const combat = !!GameState.CursorManager?.isClientCombatMode?.();
-    const paused = GameState.State === EngineState.PAUSED;
+    const paused = GameState.State === EngineState.PAUSED || !!GameState.AutoPauseManager?.isPausePending?.();
 
     // First pass: creatures → hostile pool, trap triggers → mine pool.
     // Placeables/doors never open either scan.
@@ -1572,17 +1474,17 @@ export class GameObjectManager {
           continue;
         }
 
-        // Enemy first-sight force-pick: creatures only (not placeables/doors).
+        // Enemy first-sight force-pick: creatures and hostile placeables.
         // Rising edge always updates selection; auto-pause only when not
         // already in client combat mode.
         if(
           enemyRising &&
-          !isMine &&
-          isCreature(obj)
+          !isMine
         ){
           if(!combat){
             GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.EnemySighted);
           }
+          GameState.TutorialManager?.showWindow?.(TUTORIAL_ENEMY_SIGHTED);
           last = obj;
           keepSticky = true;
           forceLookAt = true;
@@ -1632,11 +1534,14 @@ export class GameObjectManager {
 
     let pick: GameObject | undefined;
     if(combat){
-      // Prefer hostiles in front cone, then hostiles in around, then any front
+      // Prefer hostiles in front cone, then hostiles in around, then any front.
+      // With enemies near but out of sight, that last pick isn't checked for sight.
       pick =
         firstCanSee(front, true) ||
         firstCanSee(around, true) ||
-        firstCanSee(front, false);
+        (hasHostileInPool
+          ? front.find((obj) => !this.isNearestHostile(obj))
+          : firstCanSee(front, false));
     }else{
       pick = firstCanSee(front, false);
     }
@@ -1658,6 +1563,14 @@ export class GameObjectManager {
    * @param previous - true = previous in the list
    */
   static selectNearestObject(previous: boolean = false): GameObject | undefined {
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_TARGETS);
+    const picked = this.#pickNearestObject(previous);
+    // Pauses on every press in combat, whether or not the target changed.
+    GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.NewTargetSelected);
+    return picked;
+  }
+
+  static #pickNearestObject(previous: boolean): GameObject | undefined {
     const player = PartyManager.party[0] ?? GameState.PartyManager.getCurrentPlayer();
     if(!player) return undefined;
 
@@ -1670,9 +1583,9 @@ export class GameObjectManager {
     if(!list.length) return undefined;
 
     const combat = !!GameState.CursorManager?.isClientCombatMode?.();
-    // Out of combat: prefer hostile creatures when any exist
+    // In combat: only hostile creatures, as long as one is in sight
     let hostileOnly = false;
-    if(!combat){
+    if(combat){
       for(let i = 0; i < list.length; i++){
         const obj = list[i];
         if(
@@ -1709,11 +1622,7 @@ export class GameObjectManager {
     for(let n = 0; n < list.length; n++){
       const obj = list[idx];
       if(matches(obj)){
-        const previousTarget = selected;
         this.showObject(obj, true, true);
-        if(obj !== previousTarget){
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.NewTargetSelected);
-        }
         return obj;
       }
       if(previous){
@@ -1741,6 +1650,7 @@ export class GameObjectManager {
    * Skipped while a global fade is active or obscuring, and while a module is loading.
    */
   static TickSelectableObjects(delta: number = 0){
+    TargetFlash.update(delta);
     const player = PartyManager.party[0];
     if(!player){
       return;
@@ -1755,7 +1665,27 @@ export class GameObjectManager {
       return;
     }
 
+    this.releaseTargetWhenWalking(player, delta);
     this.doPassiveSelection(player, delta);
+  }
+
+  static #walkingSec = 0;
+
+  /** Walking on for half a second lets go of the target, so what lies ahead can be picked. */
+  static releaseTargetWhenWalking(player: Creature, delta: number){
+    const control = player.playerControl;
+    const walking = !!control?.active && Math.hypot(control.axisForward, control.axisRight) >= WALK_AWAY_INPUT;
+    if(
+      !walking || GameState.State === EngineState.PAUSED ||
+      GameState.CursorManager?.isClientCombatMode?.() || !GameState.CursorManager?.selectedObject
+    ){
+      this.#walkingSec = 0;
+      return;
+    }
+    this.#walkingSec += delta;
+    if(this.#walkingSec < WALK_AWAY_SEC) return;
+    this.#walkingSec = 0;
+    this.showObject(undefined, false, false);
   }
 
 }

@@ -1,12 +1,12 @@
 import { BufferUsage, RangeAllocator, type InstanceRange } from "@gpu";
 
-/** Bytes of one record: a particle, or a third of the emitter header. */
-export const PARTICLE_RECORD_BYTES = 64;
+/** Bytes of one record: a particle, or half of the emitter header. */
+export const PARTICLE_RECORD_BYTES = 96;
 /** Records of the emitter header in front of an emitter's particles. */
-export const HEADER_RECORDS = 3;
-/** Ranges start on multiples of 256 bytes, so a draw can bind one. */
-const RANGE_ALIGN = 256 / PARTICLE_RECORD_BYTES;
-/** Records the store starts with room for (256 KB). */
+export const HEADER_RECORDS = 2;
+/** Ranges start on multiples of 768 bytes: whole records, and of 256 so a draw can bind one. */
+const RANGE_ALIGN = 8;
+/** Records the store starts with room for (384 KB). */
 const INITIAL_RECORDS = 4096;
 
 /** An emitter's place in the store: its header, then room for `capacity` particles. */

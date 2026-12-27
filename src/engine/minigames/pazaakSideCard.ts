@@ -51,8 +51,7 @@ export function sideCardDisplayLabel(
 ): string {
   if(cardId === PazaakCards.PLUS_MINUS_1_OR_2 || card.negateModifier){
     const mag = Math.abs(swapped ? card.modifier[1] : card.modifier[0]);
-    const v = flipped ? -mag : mag;
-    return v > 0 ? `+${v}` : `${v}`;
+    return `${flipped ? -mag : mag}`;
   }
   if(cardId === PazaakCards.TIE_BREAKER){
     return flipped ? '-1T' : '+1T';
@@ -74,6 +73,20 @@ export function sideCardDisplayLabel(
 }
 
 /**
+ * Text of a side card on the board: a Double shows the value it copied and a
+ * Flip card the nothing it adds.
+ */
+export function playedCardLabel(card: IPazaakCard, cardId: number, flipped: boolean, value: number): string {
+  if(cardId === PazaakCards.DOUBLE){
+    return value ? `${value}` : 'D';
+  }
+  if(cardId === PazaakCards.PLUS_MINUS_1_OR_2 || cardId === PazaakCards.FLIP_2_AND_4 || cardId === PazaakCards.FLIP_3_AND_6){
+    return `${value}`;
+  }
+  return sideCardDisplayLabel(card, cardId, flipped, false);
+}
+
+/**
  * Board points a Flip 2&4 / Flip 3&6 card would produce, without changing the board.
  */
 export function previewBoardFlip(table: IPazaakTable, targets: number[]): number {
@@ -89,7 +102,8 @@ export function previewBoardFlip(table: IPazaakTable, targets: number[]): number
 /**
  * TSL Flip 2&4 / Flip 3&6 — turns every positive card on the playing side's own
  * board whose value is one of the targets negative. Negative cards and the
- * opponent's board are untouched.
+ * opponent's board are untouched. Plus/minus cards and the Tie Breaker turn over;
+ * any other card just shows its new value.
  */
 export function applyBoardFlip(table: IPazaakTable, targets: number[]){
   for(let j = 0; j < PazaakTableSlots.MAX_SLOTS; j++){
@@ -98,12 +112,12 @@ export function applyBoardFlip(table: IPazaakTable, targets: number[]){
     if(!targets.includes(slot.playedValue)){ continue; }
     table.points -= slot.playedValue;
     slot.playedValue = -slot.playedValue;
-    if(slot.reversible || slot.negateModifier){
+    if(slot.cardId !== undefined && slot.cardId >= PazaakCards.PLUS_MINUS_1 && slot.cardId <= PazaakCards.TIE_BREAKER){
       slot.flipped = !slot.flipped;
+      slot.modifierLabel = sideCardDisplayLabel(slot, slot.cardId, slot.flipped, false);
+    }else{
+      slot.modifierLabel = `${slot.playedValue}`;
     }
-    slot.modifierLabel = slot.cardId === PazaakCards.TIE_BREAKER
-      ? (slot.playedValue > 0 ? '+1T' : '-1T')
-      : (slot.playedValue > 0 ? `+${slot.playedValue}` : `${slot.playedValue}`);
     table.points += slot.playedValue;
   }
 }

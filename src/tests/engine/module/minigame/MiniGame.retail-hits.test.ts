@@ -10,7 +10,7 @@
  *
  * Run: npx jest src/tests/engine/module/minigame/MiniGame.retail-hits.test.ts --coverage=false
  */
-import { describe, expect, it, jest, beforeEach } from '@jest/globals';
+import { afterEach, describe, expect, it, jest, beforeEach } from '@jest/globals';
 import { Node } from '@gpu';
 import { Line3, Quaternion, Vector3 } from "@math";
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
@@ -62,7 +62,7 @@ jest.mock('@engine/module/serialization/MiniGameEnemySerializer', () => ({ miniG
 
 import { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 import { MiniGameEnemy } from '@engine/module/minigame/MiniGameEnemy';
-import { MiniGameGunBullet } from '@engine/module/minigame/MiniGameGunBullet';
+import { explosionTurn, MiniGameGunBullet } from '@engine/module/minigame/MiniGameGunBullet';
 import { MiniGamePlayerSerializer } from '@engine/module/serialization/MiniGamePlayerSerializer';
 import { createBulletHitInfo } from '@engine/module/minigame/MGBulletHit';
 
@@ -176,6 +176,7 @@ describe('Dead bit before OnDeath — H1', () => {
     (e as any).trackFollowerAudio = { playDeathSound: jest.fn(async () => {}) };
     (e as any).disposeFollower = jest.fn();
     mockMiniGame.removeEnemy = jest.fn();
+    mockMiniGame.adoptBullets = jest.fn();
     e.die(false);
     expect(run).toHaveBeenCalledTimes(1);
     e.die(true);
@@ -308,6 +309,47 @@ describe('Follower hit check — H3', () => {
     expect(enemy.adjustHitPoints).toHaveBeenCalledTimes(2);
   });
 
+  describe('in TSL', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    beforeEach(() => { GameState.GameKey = 'TSL'; });
+    afterEach(() => { GameState.GameKey = 'KOTOR'; });
+
+    it('pushes straight away and farther, keeps the speed and protects for twice the period', () => {
+      const p = makeBumpPlayer();
+      p.models[0].position.set(0, 0, 0.3);
+      const enemy = makeBumpEnemy(false, 0.4);
+      expect(p.doFollowerHitCheck([enemy as any], true, true)).toBe(1);
+      // From (0.4, 0, 0) through the player at (0, 0, 0.3), out to 1 + 1 + 1.1.
+      expect(p.playerOffset.x).toBeCloseTo(0.4 - 0.8 * 3.1, 5);
+      expect(p.playerOffset.z).toBeCloseTo(0.6 * 3.1 - 0.3, 5);
+      expect(p.speed).toBe(50);
+      expect(p.invince).toBe(2 * p.invince_period);
+      expect(p.hit_points).toBe(10 - 3);
+      expect(p.skipAccelNextFrame).toBe(true);
+    });
+
+    it('does not turn the push into the hook frame', () => {
+      const p = makeBumpPlayer();
+      const hook = new Node();
+      hook.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), Math.PI / 2);
+      hook.add((p as any).container);
+      hook.updateMatrixWorld(true);
+      p.doFollowerHitCheck([makeBumpEnemy(false) as any], true, true);
+      expect(p.playerOffset.x).toBeCloseTo(0.5 - 3.1, 5);
+      expect(p.playerOffset.y).toBeCloseTo(0, 5);
+    });
+
+    it('measures between the two paths, not the relative one', () => {
+      const v = (x: number, y: number) => new Vector3(x, y, 0);
+      const between = MiniGamePlayer.distanceBetweenSegments;
+      expect(between(v(0, 0), v(0, 10), v(-5, 5), v(5, 5))).toBeCloseTo(0);
+      expect(between(v(0, 0), v(0, 10), v(3, 2), v(3, 2))).toBeCloseTo(3);
+      expect(between(v(0, 0), v(0, 10), v(0, 14), v(9, 14))).toBeCloseTo(4);
+      expect(between(v(0, 0), v(0, 10), v(2, -5), v(2, 20))).toBeCloseTo(2);
+      expect(between(v(1, 1), v(1, 1), v(4, 5), v(4, 5))).toBeCloseTo(5);
+    });
+  });
+
   it('later passes push but raise no events', () => {
     const p = makeBumpPlayer();
     const enemy = makeBumpEnemy(false);
@@ -332,6 +374,86 @@ describe('Swoop bank animation — M1', () => {
     expect(levels[0]).toBeLessThan(10);
     expect(new Set(levels).size).toBeGreaterThan(3);
     expect(levels[levels.length - 1]).toBe(10);
+  });
+});
+
+describe('What TSL does differently', () => {
+  const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+  afterEach(() => {
+    GameState.GameKey = 'KOTOR';
+    mockMiniGame.type = 1;
+    delete mockMiniGame.lateralAccel;
+  });
+
+  it('keeps the swoop level while steering is switched off', () => {
+    const lean = (game: string, lateralAccel: number) => {
+      GameState.GameKey = game;
+      mockMiniGame.lateralAccel = lateralAccel;
+      const p = makePlayer();
+      Object.assign(p, { bankMagnitude: 0, bankLevel: 0, bankDecayLatched: false });
+      for(let i = 0; i < 20; i++){ p.updateBankAnimation(1, 1 / 60); }
+      return p.bankLevel;
+    };
+    expect(lean('TSL', 0)).toBe(0);
+    expect(lean('TSL', 60)).toBe(10);
+    expect(lean('KOTOR', 0)).toBe(10);
+  });
+
+  it('lets an obstacle without a script kill, except in a TSL race', () => {
+    const dies = (game: string, type: number) => {
+      GameState.GameKey = game;
+      mockMiniGame.type = type;
+      const p = makePlayer(), e = makeEnemy();
+      p.die = jest.fn() as any;
+      e.die = jest.fn() as any;
+      p.onHitObstacle({} as any, true);
+      e.onHitObstacle(true);
+      return [(p.die as any).mock.calls.length, (e.die as any).mock.calls.length];
+    };
+    expect(dies('KOTOR', MiniGameType.SWOOPRACE)).toEqual([1, 1]);
+    expect(dies('TSL', MiniGameType.SWOOPRACE)).toEqual([0, 0]);
+    expect(dies('TSL', MiniGameType.TURRET)).toEqual([1, 1]);
+  });
+});
+
+describe('The last lap', () => {
+  it('plays the track once instead of looping it', () => {
+    const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
+    for(const f of [makePlayer(), makeEnemy()]){
+      const track = Object.assign(new GpuOdysseyModel(), { odysseyAnimations: [{}], animationManager: {}, playAnimation: jest.fn() });
+      (f as any).track = track;
+      for(const [loops, loop] of [[1, false], [-1, true], [3, true]] as [number, boolean][]){
+        f.num_loops = loops;
+        f.ensureTrackAnimation();
+        expect(track.playAnimation).toHaveBeenLastCalledWith(track.odysseyAnimations[0], loop);
+      }
+    }
+  });
+});
+
+describe('Where scripts put the player', () => {
+  it('keeps a turret offset in range and turns the turret by it', () => {
+    mockMiniGame.type = MiniGameType.TURRET;
+    const p = makePlayer();
+    Object.assign(p, {
+      playerOffset: new Vector3(), rotation: new Vector3(), origin: { x: 0, y: 0, z: 0 },
+      tunnel: { neg: { x: -10, y: 0, z: 0 }, pos: { x: 45, y: 0, z: 0 } }, tunnelInfinite: { x: 0, y: 0, z: 1 },
+    });
+    p.setOffset({ x: 90, y: 0, z: 180 });
+    expect(p.playerOffset.toArray()).toEqual([45, 0, 180]);
+    expect(p.rotation.z).toBeCloseTo(Math.PI);
+    mockMiniGame.type = 1;
+  });
+
+  it('moves the player with the origin only until they start', () => {
+    const p = makePlayer();
+    Object.assign(p, { playerOffset: new Vector3(), origin: { x: 0, y: 0, z: 0 } });
+    p.setOrigin({ x: 1, y: 2, z: 3 });
+    expect(p.playerOffset.toArray()).toEqual([1, 2, 3]);
+    p.running = true;
+    p.setOrigin({ x: 9, y: 9, z: 9 });
+    expect(p.playerOffset.toArray()).toEqual([1, 2, 3]);
+    expect(p.origin.x).toBe(9);
   });
 });
 
@@ -376,6 +498,72 @@ describe('Bullet dispatch — M4', () => {
     expect(hits).not.toHaveBeenCalledWith(shooter);
     expect(other.hit_points).toBe(3);
     expect(other.lastBulletHit.shooter).toBe(shooter);
+  });
+
+  it('removes the obstacle it hits in TSL, after a second hit', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    const run = (game: string) => {
+      GameState.GameKey = game;
+      const obstacle = { onHitBullet: jest.fn(), lastBulletHit: createBulletHitInfo() };
+      Object.assign(mockMiniGame, { player: undefined, enemies: [], obstacles: [obstacle], recordBulletHit: jest.fn(), destroyMiniGameObject: jest.fn() });
+      const b = makeBullet(undefined);
+      (b as any).hitsObstacle = () => true;
+      b.doHitCheck();
+      return [obstacle.onHitBullet.mock.calls.length, mockMiniGame.destroyMiniGameObject.mock.calls.length];
+    };
+    expect(run('KOTOR')).toEqual([1, 0]);
+    expect(run('TSL')).toEqual([2, 1]);
+    GameState.GameKey = 'KOTOR';
+  });
+
+  it('vanishes without a blast in the Onderon turret fight', () => {
+    const GameState = (jest.requireMock('@engine/runtime/GameState') as any).GameState;
+    const explodes = (game: string, filename: string) => {
+      GameState.GameKey = game;
+      GameState.module.filename = filename;
+      const b = makeBullet(undefined);
+      b.life = 0;
+      (b as any).model = Object.assign(new Node(), { odysseyAnimationMap: new Map([['explode', { length: 2 }]]), playAnimation: jest.fn() });
+      b.playExplodeThenCull();
+      return b.exploding;
+    };
+    expect(explodes('TSL', '505OND')).toBe(false);
+    expect(explodes('TSL', '421DXN')).toBe(true);
+    delete GameState.module.filename;
+    GameState.GameKey = 'KOTOR';
+  });
+
+  it('explodes at the point of impact, pointing away from the surface', () => {
+    const b = makeBullet(undefined);
+    b.life = 0;
+    b.lastHitPoint.set(1, 2, 3);
+    b.lastHitNormal.set(0, 1, 0);
+    const model = Object.assign(new Node(), { odysseyAnimationMap: new Map([['explode', { length: 2 }]]), playAnimation: jest.fn() });
+    (b as any).model = model;
+    b.playExplodeThenCull();
+    expect(model.position.toArray()).toEqual([1, 2, 3]);
+    for(const n of [[0, 1, 0], [1, 0, 0], [0, 0, 1], [0, 0, -1], [0.6, 0, -0.8]]){
+      const normal = new Vector3(...(n as [number, number, number]));
+      const nose = new Vector3(0, 1, 0).applyQuaternion(explosionTurn(normal, new Quaternion()));
+      expect(nose.distanceTo(normal)).toBeLessThan(1e-5);
+    }
+  });
+
+  it('keeps the shots of a destroyed enemy in the air, where they still hit', () => {
+    const { MiniGame } = jest.requireActual('@engine/module/minigame/MiniGame') as any;
+    const mg = Object.create(MiniGame.prototype);
+    const shot = { update: jest.fn((_delta: number) => true), doHitCheck: jest.fn(), disposeBullet: jest.fn() };
+    const enemy = { gunBanks: [{ bullets: [shot] }], update: jest.fn(), models: [] as any[], disposeFollower: jest.fn() };
+    const player = { alive: true, running: true, deadBit: true, gunBanks: [] as any[], update: jest.fn() };
+    Object.assign(mg, { enemies: [], dyingEnemies: [enemy], obstacles: [], looseBullets: [], player });
+    mg.tick(0.1);
+    expect(enemy.disposeFollower).toHaveBeenCalled();
+    expect(enemy.gunBanks[0].bullets).toEqual([]);
+    expect(shot.update).toHaveBeenCalledWith(0.1);
+    expect(shot.doHitCheck).toHaveBeenCalledTimes(1);
+    shot.update.mockReturnValue(false);
+    mg.tick(0.1);
+    expect(mg.looseBullets).toEqual([]);
   });
 
   it('follower without a hitbullet part is never hit (no sphere fallback)', () => {

@@ -43,4 +43,20 @@ describe("remains bag contents", () => {
     expect(corpse.inventory).toEqual([claws]);
     expect(corpse.equipment.ARMOR).toBe(hide);
   });
+
+  it("takes a worn item once, though taking it off hands it back to its wearer", () => {
+    const corpse: any = { __creature: true, equipment: {}, inventory: [item("medpac", true)] };
+    const saber = item("saber", true);
+    saber.effects = 1;
+    saber.onUnEquip = (wearer: any) => {
+      saber.effects = 0;
+      if(!saber.removingFromPossessor) wearer.inventory.push(saber);
+    };
+    corpse.equipment.RIGHTHAND = saber;
+    const b = bag();
+    expect(b.acquireItemsFromObject(corpse, true)).toBe(2);
+    expect(b.inventory.map((i: any) => i.tag)).toEqual(["saber", "medpac"]);
+    expect(corpse.inventory).toEqual([]);
+    expect([saber.effects, saber.removingFromPossessor]).toEqual([0, false]);
+  });
 });

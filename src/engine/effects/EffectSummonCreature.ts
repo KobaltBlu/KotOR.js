@@ -102,8 +102,8 @@ export class EffectSummonCreature extends GameEffect {
     const event = new GameState.GameEventFactory.EventSummonCreature();
     event.summonId = creature.id;
     event.position = new Vector3(x, y, z);
-    event.setCaller(isCreature(owner) ? owner : area as any);
-    event.setObject(area as any);
+    event.setCaller(owner);
+    event.setObject(owner);
     event.setDay(future.pauseDay);
     event.setTime(future.pauseTime);
     GameState.module.addEvent(event);

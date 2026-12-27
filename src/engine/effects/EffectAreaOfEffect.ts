@@ -59,6 +59,7 @@ export class EffectAreaOfEffect extends GameEffect {
 
     if(this.applyLocation){
       aoe.position.copy(this.applyLocation.position);
+      aoe.rotation.z = this.applyLocation.getFacing();
       aoe.linkedToObject = undefined as any;
       aoe.linkedToObjectId = -1;
     }else{

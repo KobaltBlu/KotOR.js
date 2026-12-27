@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import {
-  SABER_RIBBON_LIFE,
   SABER_RIBBON_MAX_SLICES,
   SABER_RIBBON_PROFILE_COUNT,
   SaberTrailRibbon,
@@ -52,17 +51,17 @@ describe("SaberTrailRibbon", () => {
     expect(ribbon.update(1 / 60, pose(0.05))).toBe(false);
   });
 
-  it("keeps the last two poses however long a frame is, and the trail's span of history at high frame rates", () => {
+  it("keeps the last two poses however long or short a frame is", () => {
     const { vertices, uvs } = saberStreams();
     const ribbon = new SaberTrailRibbon(vertices, uvs);
     for (let i = 0; i < 5; i++) ribbon.update(0.1, pose(i * 0.1));
     expect(ribbon.samples).toBe(2);
     const fast = new SaberTrailRibbon(vertices, uvs);
     for (let i = 0; i < 20; i++) fast.update(1 / 240, pose(i * 0.01));
-    expect(fast.samples).toBe(Math.floor(SABER_RIBBON_LIFE * 240) + 1);
+    expect(fast.samples).toBe(2);
   });
 
-  it("sweeps the same stretch of motion at 60 and 480 frames a second", () => {
+  it("sweeps one frame's motion in about ten slices at high frame rates", () => {
     const { vertices, uvs } = saberStreams();
     const tail = (fps: number) => {
       const ribbon = new SaberTrailRibbon(vertices, uvs);
@@ -70,8 +69,9 @@ describe("SaberTrailRibbon", () => {
       for (let i = 0; i <= fps / 10; i++) ribbon.update(1 / fps, pose((i * 3) / fps));
       return -vertex(ribbon, rows(ribbon) - 2, 3)[0];
     };
-    expect(tail(60)).toBeCloseTo(3 * 0.012, 2);
-    expect(tail(480)).toBeCloseTo(tail(60), 2);
+    // Eleven slices of a millisecond at 60 frames a second.
+    expect(tail(60)).toBeCloseTo(3 * 0.011, 3);
+    expect(tail(144)).toBeCloseTo((3 / 144) * 0.9, 3);
   });
 
   it("sweeps the centre line back through thin slices and ends in a glow edge", () => {

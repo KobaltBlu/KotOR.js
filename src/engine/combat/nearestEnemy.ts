@@ -125,6 +125,8 @@ export type GetNearestEnemyOptions = {
   exclude?: GameObject;
   /** Cap; default MaxCleaveRange(attacker). */
   maxRange?: number;
+  /** Look with this creature's eyes, for enemies of the attacker it has seen. */
+  searcher?: Creature;
 };
 
 /**
@@ -145,6 +147,7 @@ export function getNearestEnemy(
     : (options?.maxRange ?? maxCleaveRange(attacker));
   const exclude = options?.exclude ?? attacker;
   const excludeId = exclude?.id;
+  const searcher = options?.searcher ?? attacker;
 
   let best: Creature | undefined;
   let bestGap = range;
@@ -152,14 +155,15 @@ export function getNearestEnemy(
   const candidates = collectAreaCreatures(attacker);
   for(let i = 0; i < candidates.length; i++){
     const candidate = candidates[i];
-    if(!candidate || candidate === attacker) continue;
+    if(!candidate || candidate === attacker || candidate === searcher) continue;
     if(excludeId !== undefined && candidate.id === excludeId) continue;
     if(!isCreature(candidate)) continue;
     if(candidate.isDead?.()) continue;
     if(!attacker.isHostile(candidate)) continue;
-    if(!hasPerceptionSeen(attacker, candidate)) continue;
+    if(!hasPerceptionSeen(searcher, candidate)) continue;
 
-    const gap = getEnemyGapDistance(attacker, candidate);
+    const gap = attacker.position.distanceTo(candidate.position)
+      - getCreaturePersonalSpace(searcher) - getCreaturePersonalSpace(candidate);
     if(!(gap < bestGap)) continue;
     const losMax = getNearestEnemyLosMaxDistance(attacker, candidate, range);
     if(!hasCombatLineOfSight(attacker, candidate, losMax)) continue;

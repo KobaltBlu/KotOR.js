@@ -291,7 +291,7 @@ export class GpuReflectionProbes {
       if (geometry.hasAttribute('position')) box.union(meshBox.copy(geometry.boundingBox ?? geometry.computeBoundingBox()).applyMatrix4(node.matrixWorld));
       const material = node.material;
       const env = material.textures.get('envMap');
-      if (!env || !material.defines.USE_ENVMAP || material.defines.USE_WATER) return;
+      if (!env || !material.defines.USE_ENVMAP || material.defines.USE_ENVMAP_SPHERE || material.defines.USE_WATER) return;
       let entry = materials.find((m) => m.material === material);
       if (!entry) materials.push(entry = { material, original: env, facing: { normal: new Vector3(), area: 0 }, gain: null, envmapMean: 0, probeMean: 0 });
       addSurfaceFacing(geometry, node.matrixWorld, entry.facing);

@@ -1,4 +1,5 @@
 import { GameMenu } from "@engine/gui";
+import { isHiddenFeat } from "@engine/rules/grantedFeats";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -6,11 +7,14 @@ import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/levelUp";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { setButtonText } from "@engine/games/kotor/menu/charGenSteps";
+import { newlyGrantedPowers, showGrantedPowers } from "@engine/games/kotor/menu/skillFlowScreen";
+
+/** "Your character has gained enough experience to advance a level." */
+const FEEDBACK_LEVEL_GAINED = 0x0b;
 
 /** "You have been granted the following feats:" */
 const TLK_GRANTED_FEATS = 42258;
-/** "You have been granted the following Force powers:" */
-const TLK_GRANTED_POWERS = 111635;
 
 /** The accept step, after abilities / skills / feats / powers. */
 const STEP_ACCEPT = 4;
@@ -168,6 +172,7 @@ export class MenuLevelUp extends GameMenu {
     if(i >= 0 && i < STEP_COUNT){
       this.clearStep(i);
       this.currentStep = i;
+      if(back) this.manager.CharGenMain?.updateAttributes?.();
     }
     this.applyStepVisibility();
   }
@@ -230,6 +235,10 @@ export class MenuLevelUp extends GameMenu {
     this.close();
     if(ok){
       GameState.MenuManager.MenuCharacter?.updateCharacterStats?.(creature);
+    }
+    // Another level is waiting; only the controlled character's is logged.
+    if(creature?.canLevelUp() && creature === GameState.PartyManager.getCurrentPlayer()){
+      GameState.FeedbackMessageManager?.SendFeedbackMessage(FEEDBACK_LEVEL_GAINED);
     }
   }
 
@@ -328,7 +337,8 @@ export class MenuLevelUp extends GameMenu {
   /**
    * Show the steps this level has, numbered in order. The current step is the
    * only one that can be clicked: its circle pulses and its name and number
-   * are highlighted.
+   * are highlighted. The others, and Back when it can't be used, are switched
+   * off.
    */
   applyStepVisibility() {
     const d = LevelUpManager.draft;
@@ -352,10 +362,9 @@ export class MenuLevelUp extends GameMenu {
       numLbl?.setText?.(String(num));
       const current = i === this.currentStep;
       if(btn) btn.disableSelection = !current;
-      const color = rgbArgs(current ? palette.highlight : palette.standard);
-      btn?.defaultColor?.setRGB(...color);
-      btn?.setTextColor?.(...color);
-      numLbl?.setTextColor?.(...color);
+      const color = current ? palette.highlight : palette.switchedOff;
+      setButtonText(btn, color);
+      numLbl?.setTextColor?.(...rgbArgs(color));
       if(current){
         lbl?.showHighlight?.();
         lbl?.setPulsingAlpha?.(true, false, true);
@@ -368,7 +377,7 @@ export class MenuLevelUp extends GameMenu {
     const canGoBack = this.currentStep !== this.firstStep || LevelUpManager.canCancel;
     if(this.BTN_BACK){
       this.BTN_BACK.disableSelection = !canGoBack;
-      this.BTN_BACK.setTextColor?.(...rgbArgs(palette.standard));
+      setButtonText(this.BTN_BACK, canGoBack ? palette.standard : palette.disabled);
     }
     if(this.BTN_CANCEL){
       if(LevelUpManager.canCancel) this.BTN_CANCEL.show();
@@ -400,6 +409,7 @@ export class MenuLevelUp extends GameMenu {
 
     if(!d.hasFeatsStep){
       const feats = LevelUpManager.draftGrantedFeats(creature, d)
+        .filter((id) => !isHiddenFeat(id))
         .map((id) => GameState.SWRuleSet.feats[id])
         .filter((f) => !!f);
       if(feats.length){
@@ -407,14 +417,7 @@ export class MenuLevelUp extends GameMenu {
       }
     }
     if(GameState.GameKey === GameEngineType.TSL && !d.hasPowersStep && LevelUpManager.draft === d){
-      const powers = (d.grantedSpells || [])
-        .filter((id) => !creature.getHasSpell?.(id))
-        .map((id) => GameState.SWRuleSet.spells[id])
-        .filter((s) => !!s)
-        .map((s) => ({ getName: () => tlk(s.name), getIcon: () => s.iconresref }));
-      if(powers.length){
-        await new Promise<void>((resolve) => info.openWithContent(tlk(TLK_GRANTED_POWERS), powers, resolve));
-      }
+      await showGrantedPowers(newlyGrantedPowers(d, creature));
     }
   }
 }

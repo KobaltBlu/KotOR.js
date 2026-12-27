@@ -86,10 +86,13 @@ export function isCreatureCapsuleClear(
     softClearStartOverlap?: boolean;
     /** Optional walk-hit out-param. */
     hit?: WalkHitInfo;
+    /** Personal spaces already looked up, for a caller that tests many lines at once. */
+    creatureSpaces?: Map<Creature, number>;
   } = {}
 ): CreatureCapsuleClearResult {
   if(!area) return { clear: true };
   if(from.distanceToSquared(to) < 1e-10) return { clear: true };
+  if((options.owner as Creature | undefined)?.ignoresCreatures) return { clear: true };
 
   const ownerId = options.owner?.id;
   const selfSpace = (options.crePersonalSpace
@@ -129,7 +132,7 @@ export function isCreatureCapsuleClear(
     if(i >= areaCount && areaCount && creatures.indexOf(creature) >= 0) continue;
     if(ignore?.length && ignore.indexOf(creature.id) >= 0) continue;
     if(!isCreature(creature)) continue;
-    if(creature.isDead?.()) continue;
+    if(creature.isDead?.() || creature.ignoresCreatures) continue;
     if(allowParty && isPartyCreature(creature)) continue;
     if(
       skipBumpable &&
@@ -139,7 +142,12 @@ export function isCreatureCapsuleClear(
       continue;
     }
 
-    const radius = getCreaturePersonalSpace(creature) + selfSpace;
+    let space = options.creatureSpaces?.get(creature);
+    if(space === undefined){
+      space = getCreaturePersonalSpace(creature);
+      options.creatureSpaces?.set(creature, space);
+    }
+    const radius = space + selfSpace;
     const dist = distPointToSegment2D(px, py, from.x, from.y, to.x, to.y);
     if(dist < radius){
       if(softClearStart){

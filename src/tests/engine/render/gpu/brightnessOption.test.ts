@@ -20,6 +20,9 @@ describe('brightnessOption', () => {
     expect(brightnessGamma(100)).toBeCloseTo(0.23, 6);
     expect(brightnessGamma(DEFAULT_BRIGHTNESS)).toBeCloseTo(0.9911, 4);
     expect(brightnessGamma(80)).toBeLessThan(brightnessGamma(20));
+    // TSL draws a setting 15 steps brighter, up to the brightest.
+    expect(brightnessGamma(57, true)).toBeCloseTo(brightnessGamma(72), 6);
+    expect(brightnessGamma(95, true)).toBeCloseTo(0.23, 6);
   });
 
   it('normalizes stored values to whole numbers in 0..100', () => {

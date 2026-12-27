@@ -1,5 +1,5 @@
 import { Box3, Sphere, Vector3, type Frustum } from "@math";
-import { computeGrassLodFraction, grassVisibleInstanceCount } from "@engine/managers/grass/grassDistribution";
+import { GRASS_PLAIN_FAR_DIST, computeGrassLodFraction, grassVisibleInstanceCount } from "@engine/managers/grass/grassDistribution";
 import { GRASS_DETAIL_HIGH, type GrassDetail } from "@engine/render/gpu/grassDetail";
 
 /**
@@ -59,6 +59,7 @@ const _closest = new Vector3();
 
 /** Keep fraction at a distance for a detail level (the shaders mirror this). */
 export function grassKeepFraction(distance: number, detail: GrassDetail): number {
+  if (detail.plain) return distance < GRASS_PLAIN_FAR_DIST ? 1 : 0;
   return computeGrassLodFraction(distance / detail.distanceScale) * detail.density;
 }
 

@@ -11,12 +11,19 @@
 
 export const WALK_RATE_DEFAULT = 7;
 export const WALK_RATE_PLAYER = 0;
+/** Puppets that belong to the party. */
+export const WALK_RATE_VERY_FAST = 6;
 
 /** defaults when appearance drive columns are missing / zero. */
 export const DEFAULT_DRIVE_ACCL = 25;
 export const DEFAULT_DRIVE_MAX_SPEED = 6;
 export const DEFAULT_DRIVE_ANIM_WALK = 2;
 export const DEFAULT_DRIVE_ANIM_RUN = 4;
+
+/** A run is never slower than this, even for an immobile creature. */
+export const MIN_RUN_RATE = 1;
+/** A walk rate this low is no walk at all. */
+export const MIN_WALK_RATE = 0.1;
 
 export type CreatureSpeedRow = {
   walkrate?: string | number;
@@ -29,22 +36,6 @@ export type CreatureSpeedRow = {
 export type CreatureSpeedTable = {
   rows: Record<string | number, CreatureSpeedRow> | CreatureSpeedRow[];
 };
-
-type RuleSetSpeed = { walkrate?: any; runrate?: any; twoDAName?: string; label?: string };
-
-let _speeds: readonly RuleSetSpeed[] | undefined;
-let _speedTable: CreatureSpeedTable;
-
-/** The rule set's speeds as a creaturespeed table, built once for each loaded list. */
-export function creatureSpeedTable(speeds: readonly RuleSetSpeed[]): CreatureSpeedTable {
-  if(_speeds !== speeds){
-    _speeds = speeds;
-    _speedTable = {
-      rows: Array.from(speeds, (s) => ({ walkrate: s.walkrate, runrate: s.runrate, '2daname': s.twoDAName, label: s.label })),
-    };
-  }
-  return _speedTable;
-}
 
 /**
  * Case-insensitive match of appearance MOVERATE token to creaturespeed.2da
@@ -146,10 +137,34 @@ export function getCreatureSpeedRates(
   }
   const { walk, run } = rowRates(row);
   return {
-    walk: Number.isFinite(walk) ? walk : fallbackWalk,
-    run: Number.isFinite(run) ? run : fallbackRun,
+    walk: !Number.isFinite(walk) ? fallbackWalk : walk <= MIN_WALK_RATE ? 0 : walk,
+    run: Number.isFinite(run) ? Math.max(MIN_RUN_RATE, run) : fallbackRun,
     rowIndex,
   };
+}
+
+type CreatureSpeedRates = Readonly<ReturnType<typeof getCreatureSpeedRates>>;
+type RuleSpeed = { walkrate: number; runrate: number; twoDAName: string; label: string };
+const _ruleSpeeds = new WeakMap<readonly RuleSpeed[], { table: CreatureSpeedTable; rates: Map<string, CreatureSpeedRates> }>();
+
+/**
+ * The same from the speeds the rules were loaded with. Creatures ask several
+ * times a frame, so each answer is worked out once for as long as those last.
+ */
+export function getRuleSpeedRates(speeds: readonly RuleSpeed[], walkRateId: number, moverateToken: string | undefined): CreatureSpeedRates {
+  let known = _ruleSpeeds.get(speeds);
+  if(!known){
+    const rows = speeds.map((s) => ({ walkrate: s.walkrate, runrate: s.runrate, '2daname': s.twoDAName, label: s.label }));
+    known = { table: { rows }, rates: new Map() };
+    _ruleSpeeds.set(speeds, known);
+  }
+  const key = `${walkRateId}|${moverateToken ?? ''}`;
+  let rates = known.rates.get(key);
+  if(!rates){
+    rates = getCreatureSpeedRates(walkRateId, moverateToken, known.table);
+    known.rates.set(key, rates);
+  }
+  return rates;
 }
 
 /** Coalesce zero/NaN appearance drive fields to defaults. */

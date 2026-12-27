@@ -46,6 +46,7 @@ export class CharGenQuickPanel extends GameMenu {
       this.BTN_STEPNAME1.addEventListener('click', (e) => {
         e.stopPropagation();
         if(GameState.CharGenManager.quickStep !== CharGenQuickStep.PORTRAIT) return;
+        GameState.CharGenManager.selectedCreature?.model?.playAnimation?.('pause2', true);
         this.manager.CharGenPortCust.open();
       });
 

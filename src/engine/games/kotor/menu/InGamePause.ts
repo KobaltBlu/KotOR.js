@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
@@ -65,7 +66,7 @@ export class InGamePause extends GameMenu {
       case AutoPauseState.ActionMenuUsed: return TLK_PAUSE_ACTION_MENU;
       case AutoPauseState.NewTargetSelected: return TLK_PAUSE_NEW_TARGET;
       case AutoPauseState.PartyMemberKilled: return TLK_PAUSE_PARTY_KILLED;
-      case AutoPauseState.UnusedReason10: return TLK_PAUSE_REASON10;
+      case AutoPauseState.ActionAddedToQueue: return TLK_PAUSE_REASON10;
       case AutoPauseState.MineSighted: return TLK_PAUSE_MINE;
       default: return TLK_PAUSE_GENERIC;
     }
@@ -142,10 +143,10 @@ export class InGamePause extends GameMenu {
   show() {
     super.show();
     // Reason text is applied by AutoPauseManager.syncPauseOverlay before show.
-    this.tGuiPanel.pulsing = true;
-    this.LBL_PAUSEREASON.pulsing = true;
+    // Only the text pulses; the frame stays steady.
+    this.LBL_PAUSEREASON.setTextPulsing(true);
     if(this.shouldShowPressLabel(GameState.AutoPauseManager.CurrentReason)){
-      this.LBL_PRESS.pulsing = true;
+      this.LBL_PRESS.setTextPulsing(true);
     }
     this.recalculatePosition();
   }
@@ -169,18 +170,27 @@ export class InGamePause extends GameMenu {
    * layout has it, or under the touch HUD's top-right buttons while it is on.
    */
   protected bannerTop(offset: number): number {
-    if(!GameState.MenuManager?.InGameOverlay?.mobileHud?.active) return offset;
+    if(!GameState.MenuManager?.InGameOverlay?.mobileHud?.active) return menuButtonsHidden() ? Math.min(offset, 3) : offset;
     const width = GameState.ResolutionManager.getViewportWidth();
     const height = GameState.ResolutionManager.getViewportHeight();
     return Math.max(offset, belowTopRightButtons(width, height));
   }
 
-  private setBannerScale(scale: number){
+  protected setBannerScale(scale: number){
     const widget = this.tGuiPanel?.widget;
     if(!widget || this.scale === scale) return;
     this.scale = scale;
     widget.scale.set(scale, scale, 1.0);
     commitGuiTransform(widget);
+  }
+
+  /** During a swoop race or a turret fight the banner is in the middle of the screen. */
+  protected centreInMiniGame(): boolean {
+    if(!GameState.module?.area?.miniGame) return false;
+    this.tGuiPanel.extent.left = 0;
+    this.tGuiPanel.extent.top = 0;
+    this.tGuiPanel.recalculate();
+    return true;
   }
 
   /**
@@ -195,6 +205,7 @@ export class InGamePause extends GameMenu {
     // With the console HUD up, the banner is drawn at the HUD's scale, as
     // TSL's console banner is; the PC banner keeps its pixel size.
     this.setBannerScale(consoleSpot ? xboxPausePlacement(TSL_PAUSE_X_RECT, width, height).scale : 1);
+    if(this.centreInMiniGame()) return;
     if(consoleSpot){
       // Where TSL's console banner sits: near the top, right of centre,
       // between the target box and the minimap.

@@ -51,6 +51,8 @@ export function createTestRuntimeContext(
     areShadowsEnabled: () => true,
     getCurrentCameraPosition: () => undefined,
     cancelTimingBarFor: () => undefined,
+    onActionsCleared: () => undefined,
+    onResumeCleared: () => undefined,
     getAreaTransitionController: () => undefined,
     ...overrides,
   };

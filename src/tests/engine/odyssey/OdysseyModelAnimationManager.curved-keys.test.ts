@@ -42,7 +42,7 @@ function build(data: any[], rest: boolean){
 
 describe('curved position keys', () => {
   for(const rest of [true, false]){
-    it(`lands exactly where the controller puts it, ${rest ? 'from a rest position' : 'without one'}`, () => {
+    it(`lands where the controller puts it, ${rest ? 'from a rest position' : 'without one'}`, () => {
       const live = build(keys(), rest), plain = build(keys(), rest);
       const animate = jest.spyOn(PositionController.prototype, 'animate');
       const out = new Vector3(), data = plain.controller.data as any[];
@@ -60,8 +60,9 @@ describe('curved position keys', () => {
         const fl = past ? 1 : (elapsed - last.time) / (next.time - last.time);
         plain.manager.modelNode = plain.node;
         plain.controller.samplePosition(plain.manager, plain.animation, last, next, fl, out);
-        expect(live.node.position.toArray()).toEqual(out.toArray());
-        expect(update).toHaveBeenCalledTimes(before.equals(out) ? 0 : 1);
+        // The curve is kept with the rest position added in, which rounds the last digit differently.
+        expect(live.node.position.distanceTo(out)).toBeLessThan(1e-12);
+        expect(update).toHaveBeenCalledTimes(before.equals(live.node.position) ? 0 : 1);
       }
       expect(animate).not.toHaveBeenCalled();
       animate.mockRestore();

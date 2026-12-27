@@ -1,4 +1,5 @@
 import type { MiniGameGunBank } from '@engine/module/minigame/MiniGameGunBank';
+import { setTargetingValue } from '@engine/module/minigame/miniGameLimits';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import { readFloat, readInt, readResRef } from '@engine/module/serialization/gffFields';
@@ -16,10 +17,10 @@ export class MiniGameGunBankSerializer implements GameObjectSerializer<MiniGameG
       target.fire_sound = target.fireSound;
     }
     if (root.hasField('Gun_Model')) target.gunModel = readResRef(root, 'Gun_Model');
-    if (root.hasField('Horiz_Spread')) target.horizSpread = readFloat(root, 'Horiz_Spread') || 0;
-    if (root.hasField('Inaccuracy')) target.inaccuracy = readFloat(root, 'Inaccuracy') || 0;
-    if (root.hasField('Sensing_Radius')) target.sensingRadius = readFloat(root, 'Sensing_Radius') || 0;
-    if (root.hasField('Vert_Spread')) target.vertSpread = readFloat(root, 'Vert_Spread') || 0;
+    if (root.hasField('Horiz_Spread')) setTargetingValue(target, 'horizSpread', readFloat(root, 'Horiz_Spread'));
+    if (root.hasField('Inaccuracy')) setTargetingValue(target, 'inaccuracy', readFloat(root, 'Inaccuracy'));
+    if (root.hasField('Sensing_Radius')) setTargetingValue(target, 'sensingRadius', readFloat(root, 'Sensing_Radius'));
+    if (root.hasField('Vert_Spread')) setTargetingValue(target, 'vertSpread', readFloat(root, 'Vert_Spread'));
   }
 
   serialize(_source: MiniGameGunBank, _context?: SerializeContext): any {
