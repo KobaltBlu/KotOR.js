@@ -179,6 +179,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftTextureQuality > 0){
           this.draftTextureQuality--;
           this.updateTextureQualityLabel();
+          this.playStepSound();
         }
       });
 
@@ -187,6 +188,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftTextureQuality < this.getMaxTextureQuality()){
           this.draftTextureQuality++;
           this.updateTextureQualityLabel();
+          this.playStepSound();
         }
       });
 
@@ -205,6 +207,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftAnisotropy > 1){
           this.draftAnisotropy = Math.max(1, Math.floor(this.draftAnisotropy / 2));
           this.updateAnisotropyLabel();
+          this.playStepSound();
         }
       });
 
@@ -214,6 +217,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftAnisotropy < maxAniso && this.draftAnisotropy < 16){
           this.draftAnisotropy = this.draftAnisotropy * 2;
           this.updateAnisotropyLabel();
+          this.playStepSound();
         }
       });
 
@@ -463,6 +467,12 @@ export class MenuGraphicsAdvanced extends GameMenu {
     }
     this.draftAntiAlias = next;
     this.updateAntiAliasLabel();
+    this.playStepSound();
+  }
+
+  /** An arrow that changed its setting. */
+  private playStepSound(){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
   }
 
   private getAvailableAntiAliasModes(): number[] {

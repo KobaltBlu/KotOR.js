@@ -2332,7 +2332,9 @@ export class GUIControl {
         text += ` | ${action.character}`;
       }
     }
+    const isChanged = text !== this.tooltipText;
     this.tooltipText = text;
+    if(isChanged && this.tooltipVisible) GameState.MenuManager.MenuToolTip.changeText(text, this);
     return this;
   }
 

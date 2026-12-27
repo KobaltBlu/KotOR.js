@@ -12,6 +12,16 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
+
+const STRREF_NO_ROOM = 47992;
+const STRREF_NO_ROOM_TSL = 48737;
+
+/** The theme starts this fade when Movies is picked, and is cut off when the list opens. */
+const MOVIES_FADE_SECONDS = 2.5;
+const MOVIES_DELAY_MS = 750;
 
 /** Resolves once no textures are queued or loading. */
 async function waitForTextureQueue(): Promise<void> {
@@ -59,10 +69,11 @@ export class MainMenu extends GameMenu {
   _3dView: LBL_3DView;
   bgMusicBuffer: ArrayBuffer;
   bgMusicResRef: string = 'mus_theme_cult';
+  private openingMovies: boolean = false;
 
   constructor(){
     super();
-    this.gui_resref = 'mainmenu16x12';
+    this.gui_resref = 'mainmenu';
     this.background = '1600x1200back';
     this.voidFill = true;
   }
@@ -120,7 +131,7 @@ export class MainMenu extends GameMenu {
 
       this.BTN_MOVIES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MainMovies.open();
+        void this.openMovies();
       });
 
       this.BTN_OPTIONS.addEventListener('click', (e) => {
@@ -158,6 +169,29 @@ export class MainMenu extends GameMenu {
         }).catch(() => resolve());
       }).catch(() => resolve());
     });
+  }
+
+  /** The theme fades for a moment before the movie list opens; it starts again on the way back. */
+  protected async openMovies(): Promise<void> {
+    if(this.openingMovies) return;
+    this.openingMovies = true;
+    const music = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
+    void music.fadeOutAndStop(MOVIES_FADE_SECONDS);
+    await new Promise((resolve) => setTimeout(resolve, MOVIES_DELAY_MS));
+    this.openingMovies = false;
+    if(!this.bVisible) return;
+    music.stop(false);
+    this.manager.MainMovies.open();
+  }
+
+  /** Too little room for saved games: say how much to free, then leave the game. */
+  protected async checkFreeSpace(): Promise<void> {
+    const missing = await SaveSpace.missingMegabytesToPlay();
+    if(!(missing > 0) || !this.bVisible) return;
+    const strRef = GameState.GameKey == GameEngineType.TSL ? STRREF_NO_ROOM_TSL : STRREF_NO_ROOM;
+    const box = this.manager.InGameConfirm;
+    box.fromString(formatTlkWithCustoms(strRef, [missing.toFixed(3)]));
+    box.onOk = () => this.onExitPicked();
   }
 
   protected onExitPicked() {
@@ -222,6 +256,7 @@ export class MainMenu extends GameMenu {
     this.playTheme();
     GameState.AlphaTest = 0.5;
     CurrentGame.InitGameInProgressFolder(false).then(() => {});
+    void this.checkFreeSpace();
     if(this.selectedControl){
       this.selectNavButton(this.selectedControl as GUIButton);
     }else{

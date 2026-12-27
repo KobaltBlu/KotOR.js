@@ -250,8 +250,9 @@ export class CharGenAbilities extends GameMenu {
           this.creature.cha = GameState.CharGenManager.cha;
         }
 
-        this.manager.CharGenMain.updateAttributes();
+        // The character screen shows the numbers once this step is behind.
         this.manager.CharGenCustomPanel?.abilityCreationCompleted?.();
+        this.manager.CharGenMain.updateAttributes();
         this.close();
       });
 

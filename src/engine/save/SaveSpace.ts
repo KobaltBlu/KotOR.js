@@ -6,6 +6,8 @@ import { CurrentGame } from "@engine/save/CurrentGame";
 const BLOCK_SIZE = 0x4000;
 /** Blocks that must be free to start a new save (about 26 MB). */
 const NEW_SAVE_BLOCKS = 1600;
+/** Blocks that must be free to start the game at all (about 79 MB). */
+const PLAY_BLOCKS = 4802;
 /** Allowed for a file whose size can't be read, and for a module not stored yet. */
 const UNKNOWN_FILE_SIZE = 2500000;
 /** Allowed when nothing of the game is stored yet. */
@@ -61,5 +63,13 @@ export class SaveSpace {
     const slot = slotFolder ? (await SaveSpace.folderSize(slotFolder)).bytes : 0;
     const blocks = Math.trunc(free / BLOCK_SIZE) + Math.ceil(slot / BLOCK_SIZE);
     return blocks < NEW_SAVE_BLOCKS ? (NEW_SAVE_BLOCKS - blocks) * BLOCK_SIZE * 1e-6 : 0;
+  }
+
+  /** Megabytes to free before the title screen lets the player go on; 0 when there is room. */
+  static async missingMegabytesToPlay(): Promise<number> {
+    const free = await GameFileSystem.getFreeSpace();
+    if(free === undefined) return 0;
+    const blocks = Math.trunc(free / BLOCK_SIZE);
+    return blocks < PLAY_BLOCKS ? (PLAY_BLOCKS - blocks) * BLOCK_SIZE * 1e-6 : 0;
   }
 }

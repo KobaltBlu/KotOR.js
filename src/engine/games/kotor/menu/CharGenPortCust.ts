@@ -12,6 +12,7 @@ import {
   type CharGenPortraitEntry,
 } from "@engine/rules/chargenAppearance";
 import { GameState } from "@engine/runtime/GameState";
+import { portraitPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
 /**
  * CharGenPortCust class.
@@ -285,6 +286,7 @@ export class CharGenPortCust extends GameMenu {
     try {
       const creature = GameState.CharGenManager.selectedCreature;
       let modelControl = this.LBL_HEAD;
+      portraitPauseCycle(creature, delta);
       creature.update(delta);
       this._3dView.render(delta);
       modelControl.markChromeNeedsUpdate();
@@ -318,6 +320,7 @@ export class CharGenPortCust extends GameMenu {
       console.error(e);
     }
     this._3dView.addModel(creature.model);
+    portraitPauseCycle(creature, 0, true);
     this.LBL_PORTRAIT.setChromeBlending(1);
     this.updateCamera();
     this.UpdatePortrait();

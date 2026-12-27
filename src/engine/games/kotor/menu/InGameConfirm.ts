@@ -4,12 +4,39 @@ import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { GameMenu } from "@engine/gui";
-import type { GUIListBox, GUIButton, GUIControl } from "@engine/gui";
+import type { GUIListBox, GUIButton, GUIControl, GUILabel } from "@engine/gui";
+import { createGuiControlStruct, isTslGuiGame } from "@engine/gui/guiControlSchema";
+import { getGuiControlsField, getMaxGuiControlId } from "@engine/gui/guiLayoutEdit";
+import { GUIControlType } from "@core/enums/gui/GUIControlType";
+import type { GFFObject } from "@core/resource/GFFObject";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
 const TLK_OK = 1580;
 const TLK_CONTINUE = 38623;
 const TLK_BACK = 38624;
+
+/** A tutorial's picture, square, above the text. */
+const ICON_SIZE = 32;
+const ICON_TOP = 10;
+
+/** A box grows this far for a long text, and then the text scrolls. */
+const MAX_WIDTH = 440;
+const MAX_HEIGHT = 280;
+/** Taller than this it widens too, a step at a time. */
+const WIDEN_HEIGHT = 160;
+const WIDEN_STEP = 40;
+
+const BUTTON_WIDTH = 100;
+const BUTTON_WIDTH_STEP = 10;
+/** From the text to the first button, and between the buttons. */
+const TEXT_GAP = 4;
+const BUTTON_GAP = 2;
+
+/** TSL's names for controller buttons, which it has no pictures of. */
+const CONSOLE_BUTTONS = new Set([
+  'whitebutton', 'startbutton', 'xbutton', 'ybutton', 'abutton', 'backbutton', 'bbutton',
+  'blbutton', 'whbutton', 'uibut_start', 'uibut_x', 'uibut_y',
+]);
 
 /**
  * InGameConfirm class.
@@ -25,10 +52,14 @@ export class InGameConfirm extends GameMenu {
   LB_MESSAGE: GUIListBox;
   BTN_OK: GUIButton;
   BTN_CANCEL: GUIButton;
+  LBL_ICON: GUILabel;
 
   showCancel: boolean = false;
   showOk: boolean = false;
-  messageBoxHeight: number = 0;
+  /** The picture above the text; empty for none. */
+  private icon: string = '';
+  /** The layout's own sizes, which every box starts from. */
+  private layout = { width: 0, height: 0, listTop: 0, listWidth: 0, listHeight: 0, scrollBarWidth: 0 };
 
   onOk: () => void;
   onCancel: () => void;
@@ -60,8 +91,29 @@ export class InGameConfirm extends GameMenu {
     this.isOverlayGUI = true;
   }
 
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    getGuiControlsField(gff)?.addChildStruct(createGuiControlStruct({
+      type: GUIControlType.Label,
+      tag: 'LBL_ICON',
+      id: getMaxGuiControlId(gff) + 1,
+      parentTag: gff.RootNode.getFieldByLabel('TAG')?.getValue(),
+      left: 0, top: ICON_TOP, width: ICON_SIZE, height: ICON_SIZE,
+      includeInnerOffsetY: isTslGuiGame(GameState.GameKey),
+    }));
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.layout = {
+      width: this.tGuiPanel.extent.width,
+      height: this.tGuiPanel.extent.height,
+      listTop: this.LB_MESSAGE.extent.top,
+      listWidth: this.LB_MESSAGE.extent.width,
+      listHeight: this.LB_MESSAGE.extent.height,
+      scrollBarWidth: this.LB_MESSAGE.scrollbar?.extent.width ?? 0,
+    };
+    this.LBL_ICON?.setFillColor(1, 1, 1);
+    this.LBL_ICON?.hide();
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
       this.defaultExtent.width = this.tGuiPanel.extent.width;
@@ -143,17 +195,14 @@ export class InGameConfirm extends GameMenu {
   private showHelpPage(page: number){
     const help = this.help!;
     help.page = page;
-    this.LB_MESSAGE.extent.top = 0;
-    this.LB_MESSAGE.setItem(GameState.TLKManager.GetStringById(help.pages[page]).Value);
-    this.messageBoxHeight = this.LB_MESSAGE.children[0].textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = this.messageBoxHeight;
-    this.LB_MESSAGE.resizeControl();
+    const message = GameState.TLKManager.GetStringById(help.pages[page]).Value;
+    this.LB_MESSAGE.setItem(message);
     this.showOk = true;
     this.showCancel = page > 0 || help.cancelText !== undefined;
     this.cancelText ??= this.BTN_CANCEL?.getText();
     this.setOkText(help.okText ?? TLK_CONTINUE);
     this.BTN_CANCEL?.setText(GameState.TLKManager.GetStringById(page > 0 ? TLK_BACK : help.cancelText ?? TLK_BACK).Value);
-    this.resizeModal();
+    this.resizeModal(message);
     this.recalculatePosition();
     this.LB_MESSAGE.updateList();
   }
@@ -189,6 +238,7 @@ export class InGameConfirm extends GameMenu {
     this.tutorialRow = -1;
     this.tutorialPage = 0;
     this.tutorialPerform = undefined;
+    this.icon = '';
     this.setOkText(TLK_OK);
   }
 
@@ -242,21 +292,24 @@ export class InGameConfirm extends GameMenu {
     const strRef = this.tutorialText(id, page);
     if(strRef <= 0) return false;
 
-    this.LB_MESSAGE.extent.top = 0;
-    this.LB_MESSAGE.setItem(GameState.TLKManager.GetStringById(strRef).Value);
-    const node = this.LB_MESSAGE.children[0];
-    this.messageBoxHeight = node.textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = node.textSize.y;
-    this.LB_MESSAGE.resizeControl();
+    const message = GameState.TLKManager.GetStringById(strRef).Value;
+    this.LB_MESSAGE.setItem(message);
 
     this.showCancel = false;
     this.showOk = true;
-    this.resizeModal();
-
     this.tutorialRow = id;
     this.tutorialPage = page;
+    this.icon = this.tutorialIcon(id);
     this.setOkText(this.tutorialText(id, page + 1) > 0 ? TLK_CONTINUE : TLK_OK);
+    this.resizeModal(message);
     return true;
+  }
+
+  private tutorialIcon(id: number): string {
+    const icon = String(GameState.TwoDAManager?.datatables?.get('tutorial')?.rows?.[id]?.icon ?? '');
+    if(icon.startsWith('*')) return '';
+    if(GameState.GameKey == GameEngineType.TSL && CONSOLE_BUTTONS.has(icon.toLowerCase())) return '';
+    return icon;
   }
 
   /**
@@ -304,19 +357,15 @@ export class InGameConfirm extends GameMenu {
     }
 
     this.endTutorial();
-    this.LB_MESSAGE.extent.top = 0;
-    this.LB_MESSAGE.setItem(GameState.TLKManager.GetStringById(strRef).Value);
-    const node = this.LB_MESSAGE.children[0];
-    this.messageBoxHeight = node.textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = node.textSize.y;
-    this.LB_MESSAGE.resizeControl();
+    const message = GameState.TLKManager.GetStringById(strRef).Value;
+    this.LB_MESSAGE.setItem(message);
 
     this.showCancel = true;//typeof onCancel === 'function';
     this.onCancel = typeof onCancel === 'function' ? onCancel : (() => {});
     this.showOk = typeof onOk === 'function';
     this.onOk = typeof onOk === 'function' ? onOk : (() => {});
 
-    this.resizeModal();
+    this.resizeModal(message);
     
     this.open();
   }
@@ -324,19 +373,14 @@ export class InGameConfirm extends GameMenu {
   /** OK/Cancel box around already-built text (custom tokens filled in). */
   showConfirmString(message: string, onOk?: () => void, onCancel?: () => void) {
     this.endTutorial();
-    this.LB_MESSAGE.extent.top = 0;
     this.LB_MESSAGE.setItem(message);
-    const node = this.LB_MESSAGE.children[0];
-    this.messageBoxHeight = node.textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = node.textSize.y;
-    this.LB_MESSAGE.resizeControl();
 
     this.showCancel = true;
     this.onCancel = typeof onCancel === 'function' ? onCancel : (() => {});
     this.showOk = true;
     this.onOk = typeof onOk === 'function' ? onOk : (() => {});
 
-    this.resizeModal();
+    this.resizeModal(message);
     this.open();
   }
 
@@ -349,13 +393,9 @@ export class InGameConfirm extends GameMenu {
   fromString(message: string){
     this.endTutorial();
     this.LB_MESSAGE.setItem(message);
-    const node = this.LB_MESSAGE.children[0];
-    this.messageBoxHeight = node.textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = this.messageBoxHeight;
-    this.LB_MESSAGE.resizeControl();
     this.showCancel = false;
     this.showOk = true;
-    this.resizeModal();
+    this.resizeModal(message);
 
     this.onOk = () => {};
     this.onCancel = () => {};
@@ -363,37 +403,99 @@ export class InGameConfirm extends GameMenu {
     this.open();
   }
 
-  resizeModal(){
-    this.BTN_CANCEL.hide();
-    this.BTN_OK.hide();
-    
-    let buttonHeight = 0;
-    if(this.showCancel){
-      buttonHeight += 35;
+  /** Fit the box to its text and buttons, then place them down its middle. */
+  resizeModal(message: string){
+    const { layout } = this;
+    const list = this.LB_MESSAGE;
+    const buttons = [this.showOk ? this.BTN_OK : undefined, this.showCancel ? this.BTN_CANCEL : undefined]
+      .filter((button) => !!button);
+
+    let height = layout.height;
+    let listTop = layout.listTop;
+    if(this.icon){
+      height += ICON_SIZE;
+      listTop += ICON_SIZE;
     }
-    if(this.showOk){
-      buttonHeight += 35;
+    if(!this.showCancel) height -= this.BTN_CANCEL.extent.height + BUTTON_GAP;
+    if(!this.showOk) height -= this.BTN_OK.extent.height;
+
+    const buttonWidth = Math.max(0, ...buttons.map((button) => this.fitButton(button)));
+    if(GameState.GameKey == GameEngineType.TSL){
+      for(const button of buttons) button.setExtentWidth(buttonWidth);
     }
+    let width = Math.max(layout.width, buttonWidth - 2);
+    let listWidth = layout.listWidth + (width - layout.width);
+    let listHeight = layout.listHeight;
 
-    this.tGuiPanel.extent.height = this.height = buttonHeight + this.messageBoxHeight + 30;
-    this.tGuiPanel.recalculate();
-
-    this.LB_MESSAGE.extent.top = (-this.tGuiPanel.extent.height) + (this.LB_MESSAGE.extent.height) + buttonHeight + 40;// + (this.LB_MESSAGE.extent.height/2) + 28;
-    this.LB_MESSAGE.recalculate();
-
-    if(this.showOk){
-      this.BTN_OK.show();
-      this.BTN_OK.extent.top = (this.tGuiPanel.extent.height) - (this.BTN_OK.extent.height + 10);
-      if(this.showCancel){
-        this.BTN_OK.extent.top -= (this.BTN_CANCEL.extent.height + 20);
+    // The scroll bar takes no room from a text that fits.
+    if(list.scrollbar) list.scrollbar.extent.width = 0;
+    const wrap = () => {
+      list.setExtentWidth(listWidth);
+      list.resizeControl();
+      list.setItem(message);
+      return list.children[0].textSize.y;
+    };
+    let textHeight = wrap();
+    const spare = list.extent.height - list.getViewportInnerHeight() + list.padding;
+    const fits = () => textHeight + spare <= listHeight;
+    const lineHeight = Math.max(1, list.children[0].guiFont?.height ?? list.getFontHeight());
+    while(!fits() && (width < MAX_WIDTH || height < MAX_HEIGHT)){
+      if(height > WIDEN_HEIGHT && width < MAX_WIDTH){
+        width += WIDEN_STEP;
+        listWidth += WIDEN_STEP;
+        textHeight = wrap();
+        if(fits()) break;
+      }
+      if(height < MAX_HEIGHT){
+        height += lineHeight;
+        listHeight += lineHeight;
       }
     }
-
-    if(this.showCancel){
-      this.BTN_CANCEL.show();
-      this.BTN_CANCEL.extent.top = (this.tGuiPanel.extent.height) - (this.BTN_CANCEL.extent.height + 20);
+    list.setExtentTop(listTop);
+    list.setExtentHeight(listHeight);
+    if(!fits()){
+      if(list.scrollbar) list.scrollbar.extent.width = layout.scrollBarWidth;
+      wrap();
+    }else{
+      list.resizeControl();
     }
+
+    this.width = width;
+    this.height = height;
+    this.tGuiPanel.extent.width = width;
+    this.tGuiPanel.extent.height = height;
     this.tGuiPanel.resizeControl();
+
+    this.BTN_OK.hide();
+    this.BTN_CANCEL.hide();
+    let top = listTop + listHeight + TEXT_GAP;
+    for(const button of buttons){
+      button.setExtentLeft(Math.trunc((width - button.extent.width) / 2));
+      button.setExtentTop(top);
+      button.resizeControl();
+      button.buildText();
+      button.show();
+      top += button.extent.height + BUTTON_GAP;
+    }
+
+    if(this.icon){
+      this.LBL_ICON?.setExtentLeft(Math.trunc((width - ICON_SIZE) / 2));
+      void this.LBL_ICON?.setFillTextureName(this.icon, false, { transparent: true });
+      this.LBL_ICON?.show();
+    }else{
+      this.LBL_ICON?.hide();
+    }
+    this.tGuiPanel.recalculate();
+  }
+
+  /** Widen a button until its text goes on one line. */
+  private fitButton(button: GUIButton): number {
+    const frame = 2 * (button.border.inneroffset || 0);
+    const textWidth = button.guiFont?.getWordWidth(button.getText()) ?? 0;
+    let width = BUTTON_WIDTH;
+    while(width < textWidth) width += BUTTON_WIDTH_STEP;
+    button.setExtentWidth(width + frame);
+    return width + frame;
   }
   
 }

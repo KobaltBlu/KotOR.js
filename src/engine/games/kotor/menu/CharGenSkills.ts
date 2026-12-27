@@ -29,6 +29,7 @@ const TLK_CROSS_CLASS_SKILL_CAP = 42179;
 const TLK_PERSUADE_MAIN_CHARACTER_ONLY = 42469;
 /** "Droids cannot allocate points to this skill." */
 const TLK_DROID_SKILL_BLOCKED = 42471;
+const SKILLS_TUTORIAL = 0x11;
 /** KotOR's dark blue for skills the character cannot train. */
 const K1_BLOCKED_SKILL: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });
 
@@ -371,7 +372,6 @@ export class CharGenSkills extends GameMenu {
   show() {
     super.show();
     const mgr = GameState.CharGenManager;
-    const creature = this.getCreature();
     applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
 
     if(this.levelUpMode){
@@ -379,34 +379,18 @@ export class CharGenSkills extends GameMenu {
       this.selectedSkillIndex = SkillType.COMPUTER_USE;
       this.updateButtonStates();
       this.selectSkill(this.selectedSkillIndex);
+      GameState.TutorialManager?.showWindow?.(SKILLS_TUTORIAL);
       return;
     }
 
-    // CharGen baseline is always 0; reload any previously accepted ranks into temps.
+    // Taking the step again starts over, with every point to spend.
+    this.clearSkillRanks();
     mgr.skillRankBaseline = [0, 0, 0, 0, 0, 0, 0, 0];
-    if(creature?.skills){
-      for(let i = 0; i < SkillType.MAX_SKILLS; i++){
-        mgr.setTempSkillRank(i, creature.skills[i]?.rank | 0);
-      }
-    }else{
-      mgr.resetSkillPoints();
-    }
-
-    const maxPoints = mgr.getMaxSkillPoints();
-    let spent = 0;
-    if(creature){
-      for(let i = 0; i < SkillType.MAX_SKILLS; i++){
-        const rank = mgr.getTempSkillRank(i);
-        const cost = getSkillPointCost(creature, i, true);
-        if(cost > 0){
-          spent += cost * rank;
-        }
-      }
-    }
-    mgr.availSkillPoints = Math.max(0, maxPoints - spent);
+    mgr.availSkillPoints = mgr.getMaxSkillPoints();
     this.selectedSkillIndex = SkillType.COMPUTER_USE;
     this.updateButtonStates();
     this.selectSkill(this.selectedSkillIndex);
+    GameState.TutorialManager?.showWindow?.(SKILLS_TUTORIAL);
   }
 
   updateButtonStates() {
@@ -437,12 +421,13 @@ export class CharGenSkills extends GameMenu {
     for(let i = 0; i < SkillType.MAX_SKILLS; i++){
       const rank = mgr.getTempSkillRank(i);
       const baseline = mgr.skillRankBaseline[i] | 0;
-      // Plus stays usable while the skill is below its cap, even with no points
-      // left or a skill the character can't train; pressing it then says why.
-      plusButtons[i]?.show();
-      minusButtons[i]?.show();
-      if(plusButtons[i]) plusButtons[i].disableSelection = rank >= getMaxSkillRank(creature, i, this.skillLevel());
-      if(minusButtons[i]) minusButtons[i].disableSelection = !canDecreaseSkillRank(rank, baseline);
+      // Plus stays while the skill is below its cap, even with no points left;
+      // pressing it then says why.
+      const canRaise = rank < getMaxSkillRank(creature, i, this.skillLevel()) && !isSkillBlockedForCreature(creature, i);
+      if(canRaise) plusButtons[i]?.show();
+      else plusButtons[i]?.hide();
+      if(canDecreaseSkillRank(rank, baseline)) minusButtons[i]?.show();
+      else minusButtons[i]?.hide();
     }
     this.colourSkillRows();
   }

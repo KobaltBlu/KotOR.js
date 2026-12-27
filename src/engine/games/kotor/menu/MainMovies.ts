@@ -4,9 +4,13 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import { setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
 
 /** The label of the Credits row at the top of K1's movie list. */
 const TLK_CREDITS_ENTRY = 47918;
+
+/** How tall a movie's row is, whatever the layout says. */
+export const MOVIE_ROW_HEIGHT = 56;
 
 export interface MovieItem {
   name: string;
@@ -243,7 +247,7 @@ export class MainMovies extends GameMenu {
         this.close();
       });
       this._button_b = this.BTN_BACK;
-      this.LB_MOVIES.protoItem.extent.height = 64;
+      setGuiControlExtent(this.LB_MOVIES.protoItem.control, { height: MOVIE_ROW_HEIGHT });
       this.LB_MOVIES.setTextColor(this.LB_MOVIES.defaultColor.r, this.LB_MOVIES.defaultColor.g, this.LB_MOVIES.defaultColor.b);
       this.LB_MOVIES.onClicked = (movie: GUIMovieItem, control: any, index: number) => {
         this.onMoviePicked(movie);

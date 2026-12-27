@@ -89,10 +89,26 @@ export class MenuToolTip extends GameMenu {
   }
 
   currentControl: GUIControl;
+  /** Where the mouse was when the tooltip came up. */
+  private mouseX = 0;
+  private mouseY = 0;
 
   showToolTip(text: string, x: number = 0, y: number = 0, control: GUIControl) {
     if(this.isVisible()) return;
     this.currentControl = control;
+    if(this.layOutText(text, x, y)) this.show();
+  }
+
+  /** New text for the tooltip on show, if it is this control's. */
+  changeText(text: string, control: GUIControl) {
+    if(!this.isVisible() || this.currentControl !== control) return;
+    this.layOutText(text, this.mouseX, this.mouseY);
+  }
+
+  /** Fit the box to the text beside the mouse; false while its font is still loading. */
+  private layOutText(text: string, x: number, y: number): boolean {
+    this.mouseX = x;
+    this.mouseY = y;
     this.applyViewportScale();
     x /= this.scale;
     y /= this.scale;
@@ -101,8 +117,7 @@ export class MenuToolTip extends GameMenu {
     this.tGuiPanel.extent.width = this.width;
     this.tGuiPanel.extent.height = this.height;
     this.recalculatePosition();
-    // Its font is still loading.
-    if(!this.tooltip.guiFont) return;
+    if(!this.tooltip.guiFont) return false;
     const { width, height } = toolTipSize(this.tooltip.guiFont, text);
     this.tooltip.extent.width = width;
     this.tooltip.extent.height = height;
@@ -111,7 +126,7 @@ export class MenuToolTip extends GameMenu {
     this.tooltip.resizeControl();
     this.tooltip.setText(text);
     this.recalculatePosition();
-    this.show();
+    return true;
   }
 
   show() {

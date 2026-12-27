@@ -154,6 +154,8 @@ export class CharGenFeats extends GameMenu {
     const budget = this.pickBudget();
     this.selectionsRemaining = budget.normal + budget.bonus;
     this.LB_FEATS.setProtoBuilder(this.getFeatItemClass());
+    // The list opens on its first feat.
+    this.selectedFeat = null;
     this.buildFeatList();
     this.updateSelectionsLabel();
 

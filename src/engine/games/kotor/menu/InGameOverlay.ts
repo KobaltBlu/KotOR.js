@@ -51,6 +51,7 @@ import { GUINode } from "@engine/gui/GUINode";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
 import { EffectArrows } from "@engine/games/effectArrows";
 import { portraitMark } from "@engine/games/portraitArrows";
+import { portraitToolTip } from "@engine/games/characterMenu";
 import type { Creature } from "@engine/module/creature/Creature";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityColour, partyVitalityFill } from "@engine/gui/partyVitalityFill";
@@ -1578,6 +1579,8 @@ export class InGameOverlay extends GameMenu {
       vitality.setProgress(Math.min(Math.max(partyMember.getHP() / partyMember.getMaxHP(), 0), 1) * 100);
       (this.getControlByName('PB_FORCE' + (id + 1)) as GUIProgressBar).setProgress(Math.min(Math.max(partyMember.getFP() / partyMember.getMaxFP(), 0), 1) * 100);
       this.markPartyMember(id, partyMember);
+      const portrait = this.getControlByName('BTN_CHAR' + (id + 1));
+      if (portrait?.mouseOver) portrait.setTooltipText(portraitToolTip(partyMember));
     }
     this.syncToggleButtons();
     // ShowActionQueue(GetCombatMode) — client combat mode only
