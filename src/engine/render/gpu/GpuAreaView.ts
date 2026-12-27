@@ -539,7 +539,7 @@ export class GpuAreaView {
   /** The swoop / turret 4:3 mask while a minigame runs. */
   private syncMiniGame(area: Area): void {
     const game = area.miniGame;
-    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type });
+    this.aspectMask.enabled = resolveMiniGameAspectMaskPass({ engineMode: GameState.Mode, hasMiniGame: !!game, miniGameType: game?.type, game: GameState.GameKey });
     this.aspectMask.safeAspect = MINIGAME_SAFE_ASPECT;
     this.syncLayers();
     // A filter's vignette follows the frame that the bars leave.

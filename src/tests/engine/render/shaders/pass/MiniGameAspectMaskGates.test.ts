@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { resolveMiniGameAspectMaskPass } from '@engine/render/shaders/pass/MiniGameAspectMaskGates';
 
 describe('resolveMiniGameAspectMaskPass', () => {
@@ -22,6 +23,13 @@ describe('resolveMiniGameAspectMaskPass', () => {
         miniGameType: MiniGameType.TURRET,
       })
     ).toBe(true);
+  });
+
+  test('in TSL only turrets get the side bars', () => {
+    const bars = (miniGameType: MiniGameType) => resolveMiniGameAspectMaskPass({
+      engineMode: EngineMode.MINIGAME, hasMiniGame: true, miniGameType, game: GameEngineType.TSL,
+    });
+    expect([bars(MiniGameType.SWOOPRACE), bars(MiniGameType.TURRET)]).toEqual([false, true]);
   });
 
   test('disables outside MINIGAME mode', () => {

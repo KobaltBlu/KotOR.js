@@ -1,9 +1,11 @@
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { MiniGameType } from '@engine/enums/engine/MiniGameType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 
 /**
  * When the 4:3 minigame aspect mask should run.
- * Enabled for swoop / turret area minigames in EngineMode.MINIGAME.
+ * Enabled for swoop / turret area minigames in EngineMode.MINIGAME; TSL's
+ * swoop races fill the screen.
  *
  * @file MiniGameAspectMaskGates.ts
  */
@@ -16,6 +18,7 @@ export interface MiniGameAspectMaskEnableInput {
   hasMiniGame: boolean;
   /** Optional type gate — undefined means any MG type. */
   miniGameType?: MiniGameType;
+  game?: GameEngineType;
 }
 
 export function resolveMiniGameAspectMaskPass(
@@ -25,7 +28,7 @@ export function resolveMiniGameAspectMaskPass(
   if(!input.hasMiniGame) return false;
   if(input.miniGameType === undefined) return true;
   return (
-    input.miniGameType === MiniGameType.SWOOPRACE ||
+    (input.miniGameType === MiniGameType.SWOOPRACE && input.game !== GameEngineType.TSL) ||
     input.miniGameType === MiniGameType.TURRET
   );
 }
