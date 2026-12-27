@@ -84,6 +84,18 @@ export function isWalkmeshEdgeWalkClear(
   return clear;
 }
 
+/** True when the walker, at its own width, can go straight there. Creatures in the way don't count. */
+export function isWalkmeshLineClear(
+  area: Area | undefined,
+  from: Vector3,
+  to: Vector3,
+  owner?: GameObject
+): boolean {
+  if(!area) return true;
+  const hit = hasWalkLineClear(area, from, to, { owner, checkCreatures: false });
+  return hit.ok || hit.code === WalkLineHitCode.Creature;
+}
+
 /** True when the blocker is a door that does not cut a PTH edge (closed but openable). */
 function isOpenableDoorBlock(objectId: number | undefined): boolean {
   if(!objectId) return false;

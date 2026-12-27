@@ -28,13 +28,11 @@ import {
   takePathPlanSearchBudgetMs,
 } from "@engine/pathfinding/pathPlanBudget";
 import { ensurePthStaticEdgeTable } from "@engine/pathfinding/pthEdgeClear";
-import { isWalkmeshEdgeWalkClear } from "@engine/pathfinding/pathHopsClear";
+import { isWalkmeshEdgeWalkClear, isWalkmeshLineClear } from "@engine/pathfinding/pathHopsClear";
 
-/**
- * Max PTH nodes walk-line tested per endpoint in getClosestReachablePathPoint
- * (nearest-first; the game's closest-path-point lookup stops at the first in-window hit).
- */
-const CLOSEST_REACHABLE_MAX_TESTS = 32;
+/** The square searched for the closest path point reaches this much farther each time, this many times. */
+const CLOSEST_POINT_SQUARE_STEP = 10;
+const CLOSEST_POINT_SQUARES = 50;
 
 /** Same tolerance ComputedPath.search uses to accept a resume. */
 const DFS_RESUME_ENDPOINT_EPS = 0.01;
@@ -378,30 +376,29 @@ export class AreaPath {
   }
 
   /**
-   * Closest path point: the nearest PTH point whose
-   * straight line from `point` passes the walkmesh direct-line test
-   * (TestDirectLine ok / creature-only). Nearest-by-distance alone can sit
-   * across a NonWalk void (console, pillar) and poison the first path hop.
-   * Returns undefined when no tested point is reachable (retail → plot fails).
+   * The nearest path point `owner` can walk straight to, looked for in a square
+   * around `point` that grows until it holds one. A point only reached through
+   * a gap too tight for the walker, or a door that still has to be opened,
+   * counts when its square holds nothing better.
    */
   getClosestReachablePathPoint(
     point: Vector3,
     owner?: GameObject
   ): PathPoint | undefined {
-    if(!this.points.length) return undefined;
-    const px = point.x;
-    const py = point.y;
-    const byDist = this.points.slice(0).sort((a, b) => {
-      const da = (a.vector.x - px) * (a.vector.x - px) + (a.vector.y - py) * (a.vector.y - py);
-      const db = (b.vector.x - px) * (b.vector.x - px) + (b.vector.y - py) * (b.vector.y - py);
-      return da - db;
-    });
-    const n = Math.min(byDist.length, CLOSEST_REACHABLE_MAX_TESTS);
-    for(let i = 0; i < n; i++){
-      const p = byDist[i];
-      if(isWalkmeshEdgeWalkClear(this.area, point, p.vector, owner)){
-        return p;
-      }
+    const rest = this.points.map((p) => {
+      const dx = p.vector.x - point.x;
+      const dy = p.vector.y - point.y;
+      return { p, reach: Math.max(Math.abs(dx), Math.abs(dy)), distSq: dx * dx + dy * dy };
+    }).sort((a, b) => a.distSq - b.distSq);
+
+    let last = -1;
+    for(let i = 1; i <= CLOSEST_POINT_SQUARES; i++){
+      const size = i * CLOSEST_POINT_SQUARE_STEP;
+      const inSquare = rest.filter(({ reach }) => reach > last && reach <= size);
+      last = size;
+      const found = inSquare.find(({ p }) => isWalkmeshLineClear(this.area, point, p.vector, owner))
+        ?? inSquare.find(({ p }) => isWalkmeshEdgeWalkClear(this.area, point, p.vector, owner));
+      if(found) return found.p;
     }
     return undefined;
   }

@@ -58,6 +58,19 @@ export function crossesXYPolygon(
   return false;
 }
 
+/** Whether a walked line cuts a circle's edge. */
+export function crossesXYCircle(from: XYPoint, to: XYPoint, center: XYPoint, radius: number): boolean {
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const fx = from.x - center.x, fy = from.y - center.y;
+  const a = dx * dx + dy * dy;
+  if(a === 0) return false;
+  const b = 2 * (fx * dx + fy * dy);
+  const root = b * b - 4 * a * (fx * fx + fy * fy - radius * radius);
+  if(root < 0) return false;
+  const near = (-b - Math.sqrt(root)) / (2 * a), far = (-b + Math.sqrt(root)) / (2 * a);
+  return (near >= 0 && near <= 1) || (far >= 0 && far <= 1);
+}
+
 export function containsSphere(
   point: XYPoint & { z: number },
   center: XYPoint & { z: number },

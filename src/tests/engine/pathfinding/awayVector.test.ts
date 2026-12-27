@@ -24,7 +24,8 @@ import { findAwayVector } from "@engine/pathfinding/awayVector";
 
 const creature = (): any => ({
   position: new Vector3(0, 0, 0),
-  area: { getNearestWalkablePoint: (p: Vector3) => p.clone() },
+  // The spot is used as found, not moved to the middle of the walkable ground.
+  area: { getNearestWalkablePoint: () => new Vector3(99, 99, 0) },
 });
 const threat = new Vector3(5, 0, 0);
 

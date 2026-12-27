@@ -21,6 +21,9 @@ import {
   PersistentZoneOccupancy,
   containsSphere,
   containsXYRect,
+  crossesXYCircle,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
 import { directionFromYaw } from "@engine/movement/facing";
 
@@ -173,6 +176,23 @@ export class AreaEffect extends GameObject {
       this.width || 0,
       directionFromYaw(this.rotation.z)
     );
+  }
+
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    if(this.shape !== AreaOfEffectShape.RECTANGLE) return crossesXYCircle(from, to, this.position, this.radius || 0);
+    const facing = directionFromYaw(this.rotation.z);
+    const corner = (along: number, across: number) => ({
+      x: this.position.x + facing.x * along * this.length / 2 - facing.y * across * this.width / 2,
+      y: this.position.y + facing.y * along * this.length / 2 + facing.x * across * this.width / 2,
+    });
+    return crossesXYPolygon(from, to, [corner(1, 1), corner(1, -1), corner(-1, -1), corner(-1, 1)]);
+  }
+
+  /** Walked over within one step, ending on the side it came from. */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
   }
 
   isInside(object: GameObject): boolean {

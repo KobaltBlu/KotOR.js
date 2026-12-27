@@ -38,6 +38,7 @@ jest.mock("@engine/pathfinding/pthEdgeClear", () => ({
 }));
 jest.mock("@engine/pathfinding/pathHopsClear", () => ({
   isWalkmeshEdgeWalkClear: () => true,
+  isWalkmeshLineClear: () => true,
 }));
 jest.mock("@engine/pathfinding/ComputedPath", () => {
   class ComputedPath {

@@ -5,6 +5,7 @@ import { Box3, Matrix4, Vector3 } from "@math";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
 import { Node } from "@gpu/scene/Node";
 import { GameModels } from "@engine/render/gpu/GameModels";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
@@ -159,6 +160,8 @@ export class Trigger extends GameObject {
         refField: 'TemplateResRef',
         resourceKey: 'utt',
         runtimeResRef: this.getTemplateResRef(),
+        // K1 triggers go by their template's tag, as its doors do.
+        blueprintWins: GameState.GameKey === GameEngineType.TSL ? [] : ['Tag'],
       });
       if(!merged){
         console.error('Failed to load Trigger template');

@@ -52,7 +52,7 @@ describe('walking over a thin trigger in one step', () => {
 
   it('counts when the step ends in another zone', () => {
     const { log, area, walk } = setUp();
-    area.encounters.push({ isInside: () => false, isInsideBoundingBox: () => true });
+    area.encounters.push({ isInside: () => false, isInsideBoundingBox: () => true, isCrossedBy: () => false });
     walk(3);
     expect(log).toEqual(['thin in', 'thin out']);
   });

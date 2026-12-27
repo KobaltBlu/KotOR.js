@@ -211,8 +211,8 @@ export class AreaWeather {
         started = false;
         changed = true;
       }
-    }else if(this.chanceLightning > 0){
-      // Lightning-only areas still use weather type RAIN for messaging/visual gate.
+    }else if(this.chanceLightning > 0 && GameState.GameKey === GameEngineType.TSL){
+      // KotOR II only: lightning-only areas still use weather type RAIN for messaging/visual gate.
       type = WeatherCondition.RAIN;
       if(roll < this.chanceLightning){
         if(!this.started){
@@ -302,16 +302,13 @@ export class AreaWeather {
 
     if(this.fromSave && this.started && this.currentWeather !== WeatherCondition.CLEAR){
       this.setWeatherState(this.currentWeather, true);
-      this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
     }else if(this.fromSave){
       this.started = false;
       this.targetWeather = WeatherCondition.CLEAR;
       this.appliedWeather = WeatherCondition.CLEAR;
-      this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
-    }else{
-      // Fresh area enter — AIUpdate rolls when timer is 0.
-      this.checkTimerMs = 0;
     }
+    // Saves don't keep the time to the next roll: every load rolls at once.
+    this.checkTimerMs = 0;
   }
 
   /**

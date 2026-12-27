@@ -1,4 +1,5 @@
 import type { Creature } from "@engine/module/creature/Creature";
+import { isEncounter } from "@engine/module/guards/isEncounter";
 import type { XYPoint } from "@engine/module/occupancy/geometry";
 
 export class AreaSubAreaPositionFanout {
@@ -11,10 +12,11 @@ export class AreaSubAreaPositionFanout {
     const areaEffects = creature.area?.areaOfEffects ?? [];
 
     const crossed = walkedFrom
-      ? triggers.filter((trigger) => trigger.isCrossedBy(walkedFrom, creature.position))
+      ? [...triggers, ...areaEffects, ...(creature.area?.encounters ?? [])]
+        .filter((zone) => zone.isCrossedBy(walkedFrom, creature.position))
       : [];
     const wasInAZone = crossed.length > 0 && this.isInAZone(creature);
-    const wasInside = crossed.map((trigger) => trigger.isInside(creature));
+    const wasInside = crossed.map((zone) => zone.isInside(creature));
 
     for(let i = 0; i < triggers.length; i++){
       triggers[i].updateObjectInside(creature);
@@ -26,11 +28,12 @@ export class AreaSubAreaPositionFanout {
       areaEffects[i].updateObjectInside(creature);
     }
 
-    // A trigger crossed within one step counts only while the creature is in
+    // A zone crossed within one step counts only while the creature is in
     // some zone before or after it.
     if(!crossed.length || !(wasInAZone || this.isInAZone(creature, true))) return;
     for(let i = 0; i < crossed.length; i++){
-      const isInside = crossed[i].isInside(creature);
+      const zone = crossed[i];
+      const isInside = isEncounter(zone) ? zone.containsPoint(creature.position) : zone.isInside(creature);
       if(isInside === wasInside[i]) crossed[i].onCrossed(creature, isInside);
     }
   }

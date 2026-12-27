@@ -115,8 +115,5 @@ export function findAwayVector(
     }
   }
 
-  if(area?.getNearestWalkablePoint){
-    return area.getNearestWalkablePoint(out, getPathPersonalSpace(creature));
-  }
   return out;
 }

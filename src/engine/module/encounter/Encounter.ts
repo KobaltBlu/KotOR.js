@@ -34,6 +34,8 @@ import {
   PersistentZoneOccupancy,
   containsXYAabb,
   containsXYPolygon,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
 
 const isTSL = (): boolean => GameState.GameKey === GameEngineType.TSL;
@@ -466,6 +468,17 @@ export class Encounter extends GameObject {
   update(delta = 0){
     // Visual/client pass — occupancy/spawn logic lives in aiUpdate
     super.update(delta);
+  }
+
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    return crossesXYPolygon(from, to, this.vertices);
+  }
+
+  /** Walked over within one step, ending on the side it came from. */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
   }
 
   isInside(object: GameObject): boolean {
