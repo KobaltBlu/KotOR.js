@@ -500,11 +500,8 @@ export class DLGObject {
         }
       }
 
-      // A listed placeable stays as it stands for when the conversation is over.
-      if(this.isAnimatedCutscene && isCreature(creature)){
-        creature.setFacing?.(0, true);
-      }
-
+      // Everyone listed keeps their own place and facing. A clip placed in the
+      // area draws its model from the world origin and leaves the object alone.
       actor.gameObject = creature;
       creature.setCutsceneMode?.(true);
 
