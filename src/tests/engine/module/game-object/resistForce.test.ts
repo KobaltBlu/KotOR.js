@@ -15,6 +15,7 @@ jest.mock('@core/utility/Dice', () => ({
   Dice: { roll: () => d20 },
 }));
 
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 import { createTestRuntimeContext } from '@engine/runtime/context/createTestRuntimeContext';
@@ -40,6 +41,14 @@ describe('resistForce', () => {
     for (d20 = 1; d20 <= 20; d20++) {
       expect(serviceFor(target).resistForce(creature(16), forcePower)).toBe(0);
     }
+  });
+
+  it('gives 2 to a creature immune to the spell, or to all of them', () => {
+    const immuneTo = (spell: number) => ({ ...creature(16), effects: [{ type: GameEffectType.EffectSpellImmunity, getInt: () => spell }] });
+    expect(serviceFor(immuneTo(9)).resistForce(creature(16), { id: 9, userType: 1 })).toBe(2);
+    expect(serviceFor(immuneTo(9)).resistForce(creature(16), { id: 10, userType: 1 })).toBe(0);
+    expect(serviceFor(immuneTo(-1)).resistForce(creature(16), { id: 10, userType: 1 })).toBe(2);
+    expect(serviceFor(immuneTo(-1)).resistForce(creature(16), { id: 10, userType: 3 })).toBe(2);
   });
 
   it('resists when d20 + caster level is below the resistance', () => {

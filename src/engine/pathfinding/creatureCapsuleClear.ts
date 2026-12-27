@@ -90,6 +90,7 @@ export function isCreatureCapsuleClear(
 ): CreatureCapsuleClearResult {
   if(!area) return { clear: true };
   if(from.distanceToSquared(to) < 1e-10) return { clear: true };
+  if((options.owner as Creature | undefined)?.ignoresCreatures) return { clear: true };
 
   const ownerId = options.owner?.id;
   const selfSpace = (options.crePersonalSpace
@@ -128,7 +129,7 @@ export function isCreatureCapsuleClear(
     if(px < minX || px > maxX || py < minY || py > maxY) continue;
     if(ignore?.length && ignore.indexOf(creature.id) >= 0) continue;
     if(!isCreature(creature)) continue;
-    if(creature.isDead?.()) continue;
+    if(creature.isDead?.() || creature.ignoresCreatures) continue;
     if(allowParty && isPartyCreature(creature)) continue;
     if(
       skipBumpable &&

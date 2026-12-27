@@ -1,3 +1,4 @@
+import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -5209,8 +5210,10 @@ NWScriptDefK2.Actions = {
     comment: '671: BarkString\nthis will cause a creature to bark the strRef from the talk table\nIf creature is specefied as OBJECT_INVALID a general bark is made.',
     name: 'BarkString',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER ],
     defaults: [null, null, -1, -1],
+    // Scripts pass either two arguments or all four (the bark's left and top).
+    optionalArgs: 2,
     action: undefined
   },
   672: {
@@ -6042,7 +6045,7 @@ NWScriptDefK2.Actions = {
         return 0;
       }
       if(isCreature(this.caller)){
-        return (this.caller as Creature).getAdjustedForcePointCost(spell);
+        return this.caller.getForcePowerPrice(spell).fp;
       }
       return (spell.forcepoints | 0) > 0 ? (spell.forcepoints | 0) : 0;
     }
@@ -6347,9 +6350,9 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value += parseInt(args[1] as any);
+      // Stops at the top of the range instead of wrapping round.
+      const sum = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) + args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.min(127, sum));
     }	
   },
   800: {
@@ -6358,8 +6361,8 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.STRING, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [string, number]){
-      if(typeof GameState.GlobalVariableManager.Globals.Number.has(args[0].toLowerCase()) !== 'undefined')
-      GameState.GlobalVariableManager.Globals.Number.get(args[0].toLowerCase()).value -= parseInt(args[1] as any);
+      const rest = GameState.GlobalVariableManager.GetGlobalNumber(args[0]) - args[1];
+      GameState.GlobalVariableManager.SetGlobalNumber(args[0], Math.max(-128, rest));
     }	
   },
   801: {
@@ -6665,6 +6668,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         args[0].triggerHeartbeat();
+        if(isCreature(args[0])) resetHeartbeatTimer(args[0]);
       }
     }
   },
@@ -6728,8 +6732,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).refbonus =
-          ((args[0] as Creature).refbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].refbonus = (((args[0].refbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6740,8 +6744,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).fortbonus =
-          ((args[0] as Creature).fortbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].fortbonus = (((args[0].fortbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6752,8 +6756,8 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.OBJECT, NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).willbonus =
-          ((args[0] as Creature).willbonus | 0) + (args[1] | 0);
+        // Kept as a signed byte.
+        args[0].willbonus = (((args[0].willbonus | 0) + (args[1] | 0)) << 24) >> 24;
       }
     }
   },
@@ -6936,8 +6940,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.PartyManager.RemoveNPCById(args[0], true);
-      return 1;
+      return GameState.PartyManager.SendNPCToBase(args[0]) ? NW_TRUE : NW_FALSE;
     }	
   },
   847: {
@@ -7258,11 +7261,8 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      const enable = !!args[1];
-      args[0].enableRendering = enable;
-      if(args[0].model){
-        args[0].model.visible = enable;
-      }
+      args[0].enableRendering = !!args[1];
+      args[0].updateModelVisibility();
     }
   },
   872: {

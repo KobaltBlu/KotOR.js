@@ -45,11 +45,13 @@ jest.mock('@engine/pathfinding/staticWalkBlockers', () => ({}));
 jest.mock('@engine/pathfinding/staticWalkBlockersMesh', () => ({}));
 
 import { GameMenu } from '@engine/gui/GameMenu';
+import { Mouse } from '@engine/controls/Mouse';
 import { GUIControlTypeMask } from '@core/enums/gui/GUIControlTypeMask';
 import {
   pickBackButtonName,
   pickFirstInReadingOrder,
   pickSpatialNeighbor,
+  stepChart,
   trapPadDirection,
   type PadRect,
 } from '@engine/gui/padNavigation';
@@ -146,6 +148,35 @@ describe('pickSpatialNeighbor', () => {
   });
 });
 
+describe('stepChart', () => {
+  // The middle row has no second step, the last only one.
+  const rows = [['a1', 'a2', 'a3'], ['b1', undefined, 'b3'], ['c1']];
+  const go = (row: number, tier: number, dir: any) => stepChart(rows, { row, tier }, dir);
+
+  it('goes right only to a step the row has', () => {
+    expect(go(0, 0, 'right')).toEqual({ row: 0, tier: 1 });
+    expect(go(0, 2, 'right')).toEqual({ row: 0, tier: 2 });
+    expect(go(1, 0, 'right')).toEqual({ row: 1, tier: 0 });
+    expect(go(2, 0, 'right')).toEqual({ row: 2, tier: 0 });
+  });
+
+  it('goes left, and stops at the first step', () => {
+    expect(go(0, 2, 'left')).toEqual({ row: 0, tier: 1 });
+    expect(go(0, 0, 'left')).toEqual({ row: 0, tier: 0 });
+  });
+
+  it('wraps up and down, falling back to a step the row has', () => {
+    expect(go(0, 1, 'up')).toEqual({ row: 2, tier: 0 });
+    expect(go(2, 0, 'down')).toEqual({ row: 0, tier: 0 });
+    expect(go(0, 1, 'down')).toEqual({ row: 1, tier: 0 });
+    expect(go(0, 2, 'down')).toEqual({ row: 1, tier: 2 });
+  });
+
+  it('stays put in an empty chart', () => {
+    expect(stepChart([], { row: 0, tier: 0 }, 'down')).toEqual({ row: 0, tier: 0 });
+  });
+});
+
 describe('pickFirstInReadingOrder', () => {
   it('takes the top row, then the leftmost', () => {
     const rects: PadRect[] = [
@@ -221,6 +252,20 @@ describe('GameMenu pad fallback', () => {
     expect(list.children[1].clicks).toBe(1);
     menu.triggerControllerDDownPress();
     expect(menu.selectedControl).toBe(ok);
+  });
+
+  it("A on a list runs the row's own action, unless the row is disabled", () => {
+    const list = fakeList('LB_ITEMS', 0, 100, 2);
+    list.onActivated = jest.fn();
+    list.activateSelected = () => list.onActivated(list.selectionIndex);
+    const menu = makeMenu([list]);
+    menu.triggerControllerDDownPress();
+    menu.triggerControllerAPress();
+    expect(list.onActivated).toHaveBeenCalledTimes(1);
+    expect(list.children[0].clicks).toBe(0);
+    list.children[0].disableSelection = true;
+    menu.triggerControllerAPress();
+    expect(list.onActivated).toHaveBeenCalledTimes(1);
   });
 
   it('A on a list runs the menu A button when it has one', () => {
@@ -309,7 +354,7 @@ describe('GameMenu pad fallback', () => {
     expect(slider.value).toBeCloseTo(0.45);
   });
 
-  it('keeps pad focus lit while the pad drives the menu', () => {
+  it('keeps the focus lit until the mouse moves', () => {
     const a = fakeControl('BTN_ONE', 0, 0, { hitCheckMouse: () => false });
     const menu = makeMenu([a]);
     menu.tGuiPanel.getPanelLocalMouse = () => ({ x: 9999, y: 9999 });
@@ -318,6 +363,9 @@ describe('GameMenu pad fallback', () => {
     menu.update(0);
     expect(a.hover).toBe(true);
     gameState.controls.controllerHidesCursor = false;
+    menu.update(0);
+    expect(a.hover).toBe(true);
+    Mouse.positionWindow.x += 5;
     menu.update(0);
     expect(a.hover).toBe(false);
   });

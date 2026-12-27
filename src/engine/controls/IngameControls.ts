@@ -49,7 +49,10 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { clearOrdersForClick } from "@engine/controls/clickOrders";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
+
+const MENU_ARROW_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 
 function ensurePlayerControl(creature: { playerControl?: ReturnType<typeof createPlayerCamRelativeState> }){
   if(!creature.playerControl){
@@ -328,24 +331,11 @@ export class IngameControls {
       const ae = GameState.MenuManager.activeGUIElement as { editable?: boolean } | undefined;
       const editingTextField = !!(ae && ae.editable === true);
 
-      if(
-        !editingTextField &&
-        (GameState.Mode == EngineMode.GUI || GameState.Mode == EngineMode.DIALOG) &&
-        (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'UpArrow' || e.code === 'DownArrow')
-      ){
-        const fg = GameState.MenuManager.GetForegroundMenu();
-        if(fg){
-          if(e.code === 'ArrowUp' || e.code === 'UpArrow'){
-            fg.triggerControllerDUpPress();
-          }else{
-            fg.triggerControllerDDownPress();
-          }
-          e.preventDefault();
-        }
-      }
-
       // Overlay modals (save name, confirm) must receive keys — not the menu underneath.
+      // Looked up first: a menu opened by this key must not get the key as well.
       const foreground = GameState.MenuManager.GetForegroundMenu();
+      if(!editingTextField && this.pressMenuKey(e, !!overlayOwner)) e.preventDefault();
+
       if(foreground){
         foreground.triggerEventListener('keydown', e);
       }
@@ -406,6 +396,12 @@ export class IngameControls {
         if(typeof GameState.MenuManager.activeGUIElement.onKeyUp === 'function'){
           GameState.MenuManager.activeGUIElement.onKeyUp(e);
         }
+      }
+
+      // Letting go of the Enter that worked a menu is not a key for the next one.
+      if((e.code === 'Enter' || e.code === 'NumpadEnter') && this.menuEnterHeld){
+        this.menuEnterHeld = false;
+        return;
       }
 
       const foreground = GameState.MenuManager.GetForegroundMenu();
@@ -610,7 +606,7 @@ export class IngameControls {
    * listener and touch input; button state must already be set by the caller.
    * Non-primary presses only refresh the cursor position and clear GUI state.
    */
-  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true){
+  primaryDownAt(clientX: number, clientY: number, shift: boolean, isPrimary: boolean = true, onCanvas: boolean = true, doubleClickSlop?: number){
     if(!Mouse.pointerLock){
       Mouse.Update(clientX, clientY);
     }
@@ -629,6 +625,7 @@ export class IngameControls {
     if(!isPrimary){
       return;
     }
+    Mouse.registerPress(clientX, clientY, doubleClickSlop);
     const uiControls = this.MenuGetActiveUIElements();
     for(let i = 0; i < uiControls.length; i++){
       if(!customEvent.propagate)
@@ -681,6 +678,7 @@ export class IngameControls {
     if(GameState.noClickTimer){
       Mouse.downItem = undefined;
       Mouse.clickItem = undefined;
+      Mouse.doubleClick = false;
       return;
     }
 
@@ -729,6 +727,7 @@ export class IngameControls {
         console.error(e);
       }
     }
+    Mouse.doubleClick = false;
 
     let selectedObject = clickCaptured;
 
@@ -745,13 +744,8 @@ export class IngameControls {
 
             if(GameState.CursorManager.selectedObject == gameObject && distance <= distanceThreshold){
               if(typeof gameObject.onClick === 'function'){
-                // case-2 attack → AddAttackActions(clear=0) appends with no
-                // ClearAllActions. Only clear the action queue when not already
-                // fighting (exploration → combat), matching ActionManager(1).
                 const pc = GameState.PartyManager.getCurrentPlayer();
-                if(!pc.combatData?.combatState){
-                  pc.clearAllActions(true);
-                }
+                clearOrdersForClick(pc, gameObject);
                 gameObject.onClick(pc);
               }else{
                 let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
@@ -1658,6 +1652,57 @@ export class IngameControls {
    */
   getPadMenu(): GameMenu | undefined {
     return this.getTopInputModal() ?? GameState.MenuManager?.GetCurrentMenu();
+  }
+
+  /** Enter pressed something in a menu and has not been let go since. */
+  private menuEnterHeld = false;
+
+  /**
+   * Enter and the arrow keys work menus the way the pad's A button and d-pad
+   * do. `listOpen`: an open drop-down already took the key. True when a menu
+   * got it.
+   */
+  pressMenuKey(e: KeyboardEvent, listOpen: boolean = false): boolean {
+    const isEnter = e.code === 'Enter' || e.code === 'NumpadEnter';
+    if(!isEnter && !MENU_ARROW_KEYS.includes(e.code)) return false;
+    if(e.altKey || e.ctrlKey || e.metaKey) return false;
+    if(GameState.VideoManager?.isMoviePlaying?.()) return false;
+    if(isEnter && e.repeat && this.menuEnterHeld){
+      // Still the press that worked the last menu: it must not work the next one.
+      this.useUpKey(e.code);
+      return true;
+    }
+
+    const modal = this.getTopInputModal();
+    const mode = GameState.Mode;
+    if(!modal && mode != EngineMode.GUI && mode != EngineMode.DIALOG) return false;
+    // In a conversation Enter skips the line or takes the reply (DialogSkip).
+    if(isEnter && !modal && mode == EngineMode.DIALOG) return false;
+
+    const menu = modal ?? GameState.MenuManager.GetCurrentMenu();
+    if(!menu || menu.padTarget().ownsMenuKey(e)) return false;
+
+    if(isEnter){
+      // A closed drop-down opens on Enter and an open one closes, both on their own.
+      if(e.repeat || listOpen || menu.overlay) return false;
+      this.menuEnterHeld = true;
+      menu.triggerControllerAPress();
+      this.useUpKey(e.code);
+      return true;
+    }
+    switch(e.code){
+      case 'ArrowUp': menu.triggerControllerDUpPress(); break;
+      case 'ArrowDown': menu.triggerControllerDDownPress(); break;
+      case 'ArrowLeft': menu.triggerControllerDLeftPress(); break;
+      case 'ArrowRight': menu.triggerControllerDRightPress(); break;
+    }
+    return true;
+  }
+
+  /** A key a menu took must not also fire what it is bound to in play. */
+  private useUpKey(code: string){
+    const input = (this.keyboard?.action as any)?.[code];
+    if(input) input.pressed = false;
   }
 
   /** The top popup that takes input; barks and the pause overlay do not. */

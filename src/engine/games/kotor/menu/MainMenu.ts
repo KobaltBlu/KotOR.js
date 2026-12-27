@@ -223,9 +223,7 @@ export class MainMenu extends GameMenu {
   }
 
   triggerControllerAPress() {
-    if (this.selectedControl) {
-      this.selectedControl.click();
-    }
+    this.pressControl(this.selectedControl);
   }
 
   triggerControllerBPress() {

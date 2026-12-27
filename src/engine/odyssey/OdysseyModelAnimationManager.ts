@@ -5,6 +5,8 @@ import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimatio
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import { PositionController } from "@engine/odyssey/controllers/PositionController";
+import type { ScaleController } from "@engine/odyssey/controllers/ScaleController";
+import { sampleKeyPair } from "@engine/odyssey/binary/sampleBezierKeys";
 import { OrientationController } from "@engine/odyssey/controllers/OrientationController";
 import { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
@@ -12,7 +14,9 @@ import { OdysseyModelAnimationManagerState } from "@core/enums/odyssey/OdysseyMo
 import { AuroraAnimationFlag } from "@core/enums/animation/AuroraAnimationFlag";
 import {
   ANIM_RUN_STACK_CAP,
+  ANIM_BLEND_RATE,
   AnimRun,
+  blendRemaining,
   createAnimRun,
   invalidateAnimRunFrameCursors,
   isAdditiveRun,
@@ -40,6 +44,9 @@ const _interp: { last: IOdysseyControllerFrameGeneric; next: IOdysseyControllerF
   fl: 0,
 };
 
+/** Scratch for the value a clip gives a channel. */
+const _sample = {} as IOdysseyControllerFrameGeneric;
+
 /**
  * OdysseyModelAnimationManager — multi-clip AnimRun stack.
  *
@@ -61,7 +68,7 @@ const _interp: { last: IOdysseyControllerFrameGeneric; next: IOdysseyControllerF
 export class OdysseyModelAnimationManager {
   model: IAnimatedModel;
 
-  /** AnimRun stack — oldest first, newest last. */
+  /** AnimRun stack, posed in order: base clips oldest first, then queued ones, then overlays. */
   runs: AnimRun[] = [];
 
   /**
@@ -76,6 +83,9 @@ export class OdysseyModelAnimationManager {
 
   headModel: IAnimatedModel;
   headModelNode: IAnimatedNode;
+
+  /** Size of the clip's movements on the node being posed. */
+  positionScale: number = 1;
 
   /** @deprecated Weight ramp replaces transtime dual-clip path. */
   transElapsed: number = 0;
@@ -396,11 +406,8 @@ export class OdysseyModelAnimationManager {
         }
         if(typeof state?.speed === "number") existing.state.speed = state.speed;
         if(state?.animation !== undefined) existing.state.animation = state.animation;
-        existing.weight = 1;
-        if(matchIdx !== this.runs.length - 1){
-          this.runs.splice(matchIdx, 1);
-          this.runs.push(existing);
-        }
+        this.runs.splice(matchIdx, 1);
+        this.insertRun(existing);
         this.purgeOlderNonOverlay(existing);
         this.syncLegacyLastAnimation();
         return existing;
@@ -413,30 +420,27 @@ export class OdysseyModelAnimationManager {
       run.flags |= AuroraAnimationFlag.LOOPING;
     }
 
-    // transtime fades between two clips. With no partner base, weight-0
-    // lerps from a static skeleton (freeze/slide) — start fully visible.
-    // Queued runs stay at weight 0 until promoted.
-    if(!incomingOverlay && !incomingQueued){
-      const hasPartnerBase = this.runs.some(
-        (r) => !isOverlayRun(r) && !r.done && !isQueuedRun(r)
-      );
-      if(!hasPartnerBase){
-        run.weight = 1;
-      }
-    }
-
     this.ensureStackCapacity(incomingOverlay, incomingQueued);
-    this.runs.push(run);
+    this.insertRun(run);
 
-    // Non-overlay non-QUEUE at full weight: purge older bases.
-    // REUSE (0x40) keeps the prior same-name on stack for crossfade until
-    // the new run reaches weight 1 (inserts without same-name remove).
-    if(!incomingOverlay && !incomingQueued && !skipSameName && run.weight >= 1){
+    // The older clips end here. The new one blends in from the pose they left.
+    if(!incomingOverlay && !incomingQueued){
       this.purgeOlderNonOverlay(run);
     }
 
     this.syncLegacyLastAnimation();
     return run;
+  }
+
+  /** Put a run in its place on the stack: overlays last, queued clips before them, the base before those. */
+  private insertRun(run: AnimRun): void {
+    let at = this.runs.length;
+    if(!isOverlayRun(run)){
+      const queued = isQueuedRun(run);
+      const over = this.runs.findIndex((r) => isOverlayRun(r) || (!queued && isQueuedRun(r)));
+      if(over >= 0) at = over;
+    }
+    this.runs.splice(at, 0, run);
   }
 
   /**
@@ -470,7 +474,6 @@ export class OdysseyModelAnimationManager {
     if(state.loop) flags |= AuroraAnimationFlag.LOOPING;
     else flags |= AuroraAnimationFlag.FIRE_FORGET;
 
-    // Keep previous base on stack so weight ramp can crossfade
     this.playAnimation(anim, flags, state);
   }
 
@@ -624,8 +627,11 @@ export class OdysseyModelAnimationManager {
         const run = this.runs[i];
         if(!run.animation || isQueuedRun(run)) continue;
         if(run.weight <= 1e-4) continue;
+        const blend = this.blendOf(run, i);
+        run.left = 1;
+        if(blend <= 1e-4) continue;
         activeRuns++;
-        this.applyRunPose(run, run.weight);
+        this.applyRunPose(run, blend);
       }
       if(perf) RenderPerfStats.animActiveRuns += activeRuns;
 
@@ -651,6 +657,29 @@ export class OdysseyModelAnimationManager {
     }finally{
       this.endMatrixBatch();
     }
+  }
+
+  /** Show every playing clip in full from the next pose on (a model just built has no pose worth blending from). */
+  completeBlends(): void {
+    for(const run of this.runs){
+      if(!isQueuedRun(run) && !run.fadingOut) run.weight = 1;
+    }
+  }
+
+  /**
+   * How far a run draws the pose so far towards its own. Over a base clip at
+   * full weight, which sets the pose afresh each time, that is an overlay's
+   * weight; otherwise the pose carries over and the mixing adds up.
+   */
+  private blendOf(run: AnimRun, index: number): number {
+    if(run.weight >= 1) return 1;
+    if(isOverlayRun(run)){
+      for(let i = 0; i < index; i++){
+        const under = this.runs[i];
+        if(!isOverlayRun(under) && !isQueuedRun(under) && under.weight >= 1) return run.weight;
+      }
+    }
+    return 1 - run.left;
   }
 
   /**
@@ -728,18 +757,23 @@ export class OdysseyModelAnimationManager {
       // Reverse
       if(state.elapsed < 0){
         if(isLoopingRun(run) && len > 0){
+          this.playEventsBackwards(run.animation, state.lastTime, 0);
           state.elapsed = ((state.elapsed % len) + len) % len;
           state.elapsedCount++;
-          state.events.length = 0;
-          state.lastEvent = -1;
+          this.playEventsBackwards(run.animation, Infinity, state.elapsed);
         }else{
           state.elapsed = 0;
-          run.done = true;
+          state.elapsedCount++;
+          run.fadingOut = true;
+          this.playEventsBackwards(run.animation, state.lastTime, 0);
         }
+      }else{
+        // An event on the very last frame counts for a clip that starts there.
+        this.playEventsBackwards(run.animation, state.lastTime >= len ? Infinity : state.lastTime, state.elapsed);
       }
     }
 
-    this.updateAnimationEvents(run.animation, state);
+    if(rate >= 0) this.updateAnimationEvents(run.animation, state);
 
     // Weight ramp
     const trans = run.transition > 0 ? run.transition : 0;
@@ -753,9 +787,12 @@ export class OdysseyModelAnimationManager {
         run.weight = 0;
         run.done = true;
       }
+      run.left *= Math.pow(1 - run.weight, Math.abs(delta) * ANIM_BLEND_RATE);
     }else if(run.weight < 1){
       if(trans > 0){
-        run.weight = Math.min(1, run.weight + Math.abs(delta) / trans);
+        const before = run.weight;
+        run.weight = Math.min(1, before + Math.abs(delta) / trans);
+        run.left *= blendRemaining(before, run.weight, trans);
       }else{
         run.weight = 1;
       }
@@ -1018,6 +1055,14 @@ export class OdysseyModelAnimationManager {
     }
   }
 
+  /** Fire the events a clip played backwards passed on its way down from `from` to `to`. */
+  private playEventsBackwards(anim: OdysseyModelAnimation, from: number, to: number): void {
+    for(let i = (anim.events?.length ?? 0) - 1; i >= 0; i--){
+      const time = anim.events[i].length;
+      if(time < from && time >= to) this.model.playEvent(anim.events[i].name, i);
+    }
+  }
+
   /**
    * Stack pose path: sample one bound node using per-AnimRun frame cursors.
    */
@@ -1103,6 +1148,8 @@ export class OdysseyModelAnimationManager {
     anim._position.x = anim._position.y = anim._position.z = 0;
     anim._quaternion.x = anim._quaternion.y = anim._quaternion.z = 0;
     anim._quaternion.w = 1;
+
+    this.positionScale = boundNode.positionScale ?? 1;
 
     const w = Math.max(0, Math.min(1, blendWeight));
     const canBlend = w < 1 - 1e-6;
@@ -1250,7 +1297,6 @@ export class OdysseyModelAnimationManager {
    * Shared last/next/fl interpolation + blend.
    * Returns true if a transform channel was written (for diagnostics).
    * Dirty marking is owned by updateAnimationNodeBound change detection.
-   * Preserves wasOffscreen setFrame-then-animate for stateful controllers.
    */
   private applyControllerSample(
     anim: OdysseyModelAnimation,
@@ -1282,17 +1328,6 @@ export class OdysseyModelAnimationManager {
     let last: IOdysseyControllerFrameGeneric = controller.data[lastFrame];
     if(!last && controller.frameCount !== 1) return false;
 
-    const stateful =
-      bc?.statefulSample ||
-      controller.type === OdysseyModelControllerType.Scale ||
-      controller.type === OdysseyModelControllerType.Orientation;
-
-    // Keep wasOffscreen setFrame before animate for stateful controllers.
-    if(this.model.wasOffscreen && stateful){
-      const frame = last || controller.data[0];
-      if(frame) controller.setFrame(this, anim, frame);
-    }
-
     const nextRaw: IOdysseyControllerFrameGeneric | undefined =
       controller.frameCount > 1 ? controller.data[lastFrame + 1] : undefined;
     const { last: useLast, next: useNext, fl } = this.computeInterpolationFactor(
@@ -1309,6 +1344,13 @@ export class OdysseyModelAnimationManager {
         controller.setFrame(this, anim, controller.data[0]);
       }else{
         controller.animate(this, anim, useLast, useNext, fl);
+      }
+      const channel = bc?.channel;
+      if(channel){
+        channel.last = useLast;
+        channel.next = useNext;
+        channel.fl = fl;
+        channel.mixed = undefined;
       }
       return (
         controller.type === OdysseyModelControllerType.Position ||
@@ -1375,16 +1417,46 @@ export class OdysseyModelAnimationManager {
       return true;
     }
 
-    // Scale + non-transform: apply when weight is significant (no channel blend)
-    if(w >= 0.5){
-      if(controller.frameCount == 1){
-        controller.setFrame(this, anim, controller.data[0]);
-      }else{
-        controller.animate(this, anim, useLast, useNext, fl);
-      }
-      return controller.type === OdysseyModelControllerType.Scale;
+    if(controller.type === OdysseyModelControllerType.Scale){
+      const size = (controller as ScaleController).sampleScale(this, useLast, useNext, fl);
+      this.modelNode.scale.lerp(this._vec3.setScalar(size), w);
+      return true;
     }
+
+    // Colours, lights, materials and particles blend from the value they have.
+    const channel = bc?.channel;
+    if(!channel) return false;
+    const mixed = channel.mixed ?? {} as IOdysseyControllerFrameGeneric;
+    const known = !!channel.mixed || !!channel.last;
+    if(!channel.mixed && known) sampleFrame(channel.last, channel.next, channel.fl, mixed);
+    sampleFrame(useLast, useNext, fl, _sample);
+    if(!known){
+      Object.assign(mixed, _sample);
+    }else if(typeof _sample.value === "number"){
+      mixed.value += (_sample.value - mixed.value) * w;
+    }else{
+      mixed.x += (_sample.x - mixed.x) * w;
+      mixed.y += (_sample.y - mixed.y) * w;
+      mixed.z += (_sample.z - mixed.z) * w;
+    }
+    channel.mixed = mixed;
+    controller.setFrame(this, anim, mixed);
     return false;
+  }
+}
+
+/** A channel's value between two keys: a single number, or a colour. */
+function sampleFrame(
+  last: IOdysseyControllerFrameGeneric,
+  next: IOdysseyControllerFrameGeneric,
+  fl: number,
+  out: IOdysseyControllerFrameGeneric
+): void {
+  if(typeof last.value === "number"){
+    out.value = OdysseyController.lerp1(last, next, fl);
+  }else{
+    out.value = undefined;
+    sampleKeyPair(last, next, fl, out);
   }
 }
 

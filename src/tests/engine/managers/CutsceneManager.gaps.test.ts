@@ -29,6 +29,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       HOLD_WORLD_FADE_IN_WAIT: 0,
     },
     CutsceneManager: {},
+    AutoPauseManager: { ClearEnemySighted: jest.fn() },
     Mode: 0,
     holdWorldFadeInForDialog: false,
     Flags: { EnableOverride: false },
@@ -164,10 +165,12 @@ jest.mock('@engine/gui', () => ({
   },
 }));
 
+import { Vector3 } from '@math';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { InGameComputer } from '@engine/games/kotor/menu/InGameComputer';
 import { DLGNode } from '@engine/dialog/DLGNode';
+import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
 
 describe('CutsceneManager post-dialog character switch', () => {
@@ -276,6 +279,44 @@ describe('CutsceneManager party-dialog leader switch fade', () => {
     expect(CutsceneManager.pendingPartyDialogSwitch).toBeDefined();
     expect(GameState.holdWorldFadeInForDialog).toBe(true);
     expect(GameState.FadeOverlayManager.FadeOut).toHaveBeenCalledWith(0.75, 0, 0, 0, 0);
+  });
+
+  describe('the party before the PC takes over', () => {
+    const at = (x: number, over: any = {}) => ({
+      ...cnpcLeader, position: new Vector3(x, 0, 0), clearAllActions: jest.fn(), ...over,
+    }) as any;
+    const start = (leader: any) => CutsceneManager.startConversation({ resref: 'test' } as any, npc as any, leader);
+
+    test('members 30 m or more behind catch up, nearer ones stay', () => {
+      const leader = at(0), near = at(29), far = at(30, { ...pc });
+      GameState.PartyManager.party = [leader, near, far];
+      const place = (GameState.PartyManager as any).PlaceJoinedMemberNearLeader = jest.fn();
+      start(leader);
+      expect(place.mock.calls).toEqual([[far]]);
+      for(const member of [leader, near, far]) expect(member.clearAllActions).toHaveBeenCalledWith(true);
+    });
+
+    test('a downed PC gets up', () => {
+      class Up {}
+      (GameState as any).GameEffectFactory = { EffectResurrection: Up };
+      const downed = at(1, { ...pc, isDead: () => true, addEffect: jest.fn() });
+      GameState.PartyManager.party = [at(0), downed];
+      GameState.PartyManager.Player = downed;
+      start(GameState.PartyManager.party[0]);
+      expect(downed.addEffect).toHaveBeenCalledWith(expect.any(Up));
+    });
+
+    test('a PC in a fight does not take over', () => {
+      const fighting = at(1, { ...pc, isHostileCombatEngaged: () => true });
+      GameState.PartyManager.party = [at(0), fighting];
+      GameState.PartyManager.Player = fighting;
+      CutsceneManager.ignoreBarkRange = true;
+      start(GameState.PartyManager.party[0]);
+      expect(CutsceneManager.ignoreBarkRange).toBe(false);
+      expect(CutsceneManager.pendingPartyDialogSwitch).toBeUndefined();
+      expect(CutsceneManager.active).toBe(false);
+      expect(GameState.FadeOverlayManager.FadeOut).not.toHaveBeenCalled();
+    });
   });
 
   test('tickPendingPartyDialogSwitch waits while fading then swaps and resumes', () => {
@@ -426,5 +467,46 @@ describe('soundExists gates getVoiceResRef', () => {
     expect(node.getVoiceResRef()).toBe('');
     node.soundExists = 0x80;
     expect(node.getVoiceResRef()).toBe('n_bastila_001');
+  });
+});
+
+describe('CutsceneManager enemies during a conversation', () => {
+  const state = GameState as any;
+  const npc = (over: any = {}) => ({
+    isDead: () => false, isHostile: () => true, getCommadable: () => true, clearAllActions: jest.fn(), ...over,
+  }) as any;
+  let saved: any;
+
+  beforeEach(() => {
+    saved = { creatures: state.module.area.creatures, mode: state.Mode, party: state.PartyManager.party };
+    state.Mode = EngineMode.DIALOG;
+    CutsceneManager.active = true;
+  });
+  afterEach(() => {
+    state.module.area.creatures = saved.creatures;
+    state.Mode = saved.mode;
+    state.PartyManager.party = saved.party;
+    CutsceneManager.active = false;
+  });
+
+  test('only living, commandable enemies outside the party drop their orders', () => {
+    const enemy = npc(), friend = npc({ isHostile: () => false }), dead = npc({ isDead: () => true });
+    const held = npc({ getCommadable: () => false }), member = npc();
+    state.PartyManager.party = [member];
+    state.module.area.creatures = [enemy, friend, dead, held, member];
+    CutsceneManager.holdHostilesDuringDialog();
+    expect(enemy.clearAllActions).toHaveBeenCalledWith(true);
+    for(const other of [friend, dead, held, member]) expect(other.clearAllActions).not.toHaveBeenCalled();
+  });
+
+  test('nothing is dropped outside a conversation', () => {
+    const enemy = npc();
+    state.module.area.creatures = [enemy];
+    CutsceneManager.active = false;
+    CutsceneManager.holdHostilesDuringDialog();
+    CutsceneManager.active = true;
+    state.Mode = EngineMode.INGAME;
+    CutsceneManager.holdHostilesDuringDialog();
+    expect(enemy.clearAllActions).not.toHaveBeenCalled();
   });
 });

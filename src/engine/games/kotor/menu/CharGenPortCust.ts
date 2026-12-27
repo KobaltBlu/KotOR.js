@@ -344,27 +344,27 @@ export class CharGenPortCust extends GameMenu {
 
   /** Left / right (and LB / RB) step through portraits; A and Start accept. */
   triggerControllerDLeftPress() {
-    this.BTN_ARRL?.click();
+    this.pressControl(this.BTN_ARRL, 'gui_scroll');
   }
 
   triggerControllerDRightPress() {
-    this.BTN_ARRR?.click();
+    this.pressControl(this.BTN_ARRR, 'gui_scroll');
   }
 
   triggerControllerBumperLPress() {
-    this.BTN_ARRL?.click();
+    this.pressControl(this.BTN_ARRL, 'gui_scroll');
   }
 
   triggerControllerBumperRPress() {
-    this.BTN_ARRR?.click();
+    this.pressControl(this.BTN_ARRR, 'gui_scroll');
   }
 
   triggerControllerAPress() {
-    this.BTN_ACCEPT?.click();
+    this.pressControl(this.BTN_ACCEPT);
   }
 
   triggerControllerStartPress() {
-    this.BTN_ACCEPT?.click();
+    this.triggerControllerAPress();
   }
 
 

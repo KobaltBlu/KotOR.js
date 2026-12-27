@@ -145,4 +145,17 @@ describe("isCreatureCapsuleClear", () => {
 
     expect(result).toEqual({ clear: false, blockingCreatureId: 9 });
   });
+
+  it("a creature that ignores others neither blocks nor is blocked", () => {
+    const owner = creature(1, 0, 0);
+    const other = creature(9, 2, 0);
+    const area = { creatures: [owner, other] } as unknown as Area;
+    const clear = () => isCreatureCapsuleClear(area, new Vector3(0, 0, 0), new Vector3(5, 0, 0), { owner }).clear;
+    expect(clear()).toBe(false);
+    other.ignoresCreatures = true;
+    expect(clear()).toBe(true);
+    other.ignoresCreatures = false;
+    owner.ignoresCreatures = true;
+    expect(clear()).toBe(true);
+  });
 });

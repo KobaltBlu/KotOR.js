@@ -149,6 +149,11 @@ export class MenuKeyboardMapping extends GameMenu {
     this.LST_EventList?.clearSelection();
   }
 
+  /** While a row waits for a key, every key is a candidate for it. */
+  ownsMenuKey(_e: KeyboardEvent): boolean {
+    return this.capturing;
+  }
+
   /** While a row waits for a key, Escape only stops the wait. */
   triggerEscapePress(){
     if(this.capturing){

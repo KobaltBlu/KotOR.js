@@ -1,4 +1,6 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import type { PadDirection } from "@engine/gui/padNavigation";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
@@ -97,6 +99,8 @@ export class MenuAbilities extends GameMenu {
   protected powerCostShowsAlignment = true;
   /** The feat focused in the feat chart. */
   selectedFeat: TalentFeat | any = null;
+  /** The power focused in the power chart. */
+  selectedPower: any = null;
 
   constructor(){
     super();
@@ -228,7 +232,7 @@ export class MenuAbilities extends GameMenu {
    */
   buildSpellsList(creature: Creature): any[][] {
     const spells = GameState.SWRuleSet?.spells ?? SWRuleSet.spells ?? [];
-    return createInGamePowerChart(creature, spells);
+    return createInGamePowerChart(creature, spells, GameState.GameKey === GameEngineType.TSL);
   }
 
   private tlk(strRef: number): string {
@@ -287,10 +291,21 @@ export class MenuAbilities extends GameMenu {
     this.LB_DESC?.setItem?.(description || null);
   }
 
+  /** What the character's alignment adds to or takes off a power's listed cost. */
+  protected getPowerCostChange(creature: Creature, _spell: any, base: number, goodEvil: string): number {
+    if(goodEvil !== 'G' && goodEvil !== 'E') return 0;
+    const row = GameState.SWRuleSet.forceAdjustments[Math.min(10, Math.max(0, Math.floor(creature.getGoodEvil() / 10)))];
+    const mult = goodEvil === 'G' ? row?.goodcost : row?.evilcost;
+    // The adjusted cost rounds to the nearest point.
+    return isFinite(mult) && mult > 0 ? Math.floor(base * mult + 0.5) - base : 0;
+  }
+
   /**
-   * Show a power's Force point cost, adjusted for the character's alignment.
+   * Show a power's Force point cost, adjusted for the character.
    */
   selectPower(spell: any) {
+    this.selectedPower = spell || null;
+    this.refreshFeatSlotVisuals();
     if(!spell){
       this.clearDetailPanel();
       return;
@@ -300,18 +315,10 @@ export class MenuAbilities extends GameMenu {
     const base = parseInt(String(spell.forcepoints ?? spell.forcePoints ?? 0), 10) || 0;
     const goodEvil = String(spell.goodevil ?? spell.goodEvil ?? '-').toUpperCase().charAt(0);
 
-    let delta = 0;
+    const delta = creature ? this.getPowerCostChange(creature, spell, base, goodEvil) : 0;
     let alignPrefix = '';
     if(creature && (goodEvil === 'G' || goodEvil === 'E')){
       const band = Math.min(10, Math.max(0, Math.floor(creature.getGoodEvil() / 10)));
-      const row = GameState.SWRuleSet.forceAdjustments[band];
-      if(row){
-        const mult = goodEvil === 'G' ? row.goodcost : row.evilcost;
-        if(isFinite(mult) && mult > 0){
-          // The adjusted cost rounds to the nearest point.
-          delta = Math.floor(base * mult + 0.5) - base;
-        }
-      }
       if(!this.powerCostShowsAlignment){
         alignPrefix = '';
       }else if(band < 5){
@@ -371,7 +378,7 @@ export class MenuAbilities extends GameMenu {
     this.featDescriptionList()?.setItem?.(description || null);
   }
 
-  /** Redraw the focus border on the visible feat rows. */
+  /** Redraw the focus border on the visible feat or power rows. */
   refreshFeatSlotVisuals(){
     const children = this.LB_ABILITY?.children;
     if(!children) return;
@@ -504,6 +511,37 @@ export class MenuAbilities extends GameMenu {
 
   triggerControllerBumperRPress() {
     this.manager.MenuTop.BTN_MSG.click();
+  }
+
+  /**
+   * On the powers and feats views the directions move the highlight through the
+   * chart; left and right sound even where there is nothing to go to.
+   */
+  private moveInChart(dir: PadDirection): boolean {
+    if(this.filter === AbilityFilter.SKILLS) return false;
+    const moved = this.filter === AbilityFilter.POWERS
+      ? this.padNavigateChart(this.LB_ABILITY, this.selectedPower, dir, (spell) => this.selectPower(spell))
+      : this.padNavigateChart(this.LB_ABILITY, this.selectedFeat, dir, (feat) => this.selectFeat(feat));
+    if(!moved && (dir === 'left' || dir === 'right')){
+      GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+    }
+    return true;
+  }
+
+  triggerControllerDUpPress() {
+    if(!this.moveInChart('up')) super.triggerControllerDUpPress();
+  }
+
+  triggerControllerDDownPress() {
+    if(!this.moveInChart('down')) super.triggerControllerDDownPress();
+  }
+
+  triggerControllerDLeftPress() {
+    if(!this.moveInChart('left')) super.triggerControllerDLeftPress();
+  }
+
+  triggerControllerDRightPress() {
+    if(!this.moveInChart('right')) super.triggerControllerDRightPress();
   }
 
   /** X cycles the view: skills, powers, feats. */

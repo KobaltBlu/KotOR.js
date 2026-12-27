@@ -1,3 +1,4 @@
+import type { AnimatedChannel } from "@engine/odyssey/BoundAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
@@ -123,6 +124,8 @@ export interface IAnimatedNode {
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
   emitter?: IAnimatedEmitter;
   light?: IAnimatedLight;
+  /** Last animated values other than transforms, by controller type. */
+  animatedChannels?: Map<number, AnimatedChannel>;
 }
 
 /** A posable model instance driven by OdysseyModelAnimationManager. */
@@ -152,4 +155,9 @@ export interface IAnimatedModel extends IAnimatedNode {
    * without lights skips light controllers). Everything applies when absent.
    */
   appliesControllerKind?(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean;
+  /**
+   * How far a clip moves a node of this model, against the body the clip was
+   * made for (1: as keyed).
+   */
+  positionScaleFor?(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number;
 }
