@@ -1202,7 +1202,8 @@ export class CreatureCombatService {
   }
 
   isDebilitated(){
-    return this.host.isConfused()
+    // TSL leaves a confused creature able to act; K1 counts it as debilitated.
+    return (this.host.isConfused() && GameState.GameKey !== GameEngineType.TSL)
       || this.host.isStunned()
       || this.host.isDroidStunned()
       || this.host.isParalyzed()

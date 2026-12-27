@@ -35,6 +35,7 @@ import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
 import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
 import { hasWristLauncher, isGrenadeItemType, isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
+import { checkForfeitOnItemUse } from "@engine/combat/battleCircle";
 import { resolveItemCastTiming } from "@engine/combat/itemCastTiming";
 import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import {
@@ -1374,6 +1375,8 @@ export class Item extends GameObject {
       return false;
     }
 
+    checkForfeitOnItemUse(oCaster, this, true);
+
     for(let i = 0, len = this.properties.length; i < len; i++){
       const property = this.properties[i];
       if(!property.isUseable() || !property.is(ModuleItemProperty.CastSpell) || property.subType == null){
@@ -1427,6 +1430,9 @@ export class Item extends GameObject {
    */
   useItemOnObject(oCaster: Creature, oTarget: GameObject, options: { isUserAction?: boolean } = {}){
     if(oCaster?.getCommadable?.() === false) return;
+    if(this.properties.some((property) => property.isUseable())){
+      checkForfeitOnItemUse(oCaster, this, false);
+    }
     for(let i = 0, len = this.properties.length; i < len; i++){
       let property = this.properties[i];
       if(!property.isUseable()){ continue; }

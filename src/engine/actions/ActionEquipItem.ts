@@ -6,7 +6,7 @@ import { Action } from "@engine/actions/Action";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
-import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
+import { canCreatureEquipItem, reportEquipRefusal } from "@engine/menu/actionMenuUsable";
 import { planHandEquip } from "@engine/combat/weaponHands";
 
 /**
@@ -41,6 +41,7 @@ export class ActionEquipItem extends Action {
       // Equipping refuses items the creature lacks the
       // proficiency feats or use limits for.
       if(!canCreatureEquipItem(this.owner, item)){
+        reportEquipRefusal(this.owner, item);
         return ActionStatus.FAILED;
       }
       if(slot === ModuleCreatureArmorSlot.RIGHTHAND || slot === ModuleCreatureArmorSlot.LEFTHAND){
