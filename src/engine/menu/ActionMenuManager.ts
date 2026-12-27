@@ -585,13 +585,13 @@ export class ActionMenuManager {
     });
   }
 
-  /** GetHostileItems — grenades on hostile creature/placeable target slot 2. */
+  /** GetHostileItems — grenades and rockets on hostile creature/placeable target slot 2. */
   static populateHostileItems(){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget || ActionMenuManager.areaIsRestricted()) return;
     const inventory = ActionMenuManager.oPC.getInventory() || [];
     for(let i = 0; i < inventory.length; i++){
       const item = inventory[i];
-      if(!isGrenadeHostileItem(item)) continue;
+      if(!isGrenadeHostileItem(item, ActionMenuManager.oPC)) continue;
       ActionMenuManager.ActionPanels.targetPanels[2].addAction(new GameState.ActionMenuManager.ActionMenuItem({
         item,
         target: ActionMenuManager.oTarget,
