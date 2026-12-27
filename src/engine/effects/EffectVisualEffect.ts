@@ -42,7 +42,7 @@ const PROGFX_DISTORTION = 1800;
 
 /**
  * Hard-coded visuals that show a model: a Force power that fizzled or was
- * resisted, and worn things (medal, Revan's masks, TSL's breath mask).
+ * resisted, and worn things (medal, Revan's masks, TSL's breath in the cold).
  */
 const PROGFX_MODELS: Readonly<Record<number, { model: string; node: string }>> = {
   1200: { model: 'v_fizzle_imp', node: 'headconjure' },

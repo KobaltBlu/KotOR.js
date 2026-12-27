@@ -2,6 +2,7 @@ import { getActiveSetStateType, isMobileSetState } from "@engine/effects/setStat
 import { HEARTBEAT_MIN_MS, resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import type { LogPart } from "@engine/combat/combatLog";
 import { canMoveByAIState } from "@engine/module/creature/aiState";
+import { updateColdBreath } from "@engine/module/creature/coldBreath";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
 import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -2686,6 +2687,7 @@ export class Creature extends GameObject {
     resetHeartbeatTimer(this);
     this.heartbeatDue = runScript;
     if(!runScript) repairUnscaledCreature(this);
+    updateColdBreath(this);
     super.onSpawn(runScript);
   }
 

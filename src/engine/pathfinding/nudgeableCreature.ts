@@ -6,8 +6,8 @@ import { GameState } from "@engine/runtime/GameState";
  * Whether a walking creature may push another out of its way
  * (nudgeFriendlyCreatures) or has to treat it as an obstacle.
  *
- * - An NPC may push an idle friend that isn't in the party or fighting.
- * - Followers push nobody.
+ * - Anyone the player doesn't control, companions included, may push an idle
+ *   friend that isn't in the party or fighting.
  * - The leader pushes nobody in K1; in TSL it pushes its own companions and
  *   puppets, so they can't shut it in.
  *
@@ -38,10 +38,10 @@ export function isCreatureNudgeable(
   if(!self || !other || self === other) return false;
   if(other.isDead?.()) return false;
   if(isLeaderPushingParty(self, other)) return true;
-  if(isInParty(other) || isInParty(self)) return false;
+  if(isInParty(other) || self === GameState.PartyManager?.getCurrentPlayer?.()) return false;
   if(!((self.getReputation?.(other) ?? 0) > 9)) return false;
 
   if(other.actionQueue && other.actionQueue.length > 0) return false;
-  if(other.combatRound?.roundPaused) return false;
+  if(other.combatData?.combatState || other.combatRound?.roundPaused) return false;
   return true;
 }

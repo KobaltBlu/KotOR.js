@@ -5,6 +5,8 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { CombatAttackData, doesNoWeaponDamage } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { estimateDamage } from "@engine/combat/damageMitigation";
+import { getWeaponMaxDice } from "@engine/combat/difficultySettings";
+import { getStrengthDamage } from "@engine/combat/tslAttackBonuses";
 import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -103,19 +105,41 @@ export function withTrialWeapon<T>(
  * creature has from elsewhere count in TSL only.
  */
 export function getMeleeWeaponScore(creature: Creature, weapon: Item, offHand: boolean, target?: GameObject): number {
+  const strength = CombatAttackData.GetAbilityMod(creature.getSTR());
+  return getMostDamage(creature, weapon, offHand ? 2 : 1, strength, target);
+}
+
+/** Whether a weapon, or bare hands, can hurt `target` at all. Without a target it can. */
+export function isWeaponEffective(creature: Creature, target: GameObject | undefined, offHand: boolean): boolean {
+  if(!target) return true;
+  if(target.plot) return false;
+  const { RIGHTHAND, LEFTHAND } = creature.equipment;
+  const weapon = (offHand && LEFTHAND) || RIGHTHAND;
+  const strength = getStrengthDamage(
+    creature, CombatAttackData.GetAbilityMod(creature.getSTR()), isRangedWeapon(weapon), offHand && weapon === LEFTHAND
+  );
+  return getMostDamage(creature, weapon, weapon ? (weapon === LEFTHAND ? 2 : 1) : 7, strength, target) > 0;
+}
+
+function getMostDamage(
+  creature: Creature, weapon: Item | undefined, attackType: number, strength: number, target?: GameObject
+): number {
   const tsl = GameState.GameKey === GameEngineType.TSL;
   const sum = (channels: number[]) => channels.reduce((total, amount) => total + amount, 0);
-  const options = { maximize: true, versus: target, weaponAttackType: offHand ? 2 : 1 };
+  const options = { maximize: true, versus: target, weaponAttackType: attackType };
 
-  let damage = doesNoWeaponDamage(weapon) ? 0 : (weapon.baseItem.numDice || 0) * (weapon.baseItem.dieToRoll || 0);
-  damage += CombatAttackData.GetAbilityMod(creature.getSTR());
-  damage += CombatAttackData.getCombatModeDamageBonus(creature);
-  damage += new CombatAttackData().calculateWeaponSpecBonus(creature, weapon);
+  let damage = strength + CombatAttackData.getCombatModeDamageBonus(creature);
+  if(weapon){
+    if(!doesNoWeaponDamage(weapon)) damage += getWeaponMaxDice(weapon);
+    damage += new CombatAttackData().calculateWeaponSpecBonus(creature, weapon);
+  }else{
+    damage += CombatAttackData.getUnarmedDamageDie(creature);
+  }
   if(tsl) damage += sum(getDamageIncreaseBonusesByChannel(creature, { ...options, tied: false }));
   damage = Math.max(1, damage);
   if(!target) return damage;
 
-  damage = estimateDamage(target, damage, weapon.baseItem.damageFlags || 1);
+  damage = estimateDamage(target, damage, weapon?.baseItem.damageFlags || 1);
   if((target as any).plot) return damage;
 
   const elemental = getDamageIncreaseBonusesByChannel(creature, { ...options, tied: true })

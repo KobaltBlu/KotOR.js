@@ -649,7 +649,7 @@ export class PazaakManager {
     if(!player || this.MaxWager <= 0 || wager <= 0){ return; }
     const winnings = pazaakWinnings(this.Won, wager, player.getGold());
     if(winnings !== 0){
-      player.addGold(winnings);
+      player.addGold(winnings, false);
       GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
     }
   }

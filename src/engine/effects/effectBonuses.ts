@@ -203,7 +203,7 @@ function effectCountsAgainst(effect: GameEffect, versus: Versus): boolean {
  * Attack bonus from effects. int[0]=bonus, int[1]=kind of attack it is limited
  * to (0 = any), int[2]=race (race count = any), int[4]=alignment (0 = any).
  * Bonuses limited to one hand all add up; of the others, only the highest from
- * each spell counts.
+ * each spell counts. Bonuses and penalties are limited before they are combined.
  */
 export function getAttackEffectBonus(
   object: GameObject,
@@ -215,7 +215,8 @@ export function getAttackEffectBonus(
   const versus = describeVersus(options.versus);
   const bestUp = new Map<number, number>();
   const bestDown = new Map<number, number>();
-  let total = 0;
+  let up = 0;
+  let down = 0;
   for(let i = 0; i < effects.length; i++){
     const e = effects[i];
     const increase = e?.type === GameEffectType.EffectAttackIncrease;
@@ -229,11 +230,13 @@ export function getAttackEffectBonus(
       best.set(spellId, Math.max(best.get(spellId) ?? 0, amount));
       continue;
     }
-    total += increase ? amount : -amount;
+    if(increase) up += amount;
+    else down += amount;
   }
-  for(const amount of bestUp.values()) total += amount;
-  for(const amount of bestDown.values()) total -= amount;
-  return total;
+  for(const amount of bestUp.values()) up += amount;
+  for(const amount of bestDown.values()) down += amount;
+  const limits = getLimits({ increase: 20, decrease: 20 }, { increase: 60, decrease: 60 });
+  return Math.min(up, limits.increase) - Math.min(down, limits.decrease);
 }
 
 const MAX_FORCE_RESISTANCE = 128;

@@ -10,12 +10,14 @@ import {
   DETECT_FLAG_SEE_INVISIBLE,
   DETECT_FLAG_TRUE_SEEING,
   DETECT_FLAG_ULTRA_VISION,
+  describeVersus,
   getDetectFlags,
 } from '@engine/effects/effectBonuses';
 import { maxAttackRange } from '@engine/combat/attackRange';
 import { isStationaryAnimation } from '@engine/module/animation/animation2daFlag';
 import { hasVisualLos } from '@engine/pathfinding/visualLos';
 import { isCreatureBlind } from '@engine/effects/EffectBlindness';
+import type { GameEffect } from '@engine/effects/GameEffect';
 import type { EffectSanctuary } from '@engine/effects/EffectSanctuary';
 import { getSanctuaryState, rollSanctuarySave } from '@engine/effects/sanctuary';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
@@ -38,6 +40,9 @@ const MIND_TRICK_BREAK_RANGE_SQ = 10;
 
 /** How long a creature keeps its stealth and awareness dice before rolling again. */
 const DETECTION_DICE_MS = 20000;
+
+/** How high above the ground creatures look from, and what they look at. */
+const EYE_HEIGHT = 1.5;
 
 /** An area with either bit set is indoors, where one wall muffles as much as any. */
 const AREA_ENCLOSED = 0x1 | 0x2;
@@ -119,9 +124,10 @@ export class CreaturePerceptionService {
     // Whoever the player controls sees through walls, and never loses sight.
     const inView = this.host === this.runtime.getCurrentPlayer?.()
       ? known || inRange
-      : inRange && this.host.hasLineOfSight(creature);
+      : inRange && this.host.hasLineOfSight(creature, Infinity, { ignorePerceptionRange: true, eyeHeight: EYE_HEIGHT });
     const invisible = isCreatureBlind(this.host) ||
       (creature.isStealthedOrInvisible() && this.host.isInvisibleToObserver(creature));
+    this.noteUnseeable(creature, invisible);
 
     let seen: boolean;
     let heard = this.hasHeardObject(creature);
@@ -135,6 +141,18 @@ export class CreaturePerceptionService {
       this.host.notifyPerceptionHeardObject(creature, heard);
     }
     return seen;
+  }
+
+  /** Orders against someone already noticed are dropped when they turn invisible, or this creature goes blind. */
+  private noteUnseeable(creature: Creature, unseeable: boolean){
+    const entry = this.host.perceptionList?.find((o) => o.object === creature);
+    if(!entry || !!(entry.data & PerceptionMask.UNSEEABLE) === unseeable) return;
+    if(unseeable){
+      entry.data |= PerceptionMask.UNSEEABLE;
+      this.host.clearHostileActionsVersus(creature);
+    }else{
+      entry.data &= ~PerceptionMask.UNSEEABLE;
+    }
   }
 
   /** Look at one creature: update what is known of it, and run what follows from noticing it. */
@@ -249,21 +267,26 @@ export class CreaturePerceptionService {
     const seeInvis = !!(detect & DETECT_FLAG_SEE_INVISIBLE);
     const pierceDark = !!(detect & (DETECT_FLAG_ULTRA_VISION | DETECT_FLAG_TRUE_SEEING));
 
+    // Either effect can be limited to viewers of one race or alignment.
+    const { raceCount, race } = describeVersus(this.host);
+    const alignment = this.host.getGoodEvil?.() ?? 50;
+    const hidesFromHost = (effect: GameEffect) => {
+      const onlyRace = effect.getInt(1) | 0;
+      const onlyAlignment = effect.getInt(3) | 0;
+      return (onlyRace === raceCount || onlyRace === race) && (onlyAlignment === 0 || onlyAlignment === alignment);
+    };
+
     const effects = target.effects || [];
     for(let i = 0; i < effects.length; i++){
       const e = effects[i];
-      if(!e) continue;
+      if(e?.type !== GameEffectType.EffectInvisibility && e?.type !== GameEffectType.EffectSanctuary) continue;
+      if(!hidesFromHost(e)) continue;
 
       if(e.type === GameEffectType.EffectInvisibility){
         const mode = e.getInt(0) || 1;
         // mode 2 (darkness): UltraVision / True Seeing pierce
-        if(mode === 2){
-          if(!pierceDark) return true;
-        }else if(mode === 1 || mode === 4){
-          if(!seeInvis) return true;
-        }else if(!seeInvis){
-          return true;
-        }
+        if(mode === 2) return !pierceDark;
+        return !((mode === 1 || mode === 4) && seeInvis);
       }
 
       if(e.type === GameEffectType.EffectSanctuary){

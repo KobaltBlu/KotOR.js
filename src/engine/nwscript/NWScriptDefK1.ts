@@ -82,6 +82,8 @@ import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine
 import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { queueEquipItem } from "@engine/actions/queueEquipItem";
 import { FEEDBACK_UNEQUIP_ARMOR_IN_COMBAT, queueUnequipItem } from "@engine/actions/queueUnequipItem";
+import { useFeatForScript } from "@engine/combat/scriptedFeat";
+import { isWeaponEffective } from "@engine/combat/weaponChoice";
 import { itemForTalent, useItemPower } from "@engine/combat/useItemPower";
 import { resizeItemStack } from "@engine/actions/resizeItemStack";
 import { disableTrapForScript } from "@engine/actions/mineSkill";
@@ -4317,8 +4319,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      const feat = new GameState.TalentFeat(args[0]);
-      feat.useTalentOnObject(args[1], this.caller);
+      useFeatForScript(this.caller, args[0], args[1]);
     }
   },
   288:{
@@ -6259,16 +6260,7 @@ NWScriptDefK1.Actions = {
       if(!isCreature(this.caller)){
         return NW_FALSE;
       }
-      if(!isGameObject(args[0])){
-        return NW_FALSE;
-      }
-      const creature = this.caller as Creature;
-      if(typeof (creature as any).getIsWeaponEffective === 'function'){
-        return (creature as any).getIsWeaponEffective(args[0], args[1]) ? NW_TRUE : NW_FALSE;
-      }
-      // Optimistic default: plot targets are immune; otherwise assume effective.
-      if(args[0].plot) return NW_FALSE;
-      return NW_TRUE;
+      return isWeaponEffective(this.caller, isGameObject(args[0]) ? args[0] : undefined, !!args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   423:{
@@ -6724,6 +6716,7 @@ NWScriptDefK1.Actions = {
       effect.setCreator(this.caller);
       effect.setSpellId(this.getSpellId());
       effect.setInt(0, args[0]);
+      effect.setInt(1, GameState.SWRuleSet.racialTypeCount);
       return effect.initialize();
     }
   },

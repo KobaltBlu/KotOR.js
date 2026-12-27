@@ -1210,8 +1210,8 @@ export class GameObject {
    * Add gold
    * @param nGold
    */
-  addGold(nGold = 0): void {
-    return this.inventoryService.addGold(nGold);
+  addGold(nGold = 0, log = true): void {
+    return this.inventoryService.addGold(nGold, log);
   }
 
   /**

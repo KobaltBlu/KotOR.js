@@ -1,4 +1,5 @@
 import { placeInOrder, stackOnto } from "@engine/items/itemStacking";
+import { logCreditsChange } from "@engine/items/creditsLog";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -196,7 +197,9 @@ export class InventoryManager {
       return undefined;
     }
     if(item.getBaseItemId() == BaseItemType.CREDITS){
+      const held = GameState.PartyManager.Gold;
       GameState.PartyManager.AddGold(item.getStackSize());
+      logCreditsChange(GameState.PartyManager.getCurrentPlayer?.(), GameState.PartyManager.Gold - held);
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
       GameState.PazaakManager.AddCard(

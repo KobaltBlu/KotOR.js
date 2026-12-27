@@ -35,7 +35,7 @@ function makeCreature(x: number, stealth: number, awareness: number): any {
     position: new Vector3(x, 0, 0), effects: [], perceptionList: [], perceptionTimer: 3, spawned: true,
     detectMode: true, blindSpot: 120, stealthMode: false, combatData: { combatState: false },
     animationState: { index: ModuleCreatureAnimState.WALKING, animation: { stationary: false } },
-    isDead: () => false, isHostile: () => false, hasLineOfSight: () => creature.sight, sight: true,
+    isDead: () => false, isHostile: () => false, clearHostileActionsVersus: jest.fn(), hasLineOfSight: () => creature.sight, sight: true,
     getPerceptionRangePrimary: () => 20, getPerceptionRangeSecondary: () => 20,
     getFacingVector: () => new Vector3(creature.facing, 0, 0), facing: 1,
     getSkillLevel: (skill: number) => skill === SkillType.STEALTH ? stealth : awareness,
@@ -177,9 +177,30 @@ describe('stealth detection', () => {
 
   it('only hears an invisible creature within weapon reach', () => {
     player.stealthMode = false;
-    player.effects.push({ type: GameEffectType.EffectInvisibility, getInt: () => 1 });
+    player.effects.push({ type: GameEffectType.EffectInvisibility, getInt: (i: number) => i === 0 ? 1 : 0 });
     expect(guard.look()).toBe(0);
     player.position.x = 1;
     expect(guard.look()).toBe(PerceptionMask.HEARD);
+  });
+
+  it('drops its orders against someone who turns invisible, once', () => {
+    player.stealthMode = false;
+    guard.look();
+    player.effects.push({ type: GameEffectType.EffectInvisibility, getInt: (i: number) => i === 0 ? 1 : 0 });
+    guard.look();
+    guard.look();
+    expect(guard.clearHostileActionsVersus).toHaveBeenCalledTimes(1);
+    expect(guard.perceptionList[0].data & PerceptionMask.UNSEEABLE).toBeTruthy();
+    player.effects.length = 0;
+    expect(guard.look() & PerceptionMask.UNSEEABLE).toBe(0);
+  });
+
+  it('is only fooled by invisibility meant for its race', () => {
+    const only = (race: number) => [{ type: GameEffectType.EffectInvisibility, getInt: (i: number) => [1, race][i] ?? 0 }];
+    guard.race = 6;
+    player.effects = only(6);
+    expect(guard.isInvisibleToObserver(player)).toBe(true);
+    player.effects = only(5);
+    expect(guard.isInvisibleToObserver(player)).toBe(false);
   });
 });

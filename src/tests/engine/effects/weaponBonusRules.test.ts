@@ -49,6 +49,12 @@ describe('getAttackEffectBonus', () => {
     expect(getAttackEffectBonus(c, { versus: { getRace: () => 5, getGoodEvil: () => 50 } as any })).toBe(3);
     expect(getAttackEffectBonus(c, { versus: { getRace: () => 6, getGoodEvil: () => 10 } as any })).toBe(2);
   });
+
+  it('limits bonuses and penalties separately', () => {
+    const penalty = effect(T.EffectAttackDecrease, [5, 0, ANY, 0, 0]);
+    expect(getAttackEffectBonus(holder(attack(15), attack(15)))).toBe(20);
+    expect(getAttackEffectBonus(holder(attack(15), attack(15), penalty))).toBe(15);
+  });
 });
 
 describe('getDamageIncreaseBonus', () => {

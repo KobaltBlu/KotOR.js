@@ -13,6 +13,9 @@ import { isStealthyPower } from "@engine/combat/spellCastGates";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { signalFailToOpen } from "@engine/actions/lockPicking";
 import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import { getActiveSetStateType } from "@engine/effects/setStateEffect";
@@ -125,6 +128,11 @@ export class ActionCombat extends Action {
           return scheduledActionList.length
             ? ActionStatus.IN_PROGRESS
             : (combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE);
+        }
+        // Nothing breaks a door that can't be damaged, nor in TSL a container: each try counts as a failed opening.
+        const struck = combatAction.target;
+        if(struck.plot && (isDoor(struck) || (GameState.GameKey === GameEngineType.TSL && isPlaceable(struck)))){
+          signalFailToOpen(this.owner, struck);
         }
         const attackAction = new GameState.ActionFactory.ActionPhysicalAttacks();
         attackAction.setParameter(0, ActionParameterType.INT, combatAction.resultsCalculated ? 1 : 0);
