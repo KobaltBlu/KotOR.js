@@ -7,6 +7,7 @@ import { Action } from "@engine/actions/Action";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
 import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
+import { planHandEquip } from "@engine/combat/weaponHands";
 
 /**
  * ActionEquipItem class.
@@ -35,12 +36,23 @@ export class ActionEquipItem extends Action {
       isCreature(this.owner)
     ){
       const item = this.getParameter<Item>(0);
-      const slot = this.getParameter<ModuleCreatureArmorSlot>(1);
+      let slot = this.getParameter<ModuleCreatureArmorSlot>(1);
       const instant = !!this.getParameter<number>(2);
       // Equipping refuses items the creature lacks the
       // proficiency feats or use limits for.
       if(!canCreatureEquipItem(this.owner, item)){
         return ActionStatus.FAILED;
+      }
+      if(slot === ModuleCreatureArmorSlot.RIGHTHAND || slot === ModuleCreatureArmorSlot.LEFTHAND){
+        const { RIGHTHAND, LEFTHAND } = this.owner.equipment;
+        const plan = planHandEquip(RIGHTHAND, LEFTHAND, item, slot);
+        if(!plan || !((item.baseItem?.equipableSlots | 0) & plan.slot)){
+          return ActionStatus.FAILED;
+        }
+        slot = plan.slot;
+        if(plan.clearOffHand){
+          this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND, false);
+        }
       }
       // Stamp hand slots sync inside equipItem; model load continues async.
       void this.owner.equipItem(slot, item);

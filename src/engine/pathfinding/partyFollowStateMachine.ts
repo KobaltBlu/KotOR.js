@@ -116,8 +116,8 @@ const _moveGoal = new Vector3();
 export function getEffectiveFollowRate(owner: Creature, run: boolean): number {
   const useRun = run && !owner.isSlowedByStealth?.();
   const base = useRun
-    ? (owner.getRunSpeed?.() || 5.4)
-    : (owner.getWalkSpeed?.() || 1.7);
+    ? (owner.getRunSpeed?.() ?? 5.4)
+    : (owner.getWalkSpeed?.() ?? 1.7);
   const movement = typeof owner.movementSpeed === "number" && owner.movementSpeed > 0
     ? owner.movementSpeed
     : 1;

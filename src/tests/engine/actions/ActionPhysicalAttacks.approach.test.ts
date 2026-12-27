@@ -289,6 +289,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     const calculateAttackDamage = jest.fn();
     const pauseRound = jest.fn();
     const owner = makeOwner(new Vector3(0, 0, 0));
+    (owner as any).equipment = { RIGHTHAND: { id: 3 } };
     (owner as any).combatRound = {
       action: { featId: 0 },
       roundPaused: false,
@@ -329,6 +330,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
       }
     );
     const owner = makeOwner(new Vector3(0, 0, 0));
+    (owner as any).equipment = { RIGHTHAND: { id: 3 } };
     (owner as any).getHasFeat = (id: number) => id === CombatFeatType.FORCE_JUMP;
     (owner as any).combatRound = {
       action: { featId: 0 },
