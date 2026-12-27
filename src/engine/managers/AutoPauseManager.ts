@@ -197,7 +197,7 @@ export class AutoPauseManager {
   static SignalAutoPauseEvent(type: AutoPauseState){
     if(!this.GetAutoPauseTypeEnabled(type)) return false;
     if(GameState.State == EngineState.PAUSED) return false;
-    if(type != AutoPauseState.Generic && GameState.Mode != EngineMode.INGAME) return false;
+    if(type != AutoPauseState.Generic && GameState.Mode != EngineMode.INGAME && GameState.Mode != EngineMode.FREELOOK) return false;
 
     // DoPassiveSelection: Enemy/Mine Sighted auto-pause only when client combat_mode == 0
     if(type == AutoPauseState.EnemySighted || type == AutoPauseState.MineSighted){

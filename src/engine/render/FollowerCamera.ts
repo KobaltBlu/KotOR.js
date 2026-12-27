@@ -1831,6 +1831,8 @@ export class FollowerCamera {
   }
 
   static setFocusObject(object: GameObject | undefined){
+    // Free look has no camera to turn, now or once it ends.
+    if(object && FollowerCamera.freeLookActive) return;
     FollowerCamera.focusObject = object;
   }
 

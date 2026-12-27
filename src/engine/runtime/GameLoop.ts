@@ -453,6 +453,10 @@ export class GameLoop {
   }
 
   static UpdateFreeLook(delta: number = 0): void {
+    // Enemies and mines are still spotted, and stop the game, while looking around.
+    AutoPauseManager.UpdatePendingPause(delta);
+    GameState.GameObjectManager.TickSelectableObjects(delta);
+
     GameLoop.updateLeaderVideoEffect(false);
 
     GameState.currentCamera = GameState.camera;
@@ -474,6 +478,8 @@ export class GameLoop {
     GameLoop.updateLightFocus(GameState.PartyManager.getCurrentPlayer());
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
+
+    AutoPauseManager.syncPauseOverlay({ requireInGameOverlay: true });
   }
 
   /** Prioritize scene lights around `target` (kept where it was when there is none). */

@@ -45,6 +45,12 @@ beforeEach(() => {
 });
 
 describe('a target the player cycles to', () => {
+  it('does not turn the camera when it was spotted in free look', () => {
+    FollowerCamera.freeLookActive = true;
+    FollowerCamera.setFocusObject({ position: new Vector3(-10, 5, 0) } as any);
+    expect(FollowerCamera.focusObject).toBeUndefined();
+  });
+
   it('ends up fifteen degrees to the side it was on', () => {
     const left = { position: new Vector3(-10, 5, 0) } as any;
     FollowerCamera.setFocusObject(left);
