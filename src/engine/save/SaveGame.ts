@@ -1294,7 +1294,17 @@ export class SaveGame {
    */
   static async QuickLoad(){
     await whenSaved();
-    const save = SaveGame.saves.find(s => s.getIsQuickSave());
+    await SaveGame.leaveGameFor(SaveGame.saves.find(s => s.getIsQuickSave()));
+  }
+
+  /** Load the save this game was started from again. */
+  static async ReloadLast(){
+    await whenSaved();
+    await SaveGame.leaveGameFor(SaveGame.lastLoaded());
+  }
+
+  /** Close the running area, then load the save, if there is one. */
+  private static async leaveGameFor(save: SaveGame | undefined){
     if(!save) return;
     GameState.GameOverManager?.Reset?.();
     GameState.MenuManager.ClearMenus();

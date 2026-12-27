@@ -757,7 +757,7 @@ export class AppState {
   }
 
   static reloadLastSave(){
-    KotOR.SaveGame.lastLoaded()?.load();
+    void KotOR.SaveGame.ReloadLast();
   }
 
   /**
