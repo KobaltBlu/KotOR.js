@@ -91,6 +91,16 @@ afterEach(() => {
 });
 
 describe('the map', () => {
+  it.each([GameEngineType.KOTOR, GameEngineType.TSL])('marks companions with orange dots in game %s', (key) => {
+    useGame(key);
+    const dots = (new LBL_MapView({} as any) as any).partyGroup.children;
+    expect(dots).toHaveLength(2);
+    for(const dot of dots){
+      const { r, g, b } = dot.userData.guiSprite.color;
+      expect([r, g, b].map((v) => Math.round(v * 100) / 100)).toEqual([0.98, 0.45, 0]);
+    }
+  });
+
   const openMap = (mode: MapMode) => {
     const view = new LBL_MapView({} as any) as any;
     view.control = {};

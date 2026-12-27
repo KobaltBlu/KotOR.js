@@ -21,9 +21,10 @@ const FOG_DOT_CELLS = 4;
 const NOTE_SIZE = 14;
 const NOTE_SIZE_SELECTED = 20;
 const PARTY_DOT_SIZE = 16;
-/** TSL's orange for the pin pointed at or picked, and for the companions' dots. */
+/** TSL's orange for the pin pointed at or picked. */
 const TSL_NOTE_HIGHLIGHT: GUIRGB = { r: 0.95, g: 0.66, b: 0.3 };
-const TSL_PARTY_DOT: GUIRGB = { r: 0.98, g: 0.45, b: 0 };
+/** The companions' dots, in both games. */
+const PARTY_DOT: GUIRGB = { r: 0.98, g: 0.45, b: 0 };
 
 /**
  * LBL_MapView class.
@@ -153,7 +154,7 @@ export class LBL_MapView {
     commitGuiTransform(this.arrowPlane);
     this.scene.add(this.arrowPlane);
 
-    const pmSprite: GUISprite = { texture: 'lbl_mapcircle', color: ApplicationProfile.GameKey == GameEngineType.TSL ? new Color(...rgbArgs(TSL_PARTY_DOT)) : new Color(0xFF7F50), opacity: 1, ...UNIT_RECT };
+    const pmSprite: GUISprite = { texture: 'lbl_mapcircle', color: new Color(...rgbArgs(PARTY_DOT)), opacity: 1, ...UNIT_RECT };
     for(let i = 0; i < 2; i++){
       const pmCircle = new GUINode();
       pmCircle.userData.guiSprite = pmSprite;
