@@ -52,6 +52,15 @@ export function isResourceNotFoundError(e: unknown): e is ResourceNotFoundError 
   return e instanceof ResourceNotFoundError;
 }
 
+/** Where a file was found. Of a picture's two formats, the one from the lower number is used. */
+export enum ResourceSource {
+  OVERRIDE = 0,
+  RIM = 1,
+  ERF = 2,
+  KEY = 3,
+  NONE = 4,
+}
+
 export class ResourceLoader {
 
   static Resources: any = {};
@@ -105,6 +114,43 @@ export class ResourceLoader {
       if(info) return archive.getResourceBuffer(info);
     }
     return undefined;
+  }
+
+  /** A file from the Override folder. Pictures are read when asked for; the rest is kept. */
+  static async readOverrideFile(resId: number, resRef: string): Promise<Uint8Array | undefined> {
+    resRef = toResRef(resRef);
+    const cached = ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.get(resRef);
+    if(cached) return cached;
+    const file = ResourceLoader.OverrideFiles.get(resId)?.get(resRef);
+    if(!file) return undefined;
+    let data: Uint8Array | undefined;
+    try{
+      data = await GameFileSystem.readFile(file);
+    }catch(e){
+      console.error('ResourceLoader: failed to read override file', file, e);
+    }
+    if(!data?.length) return undefined;
+    if(!ResourceLoader.PictureTypes.includes(resId)){
+      ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
+      ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
+    }
+    return data;
+  }
+
+  static hasOverrideFile(resId: number, resRef: string): boolean {
+    resRef = toResRef(resRef);
+    return !!ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.has(resRef)
+      || !!ResourceLoader.OverrideFiles.get(resId)?.has(resRef);
+  }
+
+  /** Where loadResource would take a file from. */
+  static findSource(resId: number, resRef: string): ResourceSource {
+    resRef = toResRef(resRef);
+    if(ResourceLoader.hasOverrideFile(resId, resRef)) return ResourceSource.OVERRIDE;
+    if(ResourceLoader.PatchArchives.some((archive) => archive.hasResource(resRef, resId))) return ResourceSource.ERF;
+    const archive = ResourceLoader.ModuleArchives.find((archive) => archive.hasResource(resRef, resId));
+    if(archive) return isRIMArchive(archive) ? ResourceSource.RIM : ResourceSource.ERF;
+    return KEYManager.Key?.getFileKey(resRef, resId) ? ResourceSource.KEY : ResourceSource.NONE;
   }
 
   static getPatchFile(resId: number, resRef: string): Uint8Array | undefined {
@@ -260,25 +306,10 @@ export class ResourceLoader {
     }
     resRef = toResRef(resRef);
 
-    //Resource Cache
-    let data = ResourceLoader.getCache(resId, resRef);
+    // Override comes before the module's own files, whatever the type.
+    let data = await ResourceLoader.readOverrideFile(resId, resRef);
     if(data){
       return data;
-    }
-
-    // Override files registered by name: read on first use, then cached.
-    const overrideFile = ResourceLoader.OverrideFiles.get(resId)?.get(resRef);
-    if(overrideFile){
-      try{
-        data = await GameFileSystem.readFile(overrideFile);
-      }catch(e){
-        console.error('ResourceLoader: failed to read override file', overrideFile, e);
-      }
-      if(data && data.length){
-        ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
-        ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
-        return data;
-      }
     }
 
     if(ResourceLoader.PictureTypes.includes(resId)){
@@ -286,6 +317,12 @@ export class ResourceLoader {
       if(data){
         return data;
       }
+    }
+
+    //Resource Cache
+    data = ResourceLoader.getCache(resId, resRef);
+    if(data){
+      return data;
     }
 
     // data = await this.searchLocal(resId, resRef);
@@ -389,7 +426,8 @@ export class ResourceLoader {
    * Search for a resource in the game Override folder (loose files).
    * Used when the resource was not pre-cached by InitOverrideCache (e.g. added after init)
    * or when loading without a prior full override scan.
-   * Path is Override/{resRef}.{ext} where ext is derived from resId via ResourceTypes.
+   * Path is the one noted by the override scan (TSL also takes files from subfolders),
+   * else Override/{resRef}.{ext} where ext is derived from resId via ResourceTypes.
    */
   static async searchOverride(resId: number, resRef = ''): Promise<Uint8Array> {
     if (!resRef) {
@@ -401,8 +439,13 @@ export class ResourceLoader {
     if (!ext) {
       return undefined;
     }
+    const kept = ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.get(toResRef(resRef));
+    if (kept) {
+      return kept;
+    }
     const normalizedRef = resRef.toLowerCase();
-    const filepath = path.join("Override", `${normalizedRef}.${ext}`);
+    const filepath = ResourceLoader.OverrideFiles.get(resId)?.get(toResRef(resRef))
+      ?? path.join("Override", `${normalizedRef}.${ext}`);
     try {
       const exists = await GameFileSystem.exists(filepath);
       if (!exists) {

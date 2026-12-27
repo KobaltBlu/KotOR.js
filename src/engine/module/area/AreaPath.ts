@@ -119,7 +119,7 @@ export class AreaPath {
   }
 
   async load(){
-    const buffer = ResourceLoader.loadCachedResource(ResourceTypes['pth'], this.name);
+    const buffer = await ResourceLoader.loadResource(ResourceTypes['pth'], this.name).catch((): undefined => undefined);
     if(buffer){
       this.template = new GFFObject(buffer);
     }else{

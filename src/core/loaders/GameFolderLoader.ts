@@ -129,9 +129,22 @@ export class GameFolderLoader {
    * Templates, scripts and 2DAs are looked up synchronously, so read those now.
    * Every other Override file is only registered and read the first time it's requested.
    * Of two files whose names come out the same, the first counts.
+   * TSL also takes the files of the folders directly inside Override, after those in Override itself.
    */
   static async loadOverride(): Promise<void> {
-    const files = await GameFileSystem.readdir('Override', { recursive: false });
+    let files = await GameFileSystem.readdir('Override', { recursive: false });
+    if(ApplicationProfile.GameKey == GameEngineType.TSL){
+      const folders = await GameFileSystem.readdir('Override', { recursive: false, list_dirs: true });
+      folders.sort((a, b) => a.toLowerCase() < b.toLowerCase() ? -1 : 1);
+      files = files.filter((f) => !folders.includes(f));
+      for(const folder of folders){
+        const [inside, nested] = await Promise.all([
+          GameFileSystem.readdir(folder, { recursive: false }),
+          GameFileSystem.readdir(folder, { recursive: false, list_dirs: true }),
+        ]);
+        files.push(...inside.filter((f) => !nested.includes(f)));
+      }
+    }
     const seen = new Set<string>();
     const validOverrideFiles = files
       .map(f => {

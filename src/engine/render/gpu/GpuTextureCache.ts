@@ -596,7 +596,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
     const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
     return local?.length ? tgaTextureSource(name, local, new TXI('')) : null;
   }
-  const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
+  const tga = await TextureLoader.tpcLoader.prefersTPC(name) ? undefined : await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
   if (tga?.length) {
     const txi = await loadTextureSettings(name);
     return { ...tgaTextureSource(name, tga, txi), upscale: upscalable(txi) };
