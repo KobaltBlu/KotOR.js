@@ -164,6 +164,16 @@ describe("ActionMoveToPoint with the goal behind a wall", () => {
     expect(mockWalkUpdate).not.toHaveBeenCalled();
   });
 
+  it("an ordered run becomes a walk under a speed limit", () => {
+    const owner = walker();
+    moveTo(owner, new Vector3(20, 0, 0), 1).update(0.016);
+    expect(mockWalkUpdate.mock.calls[0][2]).toBe(true);
+    (owner as any).limitMovementSpeed = true;
+    mockWalkUpdate.mockClear();
+    moveTo(owner, new Vector3(20, 0, 0), 1).update(0.016);
+    expect(mockWalkUpdate.mock.calls[0][2]).toBe(false);
+  });
+
   it("walks on when a wall is in the way", () => {
     mockClear = false;
     expect(moveTo(walker(), new Vector3(2, 0, 0), 3).update(0.016)).toBe(ActionStatus.IN_PROGRESS);

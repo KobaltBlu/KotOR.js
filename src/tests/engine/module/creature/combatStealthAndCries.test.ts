@@ -8,10 +8,13 @@ import { GameState } from '@engine/runtime/GameState';
 import { Vector3 } from '@math';
 import { CreatureCombatService } from '@engine/module/creature/CreatureCombatService';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
+import { EffectLimitMovementSpeed } from '@engine/effects/EffectLimitMovementSpeed';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { SSFType } from '@core/enums/resource/SSFType';
 
 const mockFeedback = jest.fn();
 GameState.FeedbackMessageManager = { SendFeedbackMessage: mockFeedback } as any;
+GameState.GameEffectFactory = { EffectLimitMovementSpeed } as any;
 
 function makeCreature(party: boolean, player?: any){
   const area = player?.area ?? {};
@@ -19,8 +22,10 @@ function makeCreature(party: boolean, player?: any){
     area, position: new Vector3(), effects: [], activity: 2, stealthMode: false,
     combatData: { combatState: false }, combatStateTimer: 0, combatStateReason: 0, instantItemCooldownMs: 0,
     isDead: () => false, getDeadTemp: () => false, isPartyMember: () => party, isStealthCapable: () => true,
-    weaponPowered: jest.fn(), playSoundSet: jest.fn(),
+    weaponPowered: jest.fn(), playSoundSet: jest.fn(), getHasFeat: () => false,
   };
+  host.addEffect = (effect: any) => { host.effects.push(effect); };
+  host.removeEffect = (effect: any) => { host.effects.splice(host.effects.indexOf(effect), 1); };
   const service = new CreatureCombatService(host, { getCurrentPlayer: () => player ?? host } as any);
   host.setStealthMode = (on: boolean) => service.setStealthMode(on);
   host.setCombatState = (on: boolean, reason?: number) => service.setCombatState(on, reason);
@@ -30,11 +35,13 @@ function makeCreature(party: boolean, player?: any){
 describe('stealth and combat', () => {
   beforeEach(() => mockFeedback.mockClear());
 
-  it('adds no invisibility', () => {
+  it('slows to a walk without adding invisibility', () => {
     const { host, service } = makeCreature(true);
     expect(service.toggleStealthMode()).toBe(true);
-    expect(host.effects).toEqual([]);
+    expect(host.effects.map((effect: any) => effect.type)).toEqual([GameEffectType.EffectLimitMovementSpeed]);
     expect(host.activity).toBe(3);
+    service.setStealthMode(false);
+    expect(host.effects).toEqual([]);
   });
 
   it('is refused in combat, with the reason, but can always be left', () => {

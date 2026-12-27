@@ -4,6 +4,7 @@ import { ActionType } from '@core/enums/actions/ActionType';
 import { AttackResult } from '@core/enums/combat/AttackResult';
 import { BaseItemType } from '@core/enums/combat/BaseItemType';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
+import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import {
   CombatMode,
   COMBAT_MODE_ACTIVITY_BIT,
@@ -43,6 +44,7 @@ import {
 } from '@engine/combat/combatDueling';
 import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
 import { getNearestEnemy } from '@engine/combat/nearestEnemy';
+import type { GameEffect } from '@engine/effects/GameEffect';
 import { getActiveSetStateType } from '@engine/effects/setStateEffect';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
@@ -932,6 +934,7 @@ export class CreatureCombatService {
     const next = !!enabled;
     if(this.host.stealthMode === next) return;
     this.host.stealthMode = next;
+    this.updateStealthSpeedLimit();
     this.host.activity = next ? (this.host.activity | 1) : (this.host.activity & ~1);
     this.host.stealthVisuals?.setState(next, !!GameState.isLoadingSave);
     // Walking and running switch to (or from) the stealth walk at once.
@@ -953,10 +956,34 @@ export class CreatureCombatService {
     }
   }
 
+  /**
+   * Stealth keeps a creature from running, through a speed limit effect of its
+   * own that is saved with it. TSL's Stealth Run feat lifts it.
+   */
+  private updateStealthSpeedLimit(){
+    const isStealthLimit = (effect: GameEffect) =>
+      effect?.type === GameEffectType.EffectLimitMovementSpeed &&
+      effect.getDurationType() === GameEffectDurationType.INNATE &&
+      effect.getInt(0) === 1;
+    for(const effect of (this.host.effects ?? []).filter(isStealthLimit)){
+      this.host.removeEffect(effect);
+    }
+    if(!this.host.stealthMode) return;
+    if(GameState.GameKey === GameEngineType.TSL && this.host.getHasFeat(CombatFeatType.STEALTH_RUN)) return;
+
+    const limit = new GameState.GameEffectFactory.EffectLimitMovementSpeed();
+    limit.setCreator(this.host);
+    limit.setDurationType(GameEffectDurationType.INNATE);
+    limit.setInt(0, 1);
+    this.host.addEffect(limit);
+  }
+
   setDetectMode(enabled: boolean){
     const next = !!enabled;
     if(this.host.detectMode === next) return;
     this.host.detectMode = next;
+    // A loaded creature comes back detecting: drop the limit its stealth left.
+    this.updateStealthSpeedLimit();
   }
 
   setActivity(bits: number, enable: boolean, _param3: number = 0){
