@@ -1,7 +1,6 @@
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { Box2, Vector2, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUISliderDirection } from "@core/enums/gui/GUISliderDirection";
 import { GUIControl } from "@engine/gui/GUIControl";
@@ -154,8 +153,8 @@ export class GUISlider extends GUIControl{
 
   update(delta: number){
     super.update(delta);
-    // TSL's handles glow in and out under the pointer.
-    const pulses = GameState.GameKey === GameEngineType.TSL && this.hover && !this.disableSelection;
+    // Handles glow in and out under the pointer.
+    const pulses = this.hover && !this.disableSelection;
     this.thumb.sprite.sprite.opacity = pulses ? GameState.MenuManager.pulseOpacity : 1;
   }
 

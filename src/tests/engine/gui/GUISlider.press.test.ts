@@ -108,7 +108,7 @@ describe('slider presses', () => {
     expect([slider.thumb.width, slider.thumb.height]).toEqual([240, 24]);
   });
 
-  it('has a thumb that glows under the pointer in TSL only', () => {
+  it('has a thumb that glows under the pointer in both games', () => {
     const slider = makeSlider() as any;
     (GameState as any).MenuManager = { pulseOpacity: 0.4 };
     const glow = (game: GameEngineType, hover: boolean) => {
@@ -117,7 +117,7 @@ describe('slider presses', () => {
       slider.update(0.1);
       return slider.thumb.sprite.sprite.opacity;
     };
-    expect([glow(GameEngineType.TSL, true), glow(GameEngineType.TSL, false), glow(GameEngineType.KOTOR, true)]).toEqual([0.4, 1, 1]);
+    expect([glow(GameEngineType.TSL, true), glow(GameEngineType.TSL, false), glow(GameEngineType.KOTOR, true), glow(GameEngineType.KOTOR, false)]).toEqual([0.4, 1, 0.4, 1]);
   });
 
   it('takes hold anywhere under a finger', () => {
