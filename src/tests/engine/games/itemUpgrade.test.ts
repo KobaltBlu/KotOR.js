@@ -19,6 +19,17 @@ const upgrade = table({
   16: { template: 'g_i_upgrade001', upgradetype: 4 },
   17: { template: 'g_i_upgrade002', upgradetype: 5 },
 });
+const tslUpgrade = table({
+  23: { template: 'kas25_wookcrysta', upgradetype: 0 },
+  66: { template: 'um_counter_2', upgradetype: 7 },
+  99: { template: 'qcrystal_3_0', upgradetype: 0 },
+  184: { template: 'u_a_over_13', upgradetype: 10 },
+  279: { template: 'u_r_targ_03', upgradetype: 4 },
+  322: { template: 'u_m_grip_01', upgradetype: 7 },
+  355: { template: 'u_m_cell_04', upgradetype: 9 },
+});
+/** Named in the table, but without an item file. */
+const noItem = ['kas25_wookcrysta', 'um_counter_2'];
 const upcrystals = table({
   0: { template: 'g_w_sbrcrstl14', longmdlvar: 'g_w_lghtsbr01' },
   4: { template: 'g_w_sbrcrstl18', longmdlvar: 'g_w_lghtsbr02' },
@@ -31,7 +42,7 @@ const party: any[] = [];
 const npcs: Record<number, any> = {};
 const switchedPlayer = { npc: -1 };
 const exported: any[] = [];
-const FromResRef = (resRef: string) => ({ getTag: () => resRef, getName: () => resRef });
+const FromResRef = (resRef: string) => noItem.includes(resRef) ? undefined : ({ getTag: () => resRef, getName: () => resRef, setUpgradeSlot: () => {} });
 
 /** A companion built from a stored template: wears what the template lists. */
 class StoredCreature {
@@ -62,6 +73,7 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
+import { GameState } from "@engine/runtime/GameState";
 import {
   UpgradeCategory,
   buildSessionSlots,
@@ -214,6 +226,41 @@ describe('item upgrade rules', () => {
       const choices = listCompatibleComponents(saber, UpgradeCategory.LIGHTSABER, slots.indexOf(crystal!), slots);
       expect(choices[0].item).toBe(crystal!.component);
       expect(choices[0].label).toBe('g_w_sbrcrstl18');
+    });
+
+    describe('an item from a save that kept only the low byte of its upgrades', () => {
+      const tables = GameState.TwoDAManager.datatables as Map<string, unknown>;
+      beforeEach(() => { tables.set('upgrade', tslUpgrade); });
+      afterEach(() => { tables.set('upgrade', upgrade); });
+
+      const fitted = (rows: number[], category: UpgradeCategory) => {
+        game.key = 'TSL';
+        const upgraded: any = {
+          getTag: () => 'item',
+          getUpgradeSlot: (i: number) => rows[i] ?? -1,
+          setUpgradeSlot: (i: number, row: number) => { rows[i] = row; },
+        };
+        return buildSessionSlots(upgraded, category).map((s) => s.component?.getTag());
+      };
+
+      it('shows the components that were fitted', () => {
+        const blaster = [23, -1, -1];
+        expect(fitted(blaster, UpgradeCategory.RANGED)).toEqual(['u_r_targ_03', undefined, undefined]);
+        expect(blaster[0]).toBe(279);
+
+        const sword = [66, -1, 99];
+        expect(fitted(sword, UpgradeCategory.MELEE)).toEqual(['u_m_grip_01', undefined, 'u_m_cell_04']);
+        expect(sword).toEqual([322, -1, 355]);
+      });
+
+      it('leaves components alone whose row was kept whole', () => {
+        const armour = [184, -1];
+        expect(fitted(armour, UpgradeCategory.ARMOR)).toEqual(['u_a_over_13', undefined]);
+        expect(armour).toEqual([184, -1]);
+        const blaster = [279, -1, -1];
+        expect(fitted(blaster, UpgradeCategory.RANGED)[0]).toBe('u_r_targ_03');
+        expect(blaster[0]).toBe(279);
+      });
     });
 
     it('lists the colour crystals with no empty row, skipping the installed one', () => {

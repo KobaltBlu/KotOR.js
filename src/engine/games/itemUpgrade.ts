@@ -406,8 +406,11 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
     }else if(GameState.GameKey === GameEngineType.TSL){
       upgradeRow = item.getUpgradeSlot(i);
       if(upgradeRow >= 0){
+        const fitted = findFittedUpgrade(upgradeRow, info.upgradeType);
+        if(fitted.row !== upgradeRow) item.setUpgradeSlot(i, fitted.row);
+        upgradeRow = fitted.row;
         templateTag = getUpgradeRowTemplate(upgradeRow);
-        component = ModuleItemFromTemplate(templateTag);
+        component = fitted.component;
         if(component){
           // Mirror installed row onto temporary component for UI.
           component.setUpgradeSlot(i, upgradeRow);
@@ -485,6 +488,20 @@ function findTemplateForSlotType(upgradeType: number): string {
     }
   }
   return '';
+}
+
+/**
+ * TSL: the component fitted in a slot. Saves of older versions kept only the
+ * low byte of its row, so a row that is no component for this slot stands for
+ * the one 256 rows on.
+ */
+function findFittedUpgrade(row: number, upgradeType: number): { row: number; component?: Item } {
+  const component = ModuleItemFromTemplate(getUpgradeRowTemplate(row));
+  if(row > 255 || (component && getUpgradeRowType(row) === upgradeType)) return { row, component };
+  const fullRow = row + 256;
+  if(getUpgradeRowType(fullRow) !== upgradeType) return { row, component };
+  const fullComponent = ModuleItemFromTemplate(getUpgradeRowTemplate(fullRow));
+  return fullComponent ? { row: fullRow, component: fullComponent } : { row, component };
 }
 
 function ModuleItemFromTemplate(tag: string): Item | undefined {
