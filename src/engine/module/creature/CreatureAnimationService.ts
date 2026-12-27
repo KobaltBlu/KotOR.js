@@ -48,6 +48,7 @@ import {
 } from '@engine/module/animation/resolvePlaybackMode';
 import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
+import { poseTransitionRows } from '@engine/module/animation/poseTransitions';
 import { holdCorpsePose, isCorpsePose, proneDeathRows, proneGetUpRow } from '@engine/module/creature/deathPose';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
@@ -90,7 +91,28 @@ const LOOK_BLEND_TIME = 0.25;
 /** No neck turns further than this, whatever its appearance says. */
 const LOOK_MAX_ANGLE = 89 * Math.PI / 180;
 
+const LOCOMOTION_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
+  ModuleCreatureAnimState.WALKING,
+  ModuleCreatureAnimState.WALKING_BACK,
+  ModuleCreatureAnimState.RUNNING,
+  ModuleCreatureAnimState.WALK_INJ,
+  ModuleCreatureAnimState.RUN_INJ,
+  ModuleCreatureAnimState.WALK_STEALTH,
+]);
+
+/** What a roll of the dice makes an idle creature do; higher rolls shift its weight. */
+const IDLE_FIDGETS: readonly ModuleCreatureAnimState[] = [
+  ModuleCreatureAnimState.HEAD_TURN_LEFT,
+  ModuleCreatureAnimState.HEAD_TURN_RIGHT,
+  ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD,
+  ModuleCreatureAnimState.PAUSE_BORED,
+];
+const SIMPLE_FIDGETS: ReadonlySet<ModuleCreatureAnimState> = new Set(IDLE_FIDGETS.slice(0, 2));
+
 export class CreatureAnimationService {
+  /** Seconds spent standing idle, and how many it takes before the next fidget. */
+  private idleTime = 0;
+  private idleWait = 60 + 30 * Math.floor(Math.random() * 4);
   private poseBeforeTurn: ModuleCreatureAnimState = ModuleCreatureAnimState.PAUSE;
 
   /**
@@ -147,6 +169,8 @@ export class CreatureAnimationService {
       !this.host.speed &&
       !this.host.isDebilitated() &&
       !isForcePushRecovering(this.host) &&
+      // Nor does it hold up a pose that starts with a fall, whose clip has the flag too.
+      !this.host.animationState.next?.length &&
       (
         ((getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) && this.host.dialogAnimation) ||
         isDialogAnimation(this.host.animationState.animation)
@@ -192,7 +216,9 @@ export class CreatureAnimationService {
               !this.host.animationState.animation.fireforget &&
               this.host.animationState.animation.looping
             );
-          const speed = this.host.animationState.speed || 1;
+          const speed = this.host.animationState.reversed
+            ? -Math.abs(this.host.animationState.speed || 1)
+            : this.host.animationState.speed || 1;
           this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping, speed);
           this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, this.host.animationState.index);
         }else if(isForcePushRecovering(this.host) && this.host.fp_land_played){
@@ -200,6 +226,7 @@ export class CreatureAnimationService {
           finishForcePushSequence(this.host);
         }else if(this.host.animationState.next?.length){
           this.host.animationState.animation = this.host.animationState.next.shift();
+          this.host.animationState.reversed = false;
           this.host.animationState.started = false;
         }else if(
           this.host.animationState.index == ModuleCreatureAnimState.TURN_LEFT ||
@@ -610,12 +637,16 @@ export class CreatureAnimationService {
 
     const previousAnim = this.host.animationState?.animation;
     const previousIndex = this.host.animationState?.index;
+    // Already on the way into this pose.
+    if(animState === previousIndex && this.host.animationState.next?.length){ return; }
     // A speed (or running backwards) belongs to the animation it was given for.
     if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;
     this.host.animationState.animation = this.host.animationConstantToAnimation(animState);
     this.host.animationState.next = undefined;
+    this.host.animationState.reversed = false;
     this.applyProneDeath(animState, previousIndex);
+    this.applyPoseTransition(animState, previousIndex);
     this.host.animationState.started = false;
     if(this.host.animationState.animation){
       this.host.animationMissingLogged = false;
@@ -636,6 +667,45 @@ export class CreatureAnimationService {
     if(!clips.length){ return; }
     this.host.animationState.animation = clips.shift();
     this.host.animationState.next = clips;
+  }
+
+  /** Kneel, sit or fall into a held pose, and get up out of it. */
+  private applyPoseTransition(index: ModuleCreatureAnimState, previous: ModuleCreatureAnimState | undefined){
+    const state = this.host.animationState;
+    const pose = state.animation;
+    // Only something that lasts waits for it; anyone who has to be off just goes.
+    if(!pose || state.next || isAnimation2DAFlagSet(pose.fireforget) || LOCOMOTION_POSES.has(index)){ return; }
+    const transition = poseTransitionRows(previous, index, this.host.isSimpleCreature());
+    if(!transition){ return; }
+    const animations = getDefaultRuntimeContext().getSWRuleSet?.()?.animations;
+    const clips = transition.rows.map((row) => animations?.[row])
+      .filter((clip) => clip && this.host.model?.odysseyAnimationMap?.has(clip.name?.toLowerCase()));
+    if(!clips.length){ return; }
+    state.animation = clips.shift();
+    state.next = [...clips, pose];
+    state.reversed = transition.reversed;
+  }
+
+  /**
+   * Now and then someone standing about looks round, scratches their head or
+   * shifts their weight.
+   */
+  updateIdleFidget(delta: number){
+    const { animationState } = this.host;
+    if(animationState.index !== ModuleCreatureAnimState.PAUSE || !isPauseAnimation(animationState.animation)){
+      this.idleTime = 0;
+      return;
+    }
+    this.idleTime += delta;
+    if(this.idleTime < this.idleWait || getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) return;
+    this.idleTime = 0;
+    this.idleWait = 15 + 5 * Math.floor(Math.random() * 4);
+    if(this.host.isPoisoned() || this.host.isDiseased() || this.host.isInjured() || this.host.isDebilitated()) return;
+    const simple = this.host.isSimpleCreature();
+    const fidget = IDLE_FIDGETS[Math.floor(Math.random() * (simple ? 5 : 7))];
+    const pose = simple && !SIMPLE_FIDGETS.has(fidget) ? ModuleCreatureAnimState.PAUSE4 : fidget ?? ModuleCreatureAnimState.PAUSE4;
+    const clip = this.host.animationConstantToAnimation(pose)?.name?.toLowerCase();
+    if(clip && this.host.model?.odysseyAnimationMap?.has(clip)) this.host.setAnimationState(pose);
   }
 
   resetAnimationState(){

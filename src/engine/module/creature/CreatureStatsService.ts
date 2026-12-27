@@ -1149,7 +1149,7 @@ export class CreatureStatsService {
   }
 
   /** TSL: Force Camouflage and the Personal Cloaking Shield open Stealth to anyone. */
-  private canAlwaysSneak(): boolean {
+  canAlwaysSneak(): boolean {
     if(GameState.GameKey !== GameEngineType.TSL) return false;
     return FORCE_CAMOUFLAGE.some((id) => this.host.getHasSpell?.(id))
       || !!this.host.getHasFeat?.(CombatFeatType.PERSONAL_CLOAKING_SHIELD);

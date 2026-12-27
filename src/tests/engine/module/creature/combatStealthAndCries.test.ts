@@ -34,6 +34,24 @@ function makeCreature(party: boolean, player?: any){
   return { host, service };
 }
 
+describe('who can sneak', () => {
+  it('needs the class skill, not a rank, and a device or a TSL power', () => {
+    const { host, service } = makeCreature(true);
+    let skill = true, cloaked = false;
+    host.getSkillLevel = () => 0;
+    host.getCanUseSkill = () => skill;
+    host.statsService = { canAlwaysSneak: () => cloaked };
+    expect(service.isStealthCapable()).toBe(false);
+    host.equipment = { BELT: { baseItem: { itemType: 0x2c } } };
+    expect(service.isStealthCapable()).toBe(true);
+    skill = false;
+    expect(service.isStealthCapable()).toBe(false);
+    host.equipment = {};
+    skill = cloaked = true;
+    expect(service.isStealthCapable()).toBe(true);
+  });
+});
+
 describe('stealth and combat', () => {
   beforeEach(() => mockFeedback.mockClear());
 

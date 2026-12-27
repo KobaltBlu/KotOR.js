@@ -5,8 +5,13 @@ import { Utility } from "@core/utility/Utility";
 export const APPEARANCE_BODY_MAX_K1 = 0xa;
 export const APPEARANCE_BODY_MAX_K2 = 0xe;
 
-/** SetAppearanceAlignment: evil body tex when GoodEvil < 41 (0x29). */
+/** TSL's dark side body skins show below this alignment. */
 export const APPEARANCE_EVIL_BODY_ALIGN_MAX = 0x29;
+
+/** The alignment below which dark side body skins show: 31 in K1, 41 in TSL. */
+export function evilBodyAlignment(isTSL: boolean): number {
+  return isTSL ? APPEARANCE_EVIL_BODY_ALIGN_MAX : 31;
+}
 
 /**
  * SWCreatureAppearance class.
@@ -216,7 +221,7 @@ export class SWCreatureAppearance {
    * @param bodyVariation Armor bodyVar letter (or '' for ModelA).
    * @param textureVariation TextureVar (min 1).
    * @param maxBodyIndex K1=10 / K2=14 clamp.
-   * @param goodEvil Creature GoodEvil for TEX*Evil (< 41).
+   * @param goodEvil Creature GoodEvil for TEX*Evil.
    * @param hasBodyVariation True when armor supplies a body letter (use_body_variation_).
    */
   getBodyModelInfo(
@@ -252,8 +257,7 @@ export class SWCreatureAppearance {
       bodyTexture = defaultTexture;
     }
 
-    // SetAppearanceAlignment: evil body tex + "01" when GoodEvil < 0x29
-    if(goodEvil < APPEARANCE_EVIL_BODY_ALIGN_MAX){
+    if(goodEvil < evilBodyAlignment(maxBodyIndex !== APPEARANCE_BODY_MAX_K1)){
       const evilPrefix = this.getEvilBodyTexPrefix(bodyIndex, useVar);
       if(evilPrefix){
         bodyTexture = evilPrefix + '01';

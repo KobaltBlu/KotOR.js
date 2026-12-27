@@ -18,4 +18,6 @@ export interface ICreatureAnimationState {
   speed: number;
   /** Clips that follow the current one under the same index. */
   next?: SWAnimation[];
+  /** The current clip runs backwards; the ones after it don't. */
+  reversed?: boolean;
 }

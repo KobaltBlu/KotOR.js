@@ -64,7 +64,7 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   [ModuleCreatureAnimState.WHIRLWIND]: 75,
   [ModuleCreatureAnimState.DEACTIVATE]: 270,
   [ModuleCreatureAnimState.FLIRT]: 32,
-  [ModuleCreatureAnimState.USE_COMPUTER]: 43,
+  [ModuleCreatureAnimState.USE_COMPUTER]: 44,
   [ModuleCreatureAnimState.DANCE]: 53,
   [ModuleCreatureAnimState.DANCE1]: 54,
   [ModuleCreatureAnimState.HORROR]: 74,
@@ -141,6 +141,40 @@ const DIRECT_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
   // END TSL ANIMATIONS
 };
 
+/** Creatures without the human moves (beasts, droids) have their own clips for these. */
+const SIMPLE_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = {
+  [ModuleCreatureAnimState.PAUSE]: 256,
+  [ModuleCreatureAnimState.PAUSE_ALT]: 256,
+  [ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD]: 256,
+  [ModuleCreatureAnimState.PAUSE_BORED]: 256,
+  [ModuleCreatureAnimState.PAUSE_TIRED]: 256,
+  [ModuleCreatureAnimState.PAUSE_DRUNK]: 256,
+  [ModuleCreatureAnimState.PAUSE_INJ]: 256,
+  [ModuleCreatureAnimState.PAUSE2]: 257,
+  [ModuleCreatureAnimState.PAUSE4]: 358,
+  [ModuleCreatureAnimState.RUN_INJ]: 255,
+  [ModuleCreatureAnimState.LISTEN_INJURED]: 18,
+  [ModuleCreatureAnimState.TALK_NORMAL]: 261,
+  [ModuleCreatureAnimState.TALK_PLEADING]: 261,
+  [ModuleCreatureAnimState.TALK_FORCEFUL]: 261,
+  [ModuleCreatureAnimState.TALK_LAUGHING]: 261,
+  [ModuleCreatureAnimState.TALK_SAD]: 261,
+  [ModuleCreatureAnimState.TALK_INJURED]: 372,
+  [ModuleCreatureAnimState.DAMAGE]: 280,
+  [ModuleCreatureAnimState.DAMAGE2]: 280,
+  [ModuleCreatureAnimState.CASTOUT1]: 379,
+  [ModuleCreatureAnimState.CASTOUT2]: 379,
+  [ModuleCreatureAnimState.CASTOUT3]: 380,
+  [ModuleCreatureAnimState.WHIRLWIND]: 266,
+  [ModuleCreatureAnimState.SLEEP]: 267,
+  [ModuleCreatureAnimState.PARALYZED]: 269,
+  [ModuleCreatureAnimState.WELD]: 369,
+  [ModuleCreatureAnimState.KNOCKED_DOWN]: 272,
+  [ModuleCreatureAnimState.KNOCKED_DOWN2]: 272,
+  [ModuleCreatureAnimState.KNOCKED_DOWN_LP]: 271,
+  [ModuleCreatureAnimState.KNOCKED_DOWN2_LP]: 271,
+};
+
 /**
  * Stealth walk (WALK_STEALTH). In stealth, forward walking and running both
  * use it; an injured creature keeps its injured walk and run.
@@ -180,7 +214,8 @@ export function resolveCreatureAnimation(
   context: CreatureAnimationContext,
   animations: readonly SWAnimation[],
 ): SWAnimation | undefined {
-  const directRow = DIRECT_ANIMATION_ROWS[animationConstant as ModuleCreatureAnimState];
+  const state = animationConstant as ModuleCreatureAnimState;
+  const directRow = (context.simple ? SIMPLE_ANIMATION_ROWS[state] : undefined) ?? DIRECT_ANIMATION_ROWS[state];
   if(directRow !== undefined){
     return animations[directRow];
   }
@@ -189,16 +224,10 @@ export function resolveCreatureAnimation(
     case ModuleCreatureAnimState.PAUSE:
     case ModuleCreatureAnimState.PAUSE_ALT:
       if(context.poisoned || context.diseased) return animations[15];
-      if(context.simple){
-        return animations[256];
-      }
       return context.injured ? animations[8] : animations[6];
 
     case ModuleCreatureAnimState.PAUSE2:
       if(context.poisoned || context.diseased) return animations[15];
-      if(context.simple){
-        return animations[257];
-      }
       return context.injured ? animations[8] : animations[7];
 
     case ModuleCreatureAnimState.PAUSE3:
@@ -211,10 +240,7 @@ export function resolveCreatureAnimation(
 
     case ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD:
       if(context.poisoned) return animations[15];
-      if(context.simple){
-        return animations[12];
-      }
-      return context.injured ? animations[8] : animations[7];
+      return context.injured ? animations[8] : animations[12];
 
     case ModuleCreatureAnimState.DEAD:
       return context.simple ? animations[275] : animations[81];

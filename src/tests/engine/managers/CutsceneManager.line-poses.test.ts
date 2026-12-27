@@ -82,6 +82,7 @@ function makeCreature(tag: string): any {
     animationState: { index: PAUSE, animation: CLIPS[PAUSE], started: false, speed: 1 },
   });
   creature.isDead = () => false;
+  creature.isSimpleCreature = () => false;
   creature.isDebilitated = () => false;
   creature.isInjured = () => false;
   creature.FacePoint = () => {};

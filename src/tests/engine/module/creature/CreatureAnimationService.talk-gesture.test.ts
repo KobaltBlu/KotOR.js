@@ -64,6 +64,7 @@ describe("talk and listen gestures", () => {
     host.animationConstantToAnimation = (id: number) => ROWS[id];
     host.syncAnimationFlagSideEffects = () => {};
     host.getAnimationLength = () => 7.5;
+    host.isSimpleCreature = () => false;
     host.animationService = new CreatureAnimationService(host);
     host.resetOverlayAnimationState();
   });

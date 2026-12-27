@@ -21,6 +21,7 @@ import { AILevel } from '@core/enums/module/AILevel';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { SkillType } from '@core/enums/nwscript/SkillType';
 import { SSFType } from '@core/enums/resource/SSFType';
 import { BitWise } from '@core/utility/BitWise';
 import type { Action } from '@engine/actions/Action';
@@ -970,7 +971,7 @@ export class CreatureCombatService {
 
   isStealthCapable(): boolean {
     if(this.host.area?.restrictMode) return false;
-    if(this.host.getSkillLevel(2) < 1) return false; // SkillType.STEALTH
+    if(!this.host.getCanUseSkill(SkillType.STEALTH)) return false;
     const belt = this.host.equipment?.BELT;
     const hide = this.host.equipment?.HIDE;
     const isStealthDevice = (item: Item) =>
@@ -980,7 +981,7 @@ export class CreatureCombatService {
       );
     if(isStealthDevice(belt)) return true;
     if(isStealthDevice(hide)) return true;
-    return false;
+    return this.host.statsService.canAlwaysSneak();
   }
 
   setStealthMode(enabled: boolean){

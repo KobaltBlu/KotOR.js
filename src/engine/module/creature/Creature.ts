@@ -70,7 +70,7 @@ import { AttackResult } from "@core/enums/combat/AttackResult";
 // import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import {
-  APPEARANCE_EVIL_BODY_ALIGN_MAX,
+  evilBodyAlignment,
   SWCreatureAppearance,
 } from "@engine/rules/SWCreatureAppearance";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -238,6 +238,7 @@ import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
 import { playHitSounds } from "@engine/combat/hitSounds";
 import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
+import { darkSideFace } from "@engine/rules/SWHead";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
 
@@ -1299,6 +1300,7 @@ export class Creature extends GameObject {
       const playerControlCommitted = this.updateLocomotionFrame(delta);
 
       this.animationService.promoteIdleCombatAnimation();
+      this.animationService.updateIdleFidget(delta);
 
       this.animationService.updateAnimationState();
       this.animationService.updateWorldSpaceAnimationPose();
@@ -3410,10 +3412,10 @@ export class Creature extends GameObject {
       void this.loadModel();
       return;
     }
-    const headBand = (v: number) => Math.min(4, Math.floor(Math.min(v | 0, 50) / 10));
-    const bodyEvil = (v: number) => (v | 0) < APPEARANCE_EVIL_BODY_ALIGN_MAX;
+    const evilBodyBelow = evilBodyAlignment(GameState.GameKey === GameEngineType.TSL);
+    const bodyEvil = (v: number) => (v | 0) < evilBodyBelow;
     if(
-      headBand(oldGoodEvil) !== headBand(this.goodEvil) ||
+      darkSideFace(oldGoodEvil) !== darkSideFace(this.goodEvil) ||
       bodyEvil(oldGoodEvil) !== bodyEvil(this.goodEvil)
     ){
       void this.loadModel();
@@ -3960,8 +3962,6 @@ export class Creature extends GameObject {
       let nextAnim: ModuleCreatureAnimState;
       if(isDriveAnimRunning(animMoveSpeed, driveMax) && !walking && !this.isSlowedByStealth()){
         nextAnim = ModuleCreatureAnimState.RUNNING;
-      }else if(ctrl.axisForward < -0.2){
-        nextAnim = ModuleCreatureAnimState.WALKING_BACK;
       }else{
         nextAnim = ModuleCreatureAnimState.WALKING;
       }

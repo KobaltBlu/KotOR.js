@@ -6,6 +6,7 @@ import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimSt
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { resolveCreatureAnimation } from '@engine/module/animation/resolveCreatureAnimation';
+import { resolveScriptAnimationConstant } from '@engine/module/animation/resolveScriptAnimationConstant';
 import type { CreatureAnimationContext } from '@engine/module/animation/CreatureAnimationContext';
 
 function stubAnim(index: number, name = `anim_${index}`): SWAnimation {
@@ -37,6 +38,24 @@ describe('resolveCreatureAnimation', () => {
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.PAUSE, { ...healthy, simple: true }, animations)
     ).toBe(animations[256]);
+  });
+
+  it('gives beasts and droids their own clips, poisoned or not', () => {
+    const simple = { ...healthy, simple: true, poisoned: true };
+    const rows: [ModuleCreatureAnimState, number][] = [
+      [ModuleCreatureAnimState.PAUSE, 256], [ModuleCreatureAnimState.PAUSE_BORED, 256], [ModuleCreatureAnimState.PAUSE_SCRATCH_HEAD, 256],
+      [ModuleCreatureAnimState.PAUSE4, 358], [ModuleCreatureAnimState.KNOCKED_DOWN, 272], [ModuleCreatureAnimState.KNOCKED_DOWN_LP, 271],
+      [ModuleCreatureAnimState.DAMAGE, 280], [ModuleCreatureAnimState.CASTOUT1, 379], [ModuleCreatureAnimState.CASTOUT3, 380],
+      [ModuleCreatureAnimState.RUN_INJ, 255], [ModuleCreatureAnimState.TALK_SAD, 261], [ModuleCreatureAnimState.SLEEP, 267],
+    ];
+    const animations = makeTable(rows.map(([, row]) => row));
+    for(const [state, row] of rows) expect(resolveCreatureAnimation(state, simple, animations)?.index).toBe(row);
+  });
+
+  it('loops at a computer for script animation 15, works it once for 113', () => {
+    const animations = makeTable([12, 43, 44]);
+    const row = (id: number) => resolveCreatureAnimation(resolveScriptAnimationConstant(id), healthy, animations)?.index;
+    expect([15, 113, 102].map(row)).toEqual([44, 43, 12]);
   });
 
   it('maps poisoned/diseased pause to drunk row 15', () => {

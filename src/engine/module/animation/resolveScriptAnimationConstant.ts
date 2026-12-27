@@ -118,8 +118,8 @@ export function resolveScriptAnimationConstant(id = -1): number {
       return ModuleCreatureAnimState.VICTORY;
     case 112: //INJECT
       return ModuleCreatureAnimState.INJECT;
-    case 113: //USE_COMPUTER
-      return ModuleCreatureAnimState.USE_COMPUTER;
+    case 113: //USE_COMPUTER, once
+      return ModuleCreatureAnimState.USE_COMPUTER2;
     case 114: //PERSUADE
       return ModuleCreatureAnimState.PERSUADE;
     case 115: //ACTIVATE
