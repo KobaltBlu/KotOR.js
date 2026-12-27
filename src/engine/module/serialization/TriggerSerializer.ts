@@ -74,7 +74,11 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
 
     GeometrySerializer.deserialize(target, root, 'PointXYZ');
 
-    if (root.hasField('HighlightHeight')) target.highlightHeight = readFloat(root, 'HighlightHeight');
+    // Most files say 0, which leaves the trigger at its own small height.
+    if (root.hasField('HighlightHeight')) {
+      const height = readFloat(root, 'HighlightHeight');
+      if (height > 0) target.highlightHeight = height;
+    }
     if (root.hasField('KeyName')) target.keyName = readString(root, 'KeyName');
     if (root.hasField('LinkedTo')) target.linkedTo = readString(root, 'LinkedTo');
     if (root.hasField('LinkedToFlags')) target.linkedToFlags = readByte(root, 'LinkedToFlags');
