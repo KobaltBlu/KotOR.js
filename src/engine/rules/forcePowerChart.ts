@@ -74,6 +74,19 @@ export function buildForcePowerChart<T extends ForcePowerRow>(spells: readonly (
   return rows;
 }
 
+/** TSL powers that can't be learned by levelling: the player's own chart hints at the ones not known yet. */
+const SECRET_POWERS = [176, 177, 178, 179, 180, 182, 270];
+
+interface PowerHolder {
+  isPlayerCharacter?: () => boolean;
+  getHasSpell?: (id: number) => boolean;
+}
+
+/** Whether TSL shows this power as an unknown entry on the character's chart. */
+export function isUnknownSecretPower(creature: PowerHolder | undefined, spellId: number): boolean {
+  return SECRET_POWERS.includes(spellId) && !!creature?.isPlayerCharacter?.() && !creature.getHasSpell?.(spellId);
+}
+
 /** The chart's view of the creature levelling up. */
 export interface ForcePowerChooser {
   classId: number;

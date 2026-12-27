@@ -58,6 +58,9 @@ export enum CharGenCustomStep {
   PLAY = 5,
 }
 
+/** Letters in a random name, first and last together. */
+const RANDOM_NAME_LETTERS = 15;
+
 /**
  * CharGenManager class.
  *
@@ -681,14 +684,22 @@ export class CharGenManager {
       gender = CharGenManager.selectedCreature?.getGender?.() ?? 0;
     }
 
-    let firstName = '';
-    if(gender == 0){
-      firstName = CharGenManager.ltrMaleName.getName();
-    }else{
-      firstName = CharGenManager.ltrFemaleName.getName();
+    const first = gender == 0 ? CharGenManager.ltrMaleName : CharGenManager.ltrFemaleName;
+    const last = CharGenManager.ltrLastName;
+    const filter = TwoDAManager.datatables.get('namefilter');
+    const blocked = new Set(Object.values(filter?.rows ?? {}).map((row: any) => String(row.name).toLowerCase()));
+    const isBlocked = (name: string) => blocked.has(name.toLowerCase());
+
+    // 15 letters are shared out between the two names, the first getting 5 to 9 of them to begin with.
+    const third = Math.floor(RANDOM_NAME_LETTERS / 3);
+    for(let start = third + Math.floor(Math.random() * third); start > 0; start--){
+      for(let share = start; share < 2 * third; share++){
+        const firstName = first.getName(share, isBlocked);
+        const lastName = last.getName(RANDOM_NAME_LETTERS - share, isBlocked);
+        if(firstName && lastName) return `${firstName} ${lastName}`;
+      }
     }
-    
-    return firstName + ' ' + CharGenManager.ltrLastName.getName();
+    return '';
   }
 
 }

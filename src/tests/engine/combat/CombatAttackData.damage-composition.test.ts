@@ -61,6 +61,17 @@ describe('getMassiveCriticalBonus', () => {
     };
     expect(CombatAttackData.getMassiveCriticalBonus(weapon as any)).toBe(3);
   });
+
+  it('counts the first property in K1 and all of them in TSL', () => {
+    const property = (costValue: number) => ({
+      isUseable: () => true, is: (p: number) => p === ModuleItemProperty.Massive_Criticals, costValue,
+    });
+    const weapon = { properties: [property(3), property(4)] } as any;
+    expect(CombatAttackData.getMassiveCriticalBonus(weapon)).toBe(3);
+    (GameState as any).GameKey = 'TSL';
+    expect(CombatAttackData.getMassiveCriticalBonus(weapon)).toBe(7);
+    (GameState as any).GameKey = undefined;
+  });
 });
 
 describe('damage bonuses limited to one hand', () => {

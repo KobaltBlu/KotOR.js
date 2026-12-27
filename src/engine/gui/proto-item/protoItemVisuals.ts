@@ -204,7 +204,7 @@ export enum SkillFlowStatus {
   Owned = 1,
   /** Granted this level — same chrome as Owned. */
   Granted = 2,
-  /** Locked / unmet prereqs — icon+arrow alpha 0.25; red border when selected. */
+  /** Locked / unmet prereqs — icon alpha 0.25, no arrow; red border when selected. */
   Locked = 3,
   /**
    * Chosen this CharGen/level-up session (field / BuildButtons status 4).
@@ -230,18 +230,75 @@ export const SKILL_FLOW_COLOR_GREEN = { r: 0, g: 1, b: 0 };
 /** colorRed. */
 export const SKILL_FLOW_COLOR_RED = { r: 1, g: 0, b: 0 };
 
+/** TSL slot tints, on the back of the icon. */
+const TSL_SLOT_AVAILABLE = { r: 0.05, g: 0.35, b: 0.27 };
+const TSL_SLOT_OWNED = { r: 0.1, g: 0.7, b: 0.55 };
+const TSL_SLOT_LOCKED = { r: 0.74, g: 0.11, b: 0 };
+const TSL_SLOT_CHOSEN = { r: 0.7, g: 0.7, b: 0.6 };
+const TSL_SLOT_PARTIAL = { r: 0.95, g: 0.66, b: 0.3 };
+
+type SkillFlowLook = {
+  iconAlpha: number;
+  /** The slot's back. */
+  fillAlpha: number;
+  fillColor: { r: number; g: number; b: number };
+  /** The arrow leading to the slot. */
+  arrowAlpha: number;
+  border?: { color: { r: number; g: number; b: number }; alpha: number };
+};
+
+/**
+ * How a feat or power slot draws. K1 frames it in the colour of its status;
+ * TSL has no frame and tints the back instead.
+ */
+export function getSkillFlowLook(status: SkillFlowStatus | number, selected: boolean, isTsl: boolean): SkillFlowLook {
+  const locked = status === SkillFlowStatus.Locked;
+  const look: SkillFlowLook = {
+    iconAlpha: locked || status === SkillFlowStatus.Available ? ABILITY_LOCKED_ICON_ALPHA : 1,
+    fillAlpha: locked && !isTsl ? ABILITY_LOCKED_ICON_ALPHA : 1,
+    fillColor: { r: 1, g: 1, b: 1 },
+    arrowAlpha: locked ? 0 : status === SkillFlowStatus.Partial ? ABILITY_LOCKED_ICON_ALPHA : 1,
+  };
+  const owned = status === SkillFlowStatus.Owned || status === SkillFlowStatus.Granted;
+
+  if(isTsl){
+    if(locked) look.fillColor = TSL_SLOT_LOCKED;
+    else if(owned) look.fillColor = TSL_SLOT_OWNED;
+    else if(status === SkillFlowStatus.Chosen) look.fillColor = TSL_SLOT_CHOSEN;
+    else if(status === SkillFlowStatus.Partial) look.fillColor = TSL_SLOT_PARTIAL;
+    else if(status === SkillFlowStatus.InGame && selected) look.fillColor = TSL_SLOT_CHOSEN;
+    else look.fillColor = TSL_SLOT_AVAILABLE;
+    return look;
+  }
+
+  if(owned){
+    look.border = { color: SKILL_FLOW_COLOR_GREEN, alpha: selected ? 1 : ABILITY_OWNED_BORDER_ALPHA };
+  }else if(status === SkillFlowStatus.Chosen){
+    look.border = { color: SKILL_FLOW_COLOR_GREEN, alpha: 1 };
+  }else if(selected){
+    look.border = { color: locked ? SKILL_FLOW_COLOR_RED : SKILL_FLOW_COLOR_YELLOW, alpha: 1 };
+  }
+  return look;
+}
+
+/** A chart row before scaling, and how far its slots are set in from the top and bottom. */
+export function getSkillFlowRowSize(): { width: number; height: number; inset: number } {
+  return GameState.GameKey == GameEngineType.TSL
+    ? { width: 262, height: 44, inset: 2 }
+    : { width: 242, height: 40, inset: 0 };
+}
+
 export type SkillFlowSlotVisuals = {
   button: GUIButton;
   status: SkillFlowStatus | number;
   selected: boolean;
   iconSprite?: TintedGUISprite;
   arrowButton?: GUIButton;
-  /** True when this slot is mid/end (has a preceding arrow). */
-  hasArrow?: boolean;
 };
 
 /**
- * Apply SetSkillStatus visuals for one feat/power slot.
+ * Apply SetSkillStatus visuals for one feat/power slot. The selected slot
+ * pulses: its frame in K1, its back in TSL.
  * Pass `chromeOnly: false` (default) for full status; use `alphasOnly` after
  * GUIControl.update so locked icon/fill alphas stick without killing pulse.
  */
@@ -249,124 +306,48 @@ export function applySkillFlowStatus(
   slot: SkillFlowSlotVisuals,
   opts?: { alphasOnly?: boolean },
 ): void {
-  const { button, status, selected, iconSprite, arrowButton, hasArrow } = slot;
+  const { button, status, selected, iconSprite, arrowButton } = slot;
   if(!button) return;
 
   const isTsl = GameState.GameKey == GameEngineType.TSL;
-  const statusNum = status | 0;
+  const look = getSkillFlowLook(status | 0, selected, isTsl);
   const alphasOnly = !!opts?.alphasOnly;
 
-  // Defaults — full alpha, white chrome; selection flag drives pulse separately.
-  let iconAlpha = 1;
-  let arrowAlpha = 1;
-  let borderAlpha = 1;
-  let borderColor = { r: 1, g: 1, b: 1 };
-  let showBorder = false;
-  let pulse = false;
-
-  switch(statusNum){
-    case SkillFlowStatus.Available:
-      iconAlpha = ABILITY_LOCKED_ICON_ALPHA;
-      if(selected){
-        borderColor = SKILL_FLOW_COLOR_YELLOW;
-        showBorder = true;
-        pulse = true;
-      }
-      break;
-    case SkillFlowStatus.Owned:
-    case SkillFlowStatus.Granted:
-      borderColor = SKILL_FLOW_COLOR_GREEN;
-      showBorder = true;
-      if(selected){
-        pulse = true;
-        borderAlpha = 1;
-      }else{
-        borderAlpha = ABILITY_OWNED_BORDER_ALPHA;
-      }
-      break;
-    case SkillFlowStatus.Locked:
-      iconAlpha = ABILITY_LOCKED_ICON_ALPHA;
-      arrowAlpha = ABILITY_LOCKED_ICON_ALPHA;
-      if(selected){
-        borderColor = SKILL_FLOW_COLOR_RED;
-        showBorder = true;
-        pulse = true;
-      }
-      break;
-    case SkillFlowStatus.Chosen:
-      borderColor = SKILL_FLOW_COLOR_GREEN;
-      showBorder = true;
-      if(selected) pulse = true;
-      break;
-    case SkillFlowStatus.Partial:
-      if(selected){
-        borderColor = SKILL_FLOW_COLOR_YELLOW;
-        showBorder = true;
-        pulse = true;
-      }
-      if(hasArrow) arrowAlpha = ABILITY_LOCKED_ICON_ALPHA;
-      break;
-    case SkillFlowStatus.InGame:
-    default:
-      // K1 case 6: border alpha 0 unless selected (yellow pulse).
-      // TSL case 6: tint yellow when selected.
-      if(selected){
-        borderColor = SKILL_FLOW_COLOR_YELLOW;
-        showBorder = true;
-        pulse = true;
-      }else{
-        showBorder = false;
-        borderAlpha = 0;
-      }
-      break;
-  }
-
   if(iconSprite){
-    iconSprite.opacity = iconAlpha;
+    iconSprite.opacity = look.iconAlpha;
   }
 
-  // Keep indent/back fill visible; dim only when locked (field alpha on case 3).
-  const fillAlpha = statusNum === SkillFlowStatus.Locked
-    ? ABILITY_LOCKED_ICON_ALPHA
-    : 1;
-  if(button.chrome?.material){
+  // A pulsing back gets its alpha from GUIControl.update.
+  if(button.chrome?.material && !(isTsl && selected && alphasOnly)){
     button.setFillOpaque(false);
-    button.chrome.material.uniforms.fillOpacity.value = fillAlpha;
+    button.chrome.material.uniforms.fillOpacity.value = look.fillAlpha;
     button.chrome.material.uniformsNeedUpdate = true;
   }
 
   if(arrowButton?.chrome?.material){
     arrowButton.setFillOpaque(false);
-    arrowButton.chrome.material.uniforms.fillOpacity.value = arrowAlpha;
+    arrowButton.chrome.material.uniforms.fillOpacity.value = look.arrowAlpha;
     arrowButton.chrome.material.uniformsNeedUpdate = true;
   }
 
   if(alphasOnly){
     // Owned-unselected uses border alpha 0.5; resetPulse would force 1.0.
     // Do not touch opacity while pulsing — MenuManager.pulseOpacity owns that.
-    if(!pulse && showBorder){
-      button.setChromeOpacity?.(borderAlpha, fillAlpha);
+    if(!selected && look.border){
+      button.setChromeOpacity?.(look.border.alpha, look.fillAlpha);
     }
     return;
   }
 
-  // SetSkillStatus — SetPulsingAlpha(1, 1, 0): edges only (fill stays solid).
-  if(pulse){
-    button.setPulsingAlpha(true, true, false);
-  }else{
-    button.setPulsingAlpha(false);
-  }
-  button.setBorderColor(borderColor.r, borderColor.g, borderColor.b);
-  if(isTsl && selected){
-    button.setFillColor?.(borderColor.r, borderColor.g, borderColor.b);
-  }else if(isTsl){
-    button.setFillColor?.(1, 1, 1);
-  }
+  button.setPulsingAlpha(selected, !isTsl, isTsl);
+  button.setFillColor?.(look.fillColor.r, look.fillColor.g, look.fillColor.b);
 
-  if(showBorder){
+  if(look.border){
+    const { color, alpha } = look.border;
+    button.setBorderColor(color.r, color.g, color.b);
     button.enableBorder?.();
     button.borderEnabled = true;
-    button.setChromeOpacity?.(borderAlpha, fillAlpha);
+    button.setChromeOpacity?.(alpha, look.fillAlpha);
   }else{
     button.disableBorder?.();
     button.borderEnabled = false;

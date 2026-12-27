@@ -4,8 +4,8 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { ProtoRowExtent } from "@engine/gui/GUIProtoItem";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { GameState } from "@engine/runtime/GameState";
-import { GameEngineType } from "@core/enums/engine";
 import { TextureLoader } from "@engine/loaders";
+import { pickChartEntry } from "@engine/gui/padNavigation";
 import { asExtentInt, truncDiv, skillFlowArrowExtentLeft, skillFlowCenteredXFromExtentLeft, skillFlowSlotExtentLeft } from "@engine/gui/GUICoord";
 import {
   SkillFlowStatus,
@@ -14,6 +14,7 @@ import {
   enqueueProtoTexture,
   getAbilityArrowTextureName,
   getAbilityBackTextureName,
+  getSkillFlowRowSize,
   getFeatId,
   isUnsetFeatPrereq,
   showProtoIconAtTextureSize,
@@ -48,21 +49,16 @@ export class GUIFeatItem extends GUIProtoItem {
     super(menu, control, parent, scale);
     this.disableSelection = true;
     this.listRowAlignExtentToWrappedText = false;
+    this.addEventListener('click', (e) => this.onRowClick(e));
   }
 
   /**
    * AddFeatSet SetExtent:
-   * K1: {0,0,0xf2 (242), 0x28 (40)}
-   * TSL: width 0x106 (262), height ftol(scalar * 40.0)
+   * 242 by 40 in K1, 262 by 44 in TSL.
    */
   getProtoBaseExtent(_list: GUIListBox): ProtoRowExtent {
-    const isTsl = GameState.GameKey == GameEngineType.TSL;
-    return {
-      left: 0,
-      top: 0,
-      width: isTsl ? 262 : 242,
-      height: 40,
-    };
+    const { width, height } = getSkillFlowRowSize();
+    return { left: 0, top: 0, width, height };
   }
 
   buildChrome(){}
@@ -73,7 +69,9 @@ export class GUIFeatItem extends GUIProtoItem {
       super.createControl();
       this.featSlots = [];
 
-      const iconHeight = Math.max(1, asExtentInt(this.extent.height));
+      // The slots are placed as if they were as wide as the row is high.
+      const rowHeight = Math.max(1, asExtentInt(this.extent.height));
+      const iconHeight = Math.max(1, rowHeight - 2 * getSkillFlowRowSize().inset);
       const arrowHeight = 32;
       const featList = this.node;
       const backTex = getAbilityBackTextureName();
@@ -93,8 +91,8 @@ export class GUIFeatItem extends GUIProtoItem {
         buttonIcon.disableHighlight();
         const iconW = asExtentInt(buttonIcon.extent.width);
         const iconH = asExtentInt(buttonIcon.extent.height);
-        const slotLeft = skillFlowSlotExtentLeft(i, protoWidth, iconW);
-        const slotTop = truncDiv(iconHeight - iconH, 2);
+        const slotLeft = skillFlowSlotExtentLeft(i, protoWidth, rowHeight);
+        const slotTop = truncDiv(rowHeight - iconH, 2);
         buttonIcon.setExtentLeft(slotLeft);
         buttonIcon.setExtentTop(slotTop);
         // Must remain selectable for MenuGetActiveUIElements / click-to-focus.
@@ -155,8 +153,8 @@ export class GUIFeatItem extends GUIProtoItem {
           arrowIcon.disableTextAlignment();
           arrowIcon.setExtentWidth(arrowHeight);
           arrowIcon.setExtentHeight(arrowHeight);
-          const arrowLeft = skillFlowArrowExtentLeft(i, protoWidth, iconW, arrowHeight);
-          const arrowTop = truncDiv(iconHeight - arrowHeight, 2);
+          const arrowLeft = skillFlowArrowExtentLeft(i, protoWidth, rowHeight, arrowHeight);
+          const arrowTop = truncDiv(rowHeight - arrowHeight, 2);
           arrowIcon.setExtentLeft(arrowLeft);
           arrowIcon.setExtentTop(arrowTop);
           arrowIcon.hasBorder = false;
@@ -206,6 +204,16 @@ export class GUIFeatItem extends GUIProtoItem {
     this.refreshSlotVisuals(true);
   }
 
+  /** The row takes the click for its slots. */
+  private onRowClick(e: any){
+    e?.stopPropagation?.();
+    const mouse = this.getPanelLocalMouse();
+    const feat = pickChartEntry<any>(this.node ?? [], (tier) =>
+      !!this.featSlots.find((slot) => slot.slotIndex === tier)?.button.hitCheckMouse(mouse.x, mouse.y)
+    );
+    if(feat) (this.menu as any).selectFeat?.(feat);
+  }
+
   wantsPulseAnimation(): boolean {
     if(super.wantsPulseAnimation()) return true;
     for(let i = 0; i < this.featSlots.length; i++){
@@ -230,7 +238,6 @@ export class GUIFeatItem extends GUIProtoItem {
         selected: selectedId >= 0 && featId === selectedId,
         iconSprite: slot.iconSprite,
         arrowButton: slot.arrowButton,
-        hasArrow: slot.slotIndex > 0,
       }, { alphasOnly });
     }
   }

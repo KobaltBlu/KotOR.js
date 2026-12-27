@@ -2251,8 +2251,8 @@ export class CombatRound {
       }
     }
 
-    // Melee vs a target holding a ranged weapon
-    if(weapon && !ranged && target){
+    // Melee, bare hands included, vs a target holding a ranged weapon
+    if(!ranged && target){
       const targetWeapon = target.equipment?.RIGHTHAND;
       if(targetWeapon?.isRangedWeapon()){
         if(!isTSL){
@@ -2368,15 +2368,20 @@ export class CombatRound {
   /**
    * Minimum natural d20 that threatens a critical.
    * Threat width = base (+Keen) + Critical Strike / Sniper extras.
+   * Bare hands and claws take the width of the gloves worn, or 1 without any.
+   * Gloves have none in the shipped tables, so a gloved fist never threatens.
    */
   getCriticalThreatRoll(
     weapon: Item | undefined = undefined,
     feat?: TalentFeat,
     attacker?: Creature
   ): number {
-    const baseThreat = weapon?.baseItem?.criticalThreat || 1;
-    let width = weapon ? baseThreat : 0;
-    if(weapon?.hasKeen()){
+    const { CLAW1, CLAW2, CLAW3, ARMS } = attacker?.equipment ?? {};
+    const inHand = weapon && weapon !== CLAW1 && weapon !== CLAW2 && weapon !== CLAW3 ? weapon : undefined;
+    const source = inHand ?? ARMS;
+    const baseThreat = source ? source.baseItem?.criticalThreat ?? 0 : 1;
+    let width = baseThreat;
+    if(source?.hasKeen?.()){
       width += baseThreat;
     }
 
@@ -2416,8 +2421,6 @@ export class CombatRound {
     feat?: TalentFeat,
     attacker?: Creature
   ): boolean {
-    if(naturalRoll >= 20) return true;
-    if(!weapon) return false;
     return naturalRoll >= this.getCriticalThreatRoll(weapon, feat, attacker);
   }
 
@@ -3051,7 +3054,7 @@ export class CombatRound {
         }
         const confirmed = (confirmRoll + attackMod) >= targetAC;
         log.threat = {
-          required: weapon ? this.getCriticalThreatRoll(weapon, combatAction.feat, creature) : 20,
+          required: this.getCriticalThreatRoll(weapon, combatAction.feat, creature),
           total: confirmRoll + attackMod,
           confirmed,
         };

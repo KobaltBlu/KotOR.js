@@ -128,6 +128,18 @@ export interface ChartPlace {
 const CHART_TIERS = 3;
 
 /**
+ * The entry of a chart row that a click picks: the one under the pointer, or
+ * the first when the click falls beside them. Entries past an empty step
+ * can't be clicked in either game.
+ */
+export function pickChartEntry<T>(row: readonly (T | undefined | null)[], isOver: (tier: number) => boolean): T | undefined {
+  for(let tier = 0; tier < CHART_TIERS && row[tier]; tier++){
+    if(isOver(tier)) return row[tier]!;
+  }
+  return row[0] ?? undefined;
+}
+
+/**
  * Next spot in a chart of rows with up to three steps each. Left and right stay
  * on the row and only reach steps it has; up and down wrap round, and land on
  * the furthest step the new row has when it is shorter.

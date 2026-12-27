@@ -159,6 +159,45 @@ describe('combat retail rules', () => {
     expect(new CombatRound(droid).calculateOffHandAttacks(droid)).toBe(1);
   });
 
+  describe('bare hands', () => {
+    const versusShooter = (feats: number[] = []) => {
+      const brawler = makeCreature();
+      const target = makeCreature({ right: makeWeapon({ ranged: true }), feats });
+      return new CombatRound(brawler).getAttackModifierVersus(brawler, undefined, ModuleCreatureArmorSlot.RIGHTHAND, { target } as any);
+    };
+
+    it('hit someone holding a gun more easily', () => {
+      expect(versusShooter()).toBe(10);
+      GameState.GameKey = 'TSL' as any;
+      try{
+        expect(versusShooter()).toBe(6);
+        expect(versusShooter([CombatFeatType.CLOSE_COMBAT, CombatFeatType.IMPROVED_CLOSE_COMBAT])).toBe(2);
+      }finally{
+        GameState.GameKey = 'KOTOR' as any;
+      }
+    });
+
+    it('threaten wider with Critical Strike', () => {
+      const brawler = makeCreature();
+      const round = new CombatRound(brawler);
+      const feat = (id: number) => ({ id }) as any;
+      expect(round.getCriticalThreatRoll(undefined, undefined, brawler)).toBe(20);
+      expect(round.getCriticalThreatRoll(undefined, feat(CombatFeatType.CRITICAL_STRIKE), brawler)).toBe(19);
+      expect(round.getCriticalThreatRoll(undefined, feat(CombatFeatType.MASTER_CRITICAL_STRIKE), brawler)).toBe(17);
+      expect(round.isCriticalThreat(17, undefined, feat(CombatFeatType.MASTER_CRITICAL_STRIKE), brawler)).toBe(true);
+    });
+
+    it('take the range of the gloves worn, which have none', () => {
+      const brawler = makeCreature();
+      const round = new CombatRound(brawler);
+      const strike = { id: CombatFeatType.MASTER_CRITICAL_STRIKE } as any;
+      brawler.equipment.ARMS = { baseItem: { criticalThreat: 0 }, hasKeen: () => false };
+      expect(round.isCriticalThreat(20, undefined, strike, brawler)).toBe(false);
+      brawler.equipment.ARMS = { baseItem: { criticalThreat: 2 }, hasKeen: () => true };
+      expect(round.getCriticalThreatRoll(undefined, undefined, brawler)).toBe(17);
+    });
+  });
+
   describe('to-hit modifiers', () => {
     it('applies dueling with a blaster pistol but not a stun baton', () => {
       const target = makeCreature({ position: new Vector3(20, 0, 0) });

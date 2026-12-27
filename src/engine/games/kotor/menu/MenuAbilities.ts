@@ -11,6 +11,7 @@ import { GUICreatureSkill } from "@engine/gui/proto-item/GUICreatureSkill";
 import { type TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import type { TalentSkill } from "@engine/talents/TalentSkill";
+import { isUnknownSecretPower } from "@engine/rules/forcePowerChart";
 import { SWRuleSet } from "@engine/rules/SWRuleSet";
 import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import {
@@ -48,6 +49,8 @@ const STRREF_POWER_TOTAL = 0xa3b1;
 const STRREF_ALIGN_LIGHT = 0xa3a2;
 const STRREF_ALIGN_DARK = 0xa3a3;
 const STRREF_COST = 0xbb10;
+const STRREF_UNKNOWN_POWER = 125555;
+const STRREF_UNKNOWN_POWER_DESC = 125556;
 
 /** Tutorial windows shown on entering each view. */
 const TUTORIAL_SKILLS = 36;
@@ -260,7 +263,7 @@ export class MenuAbilities extends GameMenu {
    */
   buildFeatList(creature: Creature): any[][] {
     const feats = GameState.SWRuleSet?.feats ?? SWRuleSet.feats ?? [];
-    return createInGameFeatChart(creature, feats);
+    return createInGameFeatChart(creature, feats, GameState.GameKey === GameEngineType.TSL);
   }
 
   /**
@@ -382,6 +385,18 @@ export class MenuAbilities extends GameMenu {
     const descRef = parseInt(String(spell.spelldesc), 10);
     const description = !isNaN(descRef) && descRef >= 0 ? this.tlk(descRef) : '';
     this.LB_DESC?.setItem?.(description || null);
+    if(GameState.GameKey === GameEngineType.TSL && isUnknownSecretPower(creature, spell.id)) this.describeUnknownPower();
+  }
+
+  /** TSL keeps a secret power's name and cost to itself until it is learned. */
+  private describeUnknownPower() {
+    this.LBL_NAME?.setText(this.tlk(STRREF_UNKNOWN_POWER));
+    this.LB_DESC?.setItem?.(this.tlk(STRREF_UNKNOWN_POWER_DESC) || null);
+    const colour = statBonusColour(0);
+    this.LBL_BONUSVAL?.setTextColor?.(colour.r, colour.g, colour.b);
+    this.LBL_BONUSVAL?.setText('--');
+    this.LBL_RANKVAL?.setText('--');
+    this.LBL_TOTALVAL?.setText('--');
   }
 
   /**

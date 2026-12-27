@@ -786,17 +786,19 @@ export class CombatAttackData {
     return 0;
   }
 
-  /** Massive Criticals item property (0x31) via iprp_damagecost. */
+  /** Massive Criticals via iprp_damagecost: the first such property in K1, all of them together in TSL. */
   static getMassiveCriticalBonus(weapon: Item | undefined): number {
     if(!weapon?.properties) return 0;
+    let total = 0;
     for(let i = 0; i < weapon.properties.length; i++){
       const property = weapon.properties[i];
       if(!property?.isUseable?.() || !property.is?.(ModuleItemProperty.Massive_Criticals)){
         continue;
       }
-      return resolveDamageBonusCode(property.costValue | 0);
+      total += resolveDamageBonusCode(property.costValue | 0);
+      if(GameState.GameKey !== GameEngineType.TSL) break;
     }
-    return 0;
+    return total;
   }
 
   /** ResolveDamageShields after mitigated combat damage lands. */

@@ -132,90 +132,64 @@ export class LTRObject {
   }
 
   /**
-   * generates a single name from the Markov Chains found the this LTRObject,
-   * or an empty one when the file could not be used
-   * @see https://github.com/mtijanic/nwn-misc/blob/master/nwnltr.c
+   * Generates a single name from the Markov chains of this LTRObject. It is
+   * empty when the file could not be used, or after five false starts.
+   * @param maxLength - the most letters the name may have, 0 for no limit
+   * @param isBlocked - names it says yes to are thrown away and made again,
+   *   without a limit on the length, as in both games
    */
-  public getName(): string {
+  public getName(maxLength = 0, isBlocked?: (name: string) => boolean): string {
+    const name = this.generate(maxLength);
+    return name && isBlocked?.(name) ? this.getName(0, isBlocked) : name;
+  }
+
+  private generate(maxLength: number): string {
     const letters = LTRObject.CharacterArrays[this.charCount];
     if(!letters){
       return '';
     }
 
-    let prob: number = 0;
-    let i = 0;
-    let wordIndex = 0;
-    let chars = [];
-    
-    let attempts = 0;
-    let bGetFirstThree = true;
-    let bGenerating = false;
-    let bDone = false;
+    const pick = (chances: number[], roll: number) => chances.findIndex((chance) => roll < chance);
+    const MAX_FALSE_STARTS = 5;
 
-    while(bGetFirstThree && !bDone){
-      for (i = 0, prob = Math.random(); i < this.charCount; i++)
-        if (prob < this.singleArray[0][i])
-          break;
-        
-      if (i == this.charCount){
-        continue;
-      }
-      chars[wordIndex++] = i;
+    for(let start = 0; start < MAX_FALSE_STARTS; start++){
+      const chars = this.firstThree(pick);
 
-      for (i = 0, prob = Math.random(); i < this.charCount; i++)
-        if (prob < this.doubleArray[chars[wordIndex-1]][0][i])
-          break;
+      while(true){
+        const table = this.tripleArray[chars[chars.length - 2]][chars[chars.length - 1]];
+        const roll = Math.random();
 
-      if (i == this.charCount){
-        continue;
-      }
-      chars[wordIndex++] = i;
-
-      for (i = 0, prob = Math.random(); i < this.charCount; i++)
-        if (prob < this.tripleArray[chars[wordIndex-2]][chars[wordIndex-1]][0][i])
-          break;
-
-      if (i == this.charCount){
-        continue;
-      }
-      chars[wordIndex++] = i;
-      
-      bGenerating = true;
-      while(bGenerating && !bDone){
-        prob = Math.random();
-        if ((Math.floor(Math.random() * 2147483647) % 12) <= chars.length) {
-          for (i = 0; i < this.charCount; i++) {
-            if (prob < this.tripleArray[chars[wordIndex-2]][chars[wordIndex-1]][2][i]) {
-              chars[wordIndex++] = i;
-              bGenerating = false;
-              break;
-            }
-          }
+        // The longer the name, the likelier it ends here. Without a last letter for it, start over.
+        if(Math.floor(Math.random() * 12) <= chars.length || (maxLength && chars.length === maxLength - 1)){
+          const last = pick(table[2], roll);
+          if(last < 0) break;
+          const name = [...chars, last].map((value) => letters[value]).join('');
+          return name.charAt(0).toUpperCase() + name.slice(1);
         }
-  
-        if(!bGenerating){ 
-          bDone = true;
-          break; 
-        }
-  
-        for (i = 0; i < this.charCount; i++) {
-          if (prob < this.tripleArray[chars[wordIndex-2]][chars[wordIndex-1]][1][i]) {
-            chars[wordIndex++] = i;
-            break;
-          }
-        }
-  
-        if (i == this.charCount) {
-          if (chars.length < 3 || ++attempts > 100){
-            bGenerating = false;
-          }
+
+        const middle = pick(table[1], roll);
+        if(middle >= 0){
+          chars.push(middle);
+        }else if(chars.length > 3){
+          chars.pop();
+        }else{
+          break;
         }
       }
     }
-    
-    return chars.map((value: number, index: number) => {
-      return index == 0 ? letters[value].toUpperCase() : letters[value];
-    }).join('') as string;
+    return '';
+  }
+
+  /** The three letters a name begins with, all three rolled again until they fit. */
+  private firstThree(pick: (chances: number[], roll: number) => number): number[] {
+    while(true){
+      const a = pick(this.singleArray[0], Math.random());
+      if(a < 0) continue;
+      const b = pick(this.doubleArray[a][0], Math.random());
+      if(b < 0) continue;
+      const c = pick(this.tripleArray[a][b][0], Math.random());
+      if(c >= 0) return [a, b, c];
+    }
   }
 
 }

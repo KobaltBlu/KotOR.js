@@ -1,3 +1,5 @@
+import { isUnknownSecretPower } from "@engine/rules/forcePowerChart";
+import { isHiddenFeat } from "@engine/rules/grantedFeats";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 
@@ -5,6 +7,7 @@ import type { TalentSpell } from "@engine/talents/TalentSpell";
 export type SkillFlowCreature = {
   getHasFeat?: (id: number) => boolean;
   getHasSpell?: (id: number) => boolean;
+  isPlayerCharacter?: () => boolean;
   getFP?: () => number;
   getAdjustedForcePointCost?: (spell: {
     forcepoints?: number;
@@ -40,14 +43,16 @@ export function featChainDepth(feat: {
 
 /**
  * BuildSortedFeatList — feats with name != 0, ordered by depth ascending.
+ * TSL leaves out the feats that only steer the engine.
  */
 export function buildSortedFeatIds(
   feats: readonly (TalentFeat | undefined | null)[],
+  isTSL = false,
 ): number[] {
   const sorted: number[] = [];
   for (let i = 0; i < feats.length; i++) {
     const feat = feats[i];
-    if (!feat) continue;
+    if (!feat || (isTSL && isHiddenFeat(i))) continue;
     const nameRef = typeof feat.name === "number" ? feat.name : parseInt(String(feat.name), 10);
     if (!nameRef) continue;
 
@@ -74,8 +79,9 @@ export function buildSortedFeatIds(
 export function createInGameFeatChart(
   creature: SkillFlowCreature,
   feats: readonly (TalentFeat | undefined | null)[] = [],
+  isTSL = false,
 ): (TalentFeat | undefined)[][] {
-  const sorted = buildSortedFeatIds(feats);
+  const sorted = buildSortedFeatIds(feats, isTSL);
   const groups: (TalentFeat | undefined)[][] = [];
 
   for (let si = 0; si < sorted.length; si++) {
@@ -178,7 +184,8 @@ function spellIdOf(spell: TalentSpell, fallbackIndex: number): number {
 
 /**
  * BuildSortedPowerList — usertype 1, and in TSL 6 (the lightsaber and Force
- * forms), name!=0; sort by priority, then family, then slot.
+ * forms), name!=0; sort by priority, then family (friendly, passive, hostile),
+ * then slot.
  */
 export function buildSortedPowerIds(
   spells: readonly (TalentSpell | undefined | null)[],
@@ -210,7 +217,7 @@ export function buildSortedPowerIds(
       }
       if (pri === oPri) {
         const oFam = spellSubRadialFamily(oKey);
-        if (fam < oFam) {
+        if (fam > oFam) {
           sorted.splice(j, 0, i);
           inserted = true;
           break;
@@ -268,6 +275,7 @@ export function isSpellChartRoot(key: number): boolean {
  * CreatePowerChart with arg2=0 (in-game abilities).
  * Roots: known + root priority. Children: same family/slot; K1 leaves out the
  * ones there are not enough Force points for, TSL lists all that are known.
+ * TSL also gives the player a row for each secret power not known yet.
  * Sparse [root, mid?, end?].
  */
 export function createInGamePowerChart(
@@ -289,7 +297,10 @@ export function createInGamePowerChart(
     }
 
     const rootId = spellIdOf(root, rootIndex);
-    if (!hasSpellKnown(creature, rootId)) continue;
+    if (!hasSpellKnown(creature, rootId)) {
+      if (isTSL && isUnknownSecretPower(creature, rootId)) groups.push([root]);
+      continue;
+    }
 
     const rootFam = spellSubRadialFamily(rootKey);
     const rootSlot = spellSubRadialSlot(rootKey);
