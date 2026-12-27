@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
 import { RemoteWalk } from '@engine/multiplayer/world/RemoteWalk';
 
-const move = (input: number, x: number) => ({ input, x, y: 0, z: 0, facing: 0, moving: true, walking: false });
+const move = (input: number, x: number) => ({ input, x, y: 0, z: 0, facing: 0, moving: true, pose: 10004, pace: 1 });
 
 describe('RemoteWalk', () => {
   it('follows the reported place and then stops', () => {

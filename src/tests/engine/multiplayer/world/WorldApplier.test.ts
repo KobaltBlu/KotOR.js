@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GFFObject } from '@core/resource/GFFObject';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
@@ -18,7 +19,9 @@ class FakeCreature {
   position = { x: 0, y: 0, z: 0, set(x: number, y: number, z: number){ Object.assign(this, { x, y, z }); }, clone: () => ({ distanceToSquared: () => 0, copy: () => {} }) };
   rotation = { z: 0 };
   combatData = {};
-  animationState = {};
+  animationState: { animation?: unknown; speed?: number } = {};
+  animSpeed: number | undefined;
+  syncAnimationFlagSideEffects(){}
   equipment: { RIGHTHAND?: { poweredDesired: boolean; hasModel: boolean } } = {};
   maxHp = 12;
   maxFp = 0;
@@ -90,6 +93,23 @@ describe('WorldApplier', () => {
     tell({ [PLAYER]: { flags: 0 }, [HERO]: {} });
     guest.drive(player as any, 0);
     expect(saber.poweredDesired).toBe(false);
+  });
+
+  it('plays steps at the pace the host sees, and other clips at their own speed', () => {
+    jest.spyOn(OdysseyModelAnimation, 'GetAnimation2DA').mockReturnValue({ name: 'run' } as any);
+    const run = ModuleCreatureAnimState.RUNNING;
+    now += 1;
+    tell({ [PLAYER]: { pose: run, clip: 'run', clipSpeed: 0.8 }, [HERO]: {} });
+    guest.drive(player as any, 0.02);
+    expect([player.animSpeed, player.animationState.speed]).toEqual([expect.closeTo(0.8), 1]);
+    now += 1;
+    tell({ [PLAYER]: { pose: run, clip: 'run', clipSpeed: 1.1 }, [HERO]: {} });
+    guest.drive(player as any, 0.02);
+    expect(player.animSpeed).toBeCloseTo(1.1);
+    now += 1;
+    tell({ [PLAYER]: { pose: ModuleCreatureAnimState.PAUSE, clip: 'pause1', clipSpeed: 1.5 }, [HERO]: {} });
+    guest.drive(player as any, 0.02);
+    expect([player.animSpeed, player.animationState.speed]).toEqual([1, 1.5]);
   });
 
   it('leaves the hero where they are in a private conversation', () => {

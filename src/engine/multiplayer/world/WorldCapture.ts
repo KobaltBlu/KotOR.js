@@ -1,3 +1,4 @@
+import { isWalkPose } from "@engine/multiplayer/world/walkPose";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -84,7 +85,7 @@ export class WorldCapture implements WorldSource {
     }
     state.clip = clip;
     state.clipSerial = history.serial;
-    state.clipSpeed = creature.animationState.speed || 1;
+    state.clipSpeed = (isWalkPose(state.pose) ? creature.animSpeed : creature.animationState.speed) || 1;
     state.overlay = overlay;
     state.overlaySerial = history.overlaySerial;
   }

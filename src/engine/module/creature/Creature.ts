@@ -696,7 +696,7 @@ export class Creature extends GameObject {
   getUpAnimationPlayed: boolean;
   /** True once scheduleDestroyAsCorpse applied appearance DestroyObjectDelay / FadeDelayOnDeath. */
   corpseDestroyScheduled: boolean;
-  animSpeed: number;
+  animSpeed: number = 1;
   selectedNPC: number;
   creatureAppearance: SWCreatureAppearance | undefined;
 

@@ -11,6 +11,7 @@ import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import { hasField, readFields } from "@engine/multiplayer/world/objectStateDelta";
 import { DISPLAY_DELAY, ReplicaMotion } from "@engine/multiplayer/world/ReplicaMotion";
 import { readWorldRecords } from "@engine/multiplayer/world/WorldRecordWriter";
+import { isWalkPose } from "@engine/multiplayer/world/walkPose";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Vector3 } from "@math";
@@ -187,6 +188,7 @@ export class WorldApplier {
     this.#standsIn = true;
     const place = actor.motion.at(this.now() + this.#clockOffset - DISPLAY_DELAY);
     if(place) this.#place(hero, place);
+    this.#matchPace(hero, actor.state);
     if(this.#standInPending || this.#fellOutOfStep(hero, actor.state)){
       this.#standInPending = false;
       const { clipPending } = actor;
@@ -215,6 +217,11 @@ export class WorldApplier {
     if(heldItems(creature).some((item) => item.poweredDesired !== isOn)) creature.weaponPowered(isOn);
   }
 
+  /** Nothing here walks by itself, so the steps would not be played without the host's pace. */
+  #matchPace(creature: Creature, { pose, clipSpeed }: ObjectState): void {
+    creature.animSpeed = isWalkPose(pose) ? clipSpeed : 1;
+  }
+
   /** The driver for every creature on a guest. */
   drive(creature: Creature, _delta: number): boolean {
     const replica = this.#replicas.get(creature.id);
@@ -232,6 +239,7 @@ export class WorldApplier {
     if(!replica) return true;
     const place = replica.motion.at(now + this.#clockOffset - DISPLAY_DELAY);
     if(place) this.#place(creature, place);
+    this.#matchPace(creature, replica.state);
     if(replica.clipPending || this.#fellOutOfStep(creature, replica.state)) this.#showClip(creature, replica);
     return true;
   }
@@ -277,7 +285,7 @@ export class WorldApplier {
     const animation: GameObjectAnimation = OdysseyModelAnimation.GetAnimation2DA(state.clip);
     if(!animation?.name) return;
     const previous = creature.animationState.animation;
-    creature.animationState = { index: state.pose, animation, started: false, speed: state.clipSpeed };
+    creature.animationState = { index: state.pose, animation, started: false, speed: isWalkPose(state.pose) ? 1 : state.clipSpeed };
     creature.syncAnimationFlagSideEffects(animation, state.pose, previous);
   }
 

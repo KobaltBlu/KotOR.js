@@ -433,7 +433,7 @@ export class GuestGame {
     this.#nextMove = now + MOVE_INTERVAL;
     this.#moving = moving;
     const { x, y, z } = creature.position;
-    this.session.move({ input: ++this.#input, x, y, z, facing: creature.rotation.z, moving, walking: !!control.walking });
+    this.session.move({ input: ++this.#input, x, y, z, facing: creature.rotation.z, moving, pose: creature.animationState.index & 0xffff, pace: creature.animSpeed });
   }
 
   close(reason?: string): void {

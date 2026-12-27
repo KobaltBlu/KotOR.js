@@ -13,7 +13,9 @@ export interface ReportedMove {
   z: number;
   facing: number;
   moving: boolean;
-  walking: boolean;
+  /** How it looks on the guest's own screen. */
+  pose: number;
+  pace: number;
 }
 
 export interface WalkStep {

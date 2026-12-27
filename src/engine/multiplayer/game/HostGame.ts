@@ -1,7 +1,6 @@
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
-import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { resolvePlayerDriveLimits } from "@engine/controls/playerCamRelativeControl";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -61,6 +60,7 @@ import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { saveInMemory, takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import { RemoteWalk } from "@engine/multiplayer/world/RemoteWalk";
+import { isWalkPose } from "@engine/multiplayer/world/walkPose";
 import { WorldCapture } from "@engine/multiplayer/world/WorldCapture";
 import { NEAR_INTERVAL, WorldView } from "@engine/multiplayer/world/WorldView";
 import { GameState } from "@engine/runtime/GameState";
@@ -87,6 +87,9 @@ const LONGEST_GATHERING = 45;
 const LONGEST_WAIT = 3;
 /** Metres; a player who gets this far in one frame was put there by a script, and guests' characters come along. */
 const SCRIPTED_JUMP = 5;
+/** How fast a guest's steps may be played. */
+const SLOWEST_PACE = 0.1;
+const FASTEST_PACE = 4;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 
@@ -1053,6 +1056,10 @@ export class HostGame {
     // Same rule as for the host's own keys: a tap leaves queued orders alone, holding cancels them.
     if(move.moving && tickHeldMovement(creature, true, delta)) return false;
 
+    if(!isWalkPose(move.pose)) creature.clearLocomotionAnimation();
+    else if(creature.animationState.index !== move.pose) creature.setAnimationState(move.pose);
+    creature.animSpeed = Math.min(Math.max(move.pace, SLOWEST_PACE), FASTEST_PACE) || 1;
+
     const appearance = creature.getAppearance();
     const limits = resolvePlayerDriveLimits(
       !!creature.stealthMode, appearance?.driveaccl ?? 0, appearance?.drivemaxspeed ?? 0, appearance?.driveanimwalk ?? 0);
@@ -1065,8 +1072,6 @@ export class HostGame {
     }
     commitMovement(creature, resolvePlayerControlStep(creature, new Vector3(step.dx, step.dy, 0)), { delta });
     creature.setFacing(move.facing, true);
-    const pose = move.walking || creature.stealthMode ? ModuleCreatureAnimState.WALKING : ModuleCreatureAnimState.RUNNING;
-    if(creature.animationState.index !== pose) creature.setAnimationState(pose);
     if(walk.needsCorrection(creature.position, delta)){
       const guest = this.#playerOf(creature);
       const { x, y, z } = creature.position;
