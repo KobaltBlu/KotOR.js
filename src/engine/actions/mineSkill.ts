@@ -30,6 +30,10 @@ const DISARM_TRIGGER_MARGIN = 10;
 const RECOVER_TRIGGER_MARGIN = 5;
 const SET_TRIGGER_MARGIN = 10;
 
+/** Spotting a trap: what searching adds, and what running costs in TSL. */
+const SEARCH_BONUS = 10;
+const RUN_PENALTY = 5;
+
 /** Highest DC anyone can disarm. */
 const MAX_DISARM_DC_KOTOR = 35;
 const MAX_DISARM_DC_TSL = 65;
@@ -107,7 +111,8 @@ export function resolveMineSkillCheck(
 }
 
 /**
- * Passive trap detection (UpdateMineCheck): Awareness + d10 vs DetectDC.
+ * Spotting a trap: Awareness + d10 against its detect DC, 10 more while
+ * searching and, in TSL, 5 less after moving at a run. A trap someone has flagged is plain to see.
  */
 export function resolvePassiveMineDetect(
   owner: Creature,
@@ -115,32 +120,13 @@ export function resolvePassiveMineDetect(
   options: { detectMode?: boolean } = {}
 ): { result: MineSkillResult; roll: number; skill: number; dc: number } {
   const skill = owner.getSkillLevel(SkillType.AWARENESS) | 0;
-  // Detect mode: d10+10; otherwise d10 (UpdateMineCheck).
   let roll = Dice.roll(1, DiceType.d10);
-  if(options.detectMode){
-    roll += 10;
-  }
+  if(options.detectMode) roll += SEARCH_BONUS;
+  if(isTSL() && owner.lastMoveRan) roll -= RUN_PENALTY;
 
-  let dc = 1;
-  if(typeof (target as any).trapDetectDC === 'number' && (target as any).trapDetectDC > 0){
-    dc = (target as any).trapDetectDC | 0;
-  }
-  dc = difficultyMineDC(dc);
-
-  if((target as any).setByPlayerParty && owner.isPartyMember?.()){
-    return { result: MineSkillResult.OWNED, roll, skill, dc };
-  }
-  if(typeof (target as any).trapDetected === 'boolean' && (target as any).trapDetected){
-    return { result: MineSkillResult.SUCCESS, roll, skill, dc };
-  }
-  if((target as any).trapFlag){
-    return { result: MineSkillResult.SUCCESS, roll, skill, dc };
-  }
-
-  if(skill + roll >= dc){
-    return { result: MineSkillResult.SUCCESS, roll, skill, dc };
-  }
-  return { result: MineSkillResult.FAIL, roll, skill, dc };
+  const dc = difficultyMineDC(target.trapDetectDC > 0 ? target.trapDetectDC | 0 : 1);
+  const spotted = !!target.trapFlagged || skill + roll >= dc;
+  return { result: spotted ? MineSkillResult.SUCCESS : MineSkillResult.FAIL, roll, skill, dc };
 }
 
 /**

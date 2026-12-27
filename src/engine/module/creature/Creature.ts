@@ -146,7 +146,7 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mineSkill";
+import { CreatureMineSpotting } from "@engine/module/creature/CreatureMineSpotting";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import {
   ExcitedDurationRow,
@@ -531,6 +531,7 @@ export class Creature extends GameObject {
   lastName: CExoLocString;
   /** — present for party members. */
   readonly creaturePerceptionService: CreaturePerceptionService;
+  readonly mineSpotting = new CreatureMineSpotting(this);
   readonly statsService: CreatureStatsService;
   readonly combatService: CreatureCombatService;
   readonly deathCorpseService: CreatureDeathCorpseService;
@@ -1159,6 +1160,7 @@ export class Creature extends GameObject {
     this.combatService.updateCombatTick(delta);
     this.creaturePerceptionService.updatePerceptionList(delta);
     this.creaturePerceptionService.updateListeningPatterns();
+    this.mineSpotting.update(delta);
 
     // Deferred effects (when deferEventUpdate was set)
     if(this.deferEventUpdate){
