@@ -47,6 +47,9 @@ const UNEQUIP_SLOTS = ([
   'RIGHTHAND', 'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3', 'HIDE',
 ] as const).map((name) => [name, ModuleCreatureArmorSlot[name]] as const);
 
+/** Models of weapons on their way into a hand. */
+const handModelLoads = new WeakMap<Item, Promise<unknown>>();
+
 function isTwoHandedMelee(item: Item | undefined): boolean {
   return item?.baseItem?.weaponWield === WeaponWield.TWO_HANDED_SWORD;
 }
@@ -454,6 +457,18 @@ export class CreatureEquipmentService {
     this.host.model?.attachToHook(hook, weapon);
   }
 
+  /** A fresh model for a weapon. Taken in hand again while that is on its way, it waits for the same one. */
+  private loadHandModel(item: Item): Promise<unknown> {
+    let load = handModelLoads.get(item);
+    if(!load){
+      // The model it had in another hand is out of the scene.
+      item.model = undefined;
+      load = Promise.resolve(item.loadModel()).finally(() => handModelLoads.delete(item));
+      handModelLoads.set(item, load);
+    }
+    return load;
+  }
+
   private async wearItem(slot: number, item: Item): Promise<Item> {
     // Skip appearance reload on unequip — ARMOR/HEAD re-equip awaits loadModel once.
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
@@ -466,9 +481,7 @@ export class CreatureEquipmentService {
     switch(slot){
       case ModuleCreatureArmorSlot.RIGHTHAND:
         this.host.equipment.RIGHTHAND = item;
-        // The model it had in another hand is out of the scene.
-        item.model = undefined;
-        await item.loadModel();
+        await this.loadHandModel(item);
         if(this.host.equipment.RIGHTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
           this.attachWeapon('rhand', item.model);
@@ -477,9 +490,7 @@ export class CreatureEquipmentService {
         return item;
       case ModuleCreatureArmorSlot.LEFTHAND:
         this.host.equipment.LEFTHAND = item;
-        // The model it had in another hand is out of the scene.
-        item.model = undefined;
-        await item.loadModel();
+        await this.loadHandModel(item);
         if(this.host.equipment.LEFTHAND !== item) return item;
         if(item.model instanceof GpuOdysseyModel)
           this.attachWeapon('lhand', item.model);
