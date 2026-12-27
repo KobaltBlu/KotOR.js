@@ -18,9 +18,9 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
 import { ItemProperty } from "@engine/items/ItemProperty";
+import { getWeaponFocusBonus } from "@engine/combat/weaponTraining";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -34,7 +34,8 @@ import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
 import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
-import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import { hasWristLauncher, isGrenadeItemType, isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
+import { checkForfeitOnItemUse } from "@engine/combat/battleCircle";
 import { resolveItemCastTiming } from "@engine/combat/itemCastTiming";
 import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import {
@@ -50,6 +51,7 @@ import {
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
 interface ItemPropertyDescriptionProperty {
   propertyName: number;
@@ -937,13 +939,13 @@ export class Item extends GameObject {
     return !!this.dropable;
   }
 
+  /** Whether the item has a working property of this kind; upgrades count once fitted. */
+  hasProperty(propertyName: ModuleItemProperty): boolean {
+    return this.properties.some((property) => property.isUseable() && property.is(propertyName));
+  }
+
   hasKeen(): boolean {
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      if(this.properties[i].isUseable() && this.properties[i].is(ModuleItemProperty.Keen)){
-        return true;
-      }
-    }
-    return false;
+    return this.hasProperty(ModuleItemProperty.Keen);
   }
 
   isStolen(){
@@ -1084,48 +1086,7 @@ export class Item extends GameObject {
 
   /** To-hit bonus the holder's weapon feats give with this item. Its own properties work as effects on the wearer. */
   getAttackBonus(): number {
-    let bonus = 0;
-
-    if(isCreature(this.possessor)){
-      switch(this.getWeaponWield()){
-        case WeaponWield.BLASTER_PISTOL:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_RIFLE:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER_RIFLE)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_HEAVY:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_HEAVY_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.ONE_HANDED_SWORD:
-        case WeaponWield.TWO_HANDED_SWORD:
-        case WeaponWield.STUN_BATON:
-          if(this.baseItemId == 8 || this.baseItemId == 9 || this.baseItemId == 10){
-            if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_LIGHTSABER)){
-              bonus += 1;
-            }
-            // TSL Superior Weapon Focus: Lightsaber I/II/III → +1/+2/+3 (stacks with Focus)
-            if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_III)){
-              bonus += 3;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_II)){
-              bonus += 2;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_I)){
-              bonus += 1;
-            }
-          }else if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_MELEE_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-      }
-    }
-
-    return bonus;
+    return isCreature(this.possessor) ? getWeaponFocusBonus(this.possessor, this) : 0;
   }
 
   getBaseDamage(){
@@ -1184,6 +1145,17 @@ export class Item extends GameObject {
       }
     }
     return bonus;
+  }
+
+  /** What the item takes off an ability score, as a positive number. */
+  getAbilityPenalty(ability: number): number {
+    let penalty = 0;
+    for(const property of this.properties){
+      if(property.isUseable() && property.is(ModuleItemProperty.DecreaseAbilityScore, ability)){
+        penalty -= property.getValue() || 0;
+      }
+    }
+    return penalty;
   }
 
   getSTRBonus(): number {
@@ -1308,7 +1280,8 @@ export class Item extends GameObject {
       this.baseItem?.itemType,
       modeltype,
       distanceSq,
-      1500
+      1500,
+      hasWristLauncher(oCaster)
     );
     combatAction.animation = timing.animation;
     combatAction.animationTime = timing.pauseMs;
@@ -1319,7 +1292,7 @@ export class Item extends GameObject {
 
     // Hostile grenade use enables client combat mode so the action-queue UI
     // (ShowActionQueue) paints scheduled ITEM_CAST_SPELL entries.
-    if(isGrenadeItemType(this.baseItem?.itemType)){
+    if(isThrownOrLaunchedItemType(this.baseItem?.itemType)){
       setClientCombatMode(oCaster, true);
     }
 
@@ -1385,11 +1358,13 @@ export class Item extends GameObject {
    */
   private removeFromCasterInventory(oCaster: Creature | undefined, nCount: number = 1): void {
     if(!oCaster) return;
+    const usedUp = this.getStackSize() <= nCount;
     if(oCaster.isPartyMember?.() || oCaster.isPlayer || oCaster.isPM){
       GameState.InventoryManager.removeItem(this, nCount);
-      return;
+    }else{
+      oCaster.removeItem?.(this, nCount);
     }
-    oCaster.removeItem?.(this, nCount);
+    if(usedUp) notifyModuleItemLost(this, oCaster);
   }
 
   /**
@@ -1406,6 +1381,8 @@ export class Item extends GameObject {
       GameState.FeedbackMessageManager?.AddStrRef?.(TLK_ITEM_USE_COMBAT_ROUND);
       return false;
     }
+
+    checkForfeitOnItemUse(oCaster, this, true);
 
     for(let i = 0, len = this.properties.length; i < len; i++){
       const property = this.properties[i];
@@ -1459,6 +1436,10 @@ export class Item extends GameObject {
    * non-CastSpell props keep direct action enqueue.
    */
   useItemOnObject(oCaster: Creature, oTarget: GameObject, options: { isUserAction?: boolean } = {}){
+    if(oCaster?.getCommadable?.() === false) return;
+    if(this.properties.some((property) => property.isUseable())){
+      checkForfeitOnItemUse(oCaster, this, false);
+    }
     for(let i = 0, len = this.properties.length; i < len; i++){
       let property = this.properties[i];
       if(!property.isUseable()){ continue; }
@@ -1492,6 +1473,7 @@ export class Item extends GameObject {
         effect.setCreator(oCaster);
         effect.setInt(0, SkillType.COMPUTER_USE);
         effect.setInt(1, bonus);
+        effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
         effect.setDurationType(GameEffectDurationType.TEMPORARY);
         effect.setDuration(120); // seconds — lasts through typical computer use
         oCaster.addEffect(effect);
@@ -1598,7 +1580,7 @@ export class Item extends GameObject {
         castShadow: true,
         hologram: !!this.possessor?.isHologram,
         // envmap assign — baseitems.2da PartEnvMap flags item parts to receive the
-        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap).
+        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap, if it has one).
         envMapOverride: this.baseItem.partEnvMap ? 'DEFAULT' : undefined,
       });
       this.model = model;
@@ -1696,6 +1678,40 @@ export class Item extends GameObject {
     if(!this.model.odysseyAnimationMap?.has(name)){ return false; }
     this.model.playAnimation(name, false);
     return true;
+  }
+
+  /** The latest special attack's visual; it rides on the weapon until the next one. */
+  private specialAttackModel: GpuOdysseyModel | undefined;
+  private specialAttackCount = 0;
+
+  /**
+   * Play a special attack's visual on this weapon.
+   * @param resRef - Model with an `impact` clip
+   * @param node - Weapon node it hangs from, '' for the weapon itself
+   */
+  async playSpecialAttackVisual(resRef: string, node: string): Promise<void> {
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
+    const count = ++this.specialAttackCount;
+    try{
+      const mdl = await MDLLoader.loader.load(resRef);
+      const visual = await GameModels.create(mdl, { animatedByOwner: true, context: this.context });
+      const weapon = this.model;
+      const superseded = count !== this.specialAttackCount;
+      if(superseded || !(weapon instanceof GpuOdysseyModel) || (node && !weapon.hasNode(node))){
+        visual.dispose();
+        return;
+      }
+      weapon.mount(node, visual);
+      visual.playAnimation('impact');
+      this.specialAttackModel = visual;
+    }catch(e){
+      console.warn('Item.playSpecialAttackVisual', resRef, e);
+    }
+  }
+
+  updateSpecialAttackVisual(delta = 0){
+    this.specialAttackModel?.update(delta);
   }
 
   static FromResRef(resRef: string): Item {
@@ -1819,6 +1835,8 @@ export class Item extends GameObject {
 
   destroy(): void {
     this.removeFromPossessor();
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
     super.destroy();
     if(this.placedInWorld){
       if(this.area) this.area.detachObject(this);

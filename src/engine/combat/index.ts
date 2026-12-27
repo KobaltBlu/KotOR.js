@@ -16,6 +16,7 @@ export * from "@engine/combat/newAttackTarget";
 export * from "@engine/combat/nearestActionPoint";
 export * from "@engine/combat/combatDueling";
 export * from "@engine/combat/rangedImpactVfx";
+export * from "@engine/combat/specialAttackVisuals";
 export * from "@engine/combat/CombatProjectile";
 export * from "@engine/combat/attackSummaryFeedback";
 export * from "@engine/combat/damageBonus";

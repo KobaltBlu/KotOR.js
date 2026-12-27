@@ -28,6 +28,8 @@ import { areaGrenadeGroundProbe } from "@engine/combat/grenadeGroundProbe";
 import { playSpellProjectileTravelAnimation } from "@engine/combat/CombatProjectile";
 import type { Item } from "@engine/module/Item";
 import { EventBroadcastSafeProjectile } from "@engine/events/EventBroadcastSafeProjectile";
+import { createSpellImpactEvent } from "@engine/events/EventSpellImpact";
+import type { EventSpellImpact } from "@engine/events/EventSpellImpact";
 import { ProjectilePath } from "@core/enums/combat/ProjectilePath";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { SWGrenadeSound } from "@engine/rules/SWGrenadeSound";
@@ -721,6 +723,19 @@ export class SpellCastInstance {
     if(to.distanceToSquared(from) > 0.0001){
       this.projectile.lookAt(to);
     }
+  }
+
+  /** For a saved game: the impact still to come once the power has left the caster. */
+  createImpactEvent(): EventSpellImpact | undefined {
+    if(this.impacted || this.completed || this.interrupted || this.holdOnHand || this.conjureTime > 0) return undefined;
+    return createSpellImpactEvent({
+      caster: this.owner,
+      spell: this.spell,
+      target: this.target,
+      itemId: (this.castItem ?? (this.owner as Creature).spellCastItem)?.id,
+      impactPosition: this.targetLocation,
+      delayMs: this.castTime,
+    });
   }
 
   /**

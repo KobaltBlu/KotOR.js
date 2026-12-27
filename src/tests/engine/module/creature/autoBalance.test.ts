@@ -48,6 +48,7 @@ function soldier(over: any = {}): any {
     classes: [{ id: 0, level: 1, getBaseAttackBonus: () => 1, getACBonus: () => 0, getFortSaveBonus: () => 0, getRefSaveBonus: () => 0, getWillSaveBonus: () => 0 }],
     getCON: () => 6, getDEX: () => 10, getWIS: () => 10,
     getHasFeat: () => false, getAppearance: (): any => undefined, isDebilitated: () => false,
+    isInvisibleToObserver: () => false, hasSeenObject: () => true, getHasSpell: () => false,
     isPartyMember(){ return this.inParty; },
     ...over,
   };
@@ -75,6 +76,7 @@ describe('a creature spawning for a level 13 player', () => {
     expect(c.getHP()).toBe(54);
     expect(c.getBaseAttackBonus()).toBe(12);
     expect(c.getArmorClassVersus()).toBe(19);
+    expect(c.getArmorClassVersus(soldier())).toBe(19);
     expect(c.fortitude()).toBe(11);
     expect(autoBalanceDamageMultiplier(c)).toBe(2);
   });
