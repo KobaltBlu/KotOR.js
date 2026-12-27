@@ -121,7 +121,7 @@ describe('resolveCreatureAnimation', () => {
   });
 
   it('maps ready / damaged / blaster / wield / flourish via row helpers', () => {
-    const animations = makeTable([249, 303, 280, 109, 110, 378, 91]);
+    const animations = makeTable([249, 303, 280, 109, 110, 378, 91, 173]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.READY, healthy, animations)
     ).toBe(animations[249]);
@@ -138,14 +138,14 @@ describe('resolveCreatureAnimation', () => {
       resolveCreatureAnimation(ModuleCreatureAnimState.BLASTER_DEFLECTION_2H, { ...healthy, weaponType: 2 }, animations)
     ).toBe(animations[110]);
     expect(
-      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_WIELD, healthy, animations)
+      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_WIELD, { ...healthy, weaponType: 3 }, animations)
     ).toBe(animations[378]);
     expect(
       resolveCreatureAnimation(ModuleCreatureAnimState.FLOURISH, { ...healthy, weaponType: 1 }, animations)
     ).toBe(animations[91]);
     expect(
-      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, { ...healthy, weaponType: 1 }, animations)
-    ).toBe(animations[91]);
+      resolveCreatureAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, { ...healthy, weaponType: 3 }, animations)
+    ).toBe(animations[173]);
   });
 
   it('maps direct social/talk and TSL constants', () => {

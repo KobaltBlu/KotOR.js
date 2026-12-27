@@ -15,6 +15,12 @@ export interface CreatureAnimationContext {
   poisoned: boolean;
   diseased: boolean;
   weaponType: number;
+  /** False while a lightsaber in hand is switched off: walking and running are then unarmed. */
+  weaponLit?: boolean;
+  /** TSL: empty-handed with the unarmed training feat. */
+  trainedUnarmed?: boolean;
+  /** Every weapon in hand is a lightsaber. */
+  onlyLightsabers?: boolean;
   /** In stealth mode: walking and running use the stealth walk. */
   stealth?: boolean;
   /** So slow for its stride that a run would look wrong: running uses the walk. */

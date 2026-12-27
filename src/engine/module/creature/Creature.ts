@@ -238,6 +238,7 @@ import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
 import { playHitSounds } from "@engine/combat/hitSounds";
+import { updateRollingSound } from "@engine/module/creature/rollingSound";
 import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
 import { darkSideFace } from "@engine/rules/SWHead";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
@@ -1281,10 +1282,7 @@ export class Creature extends GameObject {
     const mode = getDefaultRuntimeContext().getMode();
     if(mode == EngineMode.INGAME || mode == EngineMode.MINIGAME || mode == EngineMode.DIALOG){
 
-      if(this.animationState.index == ModuleCreatureAnimState.IDLE){
-        this.footstepEmitter.isLooping = false;
-        this.footstepEmitter.stop();
-      }
+      updateRollingSound(this);
 
       if(!this.isReady){
         return;
@@ -2232,7 +2230,7 @@ export class Creature extends GameObject {
     return this.equipmentService.updateItems(delta);
   }
 
-  private getFootstepPriorityGroup(): AudioPriorityGroup {
+  getFootstepPriorityGroup(): AudioPriorityGroup {
     if(this === GameState.PartyManager.getCurrentPlayer()){
       return AudioPriorityGroup.PLAYER_FOOTSTEPS;
     }
@@ -2292,18 +2290,15 @@ export class Creature extends GameObject {
 
     let weaponSoundResRef = '';
     let footstepSoundResRef = '';
-    let footstepIsLooping = false;
 
     // MDL event names match RegisterCallbacks casing; compare case-insensitively.
     const eventName = String((event as any).event || '').toLowerCase();
 
     switch(eventName){
       case 'snd_footstep':
-        if(footstepSounds){
-          const isRolling = footstepSounds.isRolling();
-          if(!isRolling && this.hasSilentSteps()) break;
-          footstepSoundResRef = isRolling ? footstepSounds.getRollingResRef() : footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
-          footstepIsLooping = isRolling;
+        // Whatever rolls or floats hums along instead of stepping.
+        if(footstepSounds && !footstepSounds.isRolling() && !this.hasSilentSteps()){
+          footstepSoundResRef = footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
         }
       break;
       case 'snd_hitground': {
@@ -2346,10 +2341,7 @@ export class Creature extends GameObject {
       break;
     }
 
-    if(footstepSoundResRef && footstepIsLooping && !this.footstepEmitter.isPlayingSound(footstepSoundResRef)){
-      console.log('Playing rolling sound', footstepSoundResRef);
-      this.footstepEmitter.playSound(footstepSoundResRef);
-    }else if(footstepSoundResRef){
+    if(footstepSoundResRef){
       this.footstepEmitter.playSoundFireAndForget(footstepSoundResRef);
     }
 
@@ -2530,10 +2522,6 @@ export class Creature extends GameObject {
   getReticleNode(){
     if(!this.model){ return; }
 
-    if(this.model.headhook){
-      return this.model.headhook;
-    }
-
     const headG = this.getModelNodeByName('head_g');
     if(headG){
       return headG;
@@ -2578,6 +2566,8 @@ export class Creature extends GameObject {
     }else if(!this.isDead()){
       // Someone fighting on the wrong side for a while has nothing to say.
       if(this.changedSides) return;
+      // Nor has anyone in the middle of a fight.
+      if(this.combatData.combatState) return;
       this.clearAllActions();
       if(this.getConversation() && this.getConversation().resref){
         GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false, undefined, undefined, true);

@@ -892,6 +892,8 @@ export class CreatureCombatService {
 
     // Standing: fire-forget body gesture (InsertFireForgetAnimation MELEE_COMBAT_WIELD, 0x5dc).
     const combatWield = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
+    // Not every weapon has a flourish; without one only the fighting stance shows.
+    if(!combatWield) return;
     const duration = 1.5;
     this.host.setAnimationState(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
     // Ensure clip resolves even if setAnimationState left animation undefined for edge types.

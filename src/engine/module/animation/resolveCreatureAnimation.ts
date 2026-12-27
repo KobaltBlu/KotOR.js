@@ -17,6 +17,7 @@ import {
   damagedAnimationRow,
   blasterDeflection1HAnimationRow,
   blasterDeflection2HAnimationRow,
+  tslDeflectionAnimationRow,
   meleeWieldAnimationRow,
   meleeCombatWieldAnimationRow,
   flourishAnimationRow,
@@ -181,6 +182,12 @@ const SIMPLE_ANIMATION_ROWS: Partial<Record<ModuleCreatureAnimState, number>> = 
  */
 const STEALTH_WALK_ROW = 5;
 
+/** Melee weapons only change the walk and run while they are drawn or lit. */
+function locomotionWeapon(context: CreatureAnimationContext): number {
+  const melee = context.weaponType >= 2 && context.weaponType <= 4;
+  return melee && context.weaponLit === false ? 0 : context.weaponType;
+}
+
 function resolveWeaponWalkRow(weaponType: number): number {
   switch(weaponType){
     case 2: return 338;
@@ -274,7 +281,7 @@ export function resolveCreatureAnimation(
         return animations[STEALTH_WALK_ROW];
       }
       if(!context.injured){
-        return animations[resolveWeaponWalkRow(context.weaponType)];
+        return animations[resolveWeaponWalkRow(locomotionWeapon(context))];
       }
       return animations[1];
 
@@ -284,7 +291,7 @@ export function resolveCreatureAnimation(
         return animations[253];
       }
       if(!context.injured){
-        return animations[resolveWeaponWalkRow(context.weaponType)];
+        return animations[resolveWeaponWalkRow(locomotionWeapon(context))];
       }
       return animations[1];
 
@@ -299,7 +306,7 @@ export function resolveCreatureAnimation(
         return animations[STEALTH_WALK_ROW];
       }
       if(!context.injured){
-        return animations[resolveWeaponRunRow(context.weaponType)];
+        return animations[resolveWeaponRunRow(locomotionWeapon(context))];
       }
       return animations[4];
 
@@ -312,7 +319,7 @@ export function resolveCreatureAnimation(
       if(context.simple){
         return animations[278];
       }
-      return animations[readyAnimationRow(context.weaponType)];
+      return animations[readyAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     case ModuleCreatureAnimState.SPASM:
       return context.simple ? animations[268] : animations[77];
@@ -336,27 +343,31 @@ export function resolveCreatureAnimation(
       return context.simple ? animations[253] : animations[291];
 
     case ModuleCreatureAnimState.DAMAGED:
-      return context.simple ? animations[280] : animations[damagedAnimationRow(context.weaponType)];
+      return context.simple ? animations[280] : animations[damagedAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     case ModuleCreatureAnimState.BLASTER_DEFLECTION_1H:
-      return animations[blasterDeflection1HAnimationRow(context.weaponType)];
+      return animations[context.gameKey == GameEngineType.TSL
+        ? tslDeflectionAnimationRow(false, context.weaponType, context.onlyLightsabers, context.trainedUnarmed)
+        : blasterDeflection1HAnimationRow(context.weaponType)];
 
     case ModuleCreatureAnimState.BLASTER_DEFLECTION_2H:
-      return animations[blasterDeflection2HAnimationRow(context.weaponType)];
+      return animations[context.gameKey == GameEngineType.TSL
+        ? tslDeflectionAnimationRow(true, context.weaponType, context.onlyLightsabers, context.trainedUnarmed)
+        : blasterDeflection2HAnimationRow(context.weaponType)];
 
     case ModuleCreatureAnimState.CHOKE:
       return context.simple ? animations[264] : animations[72];
 
     // MELEE_WIELD (10157 / 0x27ad) — SetOverlayAnimation while moving (PlayerFlourishWeapons).
     case ModuleCreatureAnimState.MELEE_WIELD:
-      return animations[meleeWieldAnimationRow(context.weaponType)];
+      return animations[meleeWieldAnimationRow(context.weaponType, context.gameKey == GameEngineType.TSL)!];
 
     // MELEE_COMBAT_WIELD (10158 / 0x27ae) — standing InsertFireForgetAnimation path.
     case ModuleCreatureAnimState.MELEE_COMBAT_WIELD:
-      return animations[meleeCombatWieldAnimationRow(context.weaponType)];
+      return animations[meleeCombatWieldAnimationRow(context.weaponType, context.gameKey == GameEngineType.TSL)!];
 
     case ModuleCreatureAnimState.FLOURISH:
-      return animations[flourishAnimationRow(context.weaponType)];
+      return animations[flourishAnimationRow(context.weaponType, context.trainedUnarmed)];
 
     // TSL Force cast clips (fury / crush / monster fury).
     case ModuleCreatureAnimState.CAST_FURY:

@@ -590,12 +590,17 @@ export class CreatureAnimationService {
   }
 
   private getAnimationResolveContext(): CreatureAnimationContext {
+    const { RIGHTHAND, LEFTHAND } = this.host.equipment ?? {};
+    const held = [RIGHTHAND, LEFTHAND].filter((item) => !!item);
     return {
       simple: this.host.isSimpleCreature(),
       injured: this.host.isInjured(),
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
+      weaponLit: held.some((item) => !item.isLightsaber?.() || item.poweredDesired),
+      onlyLightsabers: held.length > 0 && held.every((item) => item.isLightsaber?.()),
+      trainedUnarmed: isUnarmedDuelist(this.host),
       stealth: this.host.isSlowedByStealth(),
       slowRunner: this.isSlowRunner(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
