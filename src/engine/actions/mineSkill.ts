@@ -7,6 +7,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Dice } from "@core/utility/Dice";
+import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
 
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
@@ -70,7 +71,7 @@ export function resolveMineSkillCheck(
 ): { result: MineSkillResult; roll: number; skill: number; dc: number } {
   const skill = owner.getSkillLevel(SkillType.DEMOLITIONS) | 0;
   const looking = !!(options.flag || options.examine);
-  const roll = looking ? Dice.roll(1, DiceType.d20) : demolitionsRoll(owner);
+  const roll = demolitionsRoll(owner);
 
   let dc = 1;
   if(typeof (target as any).trapDisarmDC === 'number' && (target as any).trapDisarmDC > 0){
@@ -164,6 +165,39 @@ export function resolveMineSetCheck(
     return { result: MineSkillResult.FAIL_TRIGGER, roll, skill, dc: setDC };
   }
   return { result: MineSkillResult.FAIL, roll, skill, dc: setDC };
+}
+
+/**
+ * Tells the player how a Demolitions check went. Out of combat a failure means
+ * the skill is too low, as the best roll was already used.
+ * @param target the mine, when the outcome floats over it
+ */
+export function reportMineCheck(
+  owner: Creature,
+  skillCheck: SkillCheckName,
+  check: { result: MineSkillResult; roll: number; skill: number; dc: number },
+  target?: GameObject
+): void {
+  const onObject = skillCheck === SkillCheckName.SET_MINE && !!target;
+  const tookTwenty = !owner.combatData?.combatState || (isTSL() && onObject);
+  const looking = skillCheck === SkillCheckName.FLAG_MINE || skillCheck === SkillCheckName.EXAMINE_MINE;
+  const total = check.roll + check.skill;
+  let result = SkillCheckResult.FAILURE;
+  if(check.result === MineSkillResult.OWNED) result = SkillCheckResult.OWN_MINE;
+  else if(check.result === MineSkillResult.SUCCESS) result = SkillCheckResult.SUCCESS;
+  else if(tookTwenty && total < check.dc) result = SkillCheckResult.SKILL_TOO_LOW;
+  else if(!looking && total < check.dc - 10) result = SkillCheckResult.SET_OFF;
+  GameState.FeedbackMessageManager?.BroadcastSkillData?.({
+    creature: owner,
+    target,
+    skillBroadcastId: skillCheck,
+    rankName: SkillCheckName.DEMOLITIONS,
+    roll: check.roll,
+    rank: check.skill,
+    dc: check.dc,
+    autoFlag: tookTwenty ? 1 : 0,
+    result,
+  });
 }
 
 export function signalTrapDisarm(target: GameObject, disarmer: GameObject){

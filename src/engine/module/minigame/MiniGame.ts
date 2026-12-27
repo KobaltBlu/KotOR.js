@@ -480,6 +480,7 @@ export class MiniGame {
     if(!emitter.data){ return; }
     // Pause area BGM while MG owns the music bus (dedicated source in).
     const engine = AudioEngine.GetAudioEngine();
+    engine.areaSoundtrack.musicAllowed = false;
     engine.areaMusicDayAudioEmitter?.stop?.();
     engine.areaMusicNightAudioEmitter?.stop?.();
     if(!emitter.playing){

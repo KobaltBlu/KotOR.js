@@ -1,10 +1,10 @@
 import type { Vector3Like } from "@math";
+import { AreaSoundtrack, AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS } from "@engine/audio/AreaSoundtrack";
 import type { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { AudioEngineMode } from "@core/enums/audio/AudioEngineMode";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
 import { AmbientAudioEmitter } from "@engine/audio/AmbientAudioEmitter";
 import { BackgroundMusicMode } from "@core/enums/audio/BackgroundMusicMode";
-import { BackgroundMusicState } from "@core/enums/audio/BackgroundMusicState";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { ReverbEngine, type ReverbSourceConnection } from "@engine/audio/ReverbEngine";
@@ -151,20 +151,10 @@ class AudioChannel {
 
 type BackgroundAudioType = 'BACKGROUND_MUSIC_DAY' | 'BACKGROUND_MUSIC_NIGHT' | 'BATTLE' | 'BATTLE_STINGER' | 'DIALOG' | 'AMBIENT_DAY' | 'AMBIENT_NIGHT'
 
-/** FadeAndStop duration used by PlayBattleMusic / PlayMusic (ms). */
-export const BATTLE_MUSIC_FADE_MS = 800;
-
-/** Same as PlayMusic FadeAndStop(800) — area BGM stop / day↔night switch. */
-export const AREA_MUSIC_FADE_MS = 800;
-
-/** PlayAmbientSound(0) FadeAndStop duration (ms). */
-export const AMBIENT_SOUND_FADE_MS = 6000;
+export { AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS };
 
 /** FadeAndStopDialogAmbientTrack duration (ms) — UnloadArea only. */
 export const DIALOG_AMBIENT_TRACK_FADE_MS = 500;
-
-/** Update delay before starting battle track after fade (ms). */
-const BATTLE_MUSIC_START_DELAY_MS = 10;
 
 /**
  * MuteSound / UnMuteSound fade duration (ms).
@@ -250,34 +240,17 @@ export class AudioEngine {
   dialogMusicLoaded: boolean = false;
   ambientLoaded: boolean = false;
 
-  /**
-   * battle_music_playing — area-level want flag.
-   * PlayBattleMusic no-ops when the requested state matches.
-   */
-  battleMusicPlaying: boolean = false;
-
-  /**
-   * ambient sound PlayMusic want. Update only restarts area BGM when set.
-   */
-  areaMusicWanted: boolean = false;
+  /** What the area plays: its music, battle music and background sound. */
+  areaSoundtrack: AreaSoundtrack;
 
   /** Loaded battle stinger buffers (ambientmusic Stinger1–3), for random pick. */
   battleStingerBuffers: ArrayBuffer[] = [];
 
-  /** Pending battle-track start after area fade. */
-  private battleMusicStartTimerMs: number = 0;
-  private battleMusicTransitionToken: number = 0;
-
-  bgmTimer: number = 0;
-  bgmLoopTime: number = 30000;
-  bgmState: BackgroundMusicState = BackgroundMusicState.UNLOADED;
   bgmMode: BackgroundMusicMode = BackgroundMusicMode.NONE;
 
   mode: AudioEngineMode = AudioEngine.Mode;
   areaProperies: IAreaAudioProperties;
   areaMusicNightLoaded: boolean;
-  /** Prefer night BGM when neither day nor night emitter is currently playing. */
-  areaMusicPreferNight = false;
   ambientNightLoaded: boolean;
 
   reverbEngine: ReverbEngine;
@@ -447,7 +420,6 @@ export class AudioEngine {
 
     this.emitters = [];
     this.priorityManager = new AudioPriorityManager();
-    this.bgmTimer = 0;
     this.ambientAudioDayEmitter = new AmbientAudioEmitter(this);
     this.ambientAudioNightEmitter = new AmbientAudioEmitter(this);
     this.areaMusicDayAudioEmitter = new AmbientAudioEmitter(this);
@@ -456,8 +428,15 @@ export class AudioEngine {
     this.battleStingerAudioEmitter = new AmbientAudioEmitter(this);
     this.dialogMusicAudioEmitter = new AmbientAudioEmitter(this);
 
-    // ambient sound SetPriorityGroup:
-    // PlayAmbientSound → 4, PlayMusic/PlayBattleMusic → 2, PlayStinger → 1.
+    this.areaSoundtrack = new AreaSoundtrack({
+      musicDay: this.areaMusicDayAudioEmitter,
+      musicNight: this.areaMusicNightAudioEmitter,
+      battle: this.battleMusicAudioEmitter,
+      ambientDay: this.ambientAudioDayEmitter,
+      ambientNight: this.ambientAudioNightEmitter,
+      playStinger: () => this.playRandomBattleStinger(),
+    });
+
     // ambient sound SetPriorityGroup:
     // PlayAmbientSound → 4, PlayMusic/PlayBattleMusic → 2, PlayStinger → 1.
     // LoadAmbientTrackForDialog → SetPriorityGroup(4); play-once (ctor looping=0).
@@ -479,12 +458,10 @@ export class AudioEngine {
 
     this.areaMusicDayAudioEmitter.addEventListener('play', () => {
       this.bgmMode = BackgroundMusicMode.AREA;
-      this.bgmState = BackgroundMusicState.PLAYING;
     });
 
     this.areaMusicNightAudioEmitter.addEventListener('play', () => {
       this.bgmMode = BackgroundMusicMode.AREA;
-      this.bgmState = BackgroundMusicState.PLAYING;
     });
 
     this.battleMusicAudioEmitter.addEventListener('play', () => {
@@ -499,23 +476,7 @@ export class AudioEngine {
       this.bgmMode = BackgroundMusicMode.DIALOG;
     });
 
-    const onAreaMusicEnded = () => {
-      this.bgmState = BackgroundMusicState.ENDED;
-      // Update: arm restart when want set; timer = max(1, MusicDelay).
-      if(this.areaMusicWanted && AudioEngine.loopBGM){
-        this.bgmTimer = Math.max(1, this.bgmLoopTime | 0);
-      }else{
-        this.bgmTimer = 0;
-      }
-    };
-
-    this.areaMusicDayAudioEmitter.addEventListener('ended', onAreaMusicEnded);
-    this.areaMusicNightAudioEmitter.addEventListener('ended', onAreaMusicEnded);
-
-    // Stinger + area resume are driven by playBattleMusic(false), not battle stop events.
-    // PlayStinger uses a separate source and overlaps area music restart.
-
-    // Dialog AmbientTrack end: restore mode only — area BGM was never stopped (want untouched).
+    // Dialog AmbientTrack end: restore mode only — area BGM was never stopped.
     this.dialogMusicAudioEmitter.addEventListener('ended', () => {
       this.bgmMode = BackgroundMusicMode.AREA;
     });
@@ -975,38 +936,6 @@ export class AudioEngine {
     this.desiredAmbientScale = next;
   }
 
-  /** PlayMusic want flag. */
-  setAreaMusicWanted(want: boolean){
-    this.areaMusicWanted = !!want;
-    if(!want){
-      this.bgmTimer = 0;
-    }
-  }
-
-  /**
-   * PlayMusic(0) — FadeAndStop(800) both day/night area music emitters; clear restart timer.
-   */
-  async fadeStopAreaMusic(): Promise<void> {
-    this.bgmTimer = 0;
-    const sec = AREA_MUSIC_FADE_MS / 1000;
-    await Promise.all([
-      this.areaMusicDayAudioEmitter?.fadeOutAndStop?.(sec) ?? Promise.resolve(),
-      this.areaMusicNightAudioEmitter?.fadeOutAndStop?.(sec) ?? Promise.resolve(),
-    ]);
-    this.bgmState = BackgroundMusicState.ENDED;
-  }
-
-  /** Resume active area music emitter if want is set (dialog end / ChangeTrack). */
-  resumeAreaMusicIfWanted(){
-    if(!this.areaMusicWanted){ return; }
-    this.bgmTimer = 0;
-    this.bgmMode = BackgroundMusicMode.AREA;
-    const em = this.getActiveAreaMusicEmitter();
-    if(em && !em.playing){
-      em.play(true);
-    }
-  }
-
   /**
    * FadeAndStopDialogAmbientTrack — 500ms fade then destroy.
    * Called from area unload, not CloseDialog.
@@ -1154,115 +1083,12 @@ export class AudioEngine {
       [forward.x, forward.y, forward.z]
     );
 
-    //Handle the background music loop (Update)
-    if(
-      this.areaMusicWanted &&
-      AudioEngine.loopBGM &&
-      this.bgmState == BackgroundMusicState.ENDED &&
-      this.bgmMode == BackgroundMusicMode.AREA &&
-      !AudioEngine.soundModeMovieFlag &&
-      AudioEngine.GetSoundMode() !== SoundMode.PAUSE_LOAD
-    ){
-      if(this.bgmTimer > 0){
-        this.bgmTimer -= delta * 1000;
-        if(this.bgmTimer <= 0){
-          this.bgmTimer = 0;
-          this.getActiveAreaMusicEmitter().play();
-          this.bgmState = BackgroundMusicState.PLAYING;
-        }
-      }
+    if(AudioEngine.loopBGM){
+      const mode = AudioEngine.GetSoundMode();
+      const held = AudioEngine.soundModeMovieFlag || mode === SoundMode.PAUSE_LOAD;
+      this.areaSoundtrack.update(delta * 1000, held, held || mode === SoundMode.PAUSE_GUI);
     }
 
-    // Update — after fade, delay then PlayBattleMusic(1)
-    if(this.battleMusicStartTimerMs > 0 && this.battleMusicPlaying){
-      this.battleMusicStartTimerMs -= delta * 1000;
-      if(this.battleMusicStartTimerMs <= 0){
-        this.battleMusicStartTimerMs = 0;
-        if(!this.battleMusicAudioEmitter.playing && this.battleMusicLoaded){
-          this.bgmMode = BackgroundMusicMode.BATTLE;
-          this.battleMusicAudioEmitter.play(true);
-        }
-      }
-    }
-
-  }
-
-  /**
-   * PlayBattleMusic / ambient sound.
-   * @param play true = start battle BGM; false = fade out, stinger, resume area music
-   */
-  playBattleMusic(play: boolean){
-    if(this.battleMusicPlaying === play){
-      return;
-    }
-    this.battleMusicPlaying = play;
-    this.battleMusicTransitionToken++;
-    const token = this.battleMusicTransitionToken;
-
-    if(play){
-      void this.beginBattleMusic(token);
-    }else{
-      void this.endBattleMusic(token);
-    }
-  }
-
-  /**
-   * Active area BGM emitter based on which day/night track is currently playing,
-   * falling back to the last preferred day/night selection.
-   */
-  getActiveAreaMusicEmitter(): AmbientAudioEmitter {
-    if(this.areaMusicNightAudioEmitter.playing){
-      return this.areaMusicNightAudioEmitter;
-    }
-    if(this.areaMusicDayAudioEmitter.playing){
-      return this.areaMusicDayAudioEmitter;
-    }
-    if(this.areaMusicPreferNight && this.areaMusicNightLoaded){
-      return this.areaMusicNightAudioEmitter;
-    }
-    return this.areaMusicDayAudioEmitter;
-  }
-
-  private async beginBattleMusic(token: number){
-    if(!this.battleMusicLoaded){
-      this.battleMusicPlaying = false;
-      return;
-    }
-    // Fade area music if playing, then start battle after short delay
-    const areaMusic = this.getActiveAreaMusicEmitter();
-    if(areaMusic.playing){
-      await areaMusic.fadeOutAndStop(BATTLE_MUSIC_FADE_MS / 1000);
-      if(token !== this.battleMusicTransitionToken || !this.battleMusicPlaying){
-        return;
-      }
-      this.battleMusicStartTimerMs = BATTLE_MUSIC_START_DELAY_MS;
-      return;
-    }
-    if(this.battleMusicAudioEmitter.playing){
-      return;
-    }
-    this.bgmMode = BackgroundMusicMode.BATTLE;
-    this.bgmState = BackgroundMusicState.PLAYING;
-    this.battleMusicAudioEmitter.play(true);
-  }
-
-  private async endBattleMusic(token: number){
-    this.battleMusicStartTimerMs = 0;
-    if(this.battleMusicAudioEmitter.playing){
-      await this.battleMusicAudioEmitter.fadeOutAndStop(BATTLE_MUSIC_FADE_MS / 1000);
-    }else{
-      this.battleMusicAudioEmitter.stop(false);
-    }
-    if(token !== this.battleMusicTransitionToken || this.battleMusicPlaying){
-      return;
-    }
-    // : PlayStinger on a separate source, then PlayMusic(1) immediately
-    this.playRandomBattleStinger();
-    this.bgmMode = BackgroundMusicMode.AREA;
-    this.bgmState = BackgroundMusicState.PLAYING;
-    if(this.areaMusicLoaded || this.areaMusicNightLoaded){
-      this.getActiveAreaMusicEmitter().play();
-    }
   }
 
   /**
@@ -1346,13 +1172,11 @@ export class AudioEngine {
 
   setAreaAudioProperties(props: IAreaAudioProperties){
     this.areaProperies = props;
-    this.bgmLoopTime = props.music.delay;
+    this.areaSoundtrack.reset(props.music.delay);
     this.areaMusicLoaded = false;
     this.battleMusicLoaded = false;
     this.battleStingerLoaded = false;
     this.battleStingerBuffers = [];
-    this.battleMusicPlaying = false;
-    this.battleMusicStartTimerMs = 0;
     this.dialogMusicLoaded = false;
     this.ambientLoaded = false;
   }
@@ -1382,7 +1206,11 @@ export class AudioEngine {
     this.priorityManager.clear();
 
     //Clean up the background music emitters
+    this.areaSoundtrack.reset();
+    this.ambientAudioDayEmitter.dispose();
+    this.ambientAudioNightEmitter.dispose();
     this.areaMusicDayAudioEmitter.dispose();
+    this.areaMusicNightAudioEmitter.dispose();
     this.battleMusicAudioEmitter.dispose();
     this.battleStingerAudioEmitter.dispose();
     this.dialogMusicAudioEmitter.dispose();

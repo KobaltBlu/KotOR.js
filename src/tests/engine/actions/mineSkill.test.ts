@@ -17,8 +17,10 @@ jest.mock('@engine/actions/minedObject', () => ({ signalTrapTriggered: jest.fn()
 import { Dice } from '@core/utility/Dice';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameState } from '@engine/runtime/GameState';
+import { SkillCheckName, SkillCheckResult } from '@engine/enums/engine/SkillCheck';
 import {
   MineSkillResult,
+  reportMineCheck,
   resolveMineSetCheck,
   resolveMineSkillCheck,
   resolvePassiveMineDetect,
@@ -100,5 +102,43 @@ describe('game difficulty', () => {
     state.SWRuleSet.currentDifficulty = 0;
     expect(resolveMineSkillCheck(someone(5), mine(20)).dc).toBe(15);
     expect(resolvePassiveMineDetect(someone(5), mine(3)).dc).toBe(1);
+  });
+});
+
+describe('what the player is told', () => {
+  const told = (owner: any, skill: SkillCheckName, check: any, target?: any) => {
+    const BroadcastSkillData = jest.fn();
+    state.FeedbackMessageManager = { BroadcastSkillData };
+    reportMineCheck(owner, skill, check, target);
+    return (BroadcastSkillData.mock.calls[0] as any[])[0];
+  };
+
+  it('a failure out of combat means the skill is too low', () => {
+    const target = mine(30);
+    const check = resolveMineSkillCheck(someone(5), target);
+    expect(told(someone(5), SkillCheckName.DISABLE_MINE, check, target)).toMatchObject({
+      target, roll: 20, rank: 5, dc: 30, rankName: SkillCheckName.DEMOLITIONS, result: SkillCheckResult.SKILL_TOO_LOW,
+    });
+  });
+
+  it('in combat a near miss is a failure and a wide one sets the mine off', () => {
+    const fighter = someone(5, true);
+    const near = resolveMineSkillCheck(fighter, mine(16));
+    expect(told(fighter, SkillCheckName.DISABLE_MINE, near, mine(16)).result).toBe(SkillCheckResult.FAILURE);
+    const wide = resolveMineSkillCheck(fighter, mine(17));
+    expect(told(fighter, SkillCheckName.DISABLE_MINE, wide, mine(17)).result).toBe(SkillCheckResult.SET_OFF);
+  });
+
+  it('the own mine needs no check', () => {
+    const own = { ...mine(30), setByPlayerParty: true };
+    const check = resolveMineSkillCheck(someone(0), own);
+    expect(told(someone(0), SkillCheckName.RECOVER_MINE, check, own).result).toBe(SkillCheckResult.OWN_MINE);
+  });
+
+  it('TSL takes 20 when mining a door even in combat, so failing means the skill is too low', () => {
+    state.GameKey = GameEngineType.TSL;
+    const fighter = someone(1, true);
+    const check = resolveMineSetCheck(fighter, 0, true);
+    expect(told(fighter, SkillCheckName.SET_MINE, check, {}).result).toBe(SkillCheckResult.SKILL_TOO_LOW);
   });
 });

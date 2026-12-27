@@ -61,6 +61,16 @@ describe("JournalManager.AddJournalQuestEntry", () => {
     expect(JournalManager.GetJournalEntryState("czerka_attack")).toBe(30);
   });
 
+  it("reports the update with the quest's name before the status summary", () => {
+    const order: unknown[] = [];
+    (GameState as any).FeedbackMessageManager = { SendFeedbackMessage: (id: number, customs: string[]) => order.push([id, customs]) };
+    updateStatus.mockImplementationOnce(() => { order.push("summary"); });
+    JournalManager.Categories[0].name = { getValue: () => "Rescue" } as any;
+    JournalManager.AddJournalQuestEntry("czerka_attack", 10);
+    delete (GameState as any).FeedbackMessageManager;
+    expect(order).toEqual([[0xb8, ["Rescue"]], "summary"]);
+  });
+
   it("only moves forward unless override is allowed", () => {
     JournalManager.AddJournalQuestEntry("czerka_attack", 30);
     expect(JournalManager.AddJournalQuestEntry("czerka_attack", 10)).toBe(false);

@@ -5,6 +5,7 @@ import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Dice } from "@core/utility/Dice";
+import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
@@ -19,14 +20,10 @@ import { isDoor } from "@engine/module/guards/isDoor";
  * @file lockPicking.ts
  */
 
-/** Skill name shown with the roll. */
-const TLK_SECURITY_SKILL = 0x149;
 /** Out of combat there is time to do it right: the best roll. */
 const TAKE_TWENTY = 20;
-/** Roll results shown in the message log. */
-const ROLL_SUCCEEDED = 1;
-const ROLL_FAILED = 0;
-const ROLL_AUTO_FAILED = 3;
+/** From this DC on a lock can only be opened some other way. */
+const IMPOSSIBLE_LOCK_DC = 60;
 
 /** OpenLockDiff value meaning "use OpenLockDC as it is". */
 const LOCK_DIFFICULTY_CUSTOM = 4;
@@ -102,6 +99,28 @@ export function remarkOnLock(picker: Creature, line: SSFType): void {
   picker.playSoundSet(line);
 }
 
+/** Tells the player how a try at a lock went. A `dc` of 0 is a lock only its key opens. */
+export function reportLockCheck(
+  picker: Creature,
+  check: { roll: number; rank: number; dc: number },
+  target?: LockedObject
+): void {
+  const inCombat = !!picker.combatData?.combatState;
+  let result = SkillCheckResult.SUCCESS;
+  if(!check.dc) result = SkillCheckResult.IMPOSSIBLE;
+  else if(check.roll + check.rank < check.dc){
+    if(inCombat) result = SkillCheckResult.FAILURE;
+    else result = target && check.dc >= IMPOSSIBLE_LOCK_DC ? SkillCheckResult.IMPOSSIBLE : SkillCheckResult.SKILL_TOO_LOW;
+  }
+  GameState.FeedbackMessageManager?.BroadcastSkillData?.({
+    creature: picker, target,
+    skillBroadcastId: SkillCheckName.SECURITY,
+    ...check,
+    autoFlag: check.dc && !inCombat ? 1 : 0,
+    result,
+  });
+}
+
 /**
  * One try at a lock: 20 out of combat or a d20 in combat, plus the Security
  * rank and the tool's bonus, against the lock's DC. A picked door swings open;
@@ -127,12 +146,7 @@ export function pickLock(picker: Creature, target: LockedObject, tool?: Item): b
   }
   remarkOnLock(picker, picked ? SSFType.UNLOCK_SUCCESS : SSFType.UNLOCK_FAIL);
 
-  GameState.FeedbackMessageManager?.BroadcastSkillData?.({
-    skillBroadcastId: TLK_SECURITY_SKILL,
-    roll, rank, dc,
-    autoFlag: inCombat ? 0 : 1,
-    result: picked ? ROLL_SUCCEEDED : inCombat ? ROLL_FAILED : ROLL_AUTO_FAILED,
-  });
+  reportLockCheck(picker, { roll, rank, dc }, target);
   useUpTool(picker, tool);
   return picked;
 }

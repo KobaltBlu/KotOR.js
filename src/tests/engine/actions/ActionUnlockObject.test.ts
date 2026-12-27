@@ -20,6 +20,7 @@ const addEvent = jest.fn();
 jest.mock('@engine/actions/lockPicking', () => ({
   pickLock: (...a: unknown[]) => mockPickLock(...a),
   remarkOnLock: (o: any, line: number) => o.playSoundSet(line),
+  reportLockCheck: jest.fn(),
 }));
 
 jest.mock('@engine/runtime/GameState', () => ({

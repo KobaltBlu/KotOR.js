@@ -243,8 +243,7 @@ export class ModuleLoadCoordinator {
           // MainLoop after StartSounds: SetSoundMode(0) again (clears BusyWait mute under load).
           GameState.MenuManager.LoadScreen.close();
           GameState.module.area.updateDayNightCycle();
-          GameState.module.area.musicBackgroundPlay();
-          GameState.module.area.ambientSoundPlay();
+          GameState.module.area.startSounds();
           GameState.loadingModule = false;
         },
       });

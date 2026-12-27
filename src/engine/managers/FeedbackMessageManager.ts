@@ -9,6 +9,12 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 import { postLogLine, skillCheckLine } from "@engine/combat/combatLog";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { SkillCheckName, SkillCheckResult } from "@engine/enums/engine/SkillCheck";
+
+const FEEDBACK_JOURNAL_UPDATED = 0xb8;
+/** A longer text drops the skill's name. */
+const SKILL_FLOATY_MAX_LENGTH = 20;
+const SKILL_FLOATY_MS = 5000;
 
 /**
  * FeedbackMessageManager class.
@@ -116,25 +122,53 @@ export class FeedbackMessageManager {
       id === 0xdf || id === 0xe3 || id === 0xe4;
   }
 
-  /** A skill check by the creature the player controls. Nobody else's is told. */
+  /**
+   * A skill check by the creature the player controls. Nobody else's is told.
+   * `target` is the lock or mine it was made on: a check on one also floats
+   * its outcome over it.
+   */
   static BroadcastSkillData(data: {
     creature?: GameObject;
+    target?: GameObject;
+    /** Talk table name of the skill behind the rank, when it is not the check's own. */
+    rankName?: number;
     skillBroadcastId: number;
     roll: number;
     rank: number;
     dc: number;
     autoFlag: number;
-    result: number;
+    result: SkillCheckResult;
   }){
     if(!data.creature || data.creature !== GameState.PartyManager.getCurrentPlayer()) return;
-    postLogLine(skillCheckLine(data.creature, {
-      skill: data.skillBroadcastId,
-      rankName: data.skillBroadcastId,
-      roll: data.roll,
-      rank: data.rank,
-      dc: data.dc,
-      succeeded: data.result === 1,
-    }));
+    if(data.result !== SkillCheckResult.IMPOSSIBLE){
+      postLogLine(skillCheckLine(data.creature, {
+        skill: data.skillBroadcastId,
+        rankName: data.rankName ?? data.skillBroadcastId,
+        roll: data.roll,
+        rank: data.rank,
+        dc: data.dc,
+        succeeded: data.result === SkillCheckResult.SUCCESS || data.result === SkillCheckResult.OWN_MINE,
+      }));
+    }
+    const outcome = this.skillCheckFloaty(data.skillBroadcastId, data.result);
+    if(!data.target || !outcome) return;
+    const full = `${tlkText(data.skillBroadcastId)} *${outcome}*`;
+    const text = full.length > SKILL_FLOATY_MAX_LENGTH ? `*${outcome}*` : full;
+    TextSprite3D.CreateOnObject(data.target, text, TextSprite3DType.INFORMATION, SKILL_FLOATY_MS);
+  }
+
+  /** The word floated over a lock or a mine after a check on it, if any. */
+  private static skillCheckFloaty(skill: number, result: SkillCheckResult): string {
+    const mine = skill === SkillCheckName.DISABLE_MINE || skill === SkillCheckName.RECOVER_MINE;
+    const setMine = skill === SkillCheckName.SET_MINE && GameState.GameKey === GameEngineType.TSL;
+    const lock = skill === SkillCheckName.SECURITY;
+    switch(result){
+      case SkillCheckResult.FAILURE: return lock || mine || setMine ? tlkText(0x571) : '';
+      case SkillCheckResult.SUCCESS: return mine ? tlkText(0x570) : '';
+      case SkillCheckResult.SKILL_TOO_LOW: return lock || mine || setMine ? tlkText(0x5ef) : '';
+      case SkillCheckResult.IMPOSSIBLE: return lock ? tlkText(0x55a) : '';
+      default: return '';
+    }
   }
 
   /**
@@ -148,7 +182,10 @@ export class FeedbackMessageManager {
       if(!this.FEEDBACK_WITHOUT_TEXT.some(([first, last]) => feedbackId >= first && feedbackId <= last)) return;
       strRef = 0;
     }
-    postLogLine(formatTlkWithCustoms(strRef, customs), { combat: this.isCombatFeedback(feedbackId) });
+    let text = formatTlkWithCustoms(strRef, customs);
+    // The quest's name follows the text, which has no blank for it.
+    if(feedbackId === FEEDBACK_JOURNAL_UPDATED && customs[0]) text += ` ${customs[0]}`;
+    postLogLine(text, { combat: this.isCombatFeedback(feedbackId) });
   }
 
   /**

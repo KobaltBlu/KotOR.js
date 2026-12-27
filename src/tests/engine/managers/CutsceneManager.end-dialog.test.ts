@@ -74,7 +74,6 @@ jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
     GetAudioEngine: () => ({
-      bgmTimer: 0,
       stopDuckingMusicAndAmbientSounds: jest.fn(),
     }),
     GetSoundMode: () => 0,

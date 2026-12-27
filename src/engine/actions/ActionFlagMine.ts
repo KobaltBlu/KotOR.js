@@ -5,8 +5,9 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
+import { markTrapDetected, MineSkillResult, reportMineCheck, resolveMineSkillCheck } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -89,6 +90,7 @@ export class ActionFlagMine extends Action {
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { flag: true });
+    reportMineCheck(this.owner, SkillCheckName.FLAG_MINE, check);
     if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
       this.target.trapFlagged = true;
       markTrapDetected(this.target, this.owner);

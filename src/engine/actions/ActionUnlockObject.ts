@@ -7,7 +7,7 @@ import { SSFType } from "@core/enums/resource/SSFType";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { setOffMineByUse } from "@engine/actions/minedObject";
-import { pickLock, remarkOnLock } from "@engine/actions/lockPicking";
+import { pickLock, remarkOnLock, reportLockCheck } from "@engine/actions/lockPicking";
 import { findKeyForLock } from "@engine/module/lockKey";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { Item } from "@engine/module/Item";
@@ -163,6 +163,7 @@ export class ActionUnlockObject extends Action {
     if(this.target.keyRequired){
       this.signalFailToOpen();
       GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_KEY_REQUIRED);
+      reportLockCheck(this.owner, { roll: 0, rank: 0, dc: 0 }, this.target);
       this.owner.playSoundSet(SSFType.UNLOCK_FAIL);
       return this.finishFailed();
     }

@@ -9,8 +9,9 @@ import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
-import { MineSkillResult, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
+import { MineSkillResult, reportMineCheck, resolveMineSetCheck, signalTrapTriggered } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { startMineFuse } from "@engine/actions/minedObject";
 import { holdsMineItem, takePlantedMine, type MineInventory } from "@engine/actions/mineItem";
 
@@ -131,6 +132,7 @@ export class ActionSetMine extends Action {
       }
 
       const check = resolveMineSetCheck(this.owner, property.subType | 0, hasTarget);
+      reportMineCheck(this.owner, SkillCheckName.SET_MINE, check, hasTarget ? this.target : undefined);
       if(check.result === MineSkillResult.FAIL){
         stopBar();
         return ActionStatus.FAILED;

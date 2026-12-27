@@ -1572,7 +1572,6 @@ export class CutsceneManager {
     // K2 ~: StopDucking only — area BGM keeps playing.
     // K1 never ducked; stop is still safe (restores scale 1).
     // AmbientTrack is play-once; leftover source cleared on UnloadArea (500ms fade).
-    audioEngine.bgmTimer = 0;
     audioEngine.stopDuckingMusicAndAmbientSounds();
 
     if(wasBark){

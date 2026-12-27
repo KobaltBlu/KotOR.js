@@ -47,6 +47,7 @@ jest.mock('@engine/combat/nearestActionPoint', () => ({
 jest.mock('@engine/actions/mineSkill', () => ({
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSetCheck: () => ({ result: 0 }),
+  reportMineCheck: () => {},
   signalTrapTriggered: () => {},
 }));
 jest.mock('@engine/actions/mineItem', () => ({ holdsMineItem: () => true, takePlantedMine: jest.fn() }));

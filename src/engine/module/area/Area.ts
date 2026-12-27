@@ -33,7 +33,6 @@ import { TextureLoader } from "@engine/loaders";
 import { IAreaAudioProperties } from "@core/interface/area/IAreaAudioProperties";
 import { AudioEngine } from "@engine/audio";
 import { disposeAreaEffects } from "@engine/module/area/areaEffectDisposal";
-import { AREA_MUSIC_FADE_MS, AMBIENT_SOUND_FADE_MS } from "@engine/audio/AudioEngine";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -584,11 +583,7 @@ export class Area extends GameObject {
 
     if(this.miniGame){
       this.miniGame.dispose();
-      // Dedicated MG stream stopped — resume area BGM if buffers are loaded.
-      const audio = AudioEngine.GetAudioEngine();
-      if(audio.areaMusicLoaded || audio.areaMusicNightLoaded){
-        this.musicBackgroundPlay();
-      }
+      AudioEngine.GetAudioEngine().areaSoundtrack.musicAllowed = true;
     }
 
     disposeAreaEffects(this);
@@ -779,7 +774,6 @@ export class Area extends GameObject {
     }
 
     this.updateDayNightCycle();
-    this.updateMusic(delta);
   }
 
   /** @deprecated Use update */
@@ -842,7 +836,6 @@ export class Area extends GameObject {
     this.syncObjectModelVisibility();
 
     this.updateDayNightCycle();
-    this.updateMusic(delta);
   }
 
   /**
@@ -1224,17 +1217,8 @@ export class Area extends GameObject {
   updateAmbientAudioTimeOfDay(){
     const phase = this.module?.timeManager?.dayPhase ?? ModuleDayPhase.Day;
     const useDay = ModuleTimeManager.usesDayAudioTracks(phase);
-    if(this.audioUsesDayTracks === useDay){
-      const audioEngine = AudioEngine.GetAudioEngine();
-      const musicEmitter = useDay ? audioEngine.areaMusicDayAudioEmitter : audioEngine.areaMusicNightAudioEmitter;
-      const ambientEmitter = useDay ? audioEngine.ambientAudioDayEmitter : audioEngine.ambientAudioNightEmitter;
-      if(musicEmitter.playing || ambientEmitter.playing){
-        return;
-      }
-    }
     this.audioUsesDayTracks = useDay;
-    this.musicBackgroundPlay();
-    this.ambientSoundPlay();
+    AudioEngine.GetAudioEngine().areaSoundtrack.setNight(!useDay);
   }
 
   updateSoundObjectsTimeOfDay(){
@@ -1252,104 +1236,66 @@ export class Area extends GameObject {
     }
   }
 
-  updateMusic(delta: number = 0){
-    // Battle music is event-driven from SetExcitedState / UpdateExcitedStateTimer
-    // (AudioEngine.playBattleMusic). AudioEngine.update handles post-fade start delay.
-    void delta;
-  }
-
   /**
    * PlayBattleMusic.
    * NWScript MusicBattlePlay / MusicBattleStop and excited-timer combat music share this path.
    */
   playBattleMusic(play: boolean){
-    AudioEngine.GetAudioEngine().playBattleMusic(play);
+    AudioEngine.GetAudioEngine().areaSoundtrack.playBattle(play);
+  }
+
+  /** The area is ready to be seen: start its music and background sound. */
+  startSounds(){
+    const { soundtrack } = this;
+    this.applyAmbientVolumes();
+    soundtrack.setNight(!this.audioUsesDayTracks);
+    soundtrack.start();
+  }
+
+  private get soundtrack(){
+    return AudioEngine.GetAudioEngine().areaSoundtrack;
+  }
+
+  private applyAmbientVolumes(){
+    const audioEngine = AudioEngine.GetAudioEngine();
+    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 100);
+    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 100);
   }
 
   musicBackgroundPlay(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.setAreaMusicWanted(true);
-    const useDay = this.audioUsesDayTracks;
-    audioEngine.areaMusicPreferNight = !useDay;
-    const active = useDay ? audioEngine.areaMusicDayAudioEmitter : audioEngine.areaMusicNightAudioEmitter;
-    const inactive = useDay ? audioEngine.areaMusicNightAudioEmitter : audioEngine.areaMusicDayAudioEmitter;
-    const fadeSec = AREA_MUSIC_FADE_MS / 1000;
-    if(inactive.playing){
-      void inactive.fadeOutAndStop(fadeSec);
-    }
-    if(!active.playing){
-      active.play(true);
-    }
+    this.soundtrack.playMusic(true);
   }
 
   musicBackgroundStop(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.setAreaMusicWanted(false);
-    void audioEngine.fadeStopAreaMusic();
+    this.soundtrack.playMusic(false);
   }
 
   musicBackgroundSetDelay(delay: number){
+    this.soundtrack.setMusicDelay(delay);
+  }
+
+  /** Name of the file a row of a sound table plays; empty for a blank or missing row. */
+  private static trackName(table: string, index: number): string {
+    const name = String(GameState.TwoDAManager.datatables.get(table)?.rows?.[index]?.resource ?? '').trim();
+    return name === '****' ? '' : name;
+  }
+
+  private changeMusicTrack(night: boolean, index: number, streamingMusicForMovie: number): Promise<void> {
     const audioEngine = AudioEngine.GetAudioEngine();
-    audioEngine.bgmLoopTime = delay;
+    const emitter = night ? audioEngine.areaMusicNightAudioEmitter : audioEngine.areaMusicDayAudioEmitter;
+    emitter.streamingMusicForMovie = !!streamingMusicForMovie;
+    const name = Area.trackName('ambientmusic', index);
+    return this.soundtrack.changeMusic(night, name, async () => (await AudioLoader.LoadMusic(name)).buffer as ArrayBuffer);
   }
 
   async musicBackgroundDaySet(index: number, streamingMusicForMovie: number = 0){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const bgMusic = ambientmusic2DA.rows[index];
     this.audio.music.day = index;
-    const prevName = audioEngine.areaMusicDayAudioEmitter?.name || '';
-    const wasPlaying = !!audioEngine.areaMusicDayAudioEmitter?.playing;
-    try{
-      if(bgMusic && bgMusic.resource != '****'){
-        console.log('Loading Background Music', bgMusic.resource);
-        const data = await AudioLoader.LoadMusic(bgMusic.resource);
-        audioEngine.setAudioBuffer('BACKGROUND_MUSIC_DAY', data.buffer as ArrayBuffer, bgMusic.resource);
-        audioEngine.areaMusicDayAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-        // SetMusicDayTrack: if playing & different file → PlayMusic(0) then PlayMusic(1).
-        const newName = (bgMusic.resource || '').toLowerCase();
-        if(wasPlaying && prevName && prevName.toLowerCase() !== newName){
-          await audioEngine.areaMusicDayAudioEmitter.fadeOutAndStop(AREA_MUSIC_FADE_MS / 1000);
-        }
-        if(audioEngine.areaMusicWanted){
-          this.musicBackgroundPlay();
-        }
-      }else{
-        audioEngine.areaMusicDayAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-      }
-    }catch(e){
-      console.log('Background Music not found', bgMusic);
-      console.error(e);
-    }
+    await this.changeMusicTrack(false, index, streamingMusicForMovie);
   }
 
   async musicBackgroundNightSet(index: number, streamingMusicForMovie: number = 0){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const bgMusic = ambientmusic2DA.rows[index];
     this.audio.music.night = index;
-    const prevName = audioEngine.areaMusicNightAudioEmitter?.name || '';
-    const wasPlaying = !!audioEngine.areaMusicNightAudioEmitter?.playing;
-    try{
-      if(bgMusic && bgMusic.resource != '****'){
-        console.log('Loading Background Music', bgMusic.resource);
-        const data = await AudioLoader.LoadMusic(bgMusic.resource);
-        audioEngine.setAudioBuffer('BACKGROUND_MUSIC_NIGHT', data.buffer as ArrayBuffer, bgMusic.resource);
-        audioEngine.areaMusicNightAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-        const newName = (bgMusic.resource || '').toLowerCase();
-        if(wasPlaying && prevName && prevName.toLowerCase() !== newName){
-          await audioEngine.areaMusicNightAudioEmitter.fadeOutAndStop(AREA_MUSIC_FADE_MS / 1000);
-        }
-        if(audioEngine.areaMusicWanted){
-          this.musicBackgroundPlay();
-        }
-      }else{
-        audioEngine.areaMusicNightAudioEmitter.streamingMusicForMovie = !!streamingMusicForMovie;
-      }
-    }catch(e){
-      console.log('Background Music not found', bgMusic);
-      console.error(e);
-    }
+    await this.changeMusicTrack(true, index, streamingMusicForMovie);
   }
 
   musicBattlePlay(){
@@ -1361,104 +1307,47 @@ export class Area extends GameObject {
   }
 
   async musicBattleSet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    //Load the battle music
-    const ambientmusic2DA = GameState.TwoDAManager.datatables.get('ambientmusic');
-    const battleMusic = ambientmusic2DA.rows[index];
     this.audio.music.battle = index;
-    try{
-      if(battleMusic.resource != '****'){
-        console.log('Loading Battle Music', battleMusic.resource);
-        const data = await AudioLoader.LoadMusic(battleMusic.resource);
-        audioEngine.setAudioBuffer('BATTLE', data.buffer as ArrayBuffer, battleMusic.resource);
+    const name = Area.trackName('ambientmusic', index);
+    await this.soundtrack.changeBattle(name, async () => (await AudioLoader.LoadMusic(name)).buffer as ArrayBuffer);
+
+    const row = GameState.TwoDAManager.datatables.get('ambientmusic')?.rows?.[index];
+    const stingerBuffers: ArrayBuffer[] = [];
+    for(const key of ['stinger1', 'stinger2', 'stinger3']){
+      const resRef = row?.[key];
+      if(!resRef || resRef === '****') continue;
+      try{
+        const data = await AudioLoader.LoadStreamSound(resRef);
+        stingerBuffers.push(data.buffer as ArrayBuffer);
+      }catch(e){
+        console.warn('Battle Stinger not found', resRef, e);
       }
-      // ReadInfo loads Stinger1–3; PlayStinger picks randomly among non-empty
-      const stingerKeys = ['stinger1', 'stinger2', 'stinger3'] as const;
-      const stingerBuffers: ArrayBuffer[] = [];
-      for(let i = 0; i < stingerKeys.length; i++){
-        const key = stingerKeys[i];
-        const resRef = battleMusic[key];
-        if(!resRef || resRef === '****'){
-          continue;
-        }
-        try{
-          console.log('Loading Battle Stinger', resRef);
-          const data = await AudioLoader.LoadStreamSound(resRef);
-          stingerBuffers.push(data.buffer as ArrayBuffer);
-        }catch(e){
-          console.log('Battle Stinger not found', resRef);
-          console.error(e);
-        }
-      }
-      audioEngine.setBattleStingerBuffers(stingerBuffers);
-    }catch(e){
-      console.log('Background Music not found', battleMusic);
-      console.error(e);
     }
+    if(this.audio.music.battle === index) AudioEngine.GetAudioEngine().setBattleStingerBuffers(stingerBuffers);
   }
 
   ambientSoundPlay(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    // Push GIT / script ambient volumes (0–100) into the engine before play.
-    audioEngine.setAmbientDayVolume((this.audio.ambient.dayVolume ?? 100) / 100);
-    audioEngine.setAmbientNightVolume((this.audio.ambient.nightVolume ?? 100) / 100);
-    const useDay = this.audioUsesDayTracks;
-    const active = useDay ? audioEngine.ambientAudioDayEmitter : audioEngine.ambientAudioNightEmitter;
-    const inactive = useDay ? audioEngine.ambientAudioNightEmitter : audioEngine.ambientAudioDayEmitter;
-    if(inactive.playing){
-      inactive.stop();
-    }
-    if(!active.playing){
-      active.play();
-    }
+    this.applyAmbientVolumes();
+    this.soundtrack.playAmbient(true);
   }
 
   ambientSoundStop(){
-    const audioEngine = AudioEngine.GetAudioEngine();
-    const sec = AMBIENT_SOUND_FADE_MS / 1000;
-    void audioEngine.ambientAudioDayEmitter.fadeOutAndStop(sec);
-    void audioEngine.ambientAudioNightEmitter.fadeOutAndStop(sec);
+    this.soundtrack.playAmbient(false);
+  }
+
+  private changeAmbientTrack(night: boolean, index: number): Promise<void> {
+    const name = Area.trackName('ambientsound', index);
+    return this.soundtrack.changeAmbient(night, name, async () => (await AudioLoader.LoadAmbientSound(name)).buffer as ArrayBuffer);
   }
 
   async ambientSoundDaySet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-
     this.audio.ambient.day = index;
-    const ambientsound2DA = GameState.TwoDAManager.datatables.get('ambientsound');
-    if(ambientsound2DA){
-      //Load the ambient day sound
-      const ambientDay = ambientsound2DA.rows[this.audio.ambient.day];
-      if(!ambientDay || ambientDay.resource == '****'){
-        return;
-      }
-      console.log('Loading Ambient Day Sound', ambientDay.resource);
-      try{
-        const data = await AudioLoader.LoadAmbientSound(ambientDay.resource);
-        audioEngine.setAudioBuffer('AMBIENT_DAY', data.buffer as ArrayBuffer, ambientDay.resource);
-      }catch(e){
-        console.error('Ambient Audio not found', ambientDay);
-      }
-    }
+    await this.changeAmbientTrack(false, index);
   }
 
   async ambientSoundNightSet(index: number){
-    const audioEngine = AudioEngine.GetAudioEngine();
-
     this.audio.ambient.night = index;
-    const ambientsound2DA = GameState.TwoDAManager.datatables.get('ambientsound');
-    if(ambientsound2DA){
-      const ambientNight = ambientsound2DA.rows[this.audio.ambient.night];
-      if(!ambientNight || ambientNight.resource == '****'){
-        return;
-      }
-      console.log('Loading Ambient Night Sound', ambientNight.resource);
-      try{
-        const data = await AudioLoader.LoadAmbientSound(ambientNight.resource);
-        audioEngine.setAudioBuffer('AMBIENT_NIGHT', data.buffer as ArrayBuffer, ambientNight.resource);
-      }catch(e){
-        console.error('Ambient Audio not found', ambientNight);
-      }
-    }
+    await this.changeAmbientTrack(true, index);
   }
 
   attachSpellInstance(spellInstance: SpellCastInstance){

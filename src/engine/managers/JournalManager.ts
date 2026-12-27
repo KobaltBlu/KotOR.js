@@ -11,6 +11,8 @@ import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { GameEngineType } from "@core/enums/engine";
 
+const FEEDBACK_JOURNAL_UPDATED = 0xb8;
+
 /** module world-notice entry (AddJournalWorldEntry*). */
 export interface JournalWorldEntry {
   id: number;
@@ -161,6 +163,7 @@ export class JournalManager {
   static journalUpdated(entry: JournalEntry){
     if(entry) entry.isNew = true;
     JournalManager.ResetSortOnOpen = true;
+    if(entry) GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_JOURNAL_UPDATED, [entry.category?.name?.getValue?.() ?? '']);
     const summary = GameState.StatusSummaryManager;
     if(!summary) return;
     summary.UpdateStatus(StatusUpdate.JOURNAL);

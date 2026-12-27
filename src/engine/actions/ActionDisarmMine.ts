@@ -6,6 +6,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -14,6 +15,7 @@ import {
   awardMineExperience,
   fadeDestroyTrap,
   MineSkillResult,
+  reportMineCheck,
   resolveMineSkillCheck,
   runTriggerOnDisarmScript,
   signalTrapDisarm,
@@ -84,6 +86,7 @@ export class ActionDisarmMine extends Action {
       }
 
       const check = resolveMineSkillCheck(this.owner, this.target);
+      reportMineCheck(this.owner, SkillCheckName.DISABLE_MINE, check, this.target);
       if(check.result === MineSkillResult.FAIL_TRIGGER){
         signalTrapTriggered(this.target, this.owner);
         stopBar();
@@ -105,6 +108,7 @@ export class ActionDisarmMine extends Action {
 
     // Door / placeable trap
     const check = resolveMineSkillCheck(this.owner, this.target);
+    reportMineCheck(this.owner, SkillCheckName.DISABLE_MINE, check, this.target);
     if(check.result === MineSkillResult.FAIL_TRIGGER){
       signalTrapTriggered(this.target, this.owner);
       stopBar();

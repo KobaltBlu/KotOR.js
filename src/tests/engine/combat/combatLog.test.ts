@@ -5,7 +5,8 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const TLK: Record<number, string> = {
-  0: 'Bad StrRef', 0x289: 'Other', 0x14a: 'Treat Injury',
+  0: 'Bad StrRef', 0x289: 'Other', 0x144: 'Demolitions', 0x149: 'Security', 0x14a: 'Treat Injury',
+  0x55a: 'Impossible', 0x5ef: 'Skill Too Low', 0x5f9: 'Disable Mine', 0x5fa: 'Set Mine', 0x7e28: 'Journal Updated:',
   0x55f: 'Fortitude Save', 0x570: 'success', 0x571: 'failure',
   0x57a: '<CUSTOM0> damaged: <CUSTOM2>', 0x57b: '<CUSTOM0> damages <CUSTOM1> for <CUSTOM2> damage',
   0x57e: '<CUSTOM0> <CUSTOM1>. <CUSTOM2>! <CUSTOM3> (roll <CUSTOM4><CUSTOM5>) vs. DC <CUSTOM6>',
@@ -275,6 +276,34 @@ describe('message list', () => {
     FeedbackMessageManager.BroadcastSkillData({ ...check, creature: revan });
     FeedbackMessageManager.BroadcastSkillData({ ...check, creature: bastila });
     expect(lines()).toEqual(['Revan success Treat Injury: 20 (roll 14 + Treat Injury 6) vs. DC 15']);
+  });
+
+  it('floats the outcome of a check on a lock or a mine over it', () => {
+    const lock: any = {};
+    const check = { creature: revan, target: lock, roll: 20, rank: 1, dc: 30, autoFlag: 1 };
+    const floated = (skillBroadcastId: number, result: number) => {
+      (TextSprite3D.CreateOnObject as jest.Mock).mockClear();
+      FeedbackMessageManager.BroadcastSkillData({ ...check, skillBroadcastId, rankName: 0x144, result });
+      return (TextSprite3D.CreateOnObject as jest.Mock).mock.calls.map((call) => call[1]);
+    };
+    expect(floated(0x149, 0)).toEqual(['Security *failure*']);
+    expect(floated(0x149, 1)).toEqual([]);
+    expect(floated(0x149, 3)).toEqual(['*Skill Too Low*']);
+    expect(floated(0x5f9, 1)).toEqual(['*success*']);
+    expect(floated(0x5fa, 3)).toEqual([]);
+    expect(lines()).toHaveLength(5);
+    expect(lines()[3]).toBe('Revan success Disable Mine: 21 (roll 20 + Demolitions 1) vs. DC 30');
+    // Nothing was rolled, so there is nothing to log.
+    expect(floated(0x149, 5)).toEqual(['*Impossible*']);
+    expect(lines()).toHaveLength(5);
+    state.GameKey = GameEngineType.TSL;
+    expect(floated(0x5fa, 3)).toEqual(['*Skill Too Low*']);
+    (TextSprite3D.CreateOnObject as jest.Mock).mockClear();
+  });
+
+  it('a journal update names the quest', () => {
+    FeedbackMessageManager.SendFeedbackMessage(0xb8, ['The Hidden Bek Base']);
+    expect(lines()).toEqual(['Journal Updated: The Hidden Bek Base']);
   });
 
   it('a feedback text only floats, whatever the floating number setting', () => {

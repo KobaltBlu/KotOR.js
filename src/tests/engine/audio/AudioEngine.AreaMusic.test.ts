@@ -4,8 +4,6 @@
  * Run: npx jest --config jest.audio-priority.config.js --coverage=false
  */
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
-import { BackgroundMusicState } from '@core/enums/audio/BackgroundMusicState';
-import { BackgroundMusicMode } from '@core/enums/audio/BackgroundMusicMode';
 import { SoundMode } from '@core/enums/audio/SoundMode';
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -47,75 +45,7 @@ jest.mock('@engine/audio/EAXPresets', () => ({
 }));
 
 
-import {
-  AudioEngine,
-  AREA_MUSIC_FADE_MS,
-  AMBIENT_SOUND_FADE_MS,
-} from '@engine/audio/AudioEngine';
-
-describe('AudioEngine area BGM want / MusicDelay', () => {
-  let engine: any;
-
-  beforeEach(() => {
-    engine = {
-      areaMusicWanted: false,
-      bgmTimer: 0,
-      bgmLoopTime: 0,
-      bgmState: BackgroundMusicState.ENDED,
-      bgmMode: BackgroundMusicMode.AREA,
-      areaMusicDayAudioEmitter: { playing: false, play: jest.fn(), fadeOutAndStop: jest.fn(async () => {}) },
-      areaMusicNightAudioEmitter: { playing: false, play: jest.fn(), fadeOutAndStop: jest.fn(async () => {}) },
-      getActiveAreaMusicEmitter() { return this.areaMusicDayAudioEmitter; },
-      setAreaMusicWanted: AudioEngine.prototype.setAreaMusicWanted,
-      fadeStopAreaMusic: AudioEngine.prototype.fadeStopAreaMusic,
-      resumeAreaMusicIfWanted: AudioEngine.prototype.resumeAreaMusicIfWanted,
-    };
-    engine.setAreaMusicWanted = AudioEngine.prototype.setAreaMusicWanted.bind(engine);
-    engine.fadeStopAreaMusic = AudioEngine.prototype.fadeStopAreaMusic.bind(engine);
-    engine.resumeAreaMusicIfWanted = AudioEngine.prototype.resumeAreaMusicIfWanted.bind(engine);
-  });
-
-  test('Stop clears want so timer cannot auto-restart', () => {
-    engine.setAreaMusicWanted(true);
-    engine.bgmTimer = 5000;
-    engine.setAreaMusicWanted(false);
-    expect(engine.areaMusicWanted).toBe(false);
-    expect(engine.bgmTimer).toBe(0);
-  });
-
-  test('MusicDelay 0 arms restart as 1ms when ended + wanted', () => {
-    engine.areaMusicWanted = true;
-    engine.bgmLoopTime = 0;
-    // Simulate ended handler body
-    if(engine.areaMusicWanted){
-      engine.bgmTimer = Math.max(1, engine.bgmLoopTime | 0);
-    }
-    expect(engine.bgmTimer).toBe(1);
-  });
-
-  test('resumeAreaMusicIfWanted plays when wanted and not playing', () => {
-    engine.areaMusicWanted = true;
-    engine.resumeAreaMusicIfWanted();
-    expect(engine.areaMusicDayAudioEmitter.play).toHaveBeenCalledWith(true);
-  });
-
-  test('resumeAreaMusicIfWanted no-ops when not wanted', () => {
-    engine.areaMusicWanted = false;
-    engine.resumeAreaMusicIfWanted();
-    expect(engine.areaMusicDayAudioEmitter.play).not.toHaveBeenCalled();
-  });
-
-  test('fadeStopAreaMusic fades both emitters at 800ms', async () => {
-    await engine.fadeStopAreaMusic();
-    expect(engine.areaMusicDayAudioEmitter.fadeOutAndStop).toHaveBeenCalledWith(AREA_MUSIC_FADE_MS / 1000);
-    expect(engine.areaMusicNightAudioEmitter.fadeOutAndStop).toHaveBeenCalledWith(AREA_MUSIC_FADE_MS / 1000);
-    expect(engine.bgmTimer).toBe(0);
-  });
-
-  test('AMBIENT_SOUND_FADE_MS is engine 6000', () => {
-    expect(AMBIENT_SOUND_FADE_MS).toBe(6000);
-  });
-});
+import { AudioEngine } from '@engine/audio/AudioEngine';
 
 describe('AudioEngine streamingMusicForMovie bypass', () => {
   const channel = () => {

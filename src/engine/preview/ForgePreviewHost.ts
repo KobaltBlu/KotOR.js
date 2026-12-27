@@ -187,7 +187,7 @@ export class ForgePreviewHost {
         },
         finalize: async () => {
           try{ GameState.MenuManager.LoadScreen.close(); }catch(e){}
-          GameState.module.area.musicBackgroundPlay();
+          GameState.module.area.startSounds();
           GameState.loadingModule = false;
           GameState.canvas?.focus();
         },

@@ -4,8 +4,9 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
+import { markTrapDetected, MineSkillResult, reportMineCheck, resolveMineSkillCheck } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 
@@ -63,6 +64,7 @@ export class ActionExamineMine extends Action {
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { examine: true });
+    reportMineCheck(this.owner, SkillCheckName.EXAMINE_MINE, check);
     if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
       markTrapDetected(this.target);
     }

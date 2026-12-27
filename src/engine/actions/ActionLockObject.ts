@@ -7,6 +7,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { reportLockCheck } from "@engine/actions/lockPicking";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -110,6 +111,7 @@ export class ActionLockObject extends Action {
     if(skill + roll >= dc){
       this.target.lock?.(this.owner);
     }
+    reportLockCheck(this.owner, { roll, rank: skill, dc });
 
     GameState.GUITimingBarManager?.stopFor?.(this.owner);
     return ActionStatus.COMPLETE;

@@ -10,6 +10,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { Action } from "@engine/actions/Action";
 import { acquireItem } from "@engine/actions/itemTransfer";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
@@ -18,6 +19,7 @@ import {
   awardMineExperience,
   fadeDestroyTrap,
   MineSkillResult,
+  reportMineCheck,
   resolveMineSkillCheck,
   runTriggerOnDisarmScript,
   signalTrapDisarm,
@@ -95,6 +97,7 @@ export class ActionRecoverMine extends Action {
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { recover: true });
+    reportMineCheck(this.owner, SkillCheckName.RECOVER_MINE, check, this.target);
     if(check.result === MineSkillResult.FAIL_TRIGGER){
       signalTrapTriggered(this.target, this.owner);
       stopBar();

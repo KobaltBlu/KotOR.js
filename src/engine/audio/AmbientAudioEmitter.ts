@@ -55,6 +55,11 @@ export class AmbientAudioEmitter extends EventListener {
   /** How many times play() has started something here. */
   private playCount: number = 0;
 
+  /** Playing, fading out or about to play. */
+  get busy(): boolean {
+    return this.playing || !!this.node;
+  }
+
   constructor(engine: AudioEngine){
     super();
     this.engine = engine;
