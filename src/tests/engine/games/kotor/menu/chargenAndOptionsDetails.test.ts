@@ -328,6 +328,23 @@ describe('class selection', () => {
     menu.update(1);
     expect([G.CharGenManager.hoveredClass, width(2)]).toEqual([1, 95]);
   });
+
+  it('shrinks the class while Back has the focus and keeps its text', () => {
+    const { menu, controls, width } = screen();
+    menu.BTN_BACK = control({ hover: false });
+    menu.show();
+    menu.update(0.01);
+    const text = menu.LBL_CLASS.text;
+    menu.BTN_BACK.hover = true;
+    menu.update(1);
+    expect([width(1), menu.LBL_CLASS.text]).toEqual([75, text]);
+    menu.BTN_BACK.hover = false;
+    menu.update(1);
+    expect(width(1)).toBe(75);
+    controls.BTN_SEL1.hover = true;
+    menu.update(1);
+    expect(width(1)).toBe(95);
+  });
 });
 
 describe('key mapping', () => {

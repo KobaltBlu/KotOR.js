@@ -66,6 +66,8 @@ export class CharGenClass extends GameMenu {
   private _baseExtentsCaptured: boolean = false;
   /** How far each pane has grown: 0 at its base size, 1 at the active class's size. */
   private _paneGrowth: number[] = [0, 0, 0, 0, 0, 0];
+  /** Back has the focus: no class is large, though the text stays. */
+  private _backActive: boolean = false;
 
   constructor(){
     super();
@@ -307,6 +309,7 @@ export class CharGenClass extends GameMenu {
   }
 
   private setActiveClass(slot: number): void {
+    this._backActive = false;
     if(GameState.CharGenManager.hoveredClass === slot) return;
     GameState.CharGenManager.hoveredClass = slot;
     this.selectedControl = this.getControlByName('BTN_SEL' + (slot + 1));
@@ -318,6 +321,7 @@ export class CharGenClass extends GameMenu {
     if (!this.bVisible)
       return;
     try {
+      if(this.BTN_BACK?.hover) this._backActive = true;
       for (let i = 0; i < 6; i++) {
         if(this.getControlByName('BTN_SEL' + (i + 1))?.hover) this.setActiveClass(i);
       }
@@ -330,7 +334,7 @@ export class CharGenClass extends GameMenu {
           creature.update(delta);
         }
         const step = delta / PANE_GROW_SECONDS;
-        const growth = GameState.CharGenManager.hoveredClass === i
+        const growth = !this._backActive && GameState.CharGenManager.hoveredClass === i
           ? Math.min(1, this._paneGrowth[i] + step)
           : Math.max(0, this._paneGrowth[i] - step);
         if(growth !== this._paneGrowth[i]) this.applyPaneGrowth(i, growth);
@@ -386,6 +390,7 @@ export class CharGenClass extends GameMenu {
     this.resetClassPaneExtents();
     // The first class starts out active, already at its full size.
     GameState.CharGenManager.hoveredClass = 0;
+    this._backActive = false;
     this.textNeedsUpdate = true;
     if(this._baseExtentsCaptured) this.applyPaneGrowth(0, 1);
     this.openOnControl(this.BTN_SEL1);
