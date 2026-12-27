@@ -1,3 +1,4 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { CombatRound } from "@engine/combat/CombatRound";
 import {
   desiredAttackRange,
@@ -206,6 +207,7 @@ export class ActionPhysicalAttacks extends Action {
     }
 
 
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
     this.owner.resetExcitedDuration();
 
     // Dazed creatures (e.g. just after Force Push) give up the attack.
@@ -319,6 +321,7 @@ export class ActionPhysicalAttacks extends Action {
           this.setParameter(6, ActionParameterType.INT, featOut.featId);
           if(combatRound?.action){
             combatRound.action.featId = featOut.featId;
+            combatRound.action.feat = this.owner.getFeat(featOut.featId);
           }
           forceJumped = true;
         }
