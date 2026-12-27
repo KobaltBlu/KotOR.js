@@ -58,6 +58,7 @@ import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -2252,6 +2253,12 @@ export class Creature extends GameObject {
     return rh?.weaponSound || lh?.weaponSound;
   }
 
+  /** TSL gear that dampens sound keeps a sneaking wearer's steps silent. */
+  private hasSilentSteps(): boolean {
+    if(!this.stealthMode || GameState.GameKey !== GameEngineType.TSL) return false;
+    return Object.values(this.equipment).some((item) => item?.hasProperty(ModuleItemProperty.DampenSound));
+  }
+
   playEvent(event: ModelPlayEvent){
     this.audioEmitter.setPosition(this.position.x, this.position.y, this.position.z);
     this.footstepEmitter.setPosition(this.position.x, this.position.y, this.position.z);
@@ -2276,6 +2283,7 @@ export class Creature extends GameObject {
       case 'snd_footstep':
         if(footstepSounds){
           const isRolling = footstepSounds.isRolling();
+          if(!isRolling && this.hasSilentSteps()) break;
           footstepSoundResRef = isRolling ? footstepSounds.getRollingResRef() : footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
           footstepIsLooping = isRolling;
         }

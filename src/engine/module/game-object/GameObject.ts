@@ -1775,7 +1775,7 @@ export class GameObject {
    * @param oCaster
    * @returns
    */
-  resistForce(oCaster: GameObject, spell?: { userType?: number; inate?: number } | null){
+  resistForce(oCaster: GameObject, spell?: { id?: number; userType?: number; inate?: number } | null){
     return this.effectService.resistForce(oCaster, spell);
   }
 
