@@ -94,12 +94,12 @@ export class MainMenu extends K1_MainMenu {
 
       this.BTN_MOVIES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MainMovies.open();
+        void this.openMovies();
       });
 
       this.BTN_MUSIC.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MainMusic.open();
+        void this.fadeThemeThen(() => this.manager.MainMusic.open());
       });
 
       this.BTN_OPTIONS.addEventListener('click', (e) => {

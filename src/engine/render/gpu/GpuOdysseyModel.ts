@@ -118,6 +118,11 @@ function applyMeshAlpha(material: MeshMaterial, alpha: MeshAlpha): void {
   }
 }
 
+/** Where a mesh's self-illumination, and its diffuse to ambient colours, sit in its material's numbers. */
+const SELF_ILLUM_AT = 3;
+const DIFFUSE_AT = 31;
+const HIGHLIGHT_END = 38;
+
 /** Alpha / self-illum controller target for a node's mesh. */
 export class GpuAnimatedMaterial implements IAnimatedMaterial {
   /** Animated self-illumination colour (shaded once materials support it). */
@@ -697,6 +702,29 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.nonForceBlending === enabled) return;
     this.nonForceBlending = enabled;
     this.forceSightDirty = true;
+  }
+
+  /** Mesh light settings a red highlight took the place of. */
+  private readonly unlitByHighlight = new Map<Mesh, Float32Array>();
+
+  /** Light the model in pure red, whatever light it stands in, or put its own lighting back. */
+  setRedHighlight(enabled: boolean): void {
+    for (const mesh of this.meshes) {
+      const material = mesh.material;
+      const saved = this.unlitByHighlight.get(mesh);
+      if (enabled === !!saved) continue;
+      if (enabled) {
+        this.unlitByHighlight.set(mesh, material.params.slice(SELF_ILLUM_AT, HIGHLIGHT_END));
+        material.params.fill(0, DIFFUSE_AT, HIGHLIGHT_END);
+        material.params.set([1, 0, 0], SELF_ILLUM_AT);
+      } else {
+        this.unlitByHighlight.delete(mesh);
+        material.params.set(saved!.subarray(0, 3), SELF_ILLUM_AT);
+        material.params.set(saved!.subarray(DIFFUSE_AT - SELF_ILLUM_AT), DIFFUSE_AT);
+      }
+      material.markDataChanged();
+    }
+    for (const child of this.attachments) child.setRedHighlight(enabled);
   }
 
   /**

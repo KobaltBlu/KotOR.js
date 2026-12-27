@@ -868,7 +868,7 @@ export class Area extends GameObject {
           this.lerpColor(moon.fogColor, sun.fogColor, progress),
           this.lerpScalar(moon.fogNear, sun.fogNear, progress),
           this.lerpScalar(moon.fogFar, sun.fogFar, progress),
-          !!(sun.fogOn || moon.fogOn),
+          !!sun.fogOn,
           this.shadowAlpha
         );
       }else{
@@ -889,7 +889,7 @@ export class Area extends GameObject {
           this.lerpColor(sun.fogColor, moon.fogColor, progress),
           this.lerpScalar(sun.fogNear, moon.fogNear, progress),
           this.lerpScalar(sun.fogFar, moon.fogFar, progress),
-          !!(sun.fogOn || moon.fogOn),
+          !!sun.fogOn,
           this.shadowAlpha
         );
       }else{
@@ -1030,14 +1030,13 @@ export class Area extends GameObject {
 
   /**
    * ForceBrightSunAndMoon.
-   * Ambient RGB → 0; diffuse RGB → 1; sun fog off; reapply day/night.
+   * Ambient RGB → 0; diffuse RGB → 1; the fog stays; reapply day/night.
    */
   forceBrightSunAndMoon(){
     this.sun.ambientColor = 0;
     this.moon.ambientColor = 0;
     this.sun.diffuseColor = 0xffffff;
     this.moon.diffuseColor = 0xffffff;
-    this.sun.fogOn = false;
     if(this.lightingIsNight){
       this.setAsNight();
     }else{
@@ -1057,6 +1056,7 @@ export class Area extends GameObject {
     );
   }
 
+  /** SunFogOn decides for the whole day; night only changes the fog's colour and distances. */
   applyMoonLighting(){
     this.applyLightingColors(
       this.moon.ambientColor,
@@ -1064,7 +1064,7 @@ export class Area extends GameObject {
       this.moon.fogColor,
       this.moon.fogNear,
       this.moon.fogFar,
-      !!this.moon.fogOn,
+      !!this.sun.fogOn,
       this.shadowAlpha
     );
   }
@@ -1475,9 +1475,8 @@ export class Area extends GameObject {
 
         this.lastRoom = cameraRoom;
 
-        if(cameraRoom.envAudio >= 0){
-          AudioEngine.GetAudioEngine().setDesiredEnvironment(cameraRoom.envAudio || 0);
-        }
+        // A negative number turns the reverb off.
+        AudioEngine.GetAudioEngine().setDesiredEnvironment(cameraRoom.envAudio || 0);
         if(Number.isFinite(cameraRoom.ambientScale)){
           AudioEngine.GetAudioEngine().setDesiredAmbientScale(cameraRoom.ambientScale);
         }
@@ -1516,9 +1515,7 @@ export class Area extends GameObject {
         this.lastRoom = player.room;
 
         // UpdateRoom — SetDesiredEnvironment + SetDesiredAmbientScale.
-        if(this.lastRoom?.envAudio >= 0){
-          AudioEngine.GetAudioEngine().setDesiredEnvironment(this.lastRoom.envAudio || 0);
-        }
+        AudioEngine.GetAudioEngine().setDesiredEnvironment(this.lastRoom.envAudio || 0);
         if(this.lastRoom && Number.isFinite(this.lastRoom.ambientScale)){
           AudioEngine.GetAudioEngine().setDesiredAmbientScale(this.lastRoom.ambientScale);
         }

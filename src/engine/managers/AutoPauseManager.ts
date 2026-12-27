@@ -8,6 +8,9 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
+const DOOR_WINDOW_SECONDS = 5;
+const DOOR_PAUSE_DELAY_SECONDS = 1;
+
 /**
  * AutoPauseManager class.
  *
@@ -43,6 +46,11 @@ export class AutoPauseManager {
 
   static onPauseStateChange: Function;
 
+  /** Seconds left in which an auto-pause waits, so a door's room comes into view first. */
+  static #doorWindow = 0;
+  static #pendingDelay = 0;
+  static #pendingReason: AutoPauseState | undefined;
+
   static Init(){
     this.AutoPauseEnabled.Generic = true;
     this.AutoPauseEnabled.CombatRoundEnd = this.INIConfig.getProperty('Autopause Options.End Of Combat Round') == 1
@@ -57,6 +65,36 @@ export class AutoPauseManager {
     this.partyKilledCooldownUntil = 0;
     this.enemySightedLatchUntil = 0;
     this.#lastPauseReasonApplied = -1;
+    this.ClearPendingPause();
+  }
+
+  /** The player opens a door, picks its lock or bashes it: auto-pauses hold off for a moment. */
+  static NoteDoorUsed(){
+    if(this.#pendingReason === undefined) this.#doorWindow = DOOR_WINDOW_SECONDS;
+  }
+
+  static isPausePending(): boolean {
+    return this.#pendingReason !== undefined;
+  }
+
+  static ClearPendingPause(){
+    this.#doorWindow = 0;
+    this.#pendingDelay = 0;
+    this.#pendingReason = undefined;
+  }
+
+  /** Each frame in play: pause once a held auto-pause has waited long enough, unless a fight has begun. */
+  static UpdatePendingPause(delta: number){
+    if(this.#pendingReason === undefined){
+      this.#doorWindow = Math.max(0, this.#doorWindow - delta);
+      return;
+    }
+    this.#pendingDelay -= delta;
+    if(this.#pendingDelay > 0) return;
+    // The second game always gives an enemy as the reason here.
+    const reason = GameState.GameKey === GameEngineType.TSL ? AutoPauseState.EnemySighted : this.#pendingReason;
+    this.ClearPendingPause();
+    if(GameState.State != EngineState.PAUSED && !getClientCombatMode()) this.autoPause(reason);
   }
 
   /**
@@ -181,11 +219,22 @@ export class AutoPauseManager {
       this.partyKilledCooldownUntil = now + 2000;
     }
 
-    this.AutoPaused = true;
-    this.CurrentReason = type;
     if(type == AutoPauseState.EnemySighted){
       this.enemySightedLatchUntil = Date.now() + 10000;
     }
+    if(type != AutoPauseState.Generic && this.#doorWindow > 0){
+      this.#doorWindow = 0;
+      this.#pendingDelay = DOOR_PAUSE_DELAY_SECONDS;
+      this.#pendingReason = type;
+      return true;
+    }
+    this.autoPause(type);
+    return true;
+  }
+
+  private static autoPause(type: AutoPauseState){
+    this.AutoPaused = true;
+    this.CurrentReason = type;
     GameState.State = EngineState.PAUSED;
     // SetPausedByCombat(1) → SetSoundMode(2) — SFX pause, music stays (GetPauseable).
     AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
@@ -193,8 +242,6 @@ export class AutoPauseManager {
     if(typeof this.onPauseStateChange === 'function'){
       this.onPauseStateChange(type);
     }
-
-    return true;
   }
 
   /** The next enemy in view pauses again. */

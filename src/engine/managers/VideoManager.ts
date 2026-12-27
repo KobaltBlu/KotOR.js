@@ -98,6 +98,11 @@ export class VideoManager {
     frame.revision++;
   }
 
+  /** The INI's Disable Movies: none are played, queued or marked as seen. */
+  private static moviesDisabled(): boolean {
+    return !!parseInt(GameState.iniConfig?.getProperty('Game Options.Disable Movies'));
+  }
+
   /**
    * Play a BIK video
    * @param movieName - The name of the BIK file to play (without extension)
@@ -105,6 +110,10 @@ export class VideoManager {
    * @returns Promise that resolves when video starts playing
    */
   static async playMovie(movieName: string, skipable: boolean = false, onComplete?: Function): Promise<void> {
+    if (this.moviesDisabled()) {
+      onComplete?.();
+      return;
+    }
     console.log('VideoManager.playMovie: Playing movie:', movieName);
     if (this.isPlaying) {
       console.warn('VideoManager.playMovie: A video is already playing');
@@ -175,7 +184,7 @@ export class VideoManager {
    * Queue a movie to be played
    */
   static queueMovie(movieName: string, skippable: boolean = false): void {
-    if (!movieName) return;
+    if (!movieName || this.moviesDisabled()) return;
     noteQueuedMovie(movieName);
     this.movieQueue.push({ name: movieName, skippable });
   }
@@ -218,7 +227,7 @@ export class VideoManager {
    * several in a row play one after the other.
    */
   static async playScriptMovie(movieName: string): Promise<void> {
-    if (!movieName) return;
+    if (!movieName || this.moviesDisabled()) return;
     await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true });
   }
 

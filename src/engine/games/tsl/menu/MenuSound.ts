@@ -3,7 +3,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GUILabel, GUISlider, GUIListBox, GUIButton } from "@engine/gui";
 import { MenuSound as K1_MenuSound } from "@engine/games/kotor/menu/MenuSound";
 
-const DEFAULT_GAIN = 0.75;
+const DEFAULT_GAIN = 0.85;
 
 /** sound options description TLKs (TSL). */
 const TLK_DESC_MUSIC = 42311;

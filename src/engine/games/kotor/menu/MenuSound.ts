@@ -3,7 +3,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton, GUISlider } from "@engine/gui";
 
-const DEFAULT_GAIN = 0.75;
+const DEFAULT_GAIN = 0.85;
+const DEFAULT_MOVIE_GAIN = 1;
 
 /** sound options description TLKs (K1). */
 const TLK_DESC_MUSIC = 42311;
@@ -73,7 +74,7 @@ export class MenuSound extends GameMenu {
       this.SLI_MUSIC.setValue(AudioEngine.GAIN_MUSIC = DEFAULT_GAIN);
       this.SLI_VO.setValue(AudioEngine.GAIN_VO = DEFAULT_GAIN);
       this.SLI_FX.setValue(AudioEngine.GAIN_SFX = DEFAULT_GAIN);
-      this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE = DEFAULT_GAIN);
+      this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE = DEFAULT_MOVIE_GAIN);
     });
 
     this.SLI_MUSIC.onValueChanged = (value: any) => {

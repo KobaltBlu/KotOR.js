@@ -21,6 +21,7 @@ import { ModuleDoorOpenState } from "@core/enums/module/ModuleDoorOpenState";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
+import { TargetFlash } from "@engine/managers/TargetFlash";
 import { MiniGameObjectArray } from "@engine/module/minigame/MiniGameObjectArray";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -1282,6 +1283,10 @@ export class GameObjectManager {
 
     GameState.CursorManager.setReticleSelectedObject(obj, { lookAt: doLookAt });
 
+    if(doLookAt && isCreature(obj) && GameState.CursorManager.isClientCombatMode?.() && this.isNearestHostile(obj)){
+      TargetFlash.start(obj);
+    }
+
     this.#currentVisibleObject = obj;
     this.#currentVisibleObjectIndex = this.playerSelectableObjects.indexOf(obj);
 
@@ -1359,7 +1364,7 @@ export class GameObjectManager {
     const front = this.#cachedFront;
     let last = GameState.CursorManager.selectedObject;
     const combat = !!GameState.CursorManager?.isClientCombatMode?.();
-    const paused = GameState.State === EngineState.PAUSED;
+    const paused = GameState.State === EngineState.PAUSED || !!GameState.AutoPauseManager?.isPausePending?.();
 
     // First pass: creatures → hostile pool, trap triggers → mine pool.
     // Placeables/doors never open either scan.
@@ -1519,11 +1524,14 @@ export class GameObjectManager {
 
     let pick: GameObject | undefined;
     if(combat){
-      // Prefer hostiles in front cone, then hostiles in around, then any front
+      // Prefer hostiles in front cone, then hostiles in around, then any front.
+      // With enemies near but out of sight, that last pick isn't checked for sight.
       pick =
         firstCanSee(front, true) ||
         firstCanSee(around, true) ||
-        firstCanSee(front, false);
+        (hasHostileInPool
+          ? front.find((obj) => !this.isNearestHostile(obj))
+          : firstCanSee(front, false));
     }else{
       pick = firstCanSee(front, false);
     }
@@ -1632,6 +1640,7 @@ export class GameObjectManager {
    * Skipped while a global fade is active or obscuring, and while a module is loading.
    */
   static TickSelectableObjects(delta: number = 0){
+    TargetFlash.update(delta);
     const player = PartyManager.party[0];
     if(!player){
       return;

@@ -68,6 +68,7 @@ import { setOverlay } from "@engine/render/gpu/GpuMiniGameVisuals";
 import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
 import { MINIGAME_SAFE_ASPECT, resolveMiniGameAspectMaskPass } from "@engine/render/shaders/pass/MiniGameAspectMaskGates";
 import { MotionBlurController } from "@engine/render/MotionBlurController";
+import { forceSpeedEffectEnabled } from "@engine/render/gpu/forceSpeedOption";
 import { frameBufferEffectsEnabled, resolveAlwaysOnFrameBufferPasses, resolveSpeedBlurPass } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { volumetricFogEnabled } from "@engine/render/gpu/volumetricFogOption";
 import { antiAliasSampleCount } from "@engine/render/gpu/antiAliasOption";
@@ -575,11 +576,16 @@ export class GpuAreaView {
       return;
     }
     this.speedBlur.ratio = MotionBlurController.speedBlurRatio;
-    this.speedBlur.enabled = !GpuAreaView.suppressSpeedBlur && resolveSpeedBlurPass({
+    this.speedBlur.enabled = !GpuAreaView.suppressSpeedBlur && this.forceSpeedAllowed() && resolveSpeedBlurPass({
       frameBufferIniEnabled: frameBufferEffectsEnabled(GameState.iniConfig),
       enableSpeedBlur: MotionBlurController.speedBlurEnabled,
       visualizeSpeedBlur: this.screenEffects.speedBlur,
     });
+  }
+
+  /** TSL's graphics menu can switch the blur off. */
+  private forceSpeedAllowed(): boolean {
+    return GameState.GameKey !== GameEngineType.TSL || forceSpeedEffectEnabled(GameState.iniConfig);
   }
 
   /** The active video effect, with the noise / fury textures it samples (loaded on first use). */

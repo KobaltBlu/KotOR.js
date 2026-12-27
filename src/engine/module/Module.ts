@@ -962,6 +962,13 @@ export class Module {
     }
   }
 
+  static async GetModuleHak(resRef: string): Promise<ERFObject> {
+    const hak = new ERFObject(path.join('hak', `${resRef}.hak`));
+    await hak.load();
+    if(!hak.resources.length) throw new Error(`The module needs ${resRef}.hak, which could not be read.`);
+    return hak;
+  }
+
   static async GetModuleRimA(resRef = ''): Promise<RIMObject> {
     const resourcePath = path.join('modules', `${resRef}.rim`);
     try{
@@ -1223,6 +1230,10 @@ export class Module {
       const ifo_data = await ResourceLoader.loadResource(ResourceTypes['ifo'], 'module');
       const ifo = new GFFObject(ifo_data);
       module.setFromIFO(ifo, GameState.isLoadingSave);
+      if(module.hak){
+        // Its files come before the module's own. Without it the module can't load.
+        await ResourceLoader.InitModuleCache([await Module.GetModuleHak(module.hak), ...archives]);
+      }
       if(transitionCalendar){
         module.timeManager.pauseDay = transitionCalendar.pauseDay;
         module.timeManager.pauseTime = transitionCalendar.pauseTime;

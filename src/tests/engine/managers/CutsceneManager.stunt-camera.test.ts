@@ -145,6 +145,16 @@ describe('CutsceneManager.trySetAnimatedCamera play flags', () => {
       expect.objectContaining({ loop: true })
     );
   });
+
+  test('keeps the angle in use unless the shot has its own', () => {
+    animMap.set('cut001', { name: 'cut001' });
+    const G = GameState as any;
+    G.currentCamera = { fov: 38 };
+    CutsceneManager.trySetAnimatedCamera(1000, -1);
+    expect(G.camera_animated.fov).toBe(38);
+    CutsceneManager.trySetAnimatedCamera(1000, 70);
+    expect(G.camera_animated.fov).toBe(70);
+  });
 });
 
 describe('CutsceneManager.setEntryCamera without the camera animation', () => {

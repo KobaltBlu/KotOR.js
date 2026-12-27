@@ -357,6 +357,7 @@ export class GameLoop {
       GameState.module.area.updateRoomVisibility(0);
     }
 
+    AutoPauseManager.UpdatePendingPause(delta);
     GameState.GameObjectManager.TickSelectableObjects(delta);
 
     GameState.CutsceneManager.tickPendingPartyDialogSwitch();

@@ -59,11 +59,17 @@ const ENHANCED_GRAPHICS_TAG = 'BTN_ENHANCED';
 const OPTION_CHECKBOXES = ['CB_FRAMEBUFF', 'CB_SOFTSHADOWS', 'CB_VSYNC'];
 
 /** The advanced graphics defaults. */
-const DEFAULT_FRAME_BUFFER = 1;
-const DEFAULT_ANISOTROPY = 1;
-const DEFAULT_TEXTURE_QUALITY = 0;
-const DEFAULT_VSYNC = 1;
-const DEFAULT_SOFT_SHADOWS = 1;
+export interface AdvancedGraphicsDefaults {
+  frameBuffer: number;
+  anisotropy: number;
+  textureQuality: number;
+  vSync: number;
+  antiAlias: number;
+  softShadows: number;
+}
+const DEFAULTS: AdvancedGraphicsDefaults = {
+  frameBuffer: 1, anisotropy: 1, textureQuality: 0, vSync: 0, antiAlias: DEFAULT_ANTI_ALIAS, softShadows: 1,
+};
 
 /**
  * MenuGraphicsAdvanced class.
@@ -98,12 +104,12 @@ export class MenuGraphicsAdvanced extends GameMenu {
   BTN_ENHANCED?: GUIButton;
 
   /** Draft values edited in-panel; applied on Back (SetNewOptions). */
-  private draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
-  private draftAnisotropy = DEFAULT_ANISOTROPY;
-  private draftAntiAlias = DEFAULT_ANTI_ALIAS;
-  draftFrameBuffer = DEFAULT_FRAME_BUFFER;
-  private draftVSync = DEFAULT_VSYNC;
-  private draftSoftShadows = DEFAULT_SOFT_SHADOWS;
+  private draftTextureQuality = DEFAULTS.textureQuality;
+  private draftAnisotropy = DEFAULTS.anisotropy;
+  private draftAntiAlias = DEFAULTS.antiAlias;
+  draftFrameBuffer = DEFAULTS.frameBuffer;
+  private draftVSync = DEFAULTS.vSync;
+  private draftSoftShadows = DEFAULTS.softShadows;
   /** When true, Back/close skips SetNewOptions (OnDiscardChanges). */
   private discardChanges = false;
 
@@ -272,16 +278,16 @@ export class MenuGraphicsAdvanced extends GameMenu {
 
   /** Load the saved settings into the controls, to edit before applying. */
   setupOptions(){
-    this.draftTextureQuality = this.readIniNumber(INI_TEXTURE_QUALITY, DEFAULT_TEXTURE_QUALITY);
+    this.draftTextureQuality = this.readIniNumber(INI_TEXTURE_QUALITY, this.getDefaults().textureQuality);
     this.draftAnisotropy = this.normalizeAnisotropy(
-      this.readIniNumber(INI_ANISOTROPY, DEFAULT_ANISOTROPY)
+      this.readIniNumber(INI_ANISOTROPY, this.getDefaults().anisotropy)
     );
     this.draftAntiAlias = this.normalizeAntiAlias(
-      this.readIniNumber(INI_ANTI_ALIASING, DEFAULT_ANTI_ALIAS)
+      this.readIniNumber(INI_ANTI_ALIASING, this.getDefaults().antiAlias)
     );
-    this.draftFrameBuffer = this.readIniNumber(INI_FRAME_BUFFER, DEFAULT_FRAME_BUFFER) ? 1 : 0;
-    this.draftVSync = this.readIniNumber(INI_VSYNC, DEFAULT_VSYNC) ? 1 : 0;
-    this.draftSoftShadows = this.readIniNumber(INI_SOFT_SHADOWS, DEFAULT_SOFT_SHADOWS) ? 1 : 0;
+    this.draftFrameBuffer = this.readIniNumber(INI_FRAME_BUFFER, this.getDefaults().frameBuffer) ? 1 : 0;
+    this.draftVSync = this.readIniNumber(INI_VSYNC, this.getDefaults().vSync) ? 1 : 0;
+    this.draftSoftShadows = this.readIniNumber(INI_SOFT_SHADOWS, this.getDefaults().softShadows) ? 1 : 0;
 
     this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
     this.CB_VSYNC.setValue(!!this.draftVSync);
@@ -292,14 +298,18 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.updateAnisotropyLabel();
   }
 
+  protected getDefaults(): AdvancedGraphicsDefaults {
+    return DEFAULTS;
+  }
+
   /** Default: put the advanced graphics settings back to their defaults. */
   resetToDefaults(){
-    this.draftFrameBuffer = DEFAULT_FRAME_BUFFER;
-    this.draftAnisotropy = DEFAULT_ANISOTROPY;
-    this.draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
-    this.draftVSync = DEFAULT_VSYNC;
-    this.draftAntiAlias = DEFAULT_ANTI_ALIAS;
-    this.draftSoftShadows = DEFAULT_SOFT_SHADOWS;
+    this.draftFrameBuffer = this.getDefaults().frameBuffer;
+    this.draftAnisotropy = this.getDefaults().anisotropy;
+    this.draftTextureQuality = this.getDefaults().textureQuality;
+    this.draftVSync = this.getDefaults().vSync;
+    this.draftAntiAlias = this.getDefaults().antiAlias;
+    this.draftSoftShadows = this.getDefaults().softShadows;
 
     this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
     this.CB_VSYNC.setValue(!!this.draftVSync);
@@ -312,9 +322,9 @@ export class MenuGraphicsAdvanced extends GameMenu {
 
   /** SetNewOptions + INI persistence on accept. */
   applyNewOptions(){
-    const prevQuality = this.readIniNumber(INI_TEXTURE_QUALITY, DEFAULT_TEXTURE_QUALITY);
+    const prevQuality = this.readIniNumber(INI_TEXTURE_QUALITY, this.getDefaults().textureQuality);
     const prevAnisotropy = this.normalizeAnisotropy(
-      this.readIniNumber(INI_ANISOTROPY, DEFAULT_ANISOTROPY)
+      this.readIniNumber(INI_ANISOTROPY, this.getDefaults().anisotropy)
     );
 
     GameState.iniConfig.setProperty(INI_ANTI_ALIASING, this.draftAntiAlias);

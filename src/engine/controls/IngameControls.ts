@@ -404,7 +404,7 @@ export class IngameControls {
         const width = GameState.ResolutionManager.getViewportWidth();
         const height = GameState.ResolutionManager.getViewportHeight();
         // Drawn now (without the cursor); read back asynchronously.
-        const ssCanvas = GameplayCapture.captureScreen(width, height);
+        const ssCanvas = GameplayCapture.captureScreen(width, height, !isK1 || GameplayCapture.screenshotShowsGUI());
 
         void (async () => {
           const tga = TGAObject.FromCanvas(await ssCanvas);

@@ -97,6 +97,9 @@ export const GUI_CONTROL_RENDER_ORDER = 5;
 
 const _panelBoxWorld = new Vector3();
 
+/** How long the pointer rests on a control before its tooltip shows. */
+const TOOLTIP_DELAY_MS = 1000;
+
 export class GUIControl {
   objectType: number = GUIControlTypeMask.GUIControl;
   position: Vector3 = new Vector3();
@@ -1272,7 +1275,7 @@ export class GUIControl {
     if(this.text.lines && this.placedHeight !== this.extent.height) this.placeText();
   }
 
-  /** Show the tooltip once the pointer has rested here for three seconds. */
+  /** Show the tooltip once the pointer has rested here for a second. */
   private updateTooltip(delta: number){
     if(!this.mouseOver){
       this.tooltipWatching = false;
@@ -1302,7 +1305,7 @@ export class GUIControl {
       return;
     }
     this.tooltipTimer += 1000 * delta;
-    if(this.tooltipTimer > 3000 && this.tooltipText != '' && tooltipsEnabled()){
+    if(this.tooltipTimer > TOOLTIP_DELAY_MS && this.tooltipText != '' && tooltipsEnabled()){
       this.setTooltipVisible(true);
     }
   }
@@ -2423,7 +2426,7 @@ export class GUIControl {
   clickSound: string = 'gui_click';
 
   tooltipText: string = '';
-  tooltipTimer: number = 3000;
+  tooltipTimer: number = 0;
   tooltipVisible: boolean = false;
   /** Pointed at since the last update, and the mouse presses and wheel turns there had been by then. */
   private tooltipWatching: boolean = false;

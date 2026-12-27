@@ -578,6 +578,7 @@ export class Door extends GameObject {
   }
 
   onClick(callee: GameObject){
+    if(!this.isOpen()) GameState.AutoPauseManager?.NoteDoorUsed?.();
     GameState.PartyManager.getCurrentPlayer().actionOpenDoor( this );
   }
 

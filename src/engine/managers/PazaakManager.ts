@@ -423,6 +423,7 @@ export class PazaakManager {
 
     this.Actions = [];
     GameState.MenuManager.MenuPazaakSetup.open();
+    this.playSound('gui_open');
   }
 
   /**
@@ -660,6 +661,7 @@ export class PazaakManager {
     if(this.EndScriptInstance){
       this.EndScriptInstance.run(undefined);
     }
+    this.playSound('gui_close');
   }
 
   static ProcessActionQueue(delta: number){

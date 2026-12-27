@@ -1,5 +1,5 @@
 /**
- * When a tooltip shows and what it says: three seconds under a still pointer,
+ * When a tooltip shows and what it says: a second under a still pointer,
  * held back by a press, started again by the wheel, off in free look, and
  * naming the key its action is on now.
  * @jest-environment node
@@ -52,10 +52,10 @@ beforeEach(() => {
 });
 
 describe('tooltips', () => {
-  it('show after three seconds under the pointer', () => {
+  it('show after a second under the pointer', () => {
     const c = control();
     c.onHoverIn();
-    wait(c, 2.8);
+    wait(c, 0.8);
     expect(shown).not.toHaveBeenCalled();
     wait(c, 0.5);
     expect(shown).toHaveBeenCalledTimes(1);
@@ -64,14 +64,14 @@ describe('tooltips', () => {
   it('stay away after a press until the pointer comes back', () => {
     const c = control();
     c.onHoverIn();
-    wait(c, 3.3);
+    wait(c, 1.3);
     TooltipGate.onPress();
     wait(c, 5);
     expect(c.tooltipVisible).toBe(false);
     c.onHoverOut();
     wait(c, 0.1);
     c.onHoverIn();
-    wait(c, 3.3);
+    wait(c, 1.3);
     expect(c.tooltipVisible).toBe(true);
   });
 
@@ -80,11 +80,11 @@ describe('tooltips', () => {
     const row = control(GUIControl.prototype, { list: { shouldHoverSelect: () => true } });
     for(const c of [plain, row]){
       c.onHoverIn();
-      wait(c, 3.3);
+      wait(c, 1.3);
     }
     TooltipGate.onWheel();
     for(const c of [plain, row]){
-      wait(c, 2.8);
+      wait(c, 0.8);
       expect(c.tooltipVisible).toBe(false);
       wait(c, 0.5);
       expect(c.tooltipVisible).toBe(true);
@@ -99,12 +99,12 @@ describe('tooltips', () => {
   it('are off in free look, which does not count towards the wait', () => {
     const c = control();
     c.onHoverIn();
-    wait(c, 2);
+    wait(c, 0.5);
     gs.Mode = EngineMode.FREELOOK;
     wait(c, 5);
     expect(shown).not.toHaveBeenCalled();
     gs.Mode = EngineMode.INGAME;
-    wait(c, 0.5);
+    wait(c, 0.3);
     expect(shown).not.toHaveBeenCalled();
     wait(c, 0.8);
     expect(shown).toHaveBeenCalledTimes(1);
@@ -125,7 +125,7 @@ describe('tooltips', () => {
     gs.MenuManager.pulseOpacity = 1;
     expect(c.chrome.material.uniforms.edgeOpacity.value).toBe(1);
     expect(c.text.material.uniforms.opacity.value).toBe(0.4);
-    wait(c, 3.3);
+    wait(c, 1.3);
     expect(c.tooltipVisible).toBe(true);
   });
 });

@@ -171,8 +171,12 @@ export class MainMenu extends GameMenu {
     });
   }
 
-  /** The theme fades for a moment before the movie list opens; it starts again on the way back. */
-  protected async openMovies(): Promise<void> {
+  /** The theme fades for a moment before the list opens; it starts again on the way back. */
+  protected openMovies(): Promise<void> {
+    return this.fadeThemeThen(() => this.manager.MainMovies.open());
+  }
+
+  protected async fadeThemeThen(open: () => void): Promise<void> {
     if(this.openingMovies) return;
     this.openingMovies = true;
     const music = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
@@ -181,7 +185,7 @@ export class MainMenu extends GameMenu {
     this.openingMovies = false;
     if(!this.bVisible) return;
     music.stop(false);
-    this.manager.MainMovies.open();
+    open();
   }
 
   /** Too little room for saved games: say how much to free, then leave the game. */

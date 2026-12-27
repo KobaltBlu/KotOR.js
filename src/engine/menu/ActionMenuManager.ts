@@ -1368,6 +1368,10 @@ export class ActionMenuManager {
     if(ActionMenuManager.tooManyMines(menuItem, target, pc)) return;
     if(ActionMenuManager.tutorialInterrupts(menuItem, target, pc)) return;
 
+    if(isDoor(target) && (menuItem.action?.type === ActionType.ActionUnlockObject || menuItem.action?.type === ActionType.ActionPhysicalAttacks)){
+      GameState.AutoPauseManager?.NoteDoorUsed?.();
+    }
+
     // Picking a door's lock interrupts a fight; a container's lock, attacks, powers and items join the running round.
     if(!pc.combatData?.combatState || (menuItem.action?.type === ActionType.ActionUnlockObject && isDoor(target))){
       pc.clearAllActions(true);

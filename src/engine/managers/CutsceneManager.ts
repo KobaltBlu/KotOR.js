@@ -882,9 +882,7 @@ export class CutsceneManager {
     this.unequipItems = !!dialog.unequipItems;
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).
     // LoadDialog: non-computer convos UnstealthParty unless keepStealthInDialog.
-    if(dialog.getConversationType() != DLGConversationType.COMPUTER && !this.keepStealthInDialog){
-      this.unstealthPartyForDialog();
-    }
+    this.leaveStealthForDialog(dialog);
     // K2 ctor → StartDuckingMusicAndAmbientSounds (sound+0 = 0.2).
     // AudioEngine no-ops on K1 (no duck API). Miles volume_levels ↔ GainNode linear.
     // SendDialogEntry: if GetSoundMode!=0 → SetSoundMode(0) so VO is audible.
@@ -991,6 +989,17 @@ export class CutsceneManager {
   /**
    * UnstealthParty when entering a cinematic conversation.
    */
+  /** Talking ends stealth for the whole party; using a computer, only for its user. */
+  static leaveStealthForDialog(dialog: DLGObject){
+    if(this.keepStealthInDialog) return;
+    if(dialog.getConversationType() != DLGConversationType.COMPUTER){
+      this.unstealthPartyForDialog();
+    }
+    for(const talker of [this.owner, this.listener]){
+      if(isCreature(talker) && talker.stealthMode) (talker as Creature).setStealthMode(false);
+    }
+  }
+
   static unstealthPartyForDialog(){
     const party = GameState.PartyManager?.party;
     if(!party?.length) return;
@@ -2302,15 +2311,13 @@ export class CutsceneManager {
     this.cameraState.mode = CameraMode.ANIMATED;
     this.cameraState.shotType = 0;
     this.cameraState.cameraAnimation = nCamera;
+    // A shot without an angle of its own keeps the one in use.
+    const previousFOV = (GameState.currentCamera as PerspectiveCamera | undefined)?.fov;
     GameState.currentCamera = GameState.camera_animated;
     // SetAnimatedCamera SetClipDist(0.1, 10000)
     GameState.camera_animated.near = ANIMATED_CAMERA_NEAR;
     GameState.camera_animated.far = ANIMATED_CAMERA_FAR;
-    if(nFOV != -1 && nFOV > 0){
-      GameState.camera_animated.fov = nFOV;
-    }else{
-      GameState.camera_animated.fov = DIALOG_CAMERA_FOV;
-    }
+    GameState.camera_animated.fov = nFOV > 0 ? nFOV : previousFOV || DIALOG_CAMERA_FOV;
     GameState.camera_animated.updateProjectionMatrix();
 
     // Reply phase clears currentEntry — keep any swap already applied by setReplyCamera.

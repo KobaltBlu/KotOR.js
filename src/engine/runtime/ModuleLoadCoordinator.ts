@@ -6,6 +6,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { EngineMode, EngineState } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
+import { TargetFlash } from "@engine/managers/TargetFlash";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -306,6 +307,8 @@ export class ModuleLoadCoordinator {
       });
     }
     GameState.GameOverManager?.Reset?.();
+    GameState.AutoPauseManager?.ClearPendingPause?.();
+    TargetFlash.clear();
     // A pause ends with its module: the next one always starts running.
     if(GameState.State == EngineState.PAUSED){
       GameState.AutoPauseManager?.Unpause?.();
