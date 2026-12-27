@@ -196,7 +196,6 @@ export class GameObject {
   wasFacing: number;
   force: number;
   speed: number;
-  movementSpeed: number;
 
   area?: Area;
 
@@ -526,7 +525,6 @@ export class GameObject {
     this.wasFacing = 0;
     this.force = 0;
     this.speed = 0;
-    this.movementSpeed = 1;
     this.room = undefined;
     this.rooms = [];
     this.roomSize = new Vector3();

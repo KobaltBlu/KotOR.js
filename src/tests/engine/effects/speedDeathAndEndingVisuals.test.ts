@@ -10,6 +10,7 @@ jest.mock('@engine/module/creature/deathExperience', () => ({ applyDeathExperien
 
 import { GameEffectDurationType as Duration } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectSubType } from '@core/enums/effects/GameEffectSubType';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { TwoDAManager } from '@core/managers/TwoDAManager';
 import { EffectBeam } from '@engine/effects/EffectBeam';
@@ -40,7 +41,7 @@ afterEach(() => { state.PartyManager = party; });
 describe('stacked speed effects', () => {
   const runner = (): any => {
     const who: any = Object.create(Creature.prototype);
-    Object.assign(who, { objectType: CREATURE, effects: [], movementRate: 1, movementSpeed: 1, getHasFeat: () => false, plot: false });
+    Object.assign(who, { objectType: CREATURE, effects: [], movementRate: 1, getHasFeat: () => false, plot: false });
     who.combatRound = { hasEffectImmunity: () => false };
     return who;
   };
@@ -88,6 +89,20 @@ describe('stacked speed effects', () => {
     expect(who.movementSpeed).toBeCloseTo(1.25);
     add(who, EffectMovementSpeedDecrease, 100);
     expect(who.effects).toHaveLength(1);
+  });
+
+  it('count the TSL Mobility feat from the moment it is learned, and never store it', () => {
+    const key = state.GameKey;
+    const who = runner();
+    state.GameKey = GameEngineType.TSL;
+    expect(who.movementSpeed).toBe(1);
+    who.getHasFeat = (id: number) => id === 195;
+    expect(who.movementSpeed).toBeCloseTo(1.1);
+    add(who, EffectMovementSpeedDecrease, 50);
+    expect(who.movementSpeed).toBeCloseTo(0.6);
+    state.GameKey = GameEngineType.KOTOR;
+    expect(who.movementSpeed).toBeCloseTo(0.5);
+    state.GameKey = key;
   });
 });
 

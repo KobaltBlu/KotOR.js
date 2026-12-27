@@ -1094,15 +1094,19 @@ export class Creature extends GameObject {
 
   private setMovementRate(rate: number){
     this.movementRate = Math.min(MOVEMENT_RATE_MAX, Math.max(MOVEMENT_RATE_MIN, rate));
-    let factor = this.movementRate;
-    // TSL Mobility (feat 0xc3 / 195) — GetMovementRateFactor +0.1
-    const hasMobility = this.getHasFeat(CombatFeatType.MOBILITY);
-    factor = applyMobilityMovementBonus(
-      factor,
-      hasMobility,
-      getDefaultRuntimeContext().getGameKey() === 'k2'
-    );
-    this.movementSpeed = clampMovementRateFactor(factor);
+  }
+
+  /**
+   * What walking and running speeds are multiplied by. TSL looks for the
+   * Mobility feat each time, so it counts from the moment it is learned.
+   */
+  get movementSpeed(): number {
+    const isTsl = getDefaultRuntimeContext().getGameKey() === 'k2';
+    return clampMovementRateFactor(applyMobilityMovementBonus(
+      this.movementRate,
+      isTsl && this.getHasFeat(CombatFeatType.MOBILITY),
+      isTsl
+    ));
   }
 
   /**
