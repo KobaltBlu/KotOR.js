@@ -19,7 +19,7 @@ import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/pr
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
 import { GpuTextureUpscaler, TextureUpscaleMode } from "@engine/render/gpu/GpuTextureUpscaler";
 import { heightNormalLevels } from "@engine/render/gpu/heightNormalMap";
-import { isProceduralTexture, ProceduralTexture } from "@engine/render/gpu/proceduralTextures";
+import { isProceduralTexture, ProceduralTexture } from "@engine/render/gpu/ProceduralTexture";
 
 /** How a texture should affect the material that samples it (TextureLoader's TPC header + TXI rules). */
 export interface GpuTextureAlpha {

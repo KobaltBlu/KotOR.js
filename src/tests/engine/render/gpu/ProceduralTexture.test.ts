@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { TXI } from "@core/resource/TXI";
-import { ArturoField, distortPicture, isProceduralTexture, ProceduralTexture, smoothHeights, spreadHeights, WaterField } from "@engine/render/gpu/proceduralTextures";
+import { ArturoField, distortPicture, isProceduralTexture, ProceduralTexture, smoothHeights, spreadHeights, WaterField } from "@engine/render/gpu/ProceduralTexture";
 
 /** Repeatable random numbers. */
 function seeded(seed = 1): () => number {
