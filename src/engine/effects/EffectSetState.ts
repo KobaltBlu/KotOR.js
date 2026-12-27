@@ -1,15 +1,23 @@
+import { isLinkImmune } from "@engine/effects/linkImmunity";
+import { sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import type { Creature } from "@engine/module/creature/Creature";
 import {
   applySetAIStateChild,
+  getActiveSetStateType,
   isSetStateImmune,
   rebalanceSetState,
   SET_STATE_OUTER_AI_STATE_MASK,
 } from "@engine/effects/setStateEffect";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+
+/** Message for a creature that is immune to a state. */
+const SET_STATE_IMMUNE_FEEDBACK: Readonly<Record<number, number>> = {
+  1: 0x89, 2: 0x80, 4: 0x8a, 5: 0x82, 6: 0x87, 8: 0xe3, 14: 0x81, 18: 0x84,
+};
 
 /**
  * EffectSetState — outer type 0x08 (onApply / onRemove).
@@ -34,7 +42,7 @@ export class EffectSetState extends GameEffect {
       return;
     }
     const creature = this.object as Creature;
-    if(creature.plot || creature.isDead?.()){
+    if(creature.isDead?.()){
       return;
     }
 
@@ -45,7 +53,10 @@ export class EffectSetState extends GameEffect {
       ? versus
       : undefined;
 
+    if(!ignoreImmunity && isLinkImmune(creature, this)) return;
     if(isSetStateImmune(creature, state, ignoreImmunity, versusCreature)){
+      const feedback = SET_STATE_IMMUNE_FEEDBACK[state];
+      if(feedback) sendFeedbackToBoth(creature, versusCreature, feedback, [creature]);
       return;
     }
 
@@ -61,7 +72,10 @@ export class EffectSetState extends GameEffect {
       this.aiStateChild = undefined;
     }
     if(isCreature(this.object)){
-      rebalanceSetState(this.object as Creature);
+      const creature = this.object as Creature;
+      creature.setCommadable?.(1);
+      rebalanceSetState(creature);
+      if(getActiveSetStateType(creature) > 0) creature.setCommadable?.(0);
     }
   }
 }

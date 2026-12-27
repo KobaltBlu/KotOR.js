@@ -8,7 +8,8 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { createGpuEmitter, createParticleQuad, GpuEmitter, GpuRibbonEmitter } from "@engine/render/gpu/GpuParticles";
+import { OdysseyLightningEmitter } from "@engine/odyssey/emitter/OdysseyLightningEmitter";
+import { createGpuEmitter, createParticleQuad, GpuEmitter } from "@engine/render/gpu/GpuParticles";
 
 function emitterNode(extra: Record<string, unknown> = {}, controls: [number, number][] = []) {
   return {
@@ -32,7 +33,6 @@ function fakeSystem() {
     createBindGroup: () => ({}),
     quad: createParticleQuad(),
     emitters: new Set(),
-    ribbons: new Set(),
     environment: {},
     collision: { loaded: false },
   };
@@ -83,19 +83,19 @@ describe("GpuEmitter while paused", () => {
 
   it("keeps a lightning bolt's shape on a zero delta", () => {
     const { system } = fakeSystem();
-    const node = emitterNode({ updateMode: 'Lightning', renderMode: 'Normal' }, [
-      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1],
+    const node = emitterNode({ updateMode: 'Lightning', renderMode: 'Linked' }, [
+      [OdysseyModelControllerType.LightningSubDiv, 2], [OdysseyModelControllerType.LifeExp, 1],
       [OdysseyModelControllerType.LightningRadius, 0.5], [OdysseyModelControllerType.LightningZigZag, 4],
       [OdysseyModelControllerType.LightningScale, 1],
     ]);
-    const ribbon = createGpuEmitter(system, node, textures, []) as GpuRibbonEmitter;
-    expect(ribbon).toBeInstanceOf(GpuRibbonEmitter);
+    const bolt = createGpuEmitter(system, node, textures, []) as GpuEmitter;
+    expect(bolt.control).toBeInstanceOf(OdysseyLightningEmitter);
     const target = at(5);
-    ribbon.update(0.05, at(0), 0, target);
-    ribbon.update(0.05, at(0), 0, target);
-    expect(ribbon.control.sampleCount).toBeGreaterThan(2);
-    const samples = Array.from((ribbon.control as any).samples as Float32Array);
-    for (let i = 0; i < 10; i++) ribbon.update(0, at(0), 0, target);
-    expect(Array.from((ribbon.control as any).samples as Float32Array)).toEqual(samples);
+    bolt.update(0.05, at(0), 0, target);
+    bolt.update(0.05, at(0), 0, target);
+    expect(bolt.control.liveCount).toBeGreaterThan(2);
+    const samples = Array.from(bolt.control.writeData);
+    for (let i = 0; i < 10; i++) bolt.update(0, at(0), 0, target);
+    expect(Array.from(bolt.control.writeData)).toEqual(samples);
   });
 });

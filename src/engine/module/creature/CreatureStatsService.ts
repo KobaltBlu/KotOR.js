@@ -1,3 +1,4 @@
+import { DefensePart, logSavingThrow, type LogPart } from "@engine/combat/combatLog";
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
@@ -61,6 +62,8 @@ const MIN_ABILITY_SCORE = 3;
 const BATTLE_PRECOGNITION = 179;
 
 /** Feats that speed up recovery in TSL. */
+/** TSL Force Camouflage, its improved and its master rank. */
+const FORCE_CAMOUFLAGE = [156, 157, 158] as const;
 const FEAT_REGENERATE_FORCE = 143;
 const FEAT_REGENERATE_VITALITY = 196;
 /** TSL Force forms (spells.2da rows) that speed up Force recovery. */
@@ -99,7 +102,8 @@ export class CreatureStatsService {
     if(!row) return;
     const rate = (percent: number, maximum: number) => Math.max(MIN_REGEN_RATE, percent * 0.01 * maximum);
     const maxHP = this.host.getMaxHP();
-    if(this.host.getHP() < maxHP) this.regainHP(rate(row.healthregen, maxHP) * delta);
+    if(this.host.getOwnHP() > maxHP) this.setHP(maxHP);
+    else if(this.host.getOwnHP() < maxHP) this.regainHP(rate(row.healthregen, maxHP) * delta);
     const maxFP = this.host.getMaxFP();
     if(maxFP > 0) this.regainFP(rate(row.forceregen, maxFP + (this.host.temporaryForce || 0)) * delta);
   }
@@ -112,7 +116,7 @@ export class CreatureStatsService {
     const value = (name: string) => values.get(name) ?? 0;
     const countEffects = (type: GameEffectType) => this.host.effects.filter((e) => e?.type === type);
 
-    if(this.host.getHP() < this.host.getMaxHP() && !GameState.PartyManager.DisableHealthRegen){
+    if(this.host.getOwnHP() !== this.host.getMaxHP() && !GameState.PartyManager.DisableHealthRegen){
       let amount = value(inCombat ? 'incombathpbase' : 'outofcombathpbase');
       amount += getAbilityModifier(this.host.getCON()) * value('conmodbonus');
       if(this.host.getHasFeat(FEAT_REGENERATE_VITALITY)) amount += 0.5;
@@ -146,7 +150,7 @@ export class CreatureStatsService {
     this.host.hpRegenRemainder += amount;
     const whole = Math.floor(this.host.hpRegenRemainder);
     this.host.hpRegenRemainder -= whole;
-    if(whole) this.setHP(Math.max(1, Math.min(this.host.getHP() + whole, this.host.getMaxHP())));
+    if(whole) this.setHP(Math.max(1, Math.min(this.host.getOwnHP() + whole, this.host.getMaxHP())));
   }
 
   /** Temporary Force points stay apart: only the character's own come back. */
@@ -184,37 +188,53 @@ export class CreatureStatsService {
    * Current hit points are kept relative to the base vitality: what the
    * creature has is the stored value plus everything level, Constitution and
    * feats add on top of the base (max - base). A change to the maximum moves
-   * current vitality by the same amount. Same for every subrace.
+   * current vitality by the same amount. Same for every subrace. What effects
+   * lend (temporaryHitPoints) is not part of it.
    */
   setHP(nAmount = 0){
     this.host.currentHitPoints = nAmount - (this.getMaxHP() - (this.host.hitPoints | 0));
   }
 
+  /** Heals the creature's own vitality; what effects lend stays apart. */
   addHP(nAmount = 0, ignoreMaxHitPoints = false){
-    if(ignoreMaxHitPoints){
-      this.host.currentHitPoints += nAmount;
-    }else{
-      let currentHP = this.host.getHP();
-      if(currentHP < this.host.getMaxHP()){
-        if(currentHP + nAmount > this.host.getMaxHP()){
-          this.host.currentHitPoints += nAmount + (this.host.getMaxHP() - (currentHP + nAmount));
-        }else{
-          this.host.currentHitPoints += nAmount;
-        }
-      }
-    }
-
-    if(this.host.min1HP && this.host.getHP() < 1)
-      this.host.setHP(1);
+    const room = this.getMaxHP() - this.getOwnHP();
+    if(ignoreMaxHitPoints) this.host.currentHitPoints += nAmount;
+    else if(room > 0) this.host.currentHitPoints += Math.min(nAmount, room);
+    this.keepMinimumHP();
   }
 
+  /** Lent vitality goes first, one effect after the other; an effect that is used up ends. */
   subtractHP(nAmount = 0){
-    this.host.currentHitPoints -= nAmount;
-    if(this.host.min1HP && this.host.getHP() < 1)
-      this.host.setHP(1);
+    let remaining = nAmount;
+    if(remaining > 0 && this.host.temporaryHitPoints > 0){
+      let left = 0;
+      for(const effect of this.host.effects.slice()){
+        if(effect?.type !== GameEffectType.EffectTemporaryHitPoints) continue;
+        const lent = effect.getInt(0) | 0;
+        if(remaining < lent){
+          effect.setInt(0, lent - remaining);
+          left += lent - remaining;
+          remaining = 0;
+        }else{
+          remaining -= lent;
+          this.host.removeEffect(effect);
+        }
+      }
+      this.host.temporaryHitPoints = left;
+    }
+    this.host.currentHitPoints -= remaining;
+    this.keepMinimumHP();
+  }
+
+  private keepMinimumHP(){
+    if(this.host.min1HP && this.getOwnHP() < 1) this.setHP(1);
   }
 
   getHP(){
+    return this.getOwnHP() + (this.host.temporaryHitPoints | 0);
+  }
+
+  getOwnHP(){
     return this.getMaxHP() + (this.host.currentHitPoints | 0) - (this.host.hitPoints | 0);
   }
 
@@ -307,8 +327,8 @@ export class CreatureStatsService {
     return Math.max(level, max);
   }
 
+  /** Sets the creature's own Force points; what effects lend stays apart. */
   setFP(nAmount = 0){
-    this.host.temporaryForce = 0;
     this.host.currentForce = Math.max(0, nAmount) - this.forceAboveBase();
   }
 
@@ -348,14 +368,14 @@ export class CreatureStatsService {
   subtractFP(nAmount = 0){
     if(nAmount <= 0) return;
     let remaining = nAmount;
-    if(this.host.temporaryForce > 0){
-      if(remaining <= this.host.temporaryForce){
-        this.host.temporaryForce -= remaining;
-        return;
-      }
-      remaining -= this.host.temporaryForce;
-      this.host.temporaryForce = 0;
+    const temporary = this.host.temporaryForce || 0;
+    if(remaining <= temporary){
+      this.host.temporaryForce = temporary - remaining;
+      return;
     }
+    // Spending lent Force points and then losing the effect leaves a debt, settled here.
+    remaining -= temporary;
+    this.host.temporaryForce = 0;
     this.host.currentForce -= Math.min(remaining, this.getFP());
   }
 
@@ -426,8 +446,11 @@ export class CreatureStatsService {
     // Force Body: the same share comes out of vitality once temporary
     // Force points run short.
     if(split.hp > 0){
-      this.host.subtractHP(split.hp);
-      if(this.host.getHP() < 0) this.host.setHP(0);
+      const lent = Math.min(this.host.temporaryHitPoints, split.hp);
+      this.host.temporaryHitPoints -= lent;
+      this.host.currentHitPoints -= split.hp - lent;
+      this.keepMinimumHP();
+      if(this.getOwnHP() < 0) this.setHP(0);
     }
     return true;
   }
@@ -479,52 +502,66 @@ export class CreatureStatsService {
 
   /**
    * Defense against an attack. A touch attack ignores natural Defense, the
-   * armour itself, and penalties to armour and shield. Dodge and Dexterity count only against an attacker the defender
-   * can see; a poor Dexterity still hurts against an invisible one.
+   * armour itself, and penalties to armour and shield. Dodge and Dexterity
+   * count only against an attacker the defender can see; a poor Dexterity
+   * still hurts against an invisible one.
+   *
+   * @param parts - filled with what the total is made of, for the log
    */
-  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1): number {
+  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1, parts?: LogPart[]): number {
     if(!attacker) return this.getAC();
     const effects = getDefenseEffects(this.host);
     const versus = getDefenseEffectsVersus(this.host, attacker, damageFlags);
-    let ac = this.getBaseDefense() + this.getDuelingDefense() +
-      versus.dodge + Math.max(effects.deflection.increase, versus.deflection) +
-      this.getFormDefense(attacker) + this.getPrecognitionDefense();
 
-    if(touch){
-      ac += effects.armour.increase + effects.shield.increase;
-    }else{
-      ac += (this.host.naturalAC || 0) + netDefense(effects.natural) + this.getArmourDefense() +
-        netDefense(effects.armour) + netDefense(effects.shield);
-    }
-
-    const dexterity = this.getDexDefense();
+    let dexterity = 0;
+    let dodge = 0;
     if(this.host.isInvisibleToObserver(attacker)){
-      ac += Math.min(dexterity, 0);
+      dexterity = Math.min(this.getDexDefense(), 0);
     }else if(this.host.hasSeenObject(attacker)){
-      ac += dexterity + effects.dodge;
+      dexterity = this.getDexDefense();
+      dodge = effects.dodge;
     }
-    return ac;
+
+    const armour = touch ? effects.armour.increase : this.getArmourDefense() + netDefense(effects.armour);
+    const shield = touch ? effects.shield.increase : netDefense(effects.shield);
+    const natural = this.getSizeDefense() + (touch ? 0 : (this.host.naturalAC || 0) + netDefense(effects.natural));
+    const classes = this.getClassDefense();
+    const bonuses = dodge + versus.dodge + Math.max(effects.deflection.increase, versus.deflection) +
+      this.getFormDefense(attacker) + this.getPrecognitionDefense();
+    const feats = this.getDuelingDefense();
+    const helpless = this.getHelplessPenalty();
+
+    // The log has no word for shield bonuses: they only show in the total.
+    parts?.push(
+      [DefensePart.ARMOR, armour],
+      [DefensePart.DEXTERITY, dexterity],
+      [DefensePart.CLASS, classes],
+      [DefensePart.NATURAL, natural],
+      [DefensePart.EFFECTS, bonuses],
+      [DefensePart.FEAT, feats],
+      [DefensePart.DEBILITATED, helpless],
+    );
+    return 10 + armour + shield + dexterity + classes + natural + bonuses + feats + helpless;
   }
 
   /** What every Defense total starts from: 10, the class bonuses and the penalty for being helpless. */
   private getBaseDefense(): number {
-    let ac = 10;
+    return 10 + this.getClassDefense() + this.getSizeDefense() + this.getHelplessPenalty();
+  }
 
-    for(let i = 0; i < this.host.classes.length; i++){
-      ac += this.host.classes[i].getACBonus() || 0;
-    }
+  private getClassDefense(): number {
+    return this.host.classes.reduce((total, entry) => total + (entry.getACBonus() || 0), 0);
+  }
 
-    // creaturesize.2da acattachmod by appearance.sizecategory
+  /** creaturesize.2da acattachmod by appearance.sizecategory */
+  private getSizeDefense(): number {
     const sizeCat = this.host.getAppearance()?.sizecategory ?? 3;
-    const sizeRow = this.runtime.getSWRuleSet?.()?.creatureSizes?.[sizeCat];
-    if(sizeRow && typeof sizeRow.acattachmod === 'number' && sizeRow.acattachmod !== -1){
-      ac += sizeRow.acattachmod;
-    }
+    const modifier = this.runtime.getSWRuleSet?.()?.creatureSizes?.[sizeCat]?.acattachmod;
+    return typeof modifier === 'number' && modifier !== -1 ? modifier : 0;
+  }
 
-    if(this.host.isDebilitated()){
-      ac -= 4;
-    }
-    return ac;
+  private getHelplessPenalty(): number {
+    return this.host.isDebilitated() ? -4 : 0;
   }
 
   /** The armour's own Defense. The bonuses on it work as effects, like those of any worn item. */
@@ -750,6 +787,7 @@ export class CreatureStatsService {
     const base = this.getCreatureSavingThrowBase(kind);
     const effectBonus = this.addRoomForceRating(getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus));
     const d20 = Dice.roll(1, DiceType.d20);
+    logSavingThrow(this.host, versus, { kind, roll: d20, base, modifier: effectBonus, dc: nDC });
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
     }
@@ -1004,6 +1042,7 @@ export class CreatureStatsService {
       : value;
     const skill = this.host.skills[skillId];
     if(!skill) return false;
+    if(skillId === SkillType.STEALTH && this.canAlwaysSneak()) return true;
     if(!skill.isUntrained()){
       // stores ranks as signed bytes; 0xff is -1, not 255 ranks.
       return ((skill.rank << 24) >> 24) > 0;
@@ -1020,6 +1059,21 @@ export class CreatureStatsService {
     return false;
   }
 
+  /** TSL: Force Camouflage and the Personal Cloaking Shield open Stealth to anyone. */
+  private canAlwaysSneak(): boolean {
+    if(GameState.GameKey !== GameEngineType.TSL) return false;
+    return FORCE_CAMOUFLAGE.some((id) => this.host.getHasSpell?.(id))
+      || !!this.host.getHasFeat?.(CombatFeatType.PERSONAL_CLOAKING_SHIELD);
+  }
+
+  /** TSL: what the better ranks of Force Camouflage add to Stealth. */
+  private getForceCamouflageBonus(): number {
+    if(GameState.GameKey !== GameEngineType.TSL) return 0;
+    const [, improved, master] = FORCE_CAMOUFLAGE;
+    if(this.host.getHasSpell?.(master)) return 8;
+    return this.host.getHasSpell?.(improved) ? 4 : 0;
+  }
+
   getSkillRank(value: number, raw: boolean = false){
     const skills = this.host.skills;
     if(!skills || value < 0 || value >= skills.length){
@@ -1031,6 +1085,11 @@ export class CreatureStatsService {
 
     if(raw){
       return CreatureStatsService.clampSkillRank(rank);
+    }
+
+    if(value === SkillType.STEALTH && rank === 0 && GameState.GameKey === GameEngineType.TSL
+      && this.host.getHasSpell?.(FORCE_CAMOUFLAGE[0])){
+      rank = 1;
     }
 
     // Trained-only skills with no ranks contribute nothing.
@@ -1087,6 +1146,7 @@ export class CreatureStatsService {
     }
 
     rank += this.getSkillFeatBonus(value);
+    if(value === SkillType.STEALTH) rank += this.getForceCamouflageBonus();
 
     return CreatureStatsService.clampSkillRank(rank);
   }

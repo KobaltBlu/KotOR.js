@@ -1177,6 +1177,11 @@ export class ActionMenuManager {
       return;
     }
 
+    // A leader that can't be commanded only keeps orders to attack.
+    if(pc.getCommadable?.() === false && menuItem.action?.type !== ActionType.ActionPhysicalAttacks && !(menuItem.talent instanceof TalentFeat)){
+      return;
+    }
+
     if(menuItem.action?.type === ActionType.ActionCounterSpell){
       GameState.ActionFactory.AddCounterSpellActions(
         pc as any,
