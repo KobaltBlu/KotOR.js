@@ -66,7 +66,7 @@ export interface GpuEmitterHandle {
    * paused) holds every particle as it is once the emitter has ticked.
    * `object` is the world matrix of the model the emitter belongs to.
    */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha?: number, object?: Matrix4): void;
+  update(delta: number, matrixWorld: Matrix4, target?: Matrix4 | null, objectAlpha?: number, object?: Matrix4): void;
   /** Have the first update start with the emitter already running (its scene is about to be drawn for the first time). */
   warm(): void;
   /** The renderer lights that reach the models its particles carry. */
@@ -309,7 +309,7 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   };
   const { colorStart: cs, colorMid: cm, colorEnd: ce } = emitter;
   const objectAlpha = draw.objectAlpha ?? 1;
-  set(0, cs.r, cs.g, cs.b, step.alpha * Math.min(Math.max(objectAlpha, 0), 1));
+  set(0, cs.r, cs.g, cs.b, Math.min(Math.max(objectAlpha, 0), 1));
   set(1, cm.r, cm.g, cm.b, node.deadSpace || 0);
   set(2, ce.r, ce.g, ce.b, draw.alphaRef ?? 0);
   set(3, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
@@ -509,7 +509,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   }
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
-  update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha = 1, object?: Matrix4): void {
+  update(delta: number, matrixWorld: Matrix4, target?: Matrix4 | null, objectAlpha = 1, object?: Matrix4): void {
     const sortCenter = (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
     for (const pass of this.framePasses) {
       pass.sortCenter = sortCenter;
@@ -535,7 +535,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     const env = this.system.environment;
     const { collision } = this.system;
     const surroundings: EmitterEnvironment = {
-      cameraPosition: env.cameraPosition, wind: env.wind, rootZ, object, collision: collision.loaded, trace: collision.trace,
+      cameraPosition: env.cameraPosition, wind: env.wind, object, collision: collision.loaded, trace: collision.trace,
     };
     const queue = this.system.device.queue;
     if (this.warmFirst) {

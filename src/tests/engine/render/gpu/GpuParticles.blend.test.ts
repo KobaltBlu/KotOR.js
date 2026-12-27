@@ -147,12 +147,12 @@ describe("emitter header draw values", () => {
     const e = new OdysseyParticleEmitter(emitterNode());
     e.tick(0.05, at(0));
     const full = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
-    expect(full[3]).toBeCloseTo(e.step.alpha);
+    expect(full[3]).toBe(1);
     expect(full[11]).toBe(0);
     const faded = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 0.25, alphaRef: 0.35 });
-    expect(faded[3]).toBeCloseTo(e.step.alpha * 0.25);
+    expect(faded[3]).toBeCloseTo(0.25);
     expect(faded[11]).toBeCloseTo(0.35);
-    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBeCloseTo(e.step.alpha);
+    expect(packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS), { objectAlpha: 3 })[3]).toBe(1);
   });
 });
 
@@ -200,10 +200,10 @@ describe("GpuEmitter draws", () => {
     const alpha = headers.at(-1)![3];
     expect(alpha).toBeGreaterThan(0);
     const count = headers.length;
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
     expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.5);
-    emitter.update(0, at(0), undefined, null, 0.5);
+    emitter.update(0, at(0), null, 0.5);
     expect(headers.length).toBe(count + 1);
   });
 
@@ -231,9 +231,9 @@ describe("GpuEmitter draws", () => {
   it("fades a bolt with the model it belongs to", () => {
     const { system, headers } = fakeSystem();
     const bolt = createGpuEmitter(system, emitterNode({ renderMode: 'Linked', updateMode: 'Lightning' }, [[OdysseyModelControllerType.LightningSubDiv, 2]]), textureCache(), []) as GpuEmitter;
-    bolt.update(0.05, at(0), undefined, at(5), 1);
+    bolt.update(0.05, at(0), at(5), 1);
     const alpha = headers.at(-1)![3];
-    bolt.update(0.05, at(0), undefined, at(5), 0.25);
+    bolt.update(0.05, at(0), at(5), 0.25);
     expect(headers.at(-1)![3]).toBeCloseTo(alpha * 0.25);
     expect(bolt.mesh.instances!.count).toBe(bolt.control.liveCount - 1);
     expect(bolt.takeStep()).toBe(0);

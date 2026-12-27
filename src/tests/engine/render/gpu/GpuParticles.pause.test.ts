@@ -92,11 +92,11 @@ describe("GpuEmitter while paused", () => {
     const bolt = createGpuEmitter(system, node, textures, []) as GpuEmitter;
     expect(bolt.control).toBeInstanceOf(OdysseyLightningEmitter);
     const target = at(5);
-    bolt.update(0.05, at(0), 0, target);
-    bolt.update(0.05, at(0), 0, target);
+    bolt.update(0.05, at(0), target);
+    bolt.update(0.05, at(0), target);
     expect(bolt.control.liveCount).toBeGreaterThan(2);
     const samples = Array.from(bolt.control.writeData);
-    for (let i = 0; i < 10; i++) bolt.update(0, at(0), 0, target);
+    for (let i = 0; i < 10; i++) bolt.update(0, at(0), target);
     expect(Array.from(bolt.control.writeData)).toEqual(samples);
   });
 });
@@ -128,8 +128,8 @@ describe("debris emitters", () => {
     emitter.setLights([3]);
 
     const object = new Matrix4().compose(new Vector3(5, 0, 0), new Quaternion(), new Vector3(2, 2, 2));
-    for (let i = 0; i < 6; i++) { emitter.update(0.05, object, 0, null, 1, object); await Promise.resolve(); await Promise.resolve(); }
-    emitter.update(0.01, object, 0, null, 1, object);
+    for (let i = 0; i < 6; i++) { emitter.update(0.05, object, null, 1, object); await Promise.resolve(); await Promise.resolve(); }
+    emitter.update(0.01, object, null, 1, object);
     const carried = emitter.mesh.children as unknown as FakeModel[];
     expect(carried.length).toBeGreaterThan(1);
     expect(carried.length).toBeLessThanOrEqual(emitter.control.liveCount);

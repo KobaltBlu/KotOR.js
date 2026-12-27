@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "@gpu/scene/Camera";
 import { Mesh } from "@gpu/scene/Mesh";
-import { Matrix4, Quaternion, Raycaster, Vector3, type Frustum } from "@math";
+import { Box3, Matrix4, Quaternion, Raycaster, Vector3, type Frustum } from "@math";
 import { GPUCamera, GPUContext, Group, Renderer, Scene, Texture, TextureUsage, type Node, type RenderStats } from "@gpu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -40,7 +40,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
-import { CLAIRVOYANCE_TEXTURE, GpuVideoEffects, OverlayCycle, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
+import { CLAIRVOYANCE_TEXTURE, GpuVideoEffects, OverlayCycle, allowedVideoEffect, splitVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuDepthOfField, type DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
 import { CutsceneDepthOfField } from "@engine/render/gpu/cutsceneDepthOfField";
 import { GpuSpeedBlur, SPEED_BLUR_DEFAULT_RATIO } from "@engine/render/gpu/GpuSpeedBlur";
@@ -53,7 +53,8 @@ import { sceneHitCheckSegment } from "@engine/render/sceneHitCheck";
 import { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
 import { GpuGUI3DView } from "@engine/render/gpu/GpuGUI3DView";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
-import { GpuGUITargets } from "@engine/render/gpu/GpuGUITargets";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { GpuGUITargets, guiAmbient } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { fontPicture } from "@engine/gui/screenTextScale";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
@@ -92,6 +93,8 @@ import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
 
 const _matrix = new Matrix4();
+const _roomBox = new Box3();
+const _roomSize = new Vector3();
 
 /** A machinima transition as the frame about to be drawn shows it. */
 export interface ShotTransitionFrame extends ShotTransitionState {
@@ -312,7 +315,7 @@ export class GpuAreaView {
   private readonly pictureFilter: GpuPictureFilter;
   private readonly filmGrain: GpuFilmGrain;
   /** The effects a machinima filter can turn on, each able to leave the left of the picture alone. */
-  private readonly splits: Record<'filter' | 'speedBlur' | 'overbrighten' | 'videoEffects', GpuFilterSplit>;
+  private readonly splits: Record<'filter' | 'speedBlur' | 'overbrighten' | 'videoEffects' | 'videoGrade', GpuFilterSplit>;
   private readonly aspectMask: GpuAspectMask;
   private readonly layers: GpuPictureLayers;
   /** The game GUI, drawn last over the frame. */
@@ -339,6 +342,8 @@ export class GpuAreaView {
   private readonly flareRooms = new Set<AreaRoom>();
   /** Film grade / noise, clairvoyance and fury (videoeffects.2da). */
   private readonly videoEffects: GpuVideoEffects;
+  /** The effect's saturation and tint, over the lens flares. */
+  private readonly videoGrade: GpuVideoEffects;
   /** Screen textures the video effects sample, by resref (null while loading or missing). */
   private readonly screenTextures = new Map<string, Texture | null>();
   /** Screen textures still loading. */
@@ -359,6 +364,8 @@ export class GpuAreaView {
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
   /** Each room's still parts that are lit as an object in it, by room name. */
   private readonly roomObjects = new Map<string, RoomObject>();
+  /** The live parts of a room's animator that belong to the room, not to the object standing in it. */
+  private readonly roomParts = new WeakMap<GpuOdysseyModel, { meshes: Mesh[]; shown: boolean }>();
   /** Each room animator's out-of-view culling, built on its first posed frame. */
   private readonly animatorCulling = new WeakMap<GpuOdysseyModel, AnimatorPathCulling>();
   private readonly animatorsPosed = new WeakSet<GpuOdysseyModel>();
@@ -420,12 +427,12 @@ export class GpuAreaView {
     this.renderer.postEffects.push(this.temporalAA);
     this.depthOfField = new GpuDepthOfField(gpu.device);
     this.renderer.postEffects.push(this.depthOfField);
+    // The minigame camera HUD is part of the scene: speed blur softens it too.
+    this.renderer.postEffects.push(this.renderer.overlay);
     this.speedBlur = new GpuSpeedBlur(gpu.device);
     const speedBlur = new GpuFilterSplit(gpu.device, this.speedBlur);
     this.renderer.postEffects.push(speedBlur);
-    // The minigame camera HUD draws after speed blur, before bloom.
-    this.renderer.postEffects.push(this.renderer.overlay);
-    // Overbrighten (debug visualisation) sits between the HUD and bloom.
+    // Overbrighten (debug visualisation) sits between speed blur and bloom.
     this.overbrighten = new GpuOverbrighten(gpu.device);
     const overbrighten = new GpuFilterSplit(gpu.device, this.overbrighten);
     this.renderer.postEffects.push(overbrighten);
@@ -437,6 +444,10 @@ export class GpuAreaView {
     this.lensFlares = new GpuLensFlares(gpu.device);
     this.lensFlares.textureFor = (name) => this.screenTexture(name);
     this.renderer.postEffects.push(this.lensFlares);
+    // The saturation and tint of a camera view colour its lens flares too.
+    this.videoGrade = new GpuVideoEffects(gpu.device);
+    const videoGrade = new GpuFilterSplit(gpu.device, this.videoGrade);
+    this.renderer.postEffects.push(videoGrade);
     // Tone mapping and auto exposure take the finished scene (bloom and flares included).
     this.toneMapping = new GpuToneMapping(gpu.device);
     this.renderer.postEffects.push(this.toneMapping);
@@ -447,7 +458,7 @@ export class GpuAreaView {
     this.pictureFilter = new GpuPictureFilter(gpu.device);
     const filter = new GpuFilterSplit(gpu.device, this.pictureFilter);
     this.renderer.postEffects.push(filter);
-    this.splits = { filter, speedBlur, overbrighten, videoEffects };
+    this.splits = { filter, speedBlur, overbrighten, videoEffects, videoGrade };
     // Over whatever colours the filter leaves, as film has it.
     this.filmGrain = new GpuFilmGrain(gpu.device);
     this.renderer.postEffects.push(this.filmGrain);
@@ -540,7 +551,7 @@ export class GpuAreaView {
     splits.filter.split = at;
     splits.speedBlur.split = picture?.speedBlur ? at : null;
     splits.overbrighten.split = picture?.overbrighten ? at : null;
-    splits.videoEffects.split = picture?.videoEffect ? at : null;
+    splits.videoEffects.split = splits.videoGrade.split = picture?.videoEffect ? at : null;
   }
 
   /** Film Grain, in play and in cutscenes alike, but not on captures (save pictures). `now` in ms. */
@@ -579,8 +590,10 @@ export class GpuAreaView {
     const active = frameBufferEffectsEnabled(GameState.iniConfig) ? (manager?.videoEffect as unknown as VideoEffectState & { furyLevel?: number } | undefined) : undefined;
     const effect = chosen ?? (active ? allowedVideoEffect(active, this.screenEffects) : undefined);
     const fx = this.videoEffects;
-    fx.effect = effect ?? null;
-    fx.amount = chosen ? this.picture!.effectAmount : 1;
+    const { picture: under, grade } = splitVideoEffect(effect);
+    fx.effect = under;
+    this.videoGrade.effect = grade;
+    fx.amount = this.videoGrade.amount = chosen ? this.picture!.effectAmount : 1;
     fx.noiseTexture = effect?.enableScanNoise ? this.filmNoise() : null;
     const level = Math.max(1, Math.min(3, ((chosen ? chosen.furyLevel : manager?.furyLevel || effect?.furyLevel) || 1) | 0));
     fx.dreamTexture = effect?.enableClairVoyance || effect?.enableClairVoyanceFull ? this.overlayTexture(CLAIRVOYANCE_TEXTURE) : null;
@@ -589,6 +602,7 @@ export class GpuAreaView {
     fx.distortionTexture = this.distortionMap ?? this.ringDistortion?.texture ?? null;
     if (effect?.enableClairVoyance || effect?.enableClairVoyanceFull || effect?.enableFury) this.ringDistortion?.flush();
     fx.update();
+    this.videoGrade.update();
   }
 
   /** The film noise, drawn anew for this frame (null until it has loaded). */
@@ -911,6 +925,7 @@ export class GpuAreaView {
     this.planar.dispose();
     this.bloom.dispose();
     this.videoEffects.dispose();
+    this.videoGrade.dispose();
     this.lensFlares.dispose();
     this.toneMapping.dispose();
     this.temporalAA.dispose();
@@ -937,8 +952,10 @@ export class GpuAreaView {
     let mark = performance.now();
     // The graphics options' anisotropy, on world and lightmap textures.
     this.renderer.anisotropy = TextureLoader.Anisotropy;
-    // The Brightness option on everything shown (scene, GUI, movies), not on captures.
-    this.renderer.displayGamma = this.captureTarget ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
+    // The Brightness option on the scene and GUI, not on captures. The first
+    // game's covers its movies too; the second shows them as they were recorded.
+    const asRecorded = GameState.Mode === EngineMode.MOVIE && GameState.GameKey === GameEngineType.TSL;
+    this.renderer.displayGamma = this.captureTarget || asRecorded ? 1 : brightnessGamma(readBrightness(GameState.iniConfig));
     this.movie.upscaleMode = enhancedGraphicsValue(GameState.iniConfig, INI_MOVIE_UPSCALING);
     // Set again below when there is an area to film.
     this.pictureFilter.state = null;
@@ -1222,7 +1239,7 @@ export class GpuAreaView {
     this.bloom.enabled = false;
     this.overbrighten.enabled = false;
     this.speedBlur.enabled = false;
-    this.videoEffects.enabled = false;
+    this.videoEffects.enabled = this.videoGrade.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
     this.syncLayers();
@@ -1244,7 +1261,7 @@ export class GpuAreaView {
     this.bloom.enabled = false;
     this.overbrighten.enabled = false;
     this.speedBlur.enabled = false;
-    this.videoEffects.enabled = false;
+    this.videoEffects.enabled = this.videoGrade.enabled = false;
     this.lensFlares.enabled = false;
     this.aspectMask.enabled = false;
     this.layers.layers = [];
@@ -1335,7 +1352,7 @@ export class GpuAreaView {
       const name = room.roomName;
       if (!name) continue;
       if (room.model?.visible) visible.add(name);
-      for (const mesh of this.roomObjects.get(name)?.meshes ?? []) mesh.visible = !!room.model?.visible;
+      for (const mesh of this.roomObjects.get(name)?.meshes ?? []) mesh.visible = true;
       if (this.rooms.has(name) || this.building.has(name)) continue;
       const source = room.model?.sourceModel;
       if (!source) continue;
@@ -1400,12 +1417,19 @@ export class GpuAreaView {
       model.disposeEmitters();
       return;
     }
+    const own: Mesh[] = [];
     for (const mesh of model.meshes) {
       const node = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;
       if (!animated.has((node?.name ?? '').toLowerCase())) mesh.visible = false;
+      else if (node && !roomObjects.has(node)) own.push(mesh);
     }
+    for (const { node, emitter } of model.emitters) {
+      if (node.odysseyModelNode && !roomObjects.has(node.odysseyModelNode)) own.push(emitter.mesh);
+    }
+    if (roomObjects.size) this.roomParts.set(model, { meshes: own, shown: true });
     model.animLoops = model.animations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
     model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
+    model.swaysWhilePaused = true;
     model.name = name;
     model.position.copy(room.position);
     this.scene.add(model);
@@ -1426,16 +1450,42 @@ export class GpuAreaView {
     for (const room of area.rooms ?? []) {
       const model = room.roomName ? this.roomAnimators.get(room.roomName) : undefined;
       if (!model) continue;
-      model.visible = !!room.model?.visible;
+      const shown = !!room.model?.visible;
+      model.visible = shown || this.objectShowsAlone(room);
       if (!model.visible) continue;
+      this.showRoomParts(model, shown);
       const script = room.scriptAnimation;
-      if (script && model.getOverlayName()?.toLowerCase() !== script) model.playOverlay(script, true);
+      if (script && model.getOverlayName()?.toLowerCase() !== script) {
+        // The second game stops the room's own loops for a scripted one.
+        if (GameState.GameKey === GameEngineType.TSL) model.animLoops = [];
+        model.playOverlay(script, true);
+      }
       // Parts that sound are heard out of view too, so they are always posed.
-      this.cullAnimatorPaths(model, room.soundingParts ? null : frustum);
+      this.cullAnimatorPaths(model, room.soundingParts || !shown ? null : frustum);
       model.update(this.worldDelta);
       room.soundingParts?.update();
       model.prepareFrame(this.worldDelta);
     }
+  }
+
+  /**
+   * Whether a room VIS hides still shows the object standing in it (its moving
+   * scenery, see roomObjectNodes), which is drawn wherever the camera sees it.
+   */
+  private objectShowsAlone(room: AreaRoom): boolean {
+    if (!room.roomName || !this.roomObjects.has(room.roomName) || room.model?.userData?.visActive) return false;
+    if (!room.box || room.box.isEmpty()) return true;
+    // Moving scenery can leave its room: allow it a room's length each way.
+    _roomBox.copy(room.box).expandByVector(room.box.getSize(_roomSize));
+    return this.camera.frustum.intersectsBox(_roomBox);
+  }
+
+  /** Show or hide the live parts of a room that are not its object's. */
+  private showRoomParts(model: GpuOdysseyModel, shown: boolean): void {
+    const parts = this.roomParts.get(model);
+    if (!parts || parts.shown === shown) return;
+    parts.shown = shown;
+    for (const mesh of parts.meshes) mesh.visible = shown;
   }
 
   /** Skip sampling the parts of a room animator's loop whose whole path is out of view. */
@@ -1708,7 +1758,7 @@ export class GpuAreaView {
     }
     for (const room of rooms) {
       const object = room.roomName ? this.roomObjects.get(room.roomName) : undefined;
-      if (!object || !room.model?.visible) continue;
+      if (!object) continue;
       const indices = fadeObjectLights(buffer, this.lightsReaching(room), at.copy(room.position), object.fades, this.worldDelta, [], perObject);
       const lights = indices.length ? indices : null;
       for (const mesh of object.meshes) mesh.lights = lights;
@@ -2064,6 +2114,8 @@ export class GpuAreaView {
     setWaterFoam(waterFoamEnabled(GameState.iniConfig));
     this.textures.setBeamingAlpha(settings.beamingAlpha);
     const lighting = settings.lighting;
+    // Models in menus stand in the ambient light of the area last drawn.
+    guiAmbient.copy(lighting.ambient);
     env.ambientColor.setRGB(
       lighting.ambient.r + lighting.sunAmbient.r,
       lighting.ambient.g + lighting.sunAmbient.g,

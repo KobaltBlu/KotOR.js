@@ -29,6 +29,7 @@
 // USE_HOLOGRAM (creature Hologram flag) replaces the result with the grey of
 // the diffuse times the hologram texture ('holoMap'), looked up by the
 // reflected view direction and added over a scene dimmed by its alpha.
+// USE_ENVMAP_SPHERE (with USE_ENVMAP): the envmap is a flat picture.
 // USE_ENVMAP_MIX mixes the texture and its envmap by the texture's alpha
 // instead of adding the envmap to it.
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
@@ -93,7 +94,19 @@
 @group(2) @binding(LIGHTMAP_BINDING + 1) var lightmapSampler: sampler;
 #endif
 #ifdef USE_ENVMAP
+#ifdef USE_ENVMAP_SPHERE
+@group(2) @binding(ENVMAP_BINDING) var envTexture: texture_2d<f32>;
+
+// Where a reflected direction falls on a flat envmap: the picture of a
+// mirrored ball in front of the camera.
+fn sphere_map(direction: vec3<f32>) -> vec2<f32> {
+  let r = normalize((frame.view * vec4<f32>(direction, 0.0)).xyz);
+  let m = 2.0 * sqrt(max(r.x * r.x + r.y * r.y + (r.z + 1.0) * (r.z + 1.0), 1e-8));
+  return r.xy / m + 0.5;
+}
+#else
 @group(2) @binding(ENVMAP_BINDING) var envTexture: texture_cube<f32>;
+#endif
 @group(2) @binding(ENVMAP_BINDING + 1) var envSampler: sampler;
 
 // A room reflection probe in place of the envmap (Enhanced Graphics):
@@ -493,7 +506,11 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   if ((u32(material.params0.w + 0.5) & 4u) != 0u) { surfaceReflectivity = 0.0; }
   surfaceReflectivity = surfaceReflectivity * (1.0 - smoothstep(SSR_CURVATURE_START, SSR_CURVATURE_END, curvature));
   let viewRay = normalize(input.worldPosition - frame.cameraPosition.xyz);
+#ifdef USE_ENVMAP_SPHERE
+  let reflected = sphere_map(reflect(viewRay, n));
+#else
   let reflected = probe_direction(input.worldPosition, reflect(viewRay, n), material.params5, material.params6, material.params7);
+#endif
   var env = textureSampleBias(envTexture, envSampler, reflected, material.params6.w).rgb;
   if (material.params7.w > 0.5) {
     // A probe adds as much light as the envmap it stands in for, never more

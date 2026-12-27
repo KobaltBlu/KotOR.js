@@ -178,7 +178,6 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
     step.previousPosition.copy(step.position);
     matrixWorld.decompose(step.position, step.rotation, _scale);
     step.delta = dt;
-    step.alpha = this.fadeAlpha(env.rootZ);
     bolt.start.copy(step.position);
     bolt.rotation.copy(step.rotation);
     bolt.targetSize = this.targetSize;

@@ -72,7 +72,7 @@ describe("environment maps", () => {
     expect(await modes("")).toBeUndefined();
   });
 
-  it("ignores a 2D texture named as an envmap", async () => {
+  it("wraps a flat texture named as an envmap round the view", async () => {
     const txi = new TXI("");
     txi.envMapTexture = "flat";
     const textures = {
@@ -82,7 +82,13 @@ describe("environment maps", () => {
     } as unknown as GpuTextureCache;
     const material = new Material();
     await applyOdysseyTextures(material, "metal", "", textures);
-    expect(material.defines.USE_ENVMAP).toBeUndefined();
+    expect(material.defines.USE_ENVMAP).toBe(true);
+    expect(material.defines.USE_ENVMAP_SPHERE).toBe(true);
+    expect(material.textures.get("envMap")?.dimension).toBe("2d");
+    const code = createShaderComposer().compose(odysseyStaticSource, { USE_MAP: true, USE_NORMAL: true, USE_ENVMAP: true, USE_ENVMAP_SPHERE: true, MAP_BINDING: 2, ENVMAP_BINDING: 0 });
+    expect(code).toContain("var envTexture: texture_2d<f32>");
+    expect(code).not.toContain("texture_cube<f32>;\n@group(2) @binding(1)");
+    expect(code).toContain("sphere_map(reflect(viewRay, n))");
   });
 
   it("orders the cube map before the lightmap and diffuse map in group 2", () => {
@@ -217,7 +223,7 @@ describe("texture alpha", () => {
     expect(alphaOf("envmaptexture CM_Baremetal", 0.6)).toMatchObject({ transparent: false, alphaTest: 0, ignoreAlpha: true });
   });
 
-  it("lets blended textures hide what is behind them, but not decals", async () => {
+  it("lets blended textures hide what is behind them, decals too, but not glows", async () => {
     const draw = async (txi: string) => {
       const found = entry("cloak", "2d");
       found.alpha = alphaOf(txi, 0.8);
@@ -226,7 +232,8 @@ describe("texture alpha", () => {
       return [material.transparent, material.depthWrite];
     };
     expect(await draw("")).toEqual([true, true]);
-    expect(await draw("decal 1")).toEqual([true, false]);
+    expect(await draw("decal 1")).toEqual([true, true]);
+    expect(await draw("blending additive")).toEqual([true, false]);
   });
 });
 
@@ -403,7 +410,24 @@ describe("holograms and object envmaps", () => {
       controllers: new Map([[OdysseyModelControllerType.Alpha, { data: [{ value: 0.5 }] }]]),
     }), noTextures, []);
     expect(faded.transparent).toBe(true);
-    expect(faded.depthWrite).toBe(false);
+    expect(faded.depthWrite).toBe(true);
+    expect(faded.alphaTest).toBe(BLENDED_ALPHA);
+  });
+
+  it("gives blades and shield shells the blend their texture asks for", async () => {
+    const drawn = async (txi: string) => {
+      const found = entry("skin", "2d");
+      found.alpha = resolveAlpha({ txi: new TXI(txi), hasAlpha: true, headerAlphaTest: 0.8 });
+      const textures = { load: async () => found, animate: (): void => undefined } as unknown as GpuTextureCache;
+      const pending: Promise<void>[] = [];
+      const blade = createOdysseyMaterial(meshNode({ textureMap1: "skin", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Saber }), textures, pending);
+      const shell = buildForceShieldMesh(new Mesh(new Geometry(), new Material()), "skin", textures).material;
+      await Promise.all(pending);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      return [blade, shell].map((material) => [material.blending, material.depthWrite]);
+    };
+    expect(await drawn("blending additive")).toEqual([["additive", false], ["additive", false]]);
+    expect(await drawn("")).toEqual([["normal", true], ["normal", true]]);
   });
 
   it("marks hologram materials transparent and keeps hide-in-hologram parts hidden", async () => {

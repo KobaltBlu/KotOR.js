@@ -141,6 +141,20 @@ describe("GpuOdysseyModel", () => {
     expect(weapon.animateFrame).toBe(true);
   });
 
+  it("holds cloth still in a pause, except a room's", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    model.wind = () => ({ x: 0, y: 0, z: 0 });
+    for (let i = 0; i < 2; i++) { model.update(0.016); model.prepareFrame(0.016); }
+    const step = jest.spyOn(model.danglies[0].dangly, "step");
+    model.update(0);
+    model.prepareFrame(0);
+    expect(step).not.toHaveBeenCalled();
+    model.swaysWhilePaused = true;
+    model.update(0);
+    model.prepareFrame(0);
+    expect(step.mock.calls[0][0]).toBe(0.0125);
+  });
+
   it("feeds dangly meshes their local motion and resets on teleport", async () => {
     const model = await GpuOdysseyModel.create(danglyModel(), textures);
     expect(model.danglies).toHaveLength(1);

@@ -46,16 +46,8 @@ export class OrientationController extends OdysseyController {
       // }
 
     }
-    // Preserve identity-key → bind-pose behavior without mutating shared keyframe data.
-    let x = data.x, y = data.y, z = data.z, w = data.w;
-    if(x == 0 && y == 0 && z == 0 && w == 1){
-      x = anim._quaternion.x;
-      y = anim._quaternion.y;
-      z = anim._quaternion.z;
-      w = anim._quaternion.w;
-    }
-
-    manager.modelNode.quaternion.set(x, y, z, w);
+    // As it is: a key of no rotation straightens the node.
+    manager.modelNode.quaternion.set(data.x, data.y, data.z, data.w);
 
     manager.markNodeTransformDirty();
   }
@@ -137,14 +129,7 @@ export class OrientationController extends OdysseyController {
     if(manager.modelNode.controllerHelpers.hasOrientation){
       anim._quaternion.copy(manager.modelNode.controllerHelpers.orientation.data[0] as any);
     }
-    let x = data.x, y = data.y, z = data.z, w = data.w;
-    if(x == 0 && y == 0 && z == 0 && w == 1){
-      x = anim._quaternion.x;
-      y = anim._quaternion.y;
-      z = anim._quaternion.z;
-      w = anim._quaternion.w;
-    }
-    out.set(x, y, z, w);
+    out.set(data.x, data.y, data.z, data.w);
   }
 
 }

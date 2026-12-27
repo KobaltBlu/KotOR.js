@@ -1,5 +1,6 @@
 import { GPUContext, Texture, TextureUsage } from "@gpu";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUIMask, type GUIVoidSource } from "@engine/gui/GUIDrawState";
+import { Color } from "@math";
 import type { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
 import { GUI_VERTEX_FLOATS, type GUIBatch } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuGUI3DView, type GUI3DViewSource } from "@engine/render/gpu/GpuGUI3DView";
@@ -8,6 +9,12 @@ import { GpuGUIVoid } from "@engine/render/gpu/GpuGUIVoid";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
 type GUIView = GpuGUI3DView | GpuGUI2DView | GpuGUIVoid;
+
+/**
+ * The ambient light on models in menus: that of the area last drawn, or a
+ * dim grey before any has been.
+ */
+export const guiAmbient = new Color(0.2, 0.2, 0.2);
 
 /** Frames a view stays alive after the GUI last showed it. */
 const UNSEEN_FRAMES = 600;
@@ -131,6 +138,7 @@ export class GpuGUITargets {
           const screen = batchPixelSize(gui.list.vertices, batch, width, height);
           const scale = guiViewRenderScale(screen.width, screen.height, source.width, source.height, this.gpu.capabilities.maxTextureDimension2D);
           this.contentVersion++;
+          entry.view.ambient.copy(guiAmbient);
           entry.view.render(source, delta, scale);
         }
       }

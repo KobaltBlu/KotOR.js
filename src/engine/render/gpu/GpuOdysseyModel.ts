@@ -29,7 +29,7 @@ import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/mo
 import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlayer";
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
-import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { BLENDED_ALPHA, type GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
@@ -77,7 +77,7 @@ interface MeshAlpha {
   own: number;
   fade: number;
   /** Set while the fade made an opaque mesh blend; the state to restore. */
-  forced: { transparent: boolean; depthWrite: boolean } | null;
+  forced: { transparent: boolean; alphaTest: number } | null;
 }
 
 const meshAlphas = new WeakMap<MeshMaterial, MeshAlpha>();
@@ -99,13 +99,15 @@ function applyMeshAlpha(material: MeshMaterial, alpha: MeshAlpha): void {
   }
   if (value < 1 && !material.transparent) {
     // An animated alpha keeps blending once it has dipped; a model fade lets go at 1.
-    if (alpha.fade < 1) alpha.forced = { transparent: material.transparent, depthWrite: material.depthWrite };
+    if (alpha.fade < 1) alpha.forced = { transparent: material.transparent, alphaTest: material.alphaTest };
     material.transparent = true;
-    material.depthWrite = false;
+    // It keeps its depth writes: a part already drawn hides what draws behind
+    // it later (the inside of a fading head), except where it is fully clear.
+    material.alphaTest ||= BLENDED_ALPHA;
     material.markStateChanged();
   } else if (value >= 1 && alpha.forced) {
     material.transparent = alpha.forced.transparent;
-    material.depthWrite = alpha.forced.depthWrite;
+    material.alphaTest = alpha.forced.alphaTest;
     alpha.forced = null;
     material.markStateChanged();
   }
@@ -312,6 +314,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   readonly animations: OdysseyModelAnimation[] = [];
   readonly animationMap = new Map<string, OdysseyModelAnimation>();
   animLoops: OdysseyModelAnimation[] = [];
+  /** Loose cloth on it keeps moving, slowly, while the game is paused (rooms). */
+  swaysWhilePaused = false;
   bonesInitialized = false;
   /**
    * Update world matrices for visible subtrees only (room animators whose
@@ -784,7 +788,6 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
     this.syncMeshDistortion();
     if (this.emitters.length) {
-      const rootZ = this.matrixWorld.elements[14];
       const distorting = this.isForceDistortionActive();
       for (const { node, emitter, reference } of this.emitters) {
         const material = emitter.mesh.material;
@@ -793,7 +796,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.markStateChanged();
         }
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
+        // One a hidden room keeps back waits as it is.
+        if (!emitter.mesh.visible) continue;
+        emitter.update(delta, node.matrixWorld, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
@@ -1610,7 +1615,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * jumped more than 5 units (teleport) snaps back to rest.
    */
   private updateDanglies(delta: number): void {
-    const dt = Math.max(0.0125, Math.min(delta || 0.025, 0.035));
+    // Cloth and hair stop with the body in a pause; a room's drift on slowly.
+    if (delta === 0 && !this.swaysWhilePaused) return;
+    const dt = Math.max(0.0125, Math.min(delta, 0.035));
     for (const binding of this.danglies) {
       binding.mesh.matrixWorld.decompose(_worldPos, _worldQuat, _worldScale);
       if (!binding.initialized || binding.lastPosition.distanceTo(_worldPos) > 5) {

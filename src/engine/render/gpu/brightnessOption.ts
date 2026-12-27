@@ -2,7 +2,7 @@
  * The Brightness graphics option (the Graphics menu's gamma slider).
  *
  * The INI stores 0..100. Like the original's display gamma ramp, the whole
- * frame (scene, GUI and movies) goes through output = input ^ gamma, the
+ * frame (scene, GUI and the first game's movies) goes through output = input ^ gamma, the
  * gamma running from 2.0 (darkest) at 0 to 0.23 (brightest) at 100. The
  * default, 57, is about 1: the picture as drawn.
  */

@@ -84,8 +84,8 @@ export class LBL_3DView {
     this.scene.add(this.group.emitters);
     this.scene.add(this.group.lights);
     this.scene.add(this.group.creatures);
-    // GUI 3D views have no ARE DynAmbientColor: ambient and sun stay black
-    // (the GPU view's environment) so authored model lights create the mood.
+    // Lit by the models' own lights and the ambient light of the last area
+    // drawn (the GPU view's environment); no sun.
   }
 
   setControl(control: GUIControl){

@@ -1,4 +1,4 @@
-import { Matrix4, Vector3 } from "@math";
+import { Matrix4, Vector3, type Color } from "@math";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GPUCamera, GPUContext, Renderer, Scene, Texture, TextureUsage } from "@gpu";
@@ -138,9 +138,14 @@ export class GpuGUI3DView {
     const env = this.renderer.environment;
     env.clearColor.setRGB(0, 0, 0);
     env.fog.enabled = false;
-    // GUI views are lit by their models' own lights only.
+    // GUI views are lit by their models' own lights and the ambient light the game's menus set.
     env.ambientColor.setRGB(0, 0, 0);
     env.sun.enabled = false;
+  }
+
+  /** The ambient light the view's models stand in. */
+  get ambient(): Color {
+    return this.renderer.environment.ambientColor;
   }
 
   /** The particle system this view's models emit into. */

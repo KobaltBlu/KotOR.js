@@ -17,7 +17,6 @@ export const EMITTER_MAX_DT = 0.1;
 /** Steps, and seconds per step, an emitter runs before its scene is first drawn. */
 export const EMITTER_WARM_STEPS = 100;
 export const EMITTER_WARM_DELTA = 0.1;
-const EMITTER_FADE_HEIGHT = 5;
 /** Slots an emitter starts with at most; it grows past this when they are all taken. */
 const MAX_FIRST_CAPACITY = 8192;
 /** Emitter flag: each sheet step picks any frame. */
@@ -29,8 +28,6 @@ export interface EmitterEnvironment {
   cameraPosition?: Vector3;
   /** The area's wind and gusts while any blow (wind-affected particles drift with them). */
   wind?: WindSample | null;
-  /** World Z of the emitter's model root (tall-emitter fade). */
-  rootZ?: number;
   /** World matrix of the model the emitter belongs to; the emitter's own when missing. */
   object?: Matrix4;
   /** The area walkmesh is on the GPU; bouncing emitters collide with it. */
@@ -140,8 +137,6 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     wind: null as WindSample | null,
     /** Motion-blur tail catch-up fraction. */
     blur: 0,
-    /** Emitter-wide alpha (tall-emitter fade). */
-    alpha: 1,
     /** Distance the emitter moved this step. */
     partDelta: new Vector3(),
     /** Distance and turn of the owning object this step. */
@@ -275,7 +270,6 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     step.wind = flags.affectedByWind ? env.wind ?? null : null;
     if (step.wind) simFlags |= SIM_WIND;
     step.flags = simFlags;
-    step.alpha = this.fadeAlpha(env.rootZ);
 
     this.ensureCapacity(this.requiredCapacity());
     if (this.selfMoved || this.warming) this.moveHere(dt, single, env);
@@ -651,13 +645,6 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     const prevZ = _c.set(0, 0, 1).applyQuaternion(prevRotation);
     const dist = step.position.distanceTo(birth);
     out.addScaledVector(currZ.sub(prevZ), dist * invDt);
-  }
-
-  /** Emitters high above their model fade by their dead-space value. */
-  protected fadeAlpha(rootZ: number | undefined): number {
-    const dead = this.node.deadSpace;
-    if (!dead || rootZ === undefined) return 1;
-    return this.step.position.z - rootZ > EMITTER_FADE_HEIGHT ? dead : 1;
   }
 
   protected requiredCapacity(): number {
