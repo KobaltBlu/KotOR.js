@@ -25,7 +25,7 @@ describe('the sound of a rolling droid', () => {
   function droid(footsteptype = 1) {
     const emitter: any = {
       currentSound: undefined, fixedVariance: 0, isLooping: false,
-      setPosition: jest.fn(), setPriorityGroupId: jest.fn(),
+      setPosition: jest.fn(), setPriorityGroupId: jest.fn(), isWithinListenerRange: jest.fn(() => true),
       getPlaybackRate() { return this.fixedVariance; },
       playSound: jest.fn(async function(this: any) { this.currentSound = { playbackRate: { value: this.fixedVariance } }; }),
       stop: jest.fn(function(this: any) { this.currentSound = undefined; }),
@@ -63,6 +63,16 @@ describe('the sound of a rolling droid', () => {
     unit.animationState.index = ModuleCreatureAnimState.PAUSE;
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(unit.footstepEmitter.currentSound).toBeUndefined();
+  });
+
+  it('is not asked for out of earshot, and starts on coming near', () => {
+    const unit = droid();
+    unit.footstepEmitter.isWithinListenerRange.mockReturnValue(false);
+    updateRollingSound(unit);
+    expect(unit.footstepEmitter.playSound).not.toHaveBeenCalled();
+    unit.footstepEmitter.isWithinListenerRange.mockReturnValue(true);
+    updateRollingSound(unit);
+    expect(unit.footstepEmitter.playSound).toHaveBeenCalledTimes(1);
   });
 
   it('leaves walkers to their footsteps', () => {

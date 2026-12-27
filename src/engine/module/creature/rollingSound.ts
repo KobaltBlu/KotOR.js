@@ -46,7 +46,8 @@ export function updateRollingSound(creature: Creature){
     emitter.currentSound.playbackRate.value = emitter.getPlaybackRate();
     return;
   }
-  if(starting.has(emitter)) return;
+  // Out of earshot it would be asked for, and refused, every frame.
+  if(starting.has(emitter) || !emitter.isWithinListenerRange()) return;
   starting.add(emitter);
   emitter.playSound(sounds.getRollingResRef()).finally(() => {
     starting.delete(emitter);
