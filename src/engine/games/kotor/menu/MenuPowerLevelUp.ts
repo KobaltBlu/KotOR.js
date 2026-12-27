@@ -1,4 +1,5 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
+import type { PadDirection } from "@engine/gui/padNavigation";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
@@ -252,21 +253,46 @@ export class MenuPowerLevelUp extends GameMenu {
     this.RECOMMENDED_BTN?.click();
   }
 
-  /** Start accepts, like A on the accept button. */
+  /** A and Start accept. */
+  triggerControllerAPress() {
+    this.pressControl(this.ACCEPT_BTN);
+  }
+
   triggerControllerStartPress() {
-    this.ACCEPT_BTN?.click();
+    this.triggerControllerAPress();
   }
 
   /** X picks the highlighted power. */
   triggerControllerXPress() {
-    this.SELECT_BTN?.click();
+    this.pressControl(this.SELECT_BTN);
+  }
+
+  /** The directions move the highlight through the chart. */
+  private moveInChart(dir: PadDirection) {
+    this.padNavigateChart(this.LB_POWERS, this.selectedFeat, dir, (spell) => this.selectFeat(spell));
+  }
+
+  triggerControllerDUpPress() {
+    this.moveInChart('up');
+  }
+
+  triggerControllerDDownPress() {
+    this.moveInChart('down');
+  }
+
+  triggerControllerDLeftPress() {
+    this.moveInChart('left');
+  }
+
+  triggerControllerDRightPress() {
+    this.moveInChart('right');
   }
 
   getPadButtonGlyphs(): PadControlGlyph[] {
     const glyphs = super.getPadButtonGlyphs();
     this.addPadGlyph(glyphs, 'x', this.SELECT_BTN);
     this.addPadGlyph(glyphs, 'y', this.RECOMMENDED_BTN);
-    this.addPadGlyph(glyphs, 'start', this.ACCEPT_BTN);
+    this.addPadGlyph(glyphs, 'a', this.ACCEPT_BTN);
     return glyphs;
   }
 }
