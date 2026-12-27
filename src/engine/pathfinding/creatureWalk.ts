@@ -75,8 +75,8 @@ export function tickCreatureWalk(
     }
   }
 
-  const walk = creature.getWalkSpeed?.() || 1.7;
-  const run = creature.getRunSpeed?.() || 5.4;
+  const walk = creature.getWalkSpeed?.() ?? 1.7;
+  const run = creature.getRunSpeed?.() ?? 5.4;
   const base = running ? run : walk;
   const remaining =
     typeof options.remainingDistance === 'number'
@@ -163,6 +163,13 @@ export function tickCreatureWalk(
         );
         if(bumped){
           creature.pathBlockFailCount = 0;
+          // One that steps aside by itself is still in the way for a moment.
+          if(!isCreatureCapsuleClear(creature.area, creature.position, _probe, {
+            owner: creature, allowPartyCreatures: false,
+          }).clear){
+            creature.locomotionScale = savedScale;
+            return DriveUpdateResult.BLOCKED;
+          }
         }else{
           const fails = (creature.pathBlockFailCount | 0) + 1;
           creature.pathBlockFailCount = fails;

@@ -12,7 +12,7 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { runMineEvent } from "@engine/actions/minedObject";
+import { disarmMinedObject, runMineEvent } from "@engine/actions/minedObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -38,6 +38,8 @@ export class EventSignalEvent extends GameEvent {
   eventType: number;
   /** Integer data of an engine event, saved with it. */
   ints: number[] = [];
+  /** Objects of an engine event, saved with it. */
+  objects: GameObject[] = [];
   /** Set when the module itself is signalled, so its scripts run instead of the object's. */
   signalModule: boolean = false;
   constructor(){
@@ -73,10 +75,44 @@ export class EventSignalEvent extends GameEvent {
       this.ints = (intList?.getChildStructs() ?? []).map(
         (entry) => entry.getFieldByLabel('Parameter')?.getValue() | 0
       );
+      const objectList = struct.getFieldByLabel('ObjectList');
+      this.objects = (objectList?.getChildStructs() ?? []).map(
+        (entry) => GameState.GameObjectManager.GetObjectById(entry.getFieldByLabel('Parameter')?.getValue())
+      );
+      if(this.isItemHandOver() && GameState.module?.area){
+        this.signalModule = true;
+        this.setObject(GameState.module.area as any);
+      }
     }
   }
 
+  /** An item came to a creature or left one; the module's scripts hear of it. */
+  private isItemHandOver(): boolean {
+    return this.eventType === SignalEventType.OnAcquireItem || this.eventType === SignalEventType.OnLoseItem;
+  }
+
+  private runItemHandOver(){
+    const mod = GameState.module;
+    if(!mod) return;
+    const item = this.objects[0] as Item;
+    let hook = ScriptHook.ModuleOnPlayerAcquireItem;
+    if(this.eventType === SignalEventType.OnAcquireItem){
+      mod.lastItemAcquired = item;
+      mod.lastItemAcquiredFrom = this.objects[1];
+    }else{
+      // Both games answer GetModuleItemLostBy with the item itself
+      mod.lastItemLost = item;
+      mod.lastItemLostBy = item;
+      hook = ScriptHook.ModuleOnUnAcquireItem;
+    }
+    mod.scripts?.[hook]?.newInstance().run(mod.area, 0);
+  }
+
   execute(){
+    if(this.signalModule && this.isItemHandOver()){
+      this.runItemHandOver();
+      return;
+    }
     const obj = this.getObject() as GameObject;
     // NWScript SignalEvent path — queued EventSignalEvent carries an NWScriptEvent
     if(this.event){
@@ -206,17 +242,7 @@ export class EventSignalEvent extends GameEvent {
         }
       break;
       case SignalEventType.OnDisarm:
-        if(isPlaceable(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.PlaceableOnDisarm);
-          if(instance){
-            instance.run(obj);
-          }
-        }else if(isDoor(obj)){
-          const instance = obj.getScriptInstance(ScriptHook.DoorOnDisarm);
-          if(instance){
-            instance.run(obj);
-          }
-        }
+        if(isPlaceable(obj) || isDoor(obj)) disarmMinedObject(obj);
       break;
       case SignalEventType.OnFailToOpen:
         if(isDoor(obj)){
@@ -302,6 +328,12 @@ export class EventSignalEvent extends GameEvent {
         const entry = new GFFStruct( 0x69 );
         entry.addField( new GFFField(GFFDataType.INT, 'Parameter') ).setValue(this.ints[i] | 0);
         intList.addChildStruct(entry);
+      }
+      const objectList = this.objects.length ? eStruct.addField( new GFFField(GFFDataType.LIST, 'ObjectList') ) : undefined;
+      for(let i = 0; i < this.objects.length; i++){
+        const entry = new GFFStruct( 0x69 );
+        entry.addField( new GFFField(GFFDataType.DWORD, 'Parameter') ).setValue(this.objects[i]?.id ?? GameEvent.INVALID_OBJECT_ID);
+        objectList.addChildStruct(entry);
       }
       eventData.addChildStruct( eStruct );
     }

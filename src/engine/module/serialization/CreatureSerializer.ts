@@ -20,6 +20,7 @@ import {
   addWord,
   readBoolByte,
   readByte,
+  readChar,
   readDword,
   readFloat,
   readInt,
@@ -31,6 +32,7 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { directionFromYaw } from '@engine/movement/facing';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
@@ -120,6 +122,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('BodyBag')) target.bodyBag = readByte(root, 'BodyBag');
     if (root.hasField('BodyVariation')) target.bodyVariation = readByte(root, 'BodyVariation');
     if (root.hasField('Gold')) target.gold = readDword(root, 'Gold');
+    if (root.hasField('BlindSpot')) target.blindSpot = readFloat(root, 'BlindSpot');
     if (root.hasField('ChallengeRating')) target.challengeRating = readFloat(root, 'ChallengeRating');
     if (root.hasField('MultiplierSet')) target.multiplierSet = readByte(root, 'MultiplierSet');
     if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
@@ -151,6 +154,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     }
 
     if (root.hasField('FirstName')) target.firstName = readLocString(root, 'FirstName') as any;
+    if (root.hasField('CurrentForm')) target.currentForm = readDword(root, 'CurrentForm');
     if (root.hasField('Deity')) target.deity = readString(root, 'Deity');
     if (root.hasField('Description')) target.description = readLocString(root, 'Description') as any;
     if (root.hasField('ForcePoints')) target.forcePoints = readShort(root, 'ForcePoints');
@@ -158,6 +162,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('GoodEvil')) {
       target.goodEvil = readByte(root, 'GoodEvil');
       target.baseGoodEvil = target.goodEvil;
+    }
+    // TSL companions keep their own alignment beside the one influence gives them.
+    if (root.hasField('BaseCNPCAlignment')) {
+      const base = readChar(root, 'BaseCNPCAlignment');
+      if (base >= 0) target.baseGoodEvil = Math.min(100, base);
     }
     if (root.hasField('Hologram')) target.isHologram = readBoolByte(root, 'Hologram');
     if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
@@ -176,6 +185,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('ForceAlwaysUpdate')) target.forceAlwaysUpdate = readBoolByte(root, 'ForceAlwaysUpdate');
     if (!root.hasField('CurrentForce')) target.currentForce = target.forcePoints | 0;
 
+    if (root.hasField('Confused')) target.changedSides = readBoolByte(root, 'Confused');
     if (root.hasField('Min1HP')) target.min1HP = readBoolByte(root, 'Min1HP');
     if (root.hasField('NaturalAC')) target.naturalAC = readByte(root, 'NaturalAC');
     if (root.hasField('NoPermDeath')) target.noPermDeath = readByte(root, 'NoPermDeath');
@@ -251,9 +261,16 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
 
     PositionOrientationTransform.deserialize(target, root);
 
-    if (root.hasField('FortSaveThrow')) target.fortitudeSaveThrow = readByte(root, 'FortSaveThrow');
-    if (root.hasField('RefSaveThrow')) target.reflexSaveThrow = readByte(root, 'RefSaveThrow');
-    if (root.hasField('WillSaveThrow')) target.willSaveThrow = readByte(root, 'WillSaveThrow');
+    // The *SaveThrow fields hold finished totals, written for display only.
+    // Older saves of ours left them at zero for a character created here, and
+    // kept that character's level 1 class saves in the bonus fields.
+    const totals = ['FortSaveThrow', 'RefSaveThrow', 'WillSaveThrow'];
+    const staleBonuses = totals.every((label) => root.hasField(label) && !readChar(root, label));
+    if (!staleBonuses) {
+      if (root.hasField('fortbonus')) target.fortbonus = readChar(root, 'fortbonus');
+      if (root.hasField('refbonus')) target.refbonus = readChar(root, 'refbonus');
+      if (root.hasField('willbonus')) target.willbonus = readChar(root, 'willbonus');
+    }
     if (root.hasField('SubraceIndex')) target.subraceIndex = readByte(root, 'SubraceIndex');
 
     SwVarTableSerializer.deserialize(target, root);
@@ -335,8 +352,11 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addWord(gff.RootNode, 'Appearance_Type', source.appearance);
     addDword(gff.RootNode, 'AreaId', source.getSaveAreaId?.() || (source.savedAreaId >>> 0));
     addShort(gff.RootNode, 'ArmorClass', source.getAC());
+    if (context?.gameKey === 'k2') addFloat(gff.RootNode, 'BlindSpot', source.blindSpot);
     addByte(gff.RootNode, 'BodyBag', source.bodyBag);
     addByte(gff.RootNode, 'Cha', source.cha);
+    // Only TSL has forms.
+    if (source.currentForm) addDword(gff.RootNode, 'CurrentForm', source.currentForm);
     addFloat(gff.RootNode, 'ChallengeRating', source.challengeRating);
 
     const classList = gff.RootNode.addField(new GFFField(GFFDataType.LIST, 'ClassList'));
@@ -420,10 +440,12 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       source.firstName instanceof CExoLocString ? source.firstName : new CExoLocString(),
     );
     addShort(gff.RootNode, 'ForcePoints', source.forcePoints | 0);
-    addChar(gff.RootNode, 'FortSaveThrow', source.fortitudeSaveThrow);
+    addChar(gff.RootNode, 'FortSaveThrow', source.getFortitudeSave());
     addByte(gff.RootNode, 'Gender', source.gender);
     addDword(gff.RootNode, 'Gold', source.gold || 0);
     addByte(gff.RootNode, 'GoodEvil', source.goodEvil);
+    const ownAlignment = source.getSavedOwnAlignment?.();
+    if (ownAlignment !== undefined) addChar(gff.RootNode, 'BaseCNPCAlignment', ownAlignment);
     addShort(gff.RootNode, 'HitPoints', source.hitPoints);
     addByte(gff.RootNode, 'Int', source.int);
     addByte(gff.RootNode, 'Interruptable', source.interruptable);
@@ -455,6 +477,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'MovementRate', source.getMovementRate());
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
+      addByte(gff.RootNode, 'Confused', source.changedSides ? 1 : 0);
       addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
       addInt(gff.RootNode, 'AssignedPup', source.assignedPuppetId ?? -1);
       addByte(gff.RootNode, 'ForceAlwaysUpdate', source.forceAlwaysUpdate ? 1 : 0);
@@ -484,9 +507,9 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addInt(gff.RootNode, 'Phenotype', source.phenotype);
     addByte(gff.RootNode, 'Plot', source.plot);
     addWord(gff.RootNode, 'PortraitId', source.portraitId);
-    addShort(gff.RootNode, 'PregameCurrent', source.getHP() | 0);
+    addShort(gff.RootNode, 'PregameCurrent', source.getOwnHP() | 0);
     addByte(gff.RootNode, 'Race', source.race);
-    addChar(gff.RootNode, 'RefSaveThrow', source.reflexSaveThrow);
+    addChar(gff.RootNode, 'RefSaveThrow', source.getReflexSave());
 
     SwVarTableSerializer.writeField(gff.RootNode, source);
 
@@ -524,7 +547,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'Tail', source.tail | 0);
     addByte(gff.RootNode, 'UseBackupHead', source.useBackupHead ? 1 : 0);
     NamedVarTableSerializer.writeField(gff.RootNode, source);
-    addChar(gff.RootNode, 'WillSaveThrow', source.willSaveThrow);
+    addChar(gff.RootNode, 'WillSaveThrow', source.getWillSave());
     addByte(gff.RootNode, 'Wings', source.wings | 0);
     addByte(gff.RootNode, 'Wis', source.wis);
 
@@ -532,9 +555,9 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addFloat(gff.RootNode, 'YPosition', source.position.y);
     addFloat(gff.RootNode, 'ZPosition', source.position.z);
 
-    const theta = source.rotation.z * Math.PI;
-    addFloat(gff.RootNode, 'XOrientation', 1 * Math.cos(theta));
-    addFloat(gff.RootNode, 'YOrientation', 1 * Math.sin(theta));
+    const facing = directionFromYaw(source.rotation.z);
+    addFloat(gff.RootNode, 'XOrientation', facing.x);
+    addFloat(gff.RootNode, 'YOrientation', facing.y);
     addFloat(gff.RootNode, 'ZOrientation', 0);
 
     addShort(gff.RootNode, 'fortbonus', source.fortbonus);
