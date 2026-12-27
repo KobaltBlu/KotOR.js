@@ -126,6 +126,8 @@ export class SpellCastInstance {
   private spiralSign: number = 1;
   conjureTime = 3000;
   conjuring: boolean = false;
+  /** Asked once when the conjuring is done; answering false ends the cast. */
+  onConjured: (() => boolean) | undefined;
   castTime: number = 0;
 
   constructor(caster: GameObject, target: GameObject, spell: TalentSpell){
@@ -741,6 +743,12 @@ export class SpellCastInstance {
     });
   }
 
+  private fizzles(): boolean {
+    const ask = this.onConjured;
+    this.onConjured = undefined;
+    return !!ask && !ask();
+  }
+
   /**
    * Cancel cast before impact. Skips impact script and cleans VFX.
    */
@@ -870,6 +878,9 @@ export class SpellCastInstance {
         this.projectileOrigin.copy(this.projectile.position);
         this.projectileCurve.v0.copy(this.projectileOrigin);
       }
+    }else if(this.fizzles()){
+      this.interrupt();
+      return;
     }else if(this.castTime > 0){
       this.conjuring = false;
       this.beginCastPhase();

@@ -751,6 +751,7 @@ export class CreatureCombatService {
     setClientCombatMode(this.host, false);
     // Stance / CounterSpell activity bits.
     this.host.clearCombatMode();
+    this.host.releaseFacingLock?.();
     this.host.resetOverlayAnimationState();
     if(this.host.animationState.index == ModuleCreatureAnimState.READY){
       this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);

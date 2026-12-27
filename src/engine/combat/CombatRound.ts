@@ -821,6 +821,7 @@ export class CombatRound {
 
     const owner: Creature = this.owner as any;
     this.disengaged = false;
+    if(target) owner.setFacingLock?.(target);
 
     // Release any prior duel slave before overwriting master/engaged.
     // Otherwise becoming someone else's slave clears master first and

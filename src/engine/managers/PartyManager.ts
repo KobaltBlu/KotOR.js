@@ -36,6 +36,7 @@ import { getFormerLeaderTarget, rememberFormerLeaderTarget } from "@engine/comba
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { PartyFollowState } from "@engine/pathfinding/partyFollow";
+import { moveToSafeSpotNear } from "@engine/pathfinding/safeStanding";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { WALK_RATE_PLAYER, WALK_RATE_VERY_FAST } from "@engine/pathfinding/movementRate";
 import { getRoomAtPoint, hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
@@ -87,6 +88,8 @@ const RANGE_PERCEPTION_PLAYER = 12;
 const RANGE_PARTY_ESCAPE = 16;
 /** How close a companion counts as being with the leader, in metres. */
 const COMPANION_NEAR_RANGE = 5;
+/** Seconds outside every room before a companion counts as lost. */
+const STRAY_SECONDS = 0.5;
 
 /** Combat feats granted to the generated test PC (Guardian L20). */
 const GENERATE_PLAYER_FEATS: readonly CombatFeatType[] = [
@@ -2622,6 +2625,25 @@ export class PartyManager {
       }
     }
     if(retreated) PartyManager.#retreatTimer = 0;
+    PartyManager.RecoverStrayCompanions(delta);
+  }
+
+  static #strayTime = new WeakMap<Creature, number>();
+
+  /** A companion who has ended up outside every room is put back near where it should be following. */
+  static RecoverStrayCompanions(delta: number){
+    if(GameState.Mode !== EngineMode.INGAME) return;
+    for(const member of PartyManager.party.slice(1)){
+      if(!member?.area) continue;
+      // A step over the seam between two rooms is not being lost.
+      const strayed = getRoomAtPoint(member.area, member.position) ? 0 : (PartyManager.#strayTime.get(member) ?? 0) + delta;
+      PartyManager.#strayTime.set(member, strayed);
+      if(strayed < STRAY_SECONDS) continue;
+      PartyManager.#strayTime.set(member, 0);
+      const spot = PartyManager.GetFollowPosition(member).clone();
+      const lost = !getRoomAtPoint(member.area, spot);
+      moveToSafeSpotNear(member, lost ? PartyManager.party[0].position : spot, UNSAFE_MEMBER_RADIUS);
+    }
   }
 
   /**
@@ -3194,7 +3216,7 @@ export class PartyManager {
       for(const member of PartyManager.party){
         if(!member || isSafeWalkPoint(area, member.position, member)) continue;
         const spot = new Vector3();
-        if(findOpenWalkLocation(area, member.position, spot, { radius: UNSAFE_MEMBER_RADIUS, owner: member })){
+        if(findOpenWalkLocation(area, member.position, spot, { radius: UNSAFE_MEMBER_RADIUS, owner: member, requireLineOfSight: true })){
           member.setPosition(spot);
         }
       }

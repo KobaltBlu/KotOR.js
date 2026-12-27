@@ -1348,6 +1348,7 @@ export class Creature extends GameObject {
         this.collisionTimer = 0;
       }
 
+      this.keepFacingLock();
       this.turning = 0;
       if(this.facingAnim){
         const current = Utility.NormalizeRadian(this.rotation.z);
@@ -2514,6 +2515,35 @@ export class Creature extends GameObject {
         false
       );
     }
+  }
+
+  /** Whoever this creature keeps facing between blows, however they move about. */
+  private facingLock: GameObject | undefined;
+
+  /** Turn to an opponent and keep facing it. */
+  setFacingLock(target: GameObject){
+    this.facingLock = target === (this as GameObject) ? undefined : target;
+    this.setFacingObject(target);
+  }
+
+  /** Stop keeping an opponent in view, after one last turn toward it. */
+  releaseFacingLock(turn = true){
+    const target = this.facingLock;
+    this.facingLock = undefined;
+    if(target && turn && !target.destroyed && !this.isDead() && !this.getDeadTemp()) this.setFacingObject(target);
+  }
+
+  private keepFacingLock(){
+    const target = this.facingLock;
+    if(!target) return;
+    if(target.destroyed || this.isDead()){
+      this.facingLock = undefined;
+      return;
+    }
+    const pose = this.animationState.index;
+    if(pose !== ModuleCreatureAnimState.READY && pose !== ModuleCreatureAnimState.PAUSE) return;
+    if(getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) return;
+    this.setFacingObject(target);
   }
 
   /** Turn the head to an object no further off than `range` metres. */
@@ -3913,6 +3943,7 @@ export class Creature extends GameObject {
     // : turn only while stick non-zero, toward stick world desired (not velocity).
     // Full-release coast freezes facing.
     if(!stickZero && step.speed > 1e-4){
+      this.facingLock = undefined;
       const desiredFacing = playerDesiredFacingRad(desired.x, desired.y);
       let facingError = ((desiredFacing - this.rotation.z) * 180) / Math.PI;
       while(facingError > 180) facingError -= 360;

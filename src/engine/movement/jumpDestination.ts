@@ -68,6 +68,8 @@ export function isAreaLike(obj: any): obj is Area {
   return typeof obj.attachObject === 'function' && Array.isArray(obj.creatures);
 }
 
+/** Facing for a direction; no direction at all means east. */
 export function jumpFacingFromOrientation(ox: number, oy: number): number {
+  if(!ox && !oy) return -Math.PI / 2;
   return -Math.atan2(ox || 0, oy || 0);
 }

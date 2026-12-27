@@ -64,6 +64,7 @@ function setup(position: { x: number; y: number; z: number }){
     kind: 'creature', position, front,
     actionQueue: { addFront: (a: FakeAction) => { front.unshift(a); } },
     setFacingObject: () => {},
+    playSoundSet: jest.fn(),
     hasLineOfSight: () => true,
   };
   const action = new ActionSetMine(undefined, GROUP);

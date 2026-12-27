@@ -24,9 +24,9 @@ function castOf(game: GameEngineType, itemType: number, hostilesetting: number, 
   const queue: ItemCast[] = [];
   const action = new ActionCombat();
   (action as any).owner = {
-    id: 1, getCommadable: () => true, actionQueue: { unshift: (a: ItemCast) => queue.push(a) },
+    id: 1, getCommadable: () => true, setActivity: jest.fn(), actionQueue: { unshift: (a: ItemCast) => queue.push(a) },
     combatRound: { scheduledActionList: [{
-      actionType: CombatActionType.ITEM_CAST_SPELL, target: { id: 2, position: { x: 1, y: 2, z: 3 } },
+      actionType: CombatActionType.ITEM_CAST_SPELL, target: { id: 2, isDead: () => false, position: { x: 1, y: 2, z: 3 } },
       spell: { id: 5, forcehostile: 0, hostilesetting }, item: { id: 3, baseItem: { itemType } }, ...over,
     }] },
   };

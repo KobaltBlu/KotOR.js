@@ -387,6 +387,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       if(!isGameObject(this.caller)) return;
+      if(isCreature(this.caller)) this.caller.releaseFacingLock?.(false);
       // Degrees from east; creatures turn toward it, other objects snap.
       this.caller.setFacing(yawFromDegrees(args[0]), !isCreature(this.caller));
     }

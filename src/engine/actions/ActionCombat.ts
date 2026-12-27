@@ -8,6 +8,8 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
+import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
+import { isStealthyPower } from "@engine/combat/spellCastGates";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
@@ -28,6 +30,17 @@ function attacksInConfusion(creature: Creature, type: CombatActionType): boolean
   if(type !== CombatActionType.ATTACK && type !== CombatActionType.ATTACK_USE_FEAT) return false;
   const state = getActiveSetStateType(creature);
   return state === GameEffectSetStateType.CONFUSED || state === GameEffectSetStateType.DROID_CONFUSED;
+}
+
+const ACTIVITY_STEALTH = 1;
+
+/** Anything but using a harmless item gives the creature away. TSL has a few powers that don't either. */
+function endsStealth(action: CombatRoundAction): boolean {
+  if(action.actionType === CombatActionType.ITEM_CAST_SPELL){
+    return (Number(action.spell?.hostilesetting) | 0) === 1;
+  }
+  if(GameState.GameKey !== GameEngineType.TSL) return true;
+  return action.actionType !== CombatActionType.CAST_SPELL || !isStealthyPower(action.spell?.id ?? -1);
 }
 
 /**
@@ -94,6 +107,13 @@ export class ActionCombat extends Action {
       combatRound.action = undefined;
       return scheduledActionList.length || combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE;
     }
+    // Nobody uses an item on a creature that has died in the meantime.
+    if(combatAction.actionType === CombatActionType.ITEM_CAST_SPELL && isCreature(combatAction.target) && combatAction.target.isDead()){
+      combatRound.action = undefined;
+      return ActionStatus.IN_PROGRESS;
+    }
+    if(endsStealth(combatAction)) this.owner.setActivity(ACTIVITY_STEALTH, false, 0);
+
     const pauseMs = Math.max(0, combatAction.animationTime || CombatRound.ROUND_LENGTH);
 
     switch(combatAction.actionType){

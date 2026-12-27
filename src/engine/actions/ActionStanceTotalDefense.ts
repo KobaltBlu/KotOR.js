@@ -1,4 +1,5 @@
 import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -40,7 +41,7 @@ export class ActionStanceTotalDefense extends Action {
 
     this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
 
-    if(this.owner.isDead?.() || this.owner.isDebilitated?.()){
+    if(this.owner.isDead() || this.owner.getDeadTemp()){
       this.owner.clearCombatMode?.();
       return ActionStatus.ERROR;
     }
@@ -51,12 +52,22 @@ export class ActionStanceTotalDefense extends Action {
       return ActionStatus.ERROR;
     }
 
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
+
+    const round = this.owner.combatRound;
+    if(round?.roundPaused){
+      return ActionStatus.IN_PROGRESS;
+    }
+
     if(!this.started){
       this.started = true;
       this.elapsed = 0;
       this.owner.setAnimationState?.(ModuleCreatureAnimState.READY);
       this.owner.combatData?.setAttemptedAttackTargetIfInvalid?.(this.target);
-      this.owner.setFacingObject?.(this.target);
+      this.owner.setFacingLock?.(this.target);
+      if(round && !round.roundStarted){
+        round.startCombatRound(this.target, false, true, 0);
+      }
       this.owner.stance = CreatureStance.TOTAL_DEFENSE;
       if(typeof this.owner.broadcastCombatStateToParty === 'function'){
         this.owner.broadcastCombatStateToParty();

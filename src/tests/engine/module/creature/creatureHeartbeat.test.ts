@@ -62,7 +62,7 @@ function makeCreature(){
     getHasFeat: () => false,
     clearVisibleList(){},
     isDead: () => c.dead,
-    getCommadable: () => c.commandable,
+    getCommadable: () => c.commandable, setActivity: () => {},
     setCommadable: (value: number) => { c.commandable = !!value; },
     triggerHeartbeat: () => { log.push(`heartbeat while ${c.commandable ? 'free' : 'held'}`); },
     scripts: {

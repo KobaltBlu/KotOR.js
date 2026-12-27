@@ -42,7 +42,7 @@ export class EffectForceJumpDelayed extends GameEffect {
 
     super.onApply();
 
-    jumper.setFacingObject?.(target);
+    jumper.setFacingLock?.(target);
 
     // Landing spot uses the engaged (duel) attack range.
     const desired = desiredAttackRange(jumper, target, true);

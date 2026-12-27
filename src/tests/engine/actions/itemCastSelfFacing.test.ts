@@ -54,6 +54,7 @@ function creature(id: number, x: number, y: number): any {
     actionQueue: { addFront: jest.fn() },
     isDead: () => false,
     isDebilitated: () => false,
+    getDeadTemp: () => false,
     activityManager: jest.fn(),
     setCombatState: jest.fn(),
     setAnimationState: jest.fn(),

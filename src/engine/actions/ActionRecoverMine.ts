@@ -7,6 +7,7 @@ import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { trapKitResRefFromRow } from "@engine/module/game-object/trapGroundGeometry";
 import { Action } from "@engine/actions/Action";
 import { acquireItem } from "@engine/actions/itemTransfer";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
@@ -85,12 +86,9 @@ export class ActionRecoverMine extends Action {
 
     const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
 
-    if(!isTrigger(this.target)){
-      stopBar();
-      return ActionStatus.FAILED;
-    }
-
-    if(this.target.type != ModuleTriggerType.TRAP){
+    const mine = isTrigger(this.target) ? this.target : undefined;
+    const minedObject = isDoor(this.target) || isPlaceable(this.target) ? this.target : undefined;
+    if(mine ? mine.type != ModuleTriggerType.TRAP : !minedObject?.trapFlag){
       stopBar();
       return ActionStatus.FAILED;
     }
@@ -107,11 +105,14 @@ export class ActionRecoverMine extends Action {
       return ActionStatus.FAILED;
     }
 
-    signalTrapDisarm(this.target, this.owner);
+    // Only a mine on a door or placeable counts as disarmed; one on the ground is just gone.
+    if(minedObject) signalTrapDisarm(minedObject, this.owner);
 
     // The recovered mine is the item template named by the trap's traps.2da
     // row (ResRef column); a party member puts it in the party inventory.
-    const resRef = this.target.trapResRef;
+    const resRef = mine
+      ? mine.trapResRef
+      : trapKitResRefFromRow(GameState.SWRuleSet.traps[this.target.trapType]);
     if(resRef){
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resRef);
       if(buffer){
@@ -121,7 +122,7 @@ export class ActionRecoverMine extends Action {
       }
     }
 
-    this.target.shutDown();
+    mine?.shutDown();
     if(check.result !== MineSkillResult.OWNED) awardMineExperience(this.owner, check.dc);
     stopBar();
     return ActionStatus.COMPLETE;

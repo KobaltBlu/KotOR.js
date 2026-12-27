@@ -32,6 +32,8 @@ import {
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import { findOpeningDoorOnLine, isDoorAboutToOpen } from "@engine/pathfinding/doorOpening";
 import type { Door } from "@engine/module/door/Door";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { reachTransition } from "@engine/actions/reachTransition";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
@@ -344,6 +346,7 @@ export class ActionMoveToPoint extends Action {
       if(isInUseRange(this.owner, this.target) || Utility.Distance2D(this.owner.position, this.real_target_position) <= range){
         this.stopMoving(this.owner, false);
         this.setComputedPath(undefined);
+        reachTransition(this.owner, this.target);
         return ActionStatus.COMPLETE;
       }
 
@@ -378,7 +381,7 @@ export class ActionMoveToPoint extends Action {
     if(this.waitingForDoor){
       if(isDoorAboutToOpen(this.waitingForDoor)){
         this.pauseWalkInPlace(this.owner);
-        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.COMPLETE : ActionStatus.IN_PROGRESS;
       }
       this.waitingForDoor = undefined;
     }
@@ -388,7 +391,7 @@ export class ActionMoveToPoint extends Action {
       // cadence. The walk tick already paused the creature; the move timeout
       // keeps counting so a jam still ends in the jump fallback.
       if((this.owner.pathBlockFailCount | 0) > 0 && this.blockedReplotCooldown > 0){
-        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+        return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.COMPLETE : ActionStatus.IN_PROGRESS;
       }
       if((this.owner.pathBlockFailCount | 0) > 0){
         this.blockedReplotCooldown = BLOCKED_REPLOT_INTERVAL_S;
@@ -523,7 +526,7 @@ export class ActionMoveToPoint extends Action {
         }
       }
 
-      return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.FAILED : ActionStatus.IN_PROGRESS;
+      return this.tickMoveTimeout(this.owner, delta) ? ActionStatus.COMPLETE : ActionStatus.IN_PROGRESS;
     }else{
       if(chaseLive){
         if(!isInUseRange(this.owner, this.target)){
@@ -578,16 +581,18 @@ export class ActionMoveToPoint extends Action {
   }
 
   /**
-   * No path to the goal: wait 2–4 s before anything else runs. A timed move
+   * No path to the goal: in TSL, wait 2–4 s before anything else runs. A timed move
    * (ForceMove) is then placed on its goal as given and completes; any other
    * move fails.
    */
   private failPlan(owner: Creature): ActionStatus {
     this.stopMoving(owner);
     this.setComputedPath(undefined);
-    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-    wait.setParameter(0, ActionParameterType.FLOAT, PLAN_FAILED_WAIT_S + Math.random() * PLAN_FAILED_WAIT_JITTER_S);
-    owner.actionQueue.addFront(wait);
+    if(GameState.GameKey === GameEngineType.TSL){
+      const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+      wait.setParameter(0, ActionParameterType.FLOAT, PLAN_FAILED_WAIT_S + Math.random() * PLAN_FAILED_WAIT_JITTER_S);
+      owner.actionQueue.addFront(wait);
+    }
     if(!this.hasMoveTimeout()) return ActionStatus.FAILED;
     teleportObject(owner, this.getParameter<number>(0), this.getParameter<number>(1), this.getParameter<number>(2), {
       caller: 'ActionMoveToPoint.failPlan',
@@ -664,8 +669,8 @@ export class ActionMoveToPoint extends Action {
    */
   /**
    * Count the move's timeout down; true when it ran out, the walk stopped and
-   * a jump to the destination is queued ahead (the move must then end: it
-   * returns FAILED, which is `undefined`, so callers test this flag instead).
+   * a jump to the target, or close to the destination, is queued ahead. The
+   * move then counts as complete.
    */
   private tickMoveTimeout(owner: Creature, delta: number): boolean {
     const moveTimeout = this.getParameter<number>(8);
@@ -676,14 +681,20 @@ export class ActionMoveToPoint extends Action {
       return false;
     }
     this.stopMoving(owner);
-    // Timeout expired — jump to the destination.
+    if(isGameObject(this.target)){
+      const jump = new GameState.ActionFactory.ActionJumpToObject(undefined, this.groupId);
+      jump.setParameter(0, ActionParameterType.DWORD, this.target.id);
+      jump.setParameter(1, ActionParameterType.INT, 1);
+      owner.actionQueue.addFront(jump);
+      return true;
+    }
     const fallback_action = new GameState.ActionFactory.ActionJumpToPoint(undefined, this.groupId);
     fallback_action.setParameter(0, ActionParameterType.FLOAT, this.real_target_position.x);
     fallback_action.setParameter(1, ActionParameterType.FLOAT, this.real_target_position.y);
     fallback_action.setParameter(2, ActionParameterType.FLOAT, this.real_target_position.z);
     fallback_action.setParameter(3, ActionParameterType.DWORD, owner.area?.id ?? 0);
-    fallback_action.setParameter(4, ActionParameterType.INT, 0);
-    fallback_action.setParameter(5, ActionParameterType.FLOAT, 20.0);
+    fallback_action.setParameter(4, ActionParameterType.INT, 1);
+    fallback_action.setParameter(5, ActionParameterType.FLOAT, 1.0);
     fallback_action.setParameter(6, ActionParameterType.FLOAT, 0);
     fallback_action.setParameter(7, ActionParameterType.FLOAT, 0);
     owner.actionQueue.addFront(fallback_action);

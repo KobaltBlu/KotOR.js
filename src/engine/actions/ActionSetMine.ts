@@ -3,6 +3,7 @@ import { ModuleCreatureAnimState, ModuleItemProperty } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Item } from "@engine/module/Item";
 import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
@@ -134,6 +135,7 @@ export class ActionSetMine extends Action {
 
       const check = resolveMineSetCheck(this.owner, property.subType | 0, hasTarget);
       reportMineCheck(this.owner, SkillCheckName.SET_MINE, check, hasTarget ? this.target : undefined);
+      this.owner.playSoundSet(check.result === MineSkillResult.SUCCESS ? SSFType.LAY_MINE : SSFType.UNLOCK_FAIL);
       if(check.result === MineSkillResult.FAIL){
         stopBar();
         return ActionStatus.FAILED;

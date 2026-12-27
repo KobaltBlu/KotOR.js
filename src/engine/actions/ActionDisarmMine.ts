@@ -3,6 +3,8 @@ import { ModuleTriggerType } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { SSFType } from "@core/enums/resource/SSFType";
+import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
@@ -19,6 +21,13 @@ import {
   signalTrapDisarm,
   signalTrapTriggered,
 } from "@engine/actions/mineSkill";
+
+/** The one who bungled it says so. */
+function remarkOnFailedDisarm(owner: Creature, result: MineSkillResult): void {
+  if(result === MineSkillResult.FAIL || result === MineSkillResult.FAIL_TRIGGER){
+    owner.playSoundSet(SSFType.UNLOCK_FAIL);
+  }
+}
 
 /**
  * ActionDisarmMine class.
@@ -86,6 +95,7 @@ export class ActionDisarmMine extends Action {
 
       const check = resolveMineSkillCheck(this.owner, this.target);
       reportMineCheck(this.owner, SkillCheckName.DISABLE_MINE, check, this.target);
+      remarkOnFailedDisarm(this.owner, check.result);
       if(check.result === MineSkillResult.FAIL_TRIGGER){
         signalTrapTriggered(this.target, this.owner);
         stopBar();
@@ -107,6 +117,7 @@ export class ActionDisarmMine extends Action {
     // Door / placeable trap
     const check = resolveMineSkillCheck(this.owner, this.target);
     reportMineCheck(this.owner, SkillCheckName.DISABLE_MINE, check, this.target);
+    remarkOnFailedDisarm(this.owner, check.result);
     if(check.result === MineSkillResult.FAIL_TRIGGER){
       signalTrapTriggered(this.target, this.owner);
       stopBar();

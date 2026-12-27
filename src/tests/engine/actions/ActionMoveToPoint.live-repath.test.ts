@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 const mockPlotPath = jest.fn();
 const mockWalkUpdate = jest.fn();
@@ -41,6 +42,8 @@ jest.mock("@engine/runtime/GameState", () => ({
     PartyManager: { party: [] as any[] },
   },
 }));
+
+jest.mock("@engine/actions/reachTransition", () => ({ reachTransition: () => {} }));
 
 jest.mock("@engine/pathfinding/walkPath", () => ({
   WalkPathCode: { Ready: 0, Incomplete: 1, Fail: 3 },
@@ -1482,9 +1485,10 @@ describe("ActionMoveToPoint live-chase repath", () => {
 
     expect(action.update(0.01)).toBe(ActionStatus.IN_PROGRESS);
     expect(queued.length).toBe(0);
-    // Out of time: the move ends (FAILED) and one jump goes ahead of it.
-    expect(action.update(0.015)).toBe(ActionStatus.FAILED);
+    // Out of time: the move counts as done and one jump, within a metre of the spot, goes ahead of it.
+    expect(action.update(0.015)).toBe(ActionStatus.COMPLETE);
     expect(queued.length).toBe(1);
+    expect((queued[0] as { parameters: unknown[] }).parameters.slice(4)).toEqual([1, 1, 0, 0]);
   });
 
   const unplannable = (timeout: number) => {
@@ -1532,7 +1536,8 @@ describe("ActionMoveToPoint live-chase repath", () => {
     return { action, queued };
   };
 
-  it("a timed move with no path waits 2-4 s and is placed on its goal", () => {
+  it("a timed move with no path waits 2-4 s in TSL and is placed on its goal", () => {
+    (GameState as { GameKey: unknown }).GameKey = GameEngineType.TSL;
     const { action, queued } = unplannable(30);
     mockTeleport.mockClear();
     expect(action.update(0.01)).toBe(ActionStatus.COMPLETE);
@@ -1544,12 +1549,20 @@ describe("ActionMoveToPoint live-chase repath", () => {
     expect(mockTeleport.mock.calls[0].slice(1, 4)).toEqual([3, 0, 0.4]);
   });
 
-  it("an untimed move with no path waits 2-4 s and fails", () => {
+  it("an untimed move with no path waits 2-4 s in TSL and fails", () => {
+    (GameState as { GameKey: unknown }).GameKey = GameEngineType.TSL;
     const { action, queued } = unplannable(0);
     mockTeleport.mockClear();
     expect(action.update(0.01)).toBe(ActionStatus.FAILED);
     expect(queued.length).toBe(1);
     expect(mockTeleport).not.toHaveBeenCalled();
+  });
+
+  it("KotOR doesn't wait when there is no path", () => {
+    (GameState as { GameKey: unknown }).GameKey = GameEngineType.KOTOR;
+    const { action, queued } = unplannable(0);
+    expect(action.update(0.01)).toBe(ActionStatus.FAILED);
+    expect(queued.length).toBe(0);
   });
 });
 

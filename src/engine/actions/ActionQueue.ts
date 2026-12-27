@@ -73,6 +73,7 @@ export class ActionQueue extends Array {
     actionNode.owner = this.owner;
     actionNode.queue = this;
     this.#processGroupId(actionNode);
+    this.#startsToWalk(actionNode);
     super.push( actionNode );
   }
 
@@ -88,7 +89,13 @@ export class ActionQueue extends Array {
     actionNode.owner = this.owner;
     actionNode.queue = this;
     this.#processGroupId(actionNode);
+    this.#startsToWalk(actionNode);
     super.unshift( actionNode );
+  }
+
+  /** Whoever sets off somewhere stops keeping an eye on its opponent. */
+  #startsToWalk(actionNode: Action){
+    if(actionNode.type === ActionType.ActionMoveToPoint) this.owner?.releaseFacingLock?.();
   }
 
   /**
@@ -170,6 +177,7 @@ export class ActionQueue extends Array {
       }
       // WAITING handed over to another order, which always starts right away.
       if(status == ActionStatus.WAITING) continue;
+      if(action.type !== ActionType.ActionPhysicalAttacks) this.owner?.releaseFacingLock?.();
 
       // This update's time is spent; the next order starts from here.
       delta = 0;
@@ -194,6 +202,7 @@ export class ActionQueue extends Array {
    *
    */
   clear(){
+    this.owner?.releaseFacingLock?.();
     this.splice(0, this.length).map( (a: Action) => a.dispose() );
   }
 

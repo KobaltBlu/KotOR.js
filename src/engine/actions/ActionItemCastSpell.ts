@@ -371,6 +371,25 @@ export class ActionItemCastSpell extends Action {
   }
 
   /** Parse spell casttime the same way SpellCastInstance does (ms, or seconds if < 20). */
+  /** The creature aimed at has died or gone down or, in TSL, whatever was aimed at is gone. */
+  private hasLostTarget(targetId: number | undefined): boolean {
+    if(isCreature(this.target)) return this.target.isDead() || this.target.getDeadTemp();
+    return GameState.GameKey === GameEngineType.TSL &&
+      !this.target && !!targetId && targetId !== GameObjectConstant.OBJECT_INVALID;
+  }
+
+  /** Give the cast up. An item already on its way flies on. */
+  private dropCast(owner: Creature): ActionStatus {
+    if(!this.castStarted && this.spellCastInstance && !this.spellCastInstance.completed){
+      this.spellCastInstance.interrupt();
+    }
+    this.spellCastInstance = undefined;
+    owner.setAnimationState(ModuleCreatureAnimState.READY);
+    owner.combatRound?.removeSpellActionFromRound();
+    owner.combatRound?.processPendingCombatActions();
+    return ActionStatus.FAILED;
+  }
+
   private static parseSpellCastTimeMs(spell: any): number {
     const value = spell?.getCastTime?.() ?? spell?.casttime;
     const n = typeof value === 'number' ? value : parseFloat(String(value ?? ''));
@@ -446,7 +465,7 @@ export class ActionItemCastSpell extends Action {
       return ActionStatus.FAILED;
     }
 
-    if(this.owner.isDead() || this.owner.isDebilitated()){
+    if(this.owner.isDead() || this.owner.getDeadTemp()){
       if(
         !this.castStarted &&
         this.spellCastInstance &&
@@ -456,6 +475,10 @@ export class ActionItemCastSpell extends Action {
       }
       this.spellCastInstance = undefined;
       return ActionStatus.ERROR;
+    }
+
+    if(this.hasLostTarget(rawTargetId)){
+      return this.dropCast(this.owner);
     }
 
     setMemberCombatMessage(this.owner, CombatMessage.Engaged);

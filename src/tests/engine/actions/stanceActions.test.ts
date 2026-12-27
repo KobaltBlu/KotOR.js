@@ -19,6 +19,7 @@ function creature(): any {
     stance: CreatureStance.NONE,
     isDead: () => false,
     isDebilitated: () => false,
+    getDeadTemp: () => false,
     clearCombatMode: jest.fn(),
     setAnimationState: jest.fn(),
     setFacingObject: jest.fn(),
