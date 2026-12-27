@@ -149,7 +149,7 @@ export class MenuManager {
       // ShowSWInGameGui: SetSoundMode(4). Only when leaving gameplay into a GUI menu.
       // Main menu / title GUI must not pause (ctor clears mode; menu music stays audible).
       if(
-        menu.engineMode === EngineMode.GUI &&
+        menu.engineMode === EngineMode.GUI && !menu.keepsGameSound &&
         (GameState.Mode === EngineMode.INGAME ||
           GameState.Mode === EngineMode.MINIGAME ||
           GameState.Mode === EngineMode.FREELOOK ||
@@ -191,7 +191,7 @@ export class MenuManager {
 
       // HideSWInGameGui: SetSoundMode(0) when leaving GUI pause screens.
       // Only pop when no GUI-mode menus remain (nested SetSoundMode(4) is a no-op).
-      if(menu.engineMode === EngineMode.GUI && !MenuManager.hasGuiPauseMenu()){
+      if(menu.engineMode === EngineMode.GUI && !menu.keepsGameSound && !MenuManager.hasGuiPauseMenu()){
         AudioEngine.SetSoundMode(SoundMode.POP, 0);
       }
 
@@ -227,7 +227,7 @@ export class MenuManager {
   /** True if any non-overlay active menu uses EngineMode.GUI (in-game pause GUI). */
   static hasGuiPauseMenu(): boolean {
     return MenuManager.activeMenus.some(
-      (m) => !m.isOverlayGUI && m.engineMode === EngineMode.GUI
+      (m) => !m.isOverlayGUI && m.engineMode === EngineMode.GUI && !m.keepsGameSound
     );
   }
 

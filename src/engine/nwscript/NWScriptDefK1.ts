@@ -1703,7 +1703,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].fortitudeSave(args[1], args[2], args[3]);
 
       return 0;
@@ -1716,7 +1716,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].reflexSave(args[1], args[2], args[3]);
 
       return 0;
@@ -1729,7 +1729,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     defaults: [null, null, 0, 0],
     action: function(this: NWScriptInstance, args: [GameObject, number, number, GameObject]){
-      if(isSaveCapable(args[0]))
+      if(isCreature(args[0]))
         return args[0].willSave(args[1], args[2], args[3]);
 
       return 0;
@@ -3071,6 +3071,8 @@ NWScriptDefK1.Actions = {
     defaults: [null, ""],
     action: function(this: NWScriptInstance, args: [number, string]){
       // SetAreaTransitionBMP â†’ SetAreaTransitionBMP
+      // Only the player's own character can change the picture.
+      if(!isCreature(this.caller) || !this.caller.isPC) return;
       setAreaTransitionBMP(args[0] | 0, args[1] ?? '');
     }
   },
@@ -4819,10 +4821,13 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.INTEGER, NWScriptDataType.INTEGER],
     defaults: [null, 1, 0],
     action: function(this: NWScriptInstance, args: [number, number, number]){
-      if(isCreature(this.caller)){
-        this.caller.isDestroyable = !!args[0];
-        this.caller.isRaisable = !!args[1];
-        this.caller.isDeadSelectable = !!args[2];
+      if(!isGameObject(this.caller)) return;
+      this.caller.isDestroyable = !!args[0];
+      this.caller.isRaisable = !!args[1];
+      this.caller.isDeadSelectable = !!args[2];
+      // A body kept until now goes the way any other does.
+      if(args[0] && isCreature(this.caller) && this.caller.isDead()){
+        this.caller.scheduleDestroyAsCorpse();
       }
     }
   },
@@ -5518,8 +5523,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.CameraShakeManager.stopRumblePattern(args[0]);
-      return NW_TRUE;
+      return GameState.CameraShakeManager.stopRumblePattern(args[0]) ? NW_TRUE : NW_FALSE;
     }
   },
   372:{
@@ -5554,6 +5558,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
+      if(!isCreature(args[0])) return;
       GameState.FeedbackMessageManager.AddMessage(args[1], FeebackMessageColor.INFO);
     }
   },
@@ -5878,7 +5883,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number]){
-      args[0].setXP(args[1])
+      if(!isCreature(args[0]) || !(args[1] >= 0)) return;
+      args[0].setXP(args[1]);
     }
   },
   395:{
@@ -7362,7 +7368,9 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
-        (args[0] as Creature).headTrackingEnabled = !args[1];
+        const creature = args[0] as Creature;
+        creature.headLockedInDialog = args[1] === 1;
+        if(creature.headLockedInDialog) creature.lookAt(undefined);
       }
     }
   },
@@ -7517,14 +7525,11 @@ NWScriptDefK1.Actions = {
     comment: "518: StartCreditSequence\nStarts the credits sequence.  If bTransparentBackground is TRUE, the credits will be displayed\nwith a transparent background, allowing whatever is currently onscreen to show through.  If it\nis set to FALSE, the credits will be displayed on a black background.\n",
     name: "StartCreditSequence",
     type: NWScriptDataType.VOID,
-    args: [NWScriptDataType.INTEGER],
-    action: function(this: NWScriptInstance, args: [number]){
-      if(GameState.module){
-        GameState.module.creditSequenceInProgress = true;
-      }
-      if(GameState.MenuManager?.MenuCredits){
-        GameState.MenuManager.MenuCredits.show();
-      }
+    args: [NWScriptDataType.INTEGER, NWScriptDataType.STRING],
+    defaults: [null, ''],
+    action: function(this: NWScriptInstance, args: [number, string]){
+      // The second argument, which only some scripts pass, names the music.
+      GameState.MenuManager?.MenuCredits?.startSequence(!!args[0], args[1] ?? '');
     }
   },
   519:{
@@ -8006,10 +8011,12 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(!isGameObject(args[0])) return;
       if(!isGameObject(args[1])) return;
-      const facing = Math.atan2(
-        args[0].position.y - args[1].position.y,
-        args[0].position.x - args[1].position.x
-      );
+      if(args[0].area !== args[1].area) return;
+      const dx = args[0].position.x - args[1].position.x;
+      const dy = args[0].position.y - args[1].position.y;
+      // On the same spot there is no way to face away.
+      if(dx * dx + dy * dy <= 0.0001) return;
+      const facing = Math.atan2(dy, dx);
       args[0].setFacing(facing, false);
       return;
     }
@@ -8251,7 +8258,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       // RemoveFromParty â€” RemoveMember.
-      if(isCreature(args[0])){
+      // Only the player's own character leaves; companions stay with the party's faction.
+      if(isCreature(args[0]) && args[0].isPC){
         const creature = args[0] as Creature;
         creature.faction?.removeMember?.(creature);
       }
@@ -9905,7 +9913,10 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [string, number]){
       const plot = GameState.SWRuleSet.GetPlotByLabel(args[0]);
       if(plot){
-        GameState.PartyManager.GiveXP(plot.xp * (args[1] * 0.01));
+        const amount = Math.ceil(plot.xp * args[1] / 100);
+        if(!(amount > 0)) return;
+        GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.XP, amount);
+        GameState.PartyManager.GiveXP(amount);
       }
     }
   },
@@ -9915,11 +9926,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(!(isCreature(args[0]))) return;
-      if(args[0]){
-        return args[0].min1HP ? NW_TRUE : NW_FALSE;
-      }
-      return 0;
+      return isGameObject(args[0]) && args[0].min1HP ? NW_TRUE : NW_FALSE;
     }
   },
   716:{
@@ -10148,15 +10155,11 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.TALENT],
     action: function(this: NWScriptInstance, args: [TalentObject]){
-      if(typeof args[0] != 'undefined'){
-        let category = parseInt(args[0].category as any);
-        if(isNaN(category))
-          category = -1;
-
-        return category;
-      }else{
-        return -1;
-      }
+      // Force powers and feats have one; anything else, or a blank one, is 0.
+      const talent = args[0];
+      if(!talent || !(talent.objectType & (TalentObjectType.TalentSpell | TalentObjectType.TalentFeat))) return 0;
+      const category = parseInt(talent.category as any);
+      return category > 0 ? category : 0;
     }
   },
   736:{
@@ -10286,11 +10289,13 @@ NWScriptDefK1.Actions = {
     name: "ChangeItemCost",
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.STRING, NWScriptDataType.FLOAT],
-    action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isItem(args[0])){
-        (args[0] as Item).cost = args[1];
-      }
-      return;
+    action: function(this: NWScriptInstance, args: [string, number]){
+      const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
+      if(!buffer) return;
+      // The named item stands for its kind: everything of that base item changes price.
+      const item = new GameState.Module.Area.Item(new GFFObject(buffer));
+      item.load();
+      if(item.baseItem) item.baseItem.costMultiplier = args[1];
     }
   },
   748:{

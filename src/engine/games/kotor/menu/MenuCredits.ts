@@ -3,6 +3,9 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui";
+import type { GUISprite } from "@engine/gui/GUIDrawState";
+import { GUINode } from "@engine/gui/GUINode";
+import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
 /** How long each section takes to fade in. */
@@ -13,6 +16,9 @@ const FADE_HOLD_END_SEC = 3.0;
 const FADE_NEXT_SEC = 2.0;
 /** Seconds the last section takes to scroll by, whatever its length. */
 const SCROLL_DURATION_SEC = 305.0;
+
+/** The music the title screen's credits play. */
+const TITLE_MUSIC = 'credits';
 
 enum CreditsMode {
   Fade = 1,
@@ -48,7 +54,9 @@ export class MenuCredits extends GameMenu {
   /** Seconds between two one-pixel scroll steps; 0 until the text is laid out. */
   scrollInterval: number = 0;
   /** The music played over the credits. */
-  musicResRef: string = 'credits';
+  musicResRef: string = TITLE_MUSIC;
+  /** Black behind the text when a script asks for it. */
+  private blackBackdrop: GUINode | undefined;
   private musicBuffer: ArrayBuffer | undefined;
   private musicPlaying: boolean = false;
   private closing: boolean = false;
@@ -160,8 +168,57 @@ export class MenuCredits extends GameMenu {
     this.currentIndex++;
   }
 
+  /**
+   * Run the credits over the game for a script. One already running goes on
+   * undisturbed. The area's music plays on, its ambience stops.
+   */
+  startSequence(transparent: boolean, music: string) {
+    const module = GameState.module;
+    if(module?.creditSequenceInProgress) return;
+    if(module) module.creditSequenceInProgress = true;
+    this.musicResRef = music;
+    this.keepsGameSound = true;
+    this.showBlackBackdrop(!transparent);
+    const audio = AudioEngine.GetAudioEngine();
+    audio?.ambientAudioDayEmitter?.stop();
+    audio?.ambientAudioNightEmitter?.stop();
+    this.open();
+  }
+
+  private showBlackBackdrop(visible: boolean) {
+    if(!this.blackBackdrop){
+      if(!visible) return;
+      this.blackBackdrop = new GUINode();
+      this.blackBackdrop.userData.guiSprite = {
+        texture: null, color: { r: 0, g: 0, b: 0 }, opacity: 1,
+        minX: -5000, maxX: 5000, minY: -5000, maxY: 5000,
+      } satisfies GUISprite;
+      this.blackBackdrop.position.z = -5;
+      commitGuiTransform(this.blackBackdrop);
+      this.menuGroup.add(this.blackBackdrop);
+    }
+    this.blackBackdrop.renderOrder = this.renderOrderBias - 5;
+    this.blackBackdrop.visible = visible;
+  }
+
+  refreshBackgroundRenderOrders() {
+    super.refreshBackgroundRenderOrders();
+    if(this.blackBackdrop) this.blackBackdrop.renderOrder = this.renderOrderBias - 5;
+  }
+
+  close() {
+    super.close();
+    if(!this.keepsGameSound) return;
+    // Back to what the title screen shows.
+    this.keepsGameSound = false;
+    this.musicResRef = TITLE_MUSIC;
+    this.showBlackBackdrop(false);
+    if(GameState.module) GameState.module.creditSequenceInProgress = false;
+  }
+
   protected async startCreditsMusic() {
     this.musicPlaying = false;
+    if(!this.musicResRef) return;
     try{
       const data = await AudioLoader.LoadMusic(this.musicResRef);
       if(!this.bVisible) return;

@@ -1175,7 +1175,7 @@ export class CreatureAnimationService {
     const { position } = this.host;
     if(!canFaceToward(position.x, position.y, partner.position.x, partner.position.y)) return;
     const toward = yawToward(position.x, position.y, partner.position.x, partner.position.y);
-    const headFollows = this.host.headTrackingEnabled &&
+    const headFollows = this.host.headTrackingEnabled && !this.host.headLockedInDialog &&
       position.distanceTo(partner.position) <= DIALOG_LOOK_RANGE;
     this.lookAt(headFollows ? partner : undefined);
     this.host.setFacing(

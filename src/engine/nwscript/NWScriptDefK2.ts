@@ -4082,7 +4082,8 @@ NWScriptDefK2.Actions = {
     comment: '518: StartCreditSequence\nStarts the credits sequence.  If bTransparentBackground is TRUE, the credits will be displayed\nwith a transparent background, allowing whatever is currently onscreen to show through.  If it\nis set to FALSE, the credits will be displayed on a black background.',
     name: 'StartCreditSequence',
     type: NWScriptDataType.VOID,
-    args: [ NWScriptDataType.INTEGER ],
+    args: [ NWScriptDataType.INTEGER, NWScriptDataType.STRING ],
+    defaults: [ null, '' ],
     action: undefined
   },
   519: {

@@ -742,6 +742,8 @@ export class Creature extends GameObject {
    * Head tracking enabled
    */
   headTrackingEnabled: boolean = true;
+  /** A script keeps the head still in conversations; the body does all the facing. */
+  headLockedInDialog: boolean = false;
   /** K2 SetOrientOnClick — when false, skip facing the player on dialog click. Default true. */
   orientOnClick: boolean = true;
   /**

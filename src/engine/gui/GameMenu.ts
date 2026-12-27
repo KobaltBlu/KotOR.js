@@ -185,6 +185,8 @@ export class GameMenu {
   };
 
   engineMode: EngineMode = EngineMode.GUI;
+  /** The area's music plays on while this menu is over the game. */
+  keepsGameSound: boolean = false;
 
   eventListenters: Map<String, Function[]> = new Map<String, Function[]>();
   context: any = GameState;
