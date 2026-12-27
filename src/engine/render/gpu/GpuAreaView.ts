@@ -33,7 +33,6 @@ import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrass
 import { GpuParticleSystem, registerParticleShader, type ParticleChunkModel } from "@engine/render/gpu/GpuParticles";
 import type { WindSample } from "@engine/odyssey/emitter/emitterMotion";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
-import { GpuExitTint, registerExitTintShader } from "@engine/render/gpu/GpuExitTint";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { grassDetail, type GrassDetail } from "@engine/render/gpu/grassDetail";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -234,8 +233,6 @@ export class GpuAreaView {
   private readonly debugLines: GpuDebugLines;
   /** DebugDraw's filled trigger / encounter polygons and collision spheres. */
   private readonly debugSolids: GpuMarkers;
-  /** The blue tint over the ways out of the area. */
-  private readonly exitTint: GpuExitTint;
   /** Room, door and placeable walkmeshes, while a walkmesh debug toggle is on. */
   private readonly debugWalkmeshes: GpuWalkmeshes;
   private readonly rooms = new Map<string, Group>();
@@ -423,7 +420,6 @@ export class GpuAreaView {
     this.grassCuller = new GpuGrassCuller(gpu.device);
     this.renderer.computeJobs.add(this.grassCuller);
     registerParticleShader(this.renderer.shaders);
-    registerExitTintShader(this.renderer.shaders);
     this.particles = new GpuParticleSystem(gpu.device, this.renderer.shaders.composer);
     this.particles.chunkLoader = (resref) => this.loadParticleChunk(resref);
     this.particles.environment.onBlast = (position, radius, length) => GameState.windManager?.addPointSourceWind(position, radius, length, 1.0);
@@ -496,7 +492,6 @@ export class GpuAreaView {
     this.guiTargets = new GpuGUITargets(this.gpu, this.textures, (name) => this.screenTexture(name));
     this.debugLines = new GpuDebugLines(this.scene);
     this.debugSolids = new GpuMarkers(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
-    this.exitTint = new GpuExitTint(this.scene, (geometry) => this.renderer.geometries.delete(geometry));
     this.debugWalkmeshes = new GpuWalkmeshes(this.scene);
     this.placeableLightmaps = new GpuPlaceableLightmaps(gpu.device);
     this.weather = new GpuWeather(this.scene, this.textures, this.particles, loadMdl);
@@ -989,7 +984,6 @@ export class GpuAreaView {
     this.syncRooms(area);
     this.syncCollision(area);
     this.syncObjects(area);
-    this.exitTint.sync(area.triggers ?? []);
     this.placeCanvas();
     if (!this.syncCamera()) return;
     const transition = this.captureTarget ? null : GpuAreaView.shotTransition?.() ?? null;
@@ -1306,7 +1300,6 @@ export class GpuAreaView {
       group.traverse((node) => { if (node instanceof Mesh) this.textures.release(node.material); });
     }
     this.weather.clear();
-    this.exitTint.sync([]);
     // Game objects, effects and minigames own their models' emitters (disposed
     // with them); the view's own emitters go with the weather and room animators.
     this.particles.collision.clear();
