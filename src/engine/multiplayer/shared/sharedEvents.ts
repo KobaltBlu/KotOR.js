@@ -58,6 +58,12 @@ export enum SharedEvent {
   Request = 28,
   /** Pick a wager for a challenge. */
   PickWager = 29,
+  /** What raises or lowers a party member's numbers for now. */
+  Effects = 30,
+  /** The area's map, and whether the party can leave. */
+  Area = 31,
+  /** A line for the messages screen. */
+  Log = 32,
 }
 
 export enum AwayReason {
@@ -141,6 +147,13 @@ export const SHARED_CODECS = {
   [SharedEvent.PlayerNews]: PLAYER_NEWS,
   [SharedEvent.Request]: REQUEST,
   [SharedEvent.PickWager]: WAGER_PROMPT,
+  [SharedEvent.Effects]: struct({ creature: u32, effects: list(struct({ id: u32, type: u8, spell: i32, numbers: list(i32, 8) }), 256) }),
+  [SharedEvent.Area]: struct({
+    isClosed: bool, offersReturn: bool, returnName: i32, returnQuestion: i32,
+    notes: list(struct({ id: u32, isOn: bool }), 1024), explored: bytes,
+  }),
+  /** `always` when it is shown whatever the player's settings. */
+  [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32, always: bool }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

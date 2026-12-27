@@ -1,3 +1,5 @@
+import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
@@ -141,6 +143,7 @@ export class MenuScriptSelect extends GameMenu {
   acceptAndClose(){
     if(this.creature && this.selected){
       this.creature.aiState = this.selected.aiState | 0;
+      if(isMultiplayerGuest()) sendOrder(makeOrder(OrderKind.CombatScript, { target: this.creature.id, value: this.creature.aiState }));
     }
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
     this.close();

@@ -16,6 +16,8 @@ import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { shareLog } from "@engine/multiplayer/multiplayerRole";
+import { LogList } from "@engine/multiplayer/shared/sharedLog";
 import { askInTalk, isApart, withTalk } from "@engine/multiplayer/private-talks/privateTalk";
 
 class DummyScriptInstance extends NWScriptInstance {
@@ -328,6 +330,8 @@ export class DLGNode {
         return;
       }
       console.log('saving', speaker.getName(), this.text);
+      // Guests hear the lines themselves, but only the host's game knows what was answered.
+      if(this.nodeType == DLGNodeType.REPLY) shareLog({ list: LogList.Dialog, words: this.text, speaker: speaker.getName() });
       GameState.DialogMessageManager.AddEntry(
         new DialogMessageEntry(
           speaker.getName(), this.text

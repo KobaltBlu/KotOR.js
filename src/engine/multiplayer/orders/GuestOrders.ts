@@ -37,6 +37,9 @@ interface OpenContainer {
   shown: string;
 }
 
+const isCombatScript = (value: number): boolean => Object.values(GameState.TwoDAManager.datatables.get('aiscripts')?.rows ?? {})
+  .some((row) => parseInt((row as Record<string, string>).AISTATE ?? (row as Record<string, string>).aistate) === value);
+
 const inTheHostsHands = (container: GameObject): boolean => {
   const menu = GameState.MenuManager.MenuContainer;
   return !!menu?.bVisible && menu.container === container;
@@ -53,6 +56,7 @@ interface Desk {
   talk(playerId: number, move: TalkMove, reply: number): void;
   pazaak(playerId: number, order: Order): void;
   askToSave(guest: Guest): void;
+  askToLeave(playerId: number): void;
   pickCompanion(playerId: number, npcId: number): void;
   play(playerId: number, creature: number): void;
   playerAction(playerId: number, creature: number, action: string): void;
@@ -166,6 +170,7 @@ export class GuestOrders {
       case OrderKind.Challenge: this.desk.challenge(guest.id, order.value, order.extra); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
+      case OrderKind.AskToLeave: this.desk.askToLeave(guest.id); return;
       case OrderKind.PickCompanion: this.desk.pickCompanion(guest.id, order.value); return;
       case OrderKind.Play: this.desk.play(guest.id, order.target); return;
       case OrderKind.TakeAll:
@@ -196,6 +201,11 @@ export class GuestOrders {
       case OrderKind.AutoLevelUp:
         if(order.target !== creature.id) throw new OrderRefused('That is not your character');
         LevelUpManager.autoLevelUp(creature);
+        return true;
+      case OrderKind.CombatScript:
+        if(order.target !== creature.id) throw new OrderRefused('That is not your character');
+        if(!isCombatScript(order.value)) throw new OrderRefused('The host\'s game doesn\'t know that script');
+        creature.aiState = order.value;
         return true;
       case OrderKind.Train: trainHero(creature, order.value); return true;
       case OrderKind.Buy:

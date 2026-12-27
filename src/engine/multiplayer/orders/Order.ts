@@ -78,6 +78,10 @@ export enum OrderKind {
   Answer = 50,
   /** Challenge player `value` to Pazaak for `extra` credits. */
   Challenge = 51,
+  /** Ask the host to take the party back to the ship, or wherever the map's button leads. */
+  AskToLeave = 52,
+  /** How `target` fights when left alone: `value` is from aiscripts.2da. */
+  CombatScript = 53,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

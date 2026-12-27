@@ -101,6 +101,19 @@ describe('what is in the way', () => {
     expect(news).toEqual(['Luke: You can\'t dance during a fight.', 'Anna: You can\'t dance during a fight.']);
   });
 
+  it('is less for what can be done anytime, but a reason of its own always counts', () => {
+    people[1].combatData.combatState = true;
+    people[0].isDead = () => true;
+    expect(() => ask(ANNA, HOST, { obstacle: () => 'The music stopped', isAnytime: true })).toThrow('The music stopped');
+    ask(ANNA, HOST, { isAnytime: true, asked: undefined });
+    requests.update();
+    requests.answer(HOST, serial(HOST), true);
+    expect(agreed).toHaveBeenCalledTimes(1);
+    expect(news).toEqual([]);
+    (GameState as any).Mode = EngineMode.DIALOG;
+    expect(() => ask(ANNA, HOST, { isAnytime: true })).toThrow('Wait until the conversation is over');
+  });
+
   it('includes an enemy that goes for one of them', () => {
     const enemy: any = { isDead: () => false, combatData: { combatState: true, lastAttemptedAttackTarget: people[1] } };
     (GameState as any).module = { area: { creatures: [enemy] } };

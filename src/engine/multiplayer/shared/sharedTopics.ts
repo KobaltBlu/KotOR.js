@@ -5,6 +5,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import { areaTopic } from "@engine/multiplayer/shared/sharedArea";
+import { effectsTopic } from "@engine/multiplayer/shared/shownEffects";
 import type { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { looksTopic } from "@engine/multiplayer/shared/VisualSender";
@@ -106,12 +108,12 @@ function experienceTopic(creature: Creature): SharedTopic {
 
 /** Everything a level or a shift towards light or dark changes. */
 function growthTopic(creature: Creature): SharedTopic {
-  const { str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil } = creature;
+  const { str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, aiState } = creature;
   return {
     key: `growth:${creature.id}`,
     kind: SharedEvent.Growth,
     mark: [
-      str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, creature.feats.length,
+      str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, aiState | 0, creature.feats.length,
       ...creature.skills.map((s) => s?.rank ?? 0), ...creature.classes.map((c) => `${c.id}:${c.level}:${c.spells?.length ?? 0}`),
     ].join(),
     encode: () => encodeShared(SharedEvent.Growth, { creature: creature.id, data: creature.save().getExportBuffer() }),
@@ -127,6 +129,8 @@ export function commonTopics(): SharedTopic[] {
     reputationTopic(),
     ...party.map(experienceTopic),
     ...party.map(growthTopic),
+    ...party.map(effectsTopic),
+    ...areaTopic(),
     ...[...party, ...others].map(gearTopic),
     ...[...party, ...others, ...placeables, ...doors].map(looksTopic),
   ];

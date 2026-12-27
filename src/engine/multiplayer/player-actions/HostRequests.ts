@@ -25,11 +25,13 @@ export interface RequestDesk {
 export interface Proposal {
   /** What they would do, as in "You can't trade right now". */
   what: string;
-  /** Tells the one who asks what they did. */
-  asked: string;
+  /** Tells the one who asks what they did, unless they know. */
+  asked?: string;
   question: string;
   /** Tells the one who asked about a no. */
   refused: string;
+  /** Can be done while someone fights or is down. */
+  isAnytime?: boolean;
   /** Why it can't go on for a reason of its own; empty when it can. */
   obstacle?(): string;
   agreed(): void;
@@ -68,12 +70,13 @@ export class HostRequests {
   }
 
   /** Why these two can't do something together while things are as they are; empty when they can. */
-  hindrance(from: number, to: number, what: string): string {
+  hindrance(from: number, to: number, what: string, isAnytime = false): string {
     const both = [from, to].map((player) => this.desk.charactersOf(player));
     if(GameState.Mode === EngineMode.DIALOG || GameState.CutsceneManager.active) return 'Wait until the conversation is over';
     if(GameState.loadingModule || (GameState.Mode !== EngineMode.INGAME && GameState.Mode !== EngineMode.GUI)) return `You can't ${what} right now`;
     if(both.some((characters) => !characters.length)) return 'That player isn\'t here';
     if(this.desk.isPlayingPazaak()) return 'Wait until the game of Pazaak is over';
+    if(isAnytime) return '';
     if(both.flat().some((c) => c.combatData?.combatState) || isAttacked(both.flat())) return `You can't ${what} during a fight`;
     if(both.flat().some((c) => c.isDead())) return `You can't ${what} while someone is down`;
     return '';
@@ -86,8 +89,8 @@ export class HostRequests {
   }
 
   /** Why `from` can't ask `to` now; empty when they can. */
-  obstacle(from: number, to: number, what: string): string {
-    const hindrance = this.hindrance(from, to, what);
+  obstacle(from: number, to: number, what: string, isAnytime = false): string {
+    const hindrance = this.hindrance(from, to, what, isAnytime);
     if(hindrance) return hindrance;
     if(this.desk.isTrading(from)) return 'You are already trading';
     const name = this.desk.nameOf(to);
@@ -98,10 +101,10 @@ export class HostRequests {
   }
 
   ask(from: number, to: number, proposal: Proposal): void {
-    const why = this.obstacle(from, to, proposal.what);
+    const why = this.obstacle(from, to, proposal.what, proposal.isAnytime) || proposal.obstacle?.();
     if(why) throw new OrderRefused(why);
     this.#requests.push({ ...proposal, from, to, serial: ++this.#count, module: GameState.module, until: this.now() + ANSWER_TIME });
-    this.#tell(from, proposal.asked);
+    if(proposal.asked) this.#tell(from, proposal.asked);
   }
 
   /** For a script: `begin` is called at once, or at the end of a conversation. */
@@ -118,9 +121,9 @@ export class HostRequests {
   }
 
   /** Why the request can't go on; empty when it can. */
-  #whyNot({ from, to, what, module, obstacle }: Request): string {
+  #whyNot({ from, to, what, module, isAnytime, obstacle }: Request): string {
     if(module !== GameState.module || GameState.loadingModule) return 'You are leaving the area';
-    return this.hindrance(from, to, what) || obstacle?.() || '';
+    return this.hindrance(from, to, what, isAnytime) || obstacle?.() || '';
   }
 
   answer(player: number, serial: number, isYes: boolean): void {

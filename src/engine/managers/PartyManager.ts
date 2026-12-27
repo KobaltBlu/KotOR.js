@@ -1,4 +1,5 @@
-import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed, shareLog } from "@engine/multiplayer/multiplayerRole";
+import { LogList } from "@engine/multiplayer/shared/sharedLog";
 import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { openBag } from "@engine/multiplayer/bags/guestBags";
@@ -294,6 +295,7 @@ export class PartyManager {
 
   static AddCombatMessage(msg: string, color: number = 0, type: number = 0){
     if(!msg) return;
+    shareLog({ list: LogList.Combat, words: msg, color, type });
     const log = GameState.PartyManager.CombatMessages;
     log.push({ msg, type, color });
     if(log.length > PartyManager.MAX_COMBAT_MESSAGES){

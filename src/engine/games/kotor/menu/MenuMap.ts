@@ -11,6 +11,7 @@ import { Mouse } from "@engine/controls";
 import type { Waypoint } from "@engine/module/Waypoint";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
+import { askHostToLeave } from "@engine/multiplayer/multiplayerRole";
 import type { Creature } from "@engine/module/creature/Creature";
 
 /** "Map Note", put before the selected note's text. */
@@ -158,8 +159,18 @@ export class MenuMap extends GameMenu {
     }
     GameState.MenuManager.InGameConfirm.showConfirmDialog(GameState.PartyManager.ReturnQueryStrRef, () => {
       this.close();
-      if(this.onTransitScript instanceof NWScriptInstance) this.onTransitScript.run();
+      if(!askHostToLeave()) this.returnToEbonHawk();
     });
+  }
+
+  returnToEbonHawk(){
+    if(this.onTransitScript instanceof NWScriptInstance) this.onTransitScript.run();
+  }
+
+  /** The text that says why the party can't return from here now; 0 when it can. */
+  whyNoReturn(): number {
+    this.updateLeaveState();
+    return this.canReturn ? 0 : this.cantLeaveStrRef || TLK_CANT_LEAVE_AREA;
   }
 
   /**

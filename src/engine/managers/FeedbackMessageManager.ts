@@ -1,3 +1,5 @@
+import { shareLog } from "@engine/multiplayer/multiplayerRole";
+import { LogList } from "@engine/multiplayer/shared/sharedLog";
 import type { INIConfig } from "@engine/runtime/INIConfig";
 import { FeedbackMessageEntry } from "@engine/world/FeedbackMessageEntry";
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
@@ -66,6 +68,7 @@ export class FeedbackMessageManager {
     opts?: { bypassStatusSummary?: boolean },
   ){
     if(!message) return;
+    shareLog({ list: LogList.Feedback, words: message, color, type, always: !!opts?.bypassStatusSummary });
     const entry = new FeedbackMessageEntry();
     entry.message = message;
     entry.color = color;

@@ -18,6 +18,9 @@ import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
+import { showArea } from "@engine/multiplayer/shared/sharedArea";
+import { showLog } from "@engine/multiplayer/shared/sharedLog";
+import { showEffects } from "@engine/multiplayer/shared/shownEffects";
 import { VisualPlayer } from "@engine/multiplayer/shared/VisualPlayer";
 import { GEAR_SLOTS, gearIn } from "@engine/multiplayer/shared/sharedTopics";
 import { GameState } from "@engine/runtime/GameState";
@@ -25,7 +28,7 @@ import { TalentFeat, TalentSpell } from "@engine/talents";
 import { JournalEntry } from "@engine/world/JournalEntry";
 
 const GROWTH_FIELDS = [
-  'str', 'dex', 'con', 'int', 'wis', 'cha', 'hitPoints', 'forcePoints', 'skillPoints', 'goodEvil', 'feats', 'skills', 'classes', 'levelStats',
+  'str', 'dex', 'con', 'int', 'wis', 'cha', 'hitPoints', 'forcePoints', 'skillPoints', 'goodEvil', 'feats', 'skills', 'classes', 'levelStats', 'aiState',
 ] as const satisfies readonly (keyof Creature)[];
 
 type GearMap = Map<number, number>;
@@ -119,6 +122,14 @@ export class SharedReceiver {
           towards.forEach((value, other) => faction?.setReputation(other, value));
         }
         return;
+      case SharedEvent.Effects: {
+        const { creature, effects } = decodeShared(SharedEvent.Effects, data);
+        const member = object(creature) as Creature | undefined;
+        if(member) showEffects(member, effects);
+        return;
+      }
+      case SharedEvent.Area: showArea(decodeShared(SharedEvent.Area, data)); return;
+      case SharedEvent.Log: showLog(decodeShared(SharedEvent.Log, data)); return;
       case SharedEvent.Looks: this.#visuals.looks(decodeShared(SharedEvent.Looks, data)); return;
       case SharedEvent.Flash: this.#visuals.flash(decodeShared(SharedEvent.Flash, data)); return;
       case SharedEvent.Bolt: this.#visuals.bolt(decodeShared(SharedEvent.Bolt, data)); return;

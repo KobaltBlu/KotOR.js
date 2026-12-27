@@ -17,6 +17,7 @@ import type { PazaakHooks } from "@engine/multiplayer/pazaak/PazaakHooks";
 import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { heroWhoSpokeTo } from "@engine/multiplayer/hero/heroTalk";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
+import type { LogList } from "@engine/multiplayer/shared/sharedLog";
 import type { ConversationLook, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 
 type Role = 'single' | 'host' | 'guest';
@@ -45,6 +46,18 @@ export interface RemoteScreenRequest {
 export interface Fellow {
   id: number;
   name: string;
+}
+
+/** A line for the messages screen. */
+export interface LogLine {
+  list: LogList;
+  words: string;
+  /** Who said it, in a conversation. */
+  speaker?: string;
+  color?: number;
+  type?: number;
+  /** Shown whatever the player's settings. */
+  always?: boolean;
 }
 
 /** What the running multiplayer game wants to hear from the engine. */
@@ -89,6 +102,8 @@ export interface MultiplayerHooks {
   actOnPlayer?(creature: Creature, action: string): void;
   /** Host: a script signalled a user-defined event. True when it asks for something between two players. */
   signalled?(from: { id: number }, to: { id: number }, event: number): boolean;
+  /** Host: something was written to the messages screen. */
+  log?(line: LogLine): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
@@ -226,6 +241,13 @@ export function askHostToSave(): boolean {
   return true;
 }
 
+/** True on a guest: everyone leaves together, so the host is asked. */
+export function askHostToLeave(): boolean {
+  if(role !== 'guest') return false;
+  sendOrder(makeOrder(OrderKind.AskToLeave));
+  return true;
+}
+
 /** The game was saved; the others get a save of their own from it. */
 export async function shareSave(dir: string, slot: number, name: string, isLeaving: boolean): Promise<void> {
   if(role === 'host') await hooks.saved?.(dir, slot, name, isLeaving);
@@ -331,6 +353,11 @@ export function isRoomWatchedRemotely(room: AreaRoom): boolean {
 /** The host's listener for shots, powers and other visuals; undefined on any other machine. */
 export function sharedVisuals(): VisualHooks | undefined {
   return role === 'host' ? hooks.visuals : undefined;
+}
+
+/** The rules run on the host alone, so the others read there what came of them. */
+export function shareLog(line: LogLine): void {
+  if(role === 'host') hooks.log?.(line);
 }
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {

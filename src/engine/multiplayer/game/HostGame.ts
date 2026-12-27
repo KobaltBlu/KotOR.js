@@ -151,6 +151,7 @@ export class HostGame {
     give: (from, item, to, count) => this.#give(from, item, to, count),
     giveCredits: (from, amount, to) => this.#giveCredits(from, amount, to),
     askToSave: (guest) => this.#askToSave(guest),
+    askToLeave: (playerId) => this.#askToLeave(playerId),
     pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
     play: (playerId, creature) => this.#play(playerId, creature),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
@@ -314,6 +315,9 @@ export class HostGame {
       playerActions: (creature) => actionsOn(this.#playerActions.listFor(HOST_PLAYER_ID), creature),
       actOnPlayer: (creature, action) => this.#hand(() => this.#playerActions.take(HOST_PLAYER_ID, creature.id, action)),
       signalled: (from, to, event) => this.#playerActions.signalled(from.id, to.id, event),
+      log: ({ list, words, speaker = '', color = 0, type = 0, always = false }) => this.#tellAll(SharedEvent.Log, encodeShared(SharedEvent.Log, {
+        list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0, always,
+      })),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -711,9 +715,24 @@ export class HostGame {
   }
 
   #askToSave(guest: Guest): void {
-    const { InGameConfirm } = GameState.MenuManager;
-    if(InGameConfirm.isVisible() || GameState.Mode !== EngineMode.INGAME) throw new OrderRefused('The host can\'t save right now');
-    InGameConfirm.showConfirmString(`${guest.name} would like to save the game. Quicksave now?`, () => { void SaveGame.QuickSave(); });
+    this.#requests.ask(guest.id, HOST_PLAYER_ID, {
+      what: 'save', isAnytime: true, question: `${this.#nameOf(guest.id)} would like to save the game.\n\nQuicksave now?`,
+      refused: `${this.#nameOf(HOST_PLAYER_ID)} doesn't want to save now.`, agreed: () => { void SaveGame.QuickSave(); },
+    });
+  }
+
+  /** What the map's button does for the host, who takes everyone along. */
+  #askToLeave(playerId: number): void {
+    const { MenuManager: { MenuMap }, TLKManager, PartyManager } = GameState;
+    const words = (strRef: number) => strRef > 0 ? TLKManager.GetStringById(strRef)?.Value ?? '' : '';
+    const [guest, host] = [playerId, HOST_PLAYER_ID].map((player) => this.#nameOf(player));
+    this.#requests.ask(playerId, HOST_PLAYER_ID, {
+      what: 'leave', asked: `You asked ${host} to leave with you.`,
+      question: `${guest} would like to leave.\n\n${words(PartyManager.ReturnQueryStrRef)}`,
+      refused: `${host} doesn't want to leave yet.`,
+      obstacle: () => words(MenuMap.whyNoReturn()).replace(/\.\s*$/, ''),
+      agreed: () => MenuMap.returnToEbonHawk(),
+    });
   }
 
   /** Guests without a character are not in the game yet. */
@@ -795,7 +814,10 @@ export class HostGame {
     this.#capture.capture(module.area, GameState.PartyManager.party);
     this.#watched.clear();
     for(const guest of playing){
-      const room = this.creatureOf(guest.id)?.room;
+      const played = this.creatureOf(guest.id);
+      // Everyone explores the one map.
+      if(played) module.area.areaMap?.revealPosition(played.position.x, played.position.y, 1);
+      const room = played?.room;
       if(room) for(const seen of [room, ...room.linkedRoomsArray]) this.#watched.add(seen);
     }
     const shared = this.#topics();
