@@ -13,7 +13,7 @@ import { GameObject } from "@engine/module/game-object/GameObject";
 import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { playMiniGameAnimation, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { MDLLoader } from "@engine/loaders";
 import { Group, Node } from "@gpu/scene/Node";
 import {
@@ -227,6 +227,10 @@ export class MiniGameObstacle extends GameObject {
    */
   playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
     playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
+  }
+
+  removeAnimation(name = ''){
+    removeOverlays(this.animationManagers, name);
   }
 
   onAnimEvent(){

@@ -1620,7 +1620,7 @@ export class InGameOverlay extends GameMenu {
         GameState.CursorManager.selectedObject.onClick(pc);
       } else {
         let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(GameState.CursorManager.selectedObject.position);
-        if (distance > 1.5) {
+        if (distance > 1.5 && !(GameState.noClickTimer > 0)) {
           GameState.PartyManager.getCurrentPlayer().clearAllActions();
           GameState.CursorManager.selectedObject.clearAllActions();
           GameState.PartyManager.getCurrentPlayer().actionDialogObject(GameState.CursorManager.selectedObject);

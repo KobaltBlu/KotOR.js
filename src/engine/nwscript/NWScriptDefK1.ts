@@ -136,6 +136,11 @@ import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
 import { StatusUpdate } from '@engine/rules/StatusSummary';
 
+/** The minigame's player; none outside a minigame. */
+function miniGamePlayer(): MiniGamePlayer | undefined {
+  return GameState.module?.area?.miniGame?.player as MiniGamePlayer | undefined;
+}
+
 /**
  * Resolve a gun bank on a MG player/enemy by index (SWMG gun-bank ops).
  */
@@ -5092,7 +5097,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      // A store never shows its stock to a script.
+      if(isGameObject(args[0]) && !isStore(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           this.objectInventoryIndex.set(-1, 0);
           return GameState.InventoryManager.inventory[0];
@@ -5112,7 +5118,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isGameObject(args[0])){
+      // A store never shows its stock to a script.
+      if(isGameObject(args[0]) && !isStore(args[0])){
         if(GameState.PartyManager.party.indexOf(args[0] as Creature) >= 0){
           const nextId = this.objectInventoryIndex.get(-1) + 1;
           this.objectInventoryIndex.set(-1, nextId);
@@ -7571,10 +7578,6 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     defaults: [0],
     action: function(this: NWScriptInstance, args: [GameObject]){
-
-      if(args[0] == undefined)
-        args[0] = this.caller;
-
       if(isGameObject(args[0])){
         const queue = args[0].actionQueue;
         if(!queue || queue.length === 0){
@@ -7692,7 +7695,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
-        return args[0].trapFlag ? NW_TRUE : NW_FALSE;
+        return args[0].trapFlagged ? NW_TRUE : NW_FALSE;
       }
       return NW_FALSE;
     }
@@ -8671,8 +8674,6 @@ NWScriptDefK1.Actions = {
         (this.caller as MiniGamePlayer).onDamaged(true);
       }else if(isMGEnemy(this.caller)){
         (this.caller as MiniGameEnemy).onDamaged(true);
-      }else if(isMGObstacle(this.caller)){
-        (this.caller as MiniGameObstacle).applyQueuedHitPoints();
       }
     }
   },
@@ -8688,9 +8689,6 @@ NWScriptDefK1.Actions = {
       if(isMGEnemy(this.caller)){
         return (this.caller as MiniGameEnemy).lastHPChange || 0;
       }
-      if(isMGObstacle(this.caller)){
-        return (this.caller as MiniGameObstacle).lastHPChange || 0;
-      }
       return 0;
     }
   },
@@ -8700,8 +8698,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.STRING],
     action: function(this: NWScriptInstance, args: [GameObject, string]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy).removeAnimation(args[1]);
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
+        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).removeAnimation(args[1]);
       }
     }
   },
@@ -8758,7 +8756,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player;
+      return miniGamePlayer();
     }
   },
   612:{
@@ -8767,7 +8765,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.enemies.length;
+      return GameState.module?.area?.miniGame?.enemies?.length ?? 0;
     }
   },
   613:{
@@ -8776,7 +8774,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      return GameState.module.area.miniGame.enemies[ args[0] ];
+      return GameState.module?.area?.miniGame?.enemies?.[ args[0] ];
     }
   },
   614:{
@@ -8785,7 +8783,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.obstacles.length;
+      return GameState.module?.area?.miniGame?.obstacles?.length ?? 0;
     }
   },
   615:{
@@ -8794,7 +8792,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      return GameState.module.area.miniGame.obstacles[args[0]];
+      return GameState.module?.area?.miniGame?.obstacles?.[args[0]];
     }
   },
   616:{
@@ -8803,8 +8801,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).hit_points;
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        return (args[0] as MiniGamePlayer|MiniGameEnemy).hit_points;
       }
       return 0;
     }
@@ -8815,8 +8813,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        return (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps;
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        return (args[0] as MiniGamePlayer|MiniGameEnemy).max_hps;
       }
       return 0;
     }
@@ -8827,8 +8825,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [GameObject, number]){
-      if(isMGPlayer(args[0]) || isMGEnemy(args[0]) || isMGObstacle(args[0])){
-        if(args[1] > 0){ (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).max_hps = args[1]; }
+      if(isMGPlayer(args[0]) || isMGEnemy(args[0])){
+        if(args[1] > 0){ (args[0] as MiniGamePlayer|MiniGameEnemy).max_hps = args[1]; }
       }
     }
   },
@@ -9099,7 +9097,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // offset (degrees for turret, meters for swoop) — KeepInTunnel space.
-      return GameState.module.area.miniGame.player.playerOffset.clone();
+      return miniGamePlayer()?.playerOffset.clone() ?? new Vector3(0, 0, 0);
     }
   },
   642:{
@@ -9108,7 +9106,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.invince || 0;
+      // How long the player is left alone after a hit, not what is left of it.
+      return miniGamePlayer()?.invince_period || 0;
     }
   },
   643:{
@@ -9117,7 +9116,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed;
+      return miniGamePlayer()?.speed ?? 0;
     }
   },
   644:{
@@ -9126,7 +9125,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed_min;
+      return miniGamePlayer()?.speed_min ?? 0;
     }
   },
   645:{
@@ -9136,7 +9135,7 @@ NWScriptDefK1.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       // acceleration (speed/s) derived at Load, not the raw Accel_Secs field.
-      return GameState.module.area.miniGame.player.accelPerSec;
+      return miniGamePlayer()?.accelPerSec ?? 0;
     }
   },
   646:{
@@ -9145,7 +9144,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnel.pos;
+      const t = miniGamePlayer()?.tunnel.pos;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -9155,7 +9155,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      GameState.module.area.miniGame.player.setOffset(args[0]);
+      miniGamePlayer()?.setOffset(args[0]);
     }
   },
   648:{
@@ -9164,8 +9164,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      // Only the length of the next protection; one that is running is left alone.
-      setFollowerValue(GameState.module.area.miniGame.player, 'invince_period', args[0]);
+      // Both games look for an object before the number. The documented call
+      // passes none, which ends the script here.
+      this.running = false;
     }
   },
   649:{
@@ -9175,7 +9176,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       // SetSpeed â€” update speed + track anim rate (speed*0.01).
-      GameState.module.area.miniGame.player.setFollowerSpeed(args[0]);
+      miniGamePlayer()?.setFollowerSpeed(args[0]);
     }
   },
   650:{
@@ -9186,7 +9187,8 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [number]){
       // TSL takes any speed and acceleration here, K1 none below 0.
       if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
-      GameState.module.area.miniGame.player.speed_min = args[0];
+      const player = miniGamePlayer();
+      if(player) player.speed_min = args[0];
     }
   },
   651:{
@@ -9196,7 +9198,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
       if(GameState.GameKey != GameEngineType.TSL && !(args[0] >= 0)){ return; }
-      GameState.module.area.miniGame.player.accelPerSec = args[0];
+      const player = miniGamePlayer();
+      if(player) player.accelPerSec = args[0];
     }
   },
   652:{
@@ -9205,7 +9208,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnel.pos;
+      const t = miniGamePlayer()?.tunnel.pos;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -9217,7 +9221,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnel.neg;
+      const t = miniGamePlayer()?.tunnel.neg;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -9227,7 +9232,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnel.neg;
+      const t = miniGamePlayer()?.tunnel.neg;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -9239,7 +9245,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const o = GameState.module.area.miniGame.player.origin;
+      const o = miniGamePlayer()?.origin;
+      if(!o) return new Vector3(0, 0, 0);
       return new Vector3(o.x, o.y, o.z);
     }
   },
@@ -9249,7 +9256,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      GameState.module.area.miniGame.player.setOrigin(args[0]);
+      miniGamePlayer()?.setOrigin(args[0]);
     }
   },
   657:{
@@ -9338,8 +9345,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGObstacle(args[0]) || isMGEnemy(args[0]) || isMGPlayer(args[0])){
-        return ((args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).invince > 0) ? NW_TRUE : NW_FALSE;
+      if(isMGEnemy(args[0]) || isMGPlayer(args[0])){
+        return ((args[0] as MiniGamePlayer|MiniGameEnemy).invince > 0) ? NW_TRUE : NW_FALSE;
       }
       return 0;
     }
@@ -9350,8 +9357,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject]){
-      if(isMGObstacle(args[0]) || isMGEnemy(args[0]) || isMGPlayer(args[0])){
-        (args[0] as MiniGamePlayer|MiniGameEnemy|MiniGameObstacle).startInvulnerability();
+      if(isMGEnemy(args[0]) || isMGPlayer(args[0])){
+        (args[0] as MiniGamePlayer|MiniGameEnemy).startInvulnerability();
       }
     }
   },
@@ -9361,7 +9368,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.FLOAT,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      return GameState.module.area.miniGame.player.speed_max;
+      return miniGamePlayer()?.speed_max ?? 0;
     }
   },
   668:{
@@ -9370,7 +9377,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      if(args[0] >= 0){ GameState.module.area.miniGame.player.speed_max = args[0]; }
+      const player = miniGamePlayer();
+      if(player && args[0] >= 0) player.speed_max = args[0];
     }
   },
   669:{
@@ -9485,8 +9493,6 @@ NWScriptDefK1.Actions = {
       if(bAllPlayers){
         const pcs = GameState.PartyManager.getPCIteratorList();
         for(let i = 0; i < pcs.length; i++) apply(pcs[i]);
-        const party = GameState.PartyManager.party || [];
-        for(let i = 0; i < party.length; i++) apply(party[i]);
         return;
       }
       if(!isCreature(args[1])){
@@ -9935,7 +9941,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VECTOR,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      const t = GameState.module.area.miniGame.player.tunnelInfinite;
+      const t = miniGamePlayer()?.tunnelInfinite;
+      if(!t) return new Vector3(0, 0, 0);
       return new Vector3(t.x, t.y, t.z);
     }
   },
@@ -9945,7 +9952,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.VECTOR],
     action: function(this: NWScriptInstance, args: [Vector3]){
-      const t = GameState.module.area.miniGame.player.tunnelInfinite;
+      const t = miniGamePlayer()?.tunnelInfinite;
+      if(!t) return;
       t.x = args[0].x;
       t.y = args[0].y;
       t.z = args[0].z;
@@ -10304,11 +10312,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      // Clear the global dialog state.
-      // Clear script-instance conversation / listen context only — do not
-      // tear down CutsceneManager mid-dialog (NSS warning).
-      this.conversation = undefined;
-      this.listenPatternSpeaker = undefined;
+      // A conversation on screen carries on; what one that never started left behind goes.
+      GameState.CutsceneManager.ignoreBarkRange = false;
+      GameState.CutsceneManager.releaseWorldFadeHold();
     }
   },
   750:{
@@ -10428,7 +10434,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.noClickTimer = args[0] || 0;
+      if(args[0] > 0) GameState.noClickTimer = args[0];
     }
   },
   760:{
@@ -10518,12 +10524,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.INTEGER, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
       const npc = GameState.PartyManager.NPCS[args[0]];
-      if(!npc){
-        return;
-      }
-      if(isCreature(args[1])){
-        npc.gameObject = args[1] as Creature;
-      }
+      if(!npc?.available) return;
+      npc.gameObject = isCreature(args[1]) ? args[1] as Creature : undefined;
     }
   },
   768:{

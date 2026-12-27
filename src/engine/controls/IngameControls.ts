@@ -764,14 +764,6 @@ export class IngameControls {
       return;
     }
 
-    //If the NoClickTimer is active then we will return out of this function
-    if(GameState.noClickTimer){
-      Mouse.downItem = undefined;
-      Mouse.clickItem = undefined;
-      Mouse.doubleClick = false;
-      return;
-    }
-
     // : click during death sequence hurries the fade (before UI click handling)
     if(GameState.GameOverManager?.GetGameOver?.()){
       GameState.GameOverManager.OnDeathSequenceInput();
@@ -839,7 +831,7 @@ export class IngameControls {
                 gameObject.onClick(pc);
               }else{
                 let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(gameObject.position);
-                if(distance > 1.5){
+                if(distance > 1.5 && !(GameState.noClickTimer > 0)){
                   GameState.PartyManager.getCurrentPlayer().clearAllActions();
                   gameObject.clearAllActions();
                   GameState.PartyManager.getCurrentPlayer().actionDialogObject(gameObject);

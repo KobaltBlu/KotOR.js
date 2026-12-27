@@ -236,6 +236,8 @@ export class Placeable extends GameObject {
   }
 
   onClick(callee: GameObject){
+    // A script can keep the player from using things for a moment.
+    if(GameState.noClickTimer > 0) return;
     GameState.PartyManager.getCurrentPlayer().actionUseObject( this );
   }
 

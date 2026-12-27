@@ -12,7 +12,7 @@ import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
-import { playMiniGameAnimation, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -366,7 +366,7 @@ export class MiniGameEnemy extends GameObject {
   }
 
   removeAnimation(name = ''){
-
+    removeOverlays(this.animationManagers, name);
     let model: GpuOdysseyModel
     for(let i = 0; i < this.models.length; i++){
       model = this.models[i];

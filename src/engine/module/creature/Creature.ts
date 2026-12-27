@@ -2569,6 +2569,9 @@ export class Creature extends GameObject {
         attacker.playerAttackCreature(this, undefined);
       };
       attack();
+    }else if(GameState.noClickTimer > 0){
+      // A script can keep the player from talking and looting for a moment; attacking still works.
+      return;
     }else if(this.isDead() && this.canLootAsCorpse(callee)){
       this.clearAllActions();
       GameState.PartyManager.getCurrentPlayer().actionUseObject(this.getLootUseTarget() as GameObject);

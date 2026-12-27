@@ -2242,7 +2242,8 @@ export class Area extends GameObject {
   runOnExitScript(){
     const nwscript = this.scripts[ScriptHook.AreaOnExit];
     if(!nwscript){ return; }
-    nwscript.exitingObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.Player;
+    this.lastExitingObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.Player;
+    nwscript.exitingObject = this.lastExitingObject;
     nwscript.run(this, 0);
   }
 
