@@ -108,6 +108,7 @@ export class MenuInventory extends K1_MenuInventory {
         this.selected = item;
         this.UpdateSelected();
       }
+      this.LB_ITEMS.onActivated = () => this.useSelectedItem();
 
       this.BTN_USEITEM?.addEventListener('click', (e) => {
         e.stopPropagation();

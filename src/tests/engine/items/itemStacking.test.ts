@@ -113,6 +113,16 @@ describe('other inventories', () => {
     expect(owner.removeItem(fresh)).toBe(fresh);
     expect(owner.inventory).toEqual([used]);
   });
+
+  it("takes a party member's last one out of the bag the party shares", () => {
+    const member = new GameObject();
+    member.getInventory = () => InventoryManager.inventory;
+    const spike = make();
+    const medpac = make({ tag: 'g_i_medeqpmnt01' });
+    InventoryManager.inventory = [spike, medpac];
+    expect(member.removeItem(spike, 1)).toBe(spike);
+    expect(InventoryManager.inventory).toEqual([medpac]);
+  });
 });
 
 describe('Item.split', () => {

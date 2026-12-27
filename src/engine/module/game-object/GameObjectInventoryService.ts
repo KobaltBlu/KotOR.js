@@ -40,7 +40,7 @@ export class GameObjectInventoryService {
 
   /** Takes nCount out and returns them: the item itself when none is left, else a copy split off its stack. */
   removeItem(item: Item, nCount = 1): Item {
-    if(!this.host.inventory.includes(item)) return this.removeItemByTag(item.getTag(), nCount);
+    if(!this.host.getInventory().includes(item)) return this.removeItemByTag(item.getTag(), nCount);
     return this.takeFrom(item, nCount);
   }
 
@@ -51,8 +51,10 @@ export class GameObjectInventoryService {
 
   private takeFrom(item: Item, nCount: number): Item {
     if(nCount < item.getStackSize()) return item.split(nCount);
-    const idx = this.host.inventory.indexOf(item);
-    if(idx >= 0) this.host.inventory.splice(idx, 1);
+    // A party member's items are in the bag the party shares.
+    const inventory = this.host.getInventory();
+    const idx = inventory.indexOf(item);
+    if(idx >= 0) inventory.splice(idx, 1);
     return item;
   }
 

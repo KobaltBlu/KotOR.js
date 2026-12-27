@@ -4,6 +4,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -96,8 +97,8 @@ export class MenuContainer extends GameMenu {
         this.selectedItem = item;
       };
 
-      // : list-item activate (0x27/0x2d) calls GiveItem
-      this.LB_ITEMS.onClicked = (item: Item) => {
+      // A double click on an item puts it in the container.
+      this.LB_ITEMS.onActivated = (item: Item) => {
         this.selectedItem = item;
         if(this.mode == MenuContainerMode.GIVE_ITEMS){
           this.giveItem(item);
@@ -207,8 +208,6 @@ export class MenuContainer extends GameMenu {
     }else{
       this.selectedItem = null;
     }
-    // Prefer setSelectedIndex over setItems(selectIndex) — select fires onClicked
-    // and would re-enter giveItem while refreshing the give-mode list.
     this.LB_ITEMS.setItems(inventory);
     if(this.selectedItem){
       const idx = inventory.indexOf(this.selectedItem);
@@ -246,6 +245,7 @@ export class MenuContainer extends GameMenu {
     const count = Mouse.shiftKey ? stack : 1;
     const donated = GameState.InventoryManager.removeItem(item, count);
     if(!donated) return;
+    notifyModuleItemLost(donated, GameState.PartyManager.getCurrentPlayer());
     // A donation that merges into a stack already in the container leaves
     // only that stack behind, so report the item the container now holds.
     const stored = this.container.addItem(donated) || donated;

@@ -6,6 +6,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemAcquired, notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { Store } from "@engine/module/Store";
 
 import { isItem } from "@engine/module/guards/isItem";
@@ -327,6 +328,9 @@ export class MenuStore extends GameMenu {
     };
     if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onSelected = onListSelected;
     if(this.LB_INVITEMS) this.LB_INVITEMS.onSelected = onListSelected;
+    // A double click buys or sells the item, as Accept does.
+    if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onActivated = () => this.onAccept();
+    if(this.LB_INVITEMS) this.LB_INVITEMS.onActivated = () => this.onAccept();
   }
 
   onItemSelected(item: Item){
@@ -349,7 +353,8 @@ export class MenuStore extends GameMenu {
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     // Endless stock hands out copies; the last of any other stock moves over itself.
     const bought = item.isInfinite() ? item.clone() : this.storeObject.removeItem(item, 1);
-    GameState.InventoryManager.addItem(bought);
+    const held = GameState.InventoryManager.addItem(bought);
+    if(held) notifyModuleItemAcquired(held, GameState.PartyManager.getCurrentPlayer());
     this.show();
   }
 
@@ -360,6 +365,7 @@ export class MenuStore extends GameMenu {
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     const sold = GameState.InventoryManager.removeItem(item, 1);
     if(sold){
+      notifyModuleItemLost(sold, GameState.PartyManager.getCurrentPlayer());
       // Sold player items are finite store stock, not Infinite.
       sold.setInfinite(0);
       this.storeObject.addItem(sold);
