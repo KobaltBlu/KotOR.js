@@ -1,3 +1,5 @@
+import { canFaceToward } from '@engine/module/facingMinDistance';
+import { DIALOG_LOOK_RANGE, yawToward, yawWithinHeadReach } from '@engine/movement/facing';
 import { Vector3 } from "@math";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { ActionType } from '@core/enums/actions/ActionType';
@@ -1067,6 +1069,24 @@ export class CreatureAnimationService {
 
   lookAt(oObject: GameObject | undefined){
     this.host.lookAtObject = oObject;
+  }
+
+  /**
+   * Face someone in conversation, at once rather than by turning. Close by,
+   * the head does what it can and the body makes up the rest; farther off, or
+   * when the head can't follow, the whole body faces them.
+   */
+  faceInDialog(partner: GameObject){
+    const { position } = this.host;
+    if(!canFaceToward(position.x, position.y, partner.position.x, partner.position.y)) return;
+    const toward = yawToward(position.x, position.y, partner.position.x, partner.position.y);
+    const headFollows = this.host.headTrackingEnabled &&
+      position.distanceTo(partner.position) <= DIALOG_LOOK_RANGE;
+    this.lookAt(headFollows ? partner : undefined);
+    this.host.setFacing(
+      headFollows ? yawWithinHeadReach(this.host.rotation.z, toward, this.host.headMaxHorizontalAngle) : toward,
+      true
+    );
   }
 
   /** Where the head looks from (its hturn bone, in the world). */

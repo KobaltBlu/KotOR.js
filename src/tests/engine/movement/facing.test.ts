@@ -7,6 +7,7 @@ import {
   CREATURE_TURN_RATE,
   creatureTurnStep,
   turnStepDirection,
+  yawWithinHeadReach,
   degreesFromYaw,
   wrapRadians,
   yawFromDegrees,
@@ -92,5 +93,19 @@ describe('creatureTurnStep', () => {
     // About 0.8 s at 60 fps for a half turn.
     expect(frames).toBeGreaterThan(40);
     expect(frames).toBeLessThan(60);
+  });
+});
+
+describe('yawWithinHeadReach', () => {
+  const deg = Math.PI / 180;
+
+  it('leaves the body alone while the head can reach', () => {
+    expect(yawWithinHeadReach(1, 1 + 29 * deg, 30 * deg)).toBe(1);
+  });
+
+  it('turns the body only by what the head cannot reach, either way round', () => {
+    expect(yawWithinHeadReach(0, 90 * deg, 30 * deg)).toBeCloseTo(59 * deg, 6);
+    expect(yawWithinHeadReach(0, -90 * deg, 30 * deg)).toBeCloseTo(-59 * deg, 6);
+    expect(yawWithinHeadReach(170 * deg, -100 * deg, 30 * deg)).toBeCloseTo(-131 * deg, 6);
   });
 });

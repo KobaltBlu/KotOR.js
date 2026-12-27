@@ -1054,24 +1054,6 @@ export class CutsceneManager {
       GameState.MenuManager.InGameDialog.setDialogMode(ConversationState.LISTENING_TO_SPEAKER);
     }
 
-    // UpdateShotCamera: skip participant look-at when computer panel active.
-    if(this.dialog.getConversationType() != DLGConversationType.COMPUTER){
-      // N16: only force look-at on dialog participants (speaker/listener).
-      if(isCreature(this.currentEntry.speaker)){
-        const creature = this.currentEntry.speaker as Creature;
-        if(this.isDialogParticipant(creature)){
-          creature.lookAt(this.currentEntry.listener);
-        }
-      }
-
-      if(isCreature(this.currentEntry.listener)){
-        const creature = this.currentEntry.listener as Creature;
-        if(this.isDialogParticipant(creature)){
-          creature.lookAt(this.currentEntry.speaker);
-        }
-      }
-    }
-
     entry.updateJournal();
 
     //participant animations
@@ -1081,27 +1063,7 @@ export class CutsceneManager {
       this.setEntryAnimations(entry);
     }
 
-    //participant facing — skip for computer (no head-look framing)
-    if (this.cutsceneMode == CutsceneMode.DIALOG && this.dialog.getConversationType() != DLGConversationType.COMPUTER) {
-      if (isGameObject(this.currentEntry.listener) && isGameObject(this.currentEntry.speaker)) {
-        const listenerCre = this.currentEntry.listener as Creature;
-        const speakerCre = this.currentEntry.speaker as Creature;
-        if (
-          !this.currentEntry.listener.lockDialogOrientation &&
-          isCreature(this.currentEntry.listener) &&
-          listenerCre.orientOnClick !== false
-        ) {
-          this.currentEntry.listener.FacePoint(this.currentEntry.speaker.position);
-        }
-        if (
-          !this.currentEntry.speaker.lockDialogOrientation &&
-          isCreature(this.currentEntry.speaker) &&
-          speakerCre.orientOnClick !== false
-        ) {
-          this.currentEntry.speaker.FacePoint(this.currentEntry.listener.position);
-        }
-      }
-    }
+    this.faceConversationPartners();
 
     // Node delay (SendDialogEntry / SetDialogDelay) — seconds → ms
     const delaySec = this.computeEntryDelaySeconds(entry);
@@ -1136,6 +1098,27 @@ export class CutsceneManager {
       GameState.MenuManager.InGameDialog.setReplies(replies);
     }
     pushDialogSnapshotToDebugger();
+  }
+
+  /**
+   * Speaker and listener look at each other. Computers have no one to look
+   * at, and animated scenes place their actors' bodies themselves.
+   */
+  static faceConversationPartners(){
+    if(this.dialog.getConversationType() == DLGConversationType.COMPUTER) return;
+    const { speaker, listener } = this.currentEntry;
+    for(const [actor, partner] of [[listener, speaker], [speaker, listener]]){
+      if(!isCreature(actor)) continue;
+      const creature = actor as Creature;
+      if(
+        this.cutsceneMode == CutsceneMode.DIALOG && isGameObject(partner) &&
+        !creature.lockDialogOrientation && creature.orientOnClick !== false
+      ){
+        creature.faceInDialog(partner);
+      }else{
+        creature.lookAt(partner);
+      }
+    }
   }
 
   /**

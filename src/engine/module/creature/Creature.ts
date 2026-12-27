@@ -2507,6 +2507,10 @@ export class Creature extends GameObject {
     return this.animationService.lookAt(oObject);
   }
 
+  faceInDialog(partner: GameObject){
+    return this.animationService.faceInDialog(partner);
+  }
+
   /**
    * GetReticlePoint
    * head / head_g / rootdummy (then GameObject lookathook fallback).

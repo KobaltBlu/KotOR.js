@@ -59,3 +59,17 @@ export function creatureTurnStep(remaining: number, delta: number): number {
   const scale = Math.min(1, Math.max(CREATURE_TURN_MIN_SCALE, (1 - Math.cos(remaining)) * 3));
   return CREATURE_TURN_RATE * scale * delta;
 }
+
+/** Conversation partners look at each other with their heads up to this far apart (m). */
+export const DIALOG_LOOK_RANGE = 10;
+
+/**
+ * Body yaw for a creature whose head turns up to `headArc` radians toward
+ * someone it talks to: unchanged while the head can reach, otherwise turned
+ * just far enough to bring them a degree inside its reach.
+ */
+export function yawWithinHeadReach(yaw: number, towardYaw: number, headArc: number): number {
+  const offset = wrapRadians(towardYaw - yaw);
+  if(Math.abs(offset) <= headArc) return yaw;
+  return wrapRadians(yaw + Math.sign(offset) * (Math.abs(offset) - headArc - DEG_TO_RAD));
+}
