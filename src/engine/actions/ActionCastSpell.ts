@@ -24,6 +24,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import type { Placeable } from "@engine/module/Placeable";
 
 /** Parse spells.2da conjure/cast/catch time to milliseconds. */
 function spellTimeMs(value: unknown, fallback: number = 0): number {
@@ -290,7 +292,31 @@ export class ActionCastSpell extends Action {
     return true;
   }
 
+  /**
+   * A placeable has no stance, Force points or range to mind: the power leaves
+   * it at once. An instant cast is only for show.
+   */
+  private castFromPlaceable(owner: Placeable): ActionStatus {
+    if(!owner.plot && owner.isDead()) return ActionStatus.ERROR;
+    this.spell = new GameState.TalentSpell(this.getParameter<number>(0));
+    if(!this.resolveTarget() || !this.spell) return ActionStatus.ERROR;
+
+    const cast = new SpellCastInstance(owner, this.target as GameObject, this.spell);
+    if(!this.target) cast.targetLocation.copy(this.targetPosition);
+    const path = (this.getParameter<number>(9) || 0) & ~INSTANT_CAST_FLAG;
+    if(path > 0) cast.projectilePathOverride = path;
+    cast.applySpellData({ fake: this.isFake || this.isInstant });
+    cast.conjureTime = 0;
+    cast.castTime = 0;
+    owner.area.attachSpellInstance(cast);
+    cast.init();
+    return ActionStatus.COMPLETE;
+  }
+
   update(delta: number = 0): ActionStatus {
+    if(isPlaceable(this.owner)){
+      return this.castFromPlaceable(this.owner);
+    }
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }

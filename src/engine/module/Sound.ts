@@ -106,7 +106,8 @@ export class Sound extends GameObject {
   volumeVariation: number = 0;
 
   /**
-   * The elevation of the sound on the Z axis.
+   * The elevation of the sound on the Z axis. An editor value: neither game
+   * reads it, so it doesn't move the sound.
    */
   elevation: number = 0;
 
@@ -227,7 +228,6 @@ export class Sound extends GameObject {
     this.audioEmitter.randomX = this.randomPosition ? this.randomRangeX || 0 : 0;
     this.audioEmitter.randomY = this.randomPosition ? this.randomRangeY || 0 : 0;
     this.audioEmitter.randomZ = 0;
-    this.audioEmitter.elevation = this.elevation || 0;
     const minD = this.minDistance > 0 ? this.minDistance : Math.max(1, priorityGroup?.minvolumedist || 1);
     const maxD = this.maxDistance > 0 ? this.maxDistance : Math.max(minD, priorityGroup?.maxvolumedist || 1);
     this.audioEmitter.setMinDistance(minD);

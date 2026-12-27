@@ -91,6 +91,8 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('GenericType')) target.genericType = readByte(root, 'GenericType');
     if (root.hasField('HP')) target.hp = readShort(root, 'HP');
     if (!root.hasField('CurrentHP')) target.currentHP = target.hp;
+    // Most door templates give more than the maximum; a saved door has no template.
+    if (root.hasField('HP') && readResRef(root, 'TemplateResRef') && target.currentHP > target.hp) target.currentHP = target.hp;
 
     if (root.hasField('Hardness')) target.hardness = readByte(root, 'Hardness');
     if (root.hasField('Interruptable')) target.interruptable = readBoolByte(root, 'Interruptable');

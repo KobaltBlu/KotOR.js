@@ -1227,6 +1227,28 @@ export class Door extends GameObject {
     }
   }
 
+  /** Pose the door as it was saved. One that was destroyed stays that way, and its death is not run again. */
+  restoreOpenState(){
+    switch(this.openState){
+      case ModuleDoorOpenState.CLOSED:
+        this.setAnimationState(ModuleDoorAnimState.CLOSED);
+      break;
+      case ModuleDoorOpenState.OPEN1:
+        this.setAnimationState(ModuleDoorAnimState.OPENED1);
+      break;
+      case ModuleDoorOpenState.OPEN2:
+        this.setAnimationState(ModuleDoorAnimState.OPENED2);
+      break;
+      case ModuleDoorOpenState.DESTROYED:
+        this.deathApplied = true;
+        this.setOpenState(ModuleDoorOpenState.DESTROYED, false);
+      break;
+      default:
+        this.setOpenState(ModuleDoorOpenState.CLOSED, false);
+      break;
+    }
+  }
+
   loadModel(): Promise<GpuOdysseyModel> {
     let modelName = this.getDoorAppearance().modelname.replace(/\0[\s\S]*$/g,'').toLowerCase();
     return new Promise<GpuOdysseyModel>( (resolve, reject) => {
@@ -1266,20 +1288,7 @@ export class Door extends GameObject {
           // Door container stays put; only the model animates open/close.
           freezeWorldContainer(this.container);
 
-          switch(this.openState){
-            case ModuleDoorOpenState.CLOSED:
-              this.setAnimationState(ModuleDoorAnimState.CLOSED);
-            break;
-            case ModuleDoorOpenState.OPEN1:
-              this.setAnimationState(ModuleDoorAnimState.OPENED1);
-            break;
-            case ModuleDoorOpenState.OPEN2:
-              this.setAnimationState(ModuleDoorAnimState.OPENED2);
-            break;
-            default:
-              this.setOpenState(ModuleDoorOpenState.CLOSED, false);
-            break;
-          }
+          this.restoreOpenState();
 
           resolve(this.model);
         }).catch(() => {
