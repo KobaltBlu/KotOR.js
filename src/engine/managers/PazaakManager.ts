@@ -1410,11 +1410,13 @@ export class PazaakManager {
    */
   static queueTutorialHelp(help: PazaakHelp | undefined){
     if(!help){ return; }
+    const control = help.place && GameState.MenuManager?.MenuPazaakGame?.getControlByName?.(help.place.control);
     GameState.MenuManager?.InGameConfirm?.showHelp(
       help.pages,
       (accepted: boolean) => { PazaakManager.onTutorialHelpClosed(help, accepted); },
       help.okText,
-      help.cancelText
+      help.cancelText,
+      control ? { control, side: help.place!.side } : undefined
     );
   }
 

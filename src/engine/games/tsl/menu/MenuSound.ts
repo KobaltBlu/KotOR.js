@@ -51,6 +51,8 @@ export class MenuSound extends K1_MenuSound {
     await super.menuControlInitializer(true);
     this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
+    // The layout has the button, but TSL never shows it.
+    this.BTN_ADVANCED.hide();
     this.BTN_ADVANCED.addEventListener('click', (e) => {
       this.manager.MenuSoundAdvanced.open();
     });

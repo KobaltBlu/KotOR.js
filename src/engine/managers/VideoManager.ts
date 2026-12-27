@@ -6,6 +6,7 @@ import { YUVFrame, computeBinkFrameLayout, binkChromaVisibleWidth } from "@engin
 import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
 import { noteQueuedMovie } from "@engine/games/tsl/titleScreen";
 import { SoundMode } from "@core/enums/audio/SoundMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
 import { BootTimeline } from "@core/utility/BootTimeline";
@@ -46,6 +47,10 @@ export class VideoManager {
   static currentMovie: QueuedMovie | null = null;
   static isPlaying: boolean = false;
   static lastEngineMode: EngineMode = EngineMode.GUI;
+  /** The movie stands still because the window is not the active one. */
+  private static held: boolean = false;
+  /** What to do when the current movie ends. */
+  private static currentOnComplete?: Function;
 
   /** Video dimensions from the BIK header. */
   private static videoWidth: number = 640;
@@ -137,6 +142,7 @@ export class VideoManager {
 
 
       this.currentMovie = { name: movieName, skippable: skipable };
+      this.currentOnComplete = onComplete;
       this.isPlaying = true;
       // PlayMovie: SetSoundMode(3) when not skippable
       AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, this.batch?.keepMusic ? 1 : 0);
@@ -168,6 +174,42 @@ export class VideoManager {
       this.bikObject.stop();
     }
     this.cleanup();
+  }
+
+  /**
+   * The window stopped being the active one, or became it again. The movie
+   * stops meanwhile; afterwards TSL goes on from the same frame, and K1 plays
+   * the interrupted movie again from its beginning.
+   */
+  static holdForFocus(hold: boolean): void {
+    if (hold) {
+      if (this.held || !this.isPlaying) return;
+      this.held = true;
+      AudioEngine.HoldAllSounds(true);
+      return;
+    }
+    if (!this.held) return;
+    this.releaseHold();
+    if (GameState.GameKey !== GameEngineType.TSL && this.bikObject?.isPlaying) this.restartMovie();
+  }
+
+  private static releaseHold(): void {
+    if (!this.held) return;
+    this.held = false;
+    AudioEngine.HoldAllSounds(false);
+  }
+
+  private static restartMovie(): void {
+    const movie = this.currentMovie;
+    const onComplete = this.currentOnComplete;
+    if (!movie || !this.bikObject) return;
+    this.bikObject.stop();
+    this.bikObject.dispose();
+    this.bikObject = null;
+    this.isPlaying = false;
+    this.movieFrame.visible = false;
+    AudioEngine.SetSoundMode(SoundMode.POP, 0);
+    void this.playMovie(movie.name, movie.skippable, onComplete).catch(() => onComplete?.());
   }
 
   /**
@@ -261,7 +303,7 @@ export class VideoManager {
    * @param delta - Time delta in seconds (unused; BIK uses wall clock / audio clock)
    */
   static update(delta: number): void {
-    if (!this.bikObject || !this.isPlaying) return;
+    if (!this.bikObject || !this.isPlaying || this.held) return;
     const bik = this.bikObject;
     bik.update(delta);
     if (!this.isPlaying) return;
@@ -280,6 +322,7 @@ export class VideoManager {
 
   private static cleanup(): void {
     VideoManager.movieFrame.visible = false;
+    this.releaseHold();
 
     if (this.bikObject) {
       this.bikObject.dispose();
@@ -287,6 +330,7 @@ export class VideoManager {
     }
 
     this.currentMovie = null;
+    this.currentOnComplete = undefined;
     this.isPlaying = false;
     // after PlayMovie: SetSoundMode(0) → ResumeAllSounds
     AudioEngine.SetSoundMode(SoundMode.POP, 0);

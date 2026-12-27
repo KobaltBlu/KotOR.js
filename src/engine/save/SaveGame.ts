@@ -24,8 +24,29 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { SaveSpace } from "@engine/save/SaveSpace";
 import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
+
+const TLK_AUTO_SAVE = 1593;
+const TLK_QUICK_SAVE = 47991;
+/** " - <CUSTOM0>H <CUSTOM1>M" */
+const TLK_SAVE_TIME_PLAYED = 48205;
+/** "Game <CUSTOM0> - <CUSTOM1>h <CUSTOM2>m", then the name on its own line. */
+const TLK_SAVE_ROW = 48519;
+/** A save that never recorded a name. */
+const OLD_SAVE_NAME = 'Old Save Game';
+
+/** The title music starts a slow fade, and is cut off part of the way through it. */
+const MENU_MUSIC_FADE_SECONDS = 2.5;
+const MENU_MUSIC_WAIT_MS = 750;
+
+async function fadeMenuMusic(): Promise<void> {
+  const music = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
+  void music.fadeOutAndStop(MENU_MUSIC_FADE_SECONDS);
+  await new Promise((resolve) => setTimeout(resolve, MENU_MUSIC_WAIT_MS));
+  music.stop(false);
+}
 
 /** What the module-enter PC autosave records about the transition it interrupts. */
 export interface PCAutoSaveTransition {
@@ -65,6 +86,8 @@ export class SaveGame {
   LASTMODULE: string;
   /** The custom name assigned to the save game */
   SAVEGAMENAME: string;
+  /** TSL: the number the save list shows; 0 when the save has none */
+  SAVENUMBER = 0;
   /** The total time played in seconds */
   TIMEPLAYED: number;
   /** The timestamp when the save was created */
@@ -286,6 +309,12 @@ export class SaveGame {
 
       if(this.savenfo.RootNode.hasField('SAVEGAMENAME')){
         this.SAVEGAMENAME = this.savenfo.getFieldByLabel('SAVEGAMENAME').getValue()
+      }else{
+        this.SAVEGAMENAME = OLD_SAVE_NAME;
+      }
+
+      if(this.savenfo.RootNode.hasField('SAVENUMBER')){
+        this.SAVENUMBER = this.savenfo.getFieldByLabel('SAVENUMBER').getValue() | 0;
       }
 
       if(this.savenfo.RootNode.hasField('STORYHINT')){
@@ -410,7 +439,7 @@ export class SaveGame {
    * await saveGame.load;
    * // Game state is now restored and ready to play
    */
-  async load(){
+  async load(fromMainMenu = false){
     await this.ensureNFO();
     localStorage.setItem(lastLoadedSaveKey(GameState.GameKey), this.folderName);
     GameState.isLoadingSave = true;
@@ -445,7 +474,7 @@ export class SaveGame {
     // load screen. The fade is wall-clock driven, so it runs alongside the save
     // reads below instead of adding its full length to the load.
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
-    const muteFade = AudioEngine.BusyWaitMuteSound();
+    const muteFade = fromMainMenu ? fadeMenuMusic() : AudioEngine.BusyWaitMuteSound();
 
     //Init SAVEGAME.sav
     await this.initSaveGameResourceLoader();
@@ -861,30 +890,28 @@ export class SaveGame {
   /**
    * Gets the full display name of the save game.
    *
-   * This combines the save type (Game, AUTOSAVE, QUICKSAVE) with the custom
-   * save name if one was provided. If no custom name was set, only the
-   * save type is returned.
+   * KotOR's save list row: "Quick Save" or "Auto Save" and the time played, or
+   * the game number, the time played and the save's name on a second line.
    *
    * @returns {string} The full display name of the save game.
    *
    * @example
    * const saveGame = new SaveGame('000001 - AUTOSAVE');
-   * console.log(saveGame.getFullName); // "AUTOSAVE"
+   * saveGame.TIMEPLAYED = 7320;
+   * console.log(saveGame.getFullName()); // "Auto Save - 2H 2M"
    *
    * const customSave = new SaveGame('000002 - Game1');
    * customSave.SAVEGAMENAME = 'My Adventure';
-   * console.log(customSave.getFullName); // "Game1 - My Adventure"
+   * customSave.TIMEPLAYED = 7320;
+   * console.log(customSave.getFullName()); // "Game 1 - 2h 2m\nMy Adventure"
    */
   getFullName(){
-    if(this.getIsQuickSave()) {
-      return GameState.TLKManager.GetStringById(47991).Value + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M`;
-    } else if(this.getIsAutoSave()) {
-      return GameState.TLKManager.GetStringById(1593).Value + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M`;
-    } else if(this.getSaveName() != '') {
-      return this.folderName.split(' - ')[1] + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M\n` + this.getSaveName();
-    } else {
-      return this.folderName.split(' - ')[1];
+    const hours = String(this.getHoursPlayed());
+    const minutes = String(this.getMinutesPlayed());
+    if(this.getIsQuickSave() || this.getIsAutoSave()){
+      return tlkText(this.getIsQuickSave() ? TLK_QUICK_SAVE : TLK_AUTO_SAVE) + formatTlkWithCustoms(TLK_SAVE_TIME_PLAYED, [hours, minutes]);
     }
+    return formatTlkWithCustoms(TLK_SAVE_ROW, [String(this.getSaveNumber() - 1), hours, minutes, this.getSaveName()]);
   }
 
   /**
@@ -960,7 +987,7 @@ export class SaveGame {
    * console.log(saveGame.getMinutesPlayed); // 2
    */
   getMinutesPlayed(){
-    return Math.floor(60 * ((this.TIMEPLAYED / 3600) % 1));
+    return Math.floor((this.TIMEPLAYED % 3600) / 60);
   }
 
   /**
@@ -1528,6 +1555,8 @@ export class SaveGame {
     // A save that is still there (read-only install, permission error) stays in the list.
     if (!removed && await GameFileSystem.exists(save.directory)) return false;
     SaveGame.saves = SaveGame.saves.filter(s => s !== save);
+    // The next save goes one past the highest left, so the last number is used again.
+    SaveGame.NEXT_SAVE_ID = Math.max(0, ...SaveGame.saves.map((s) => s.getSaveNumber() || 0)) + 1;
     return true;
   }
 

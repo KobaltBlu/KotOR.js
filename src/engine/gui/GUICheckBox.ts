@@ -13,6 +13,7 @@ import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
+import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import {
   bindChromeTexture,
   fillChromeQuad,
@@ -376,6 +377,13 @@ export class GUICheckBox extends GUIControl{
 
     this.applyChromeHoverState(!!this.hover);
     this.list?.markListRttDirty?.();
+  }
+
+  /** An options box lights up in the menus' highlight colour, ticked or not. */
+  protected applyChromeHoverState(hovered: boolean){
+    super.applyChromeHoverState(hovered);
+    if(!this.isOptionsStyleLayout() || !this.chrome?.material) return;
+    this.chrome.material.uniforms.highlightDiffuse.value.setRGB(...rgbArgs(guiTextPalette().highlight));
   }
 
   _onCreate(){

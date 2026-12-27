@@ -2,6 +2,7 @@ import { GameMenu, LBL_3DView } from "@engine/gui";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUILabel } from "@engine/gui";
+import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { charGenClasses } from "@engine/games/CharGenClasses";
@@ -14,7 +15,6 @@ import { CharGenCustomStep } from "@engine/managers/CharGenManager";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /** MAIN_TITLE_LBL SetStrRef */
-const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
 /** "Level: " */
 const TLK_LEVEL_PREFIX_TSL = 74696;
 
@@ -181,10 +181,6 @@ export class CharGenMain extends GameMenu {
     if(!creature) return;
     this.levelUpMode = true;
     this.childMenu = this.manager.MenuLevelUp;
-    const title = GameState.TLKManager.GetStringById(TLK_LEVEL_UP_TITLE)?.Value;
-    if(title){
-      this.MAIN_TITLE_LBL?.setText(title);
-    }
     this.open();
   }
 
@@ -277,6 +273,7 @@ export class CharGenMain extends GameMenu {
 
   show() {
     super.show();
+    applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     this.hideUnusedLabels();
     if(this.levelUpMode){
       this.LBL_LEVEL?.show();
@@ -353,7 +350,9 @@ export class CharGenMain extends GameMenu {
     else if(this.abilitiesSettled()) this.updateNumbers(creature);
     else this.clearNumbers();
 
-    this.LBL_NAME?.setText(creature.getName() || '');
+    // A new character's random name stays hidden until the name step is done.
+    const named = this.levelUpMode || GameState.CharGenManager.nameChosen;
+    this.LBL_NAME?.setText(named ? creature.getName() || '' : '');
 
     if(this.levelUpMode){
       const draft = LevelUpManager.draft;

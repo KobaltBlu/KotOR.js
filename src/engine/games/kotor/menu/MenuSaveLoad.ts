@@ -112,13 +112,14 @@ export class MenuSaveLoad extends GameMenu {
     const savegame = this.selected;
     if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
 
+    const fromMainMenu = !(GameState.module instanceof Module);
     GameState.GameOverManager?.Reset?.();
     this.manager.ClearMenus();
     if (GameState.module instanceof Module) {
       GameState.module.dispose();
       GameState.module = undefined;
     }
-    await savegame.load();
+    await savegame.load(fromMainMenu);
   }
 
   /**

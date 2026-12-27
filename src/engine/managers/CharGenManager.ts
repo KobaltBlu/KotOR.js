@@ -62,6 +62,9 @@ export enum CharGenCustomStep {
   PLAY = 5,
 }
 
+/** TSL: the clothes texture of Jedi Guardian, Consular and Sentinel, by class id. */
+const TSL_CLASS_CLOTHES: Readonly<Record<number, number>> = { 3: 1, 4: 3, 5: 2 };
+
 /** Letters in a random name, first and last together. */
 const RANDOM_NAME_LETTERS = 15;
 
@@ -115,6 +118,9 @@ export class CharGenManager {
   /** Highest unlocked custom-panel step (portrait → … → play). */
   static customStep: number = CharGenCustomStep.PORTRAIT;
 
+  /** The name step is done; until then the character's random name is not shown. */
+  static nameChosen: boolean = false;
+
   static ltrMaleName: LTRObject;
   static ltrFemaleName: LTRObject;
   static ltrLastName: LTRObject;
@@ -134,6 +140,7 @@ export class CharGenManager {
   static resetChargenProgress() {
     CharGenManager.quickStep = CharGenQuickStep.PORTRAIT;
     CharGenManager.customStep = CharGenCustomStep.PORTRAIT;
+    CharGenManager.nameChosen = false;
     CharGenManager.availPoints = 30;
     CharGenManager.str = 8;
     CharGenManager.dex = 8;
@@ -168,6 +175,7 @@ export class CharGenManager {
     const loc = new CExoLocString();
     loc.addSubString(name, 0);
     creature.firstName = loc;
+    CharGenManager.nameChosen = true;
     const field = creature.template?.RootNode?.getFieldByLabel('FirstName');
     if(field){
       field.setValue(loc);
@@ -196,7 +204,10 @@ export class CharGenManager {
 
     GameState.GlobalVariableManager.Init();
     seedNewGameGlobals();
+    // Time spent creating the character counts as played.
+    const played = GameState.PartyManager.GetPlayedSeconds();
     GameState.PartyManager.ResetForNewGame();
+    GameState.PartyManager.SetPlayedSeconds(played);
     GameState.PartyManager.PlayerTemplate = creature.save();
     GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
     GameState.PartyManager.AddPortraitToOrder(creature.getPortraitResRef());
@@ -328,6 +339,7 @@ export class CharGenManager {
 
   static async Start(){
     const menus = GameState.MenuManager;
+    GameState.PartyManager?.SetPlayedSeconds(0);
     // Character creation replaces the main menu. Left underneath, the main
     // menu was reshown when the load screen closed and restarted its music.
     menus.MainMenu.close();
@@ -423,38 +435,21 @@ export class CharGenManager {
 
   static GetPlayerTemplate(nth = 0) {
     let template = new GFFObject();
-    let idx = Math.floor(Math.random() * 15);
     const classId = charGenClasses()[nth]?.id ?? 0;
     let portraitId = 0;
-    let appearanceIdx = charGenClasses()[nth].appearances[idx];
-    const portraits2DA = GameState.SWRuleSet.portraits;
     const gender = nth < 3 ? 0 : 1;
-    if(appearanceIdx === undefined){
-      // A random player portrait of this sex that no other choice has, in the class's build.
-      const options = buildCharGenPortraitList(portraits2DA || [], classId, gender)
-        .filter((e) => !CharGenManager.usedPortraits.has(e.portraitId));
-      const pick = options[Math.floor(Math.random() * options.length)];
-      if(pick){
-        CharGenManager.usedPortraits.add(pick.portraitId);
-        portraitId = pick.portraitId;
-        appearanceIdx = pick.appearanceId;
-      }else{
-        appearanceIdx = 0;
-      }
-    }else if(portraits2DA){
-      for (let i = 0; i < portraits2DA.length; i++) {
-        let port = portraits2DA[i];
-        if (port.appearancenumber == appearanceIdx) {
-          portraitId = i;
-          break;
-        } else if (port.appearance_l == appearanceIdx) {
-          portraitId = i;
-          break;
-        } else if (port.appearance_s == appearanceIdx) {
-          portraitId = i;
-          break;
-        }
-      }
+    // A random player portrait of this sex that no other choice has, in the class's build.
+    const options = buildCharGenPortraitList(GameState.SWRuleSet.portraits || [], classId, gender)
+      .filter((e) => !CharGenManager.usedPortraits.has(e.portraitId));
+    const pick = options[Math.floor(Math.random() * options.length)];
+    let appearanceIdx = 0;
+    if(pick){
+      CharGenManager.usedPortraits.add(pick.portraitId);
+      portraitId = pick.portraitId;
+      appearanceIdx = pick.appearanceId;
+    }else{
+      const { appearances } = charGenClasses()[nth];
+      appearanceIdx = appearances[Math.floor(Math.random() * appearances.length)] ?? 0;
     }
     const appearanceHead = resolveCharGenAppearanceHead(
       GameState.SWRuleSet.creatureAppearances,
@@ -521,6 +516,9 @@ export class CharGenManager {
     classList.addChildStruct(classStruct);
     let armorStruct = new GFFStruct(ModuleCreatureArmorSlot.ARMOR);
     armorStruct.addField(new GFFField(GFFDataType.RESREF, 'EquippedRes')).setValue('g_a_clothes01');
+    // TSL dresses each class in its own colour of the same clothes.
+    const clothesTexture = GameState.GameKey === GameEngineType.TSL ? TSL_CLASS_CLOTHES[classId] : undefined;
+    if(clothesTexture) armorStruct.addField(new GFFField(GFFDataType.BYTE, 'TextureVar')).setValue(clothesTexture);
     equipment.addChildStruct(armorStruct);
     template.RootNode.addField(new GFFField(GFFDataType.WORD, 'SoundSetFile')).setValue(soundSet);
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'Race')).setValue(6);

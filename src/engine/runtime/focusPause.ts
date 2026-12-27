@@ -45,15 +45,20 @@ export function isHeldForFocus(): boolean {
 /** The window became the active one, or stopped being it. */
 export function onWindowFocusChange(focused: boolean): void {
   if(!focused){
-    // A movie keeps its own time, and a take being recorded must not stop.
-    if(holding || !GameState.module || GameState.VideoManager?.isMoviePlaying?.()) return;
-    if(AudioEngine.isCapturing || !isFocusPauseEnabled()) return;
+    // A take being recorded must not stop.
+    if(holding || AudioEngine.isCapturing || !isFocusPauseEnabled()) return;
+    if(GameState.VideoManager?.isMoviePlaying?.()){
+      GameState.VideoManager.holdForFocus?.(true);
+      return;
+    }
+    if(!GameState.module) return;
     holding = true;
     wasPaused = GameState.State === EngineState.PAUSED;
     GameState.State = EngineState.PAUSED;
     AudioEngine.HoldAllSounds(true);
     return;
   }
+  GameState.VideoManager?.holdForFocus?.(false);
   if(!holding) return;
   const stillPaused = GameState.State === EngineState.PAUSED;
   holding = false;

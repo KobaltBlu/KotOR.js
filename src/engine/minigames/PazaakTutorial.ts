@@ -53,6 +53,19 @@ export enum PazaakTutorialAction {
   END_GAME = 4,
 }
 
+/** Where a help box goes: beside a control of the Pazaak table. */
+export interface PazaakHelpPlace {
+  side: 'above' | 'right';
+  control: string;
+}
+
+/** The help that points at something on the table, by first page. */
+const HELP_PLACES: Readonly<Record<number, PazaakHelpPlace>> = {
+  [PAZAAK_TUT_DRAWN_CARD]: { side: 'right', control: 'BTN_PLR0' },
+  [PAZAAK_TUT_HAND_HELP[0]]: { side: 'above', control: 'BTN_PLRSIDE0' },
+  [PAZAAK_TUT_STAND_HELP[0]]: { side: 'above', control: 'BTN_XTEXT' },
+};
+
 /** One help box: its pages in order, and its buttons when it asks a question. */
 export interface PazaakHelp {
   pages: readonly number[];
@@ -60,6 +73,8 @@ export interface PazaakHelp {
   okText?: number;
   /** Text of the cancel button; the box has none when unset. */
   cancelText?: number;
+  /** The middle of the screen when unset. */
+  place?: PazaakHelpPlace;
 }
 
 export interface PazaakTutorialCloseResult {
@@ -197,7 +212,7 @@ export class PazaakTutorialDriver {
   }
 
   private help(pages: readonly number[], okText?: number, cancelText?: number): PazaakHelp | undefined {
-    return this.enabled ? { pages, okText, cancelText } : undefined;
+    return this.enabled ? { pages, okText, cancelText, place: HELP_PLACES[pages[0]] } : undefined;
   }
 }
 

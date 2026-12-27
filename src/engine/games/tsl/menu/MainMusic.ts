@@ -123,7 +123,7 @@ export class MainMusic extends GameMenu {
       this.SLI_VOLUME.onValueChanged = (value: number) => {
         value = Math.min(1, Math.max(0, value));
         AudioEngine.GAIN_MUSIC = value;
-        GameState.iniConfig.setProperty('Sound Options.Music Volume', (value * 100) | 0);
+        GameState.iniConfig.setProperty('Sound Options.Music Volume', Math.round(value * 100));
       };
 
       resolve();
@@ -267,8 +267,12 @@ export class MainMusic extends GameMenu {
     void this.onNextPicked();
   }
 
+  /** Every visit starts with Loop off and the volume as it is now. */
   show(){
     super.show();
+    this.loop = false;
+    this.BTN_LOOP.pulsing = false;
+    this.SLI_VOLUME.setValue(AudioEngine.GAIN_MUSIC);
     this.loadUnlockedPlanets();
     this.populateSongList();
     // The list opens on its first song, which fills in the track number.

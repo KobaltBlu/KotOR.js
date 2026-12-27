@@ -11,6 +11,7 @@ import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { WebAppWindow } from "@core/utility/WebAppWindow";
 import { MainMenu as K1_MainMenu } from "@engine/games/kotor/menu/MainMenu";
 import { PLAYER_TITLE_SCENE, titlePlayer, titleScene, titleSceneModel } from "@engine/games/tsl/titleScreen";
+import { rgbArgs, TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 import type { Item } from "@engine/module";
 
 /** Band, as a fraction of the 3D view, over which its edges fade out. */
@@ -71,6 +72,10 @@ export class MainMenu extends K1_MainMenu {
     await super.menuControlInitializer(true);
     if(skipInit) return;
     return new Promise<void>((resolve) => {
+      // Paler than the other menus' lit buttons.
+      const { highlight } = TSL_TEXT_PALETTE;
+      for(const button of this.getNavButtons()) button.defaultHighlightColor?.setRGB(...rgbArgs(highlight));
+
       this.selectedControl = this.BTN_NEWGAME;
       this._button_a = this.BTN_NEWGAME;
       this._button_b = this.BTN_EXIT;

@@ -5,6 +5,7 @@ import type { GFFObject } from "@core/resource/GFFObject";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { findGuiControl, getGuiControlExtent, setGuiControlExtent } from "@engine/gui/guiLayoutEdit";
 import { INI_FORCE_SPEED, forceSpeedEffectEnabled } from "@engine/render/gpu/forceSpeedOption";
+import { rgbArgs, TSL_TEXT_PALETTE, type GUIRGB } from "@engine/gui/guiTextPalette";
 import { INI_BRIGHTNESS, sliderToBrightness } from "@engine/render/gpu/brightnessOption";
 
 /**
@@ -17,6 +18,9 @@ const TLK_DESC_GRASS = 48709;
 const TLK_DESC_ADVANCED = 48710;
 /** The box has no text of its own in the game's files. */
 const FORCE_SPEED_DESC = 'ON: The screen blurs while Force Speed is active.\n\nOFF: The screen does not blur.\n\nTurning this off may help the game run smoother.';
+/** "The screen resolution can only be changed from the Main Menu." */
+const TLK_RESOLUTION_MAIN_MENU_ONLY = 115761;
+const rgbOf = ({ r, g, b }: GUIRGB): GUIRGB => ({ r, g, b });
 /** Gap between the GUI Options button and the bottom of the settings box. */
 const GUI_OPTIONS_BOX_INSET = 12;
 
@@ -107,6 +111,10 @@ export class MenuGraphics extends K1_MenuGraphics {
       });
 
       this.BTN_RESOLUTION.addEventListener('click', (e) => {
+        if(GameState.module){
+          this.manager.InGameConfirm.fromStringRef(TLK_RESOLUTION_MAIN_MENU_ONLY);
+          return;
+        }
         this.manager.MenuResolutions.open();
       });
 
@@ -143,6 +151,24 @@ export class MenuGraphics extends K1_MenuGraphics {
     super.show();
     this.CB_FORCESPEED?.setValue(forceSpeedEffectEnabled(GameState.iniConfig));
     this.setDescription(TLK_DESC_GAMMA);
+    this.updateResolutionButton();
+  }
+
+  /** The resolution button's own colours, kept while it is greyed. */
+  private resolutionColors?: { border: GUIRGB, highlight: GUIRGB, text: GUIRGB };
+
+  /** During play the resolution can't be changed, so its button is grey. */
+  private updateResolutionButton() {
+    const button = this.BTN_RESOLUTION;
+    const own = this.resolutionColors ??= {
+      border: rgbOf(button.border.color), highlight: rgbOf(button.highlight.color), text: rgbOf(button.defaultColor),
+    };
+    const { disabled, selectBorder } = TSL_TEXT_PALETTE;
+    const colors = GameState.module ? { border: disabled, highlight: disabled, text: selectBorder } : own;
+    button.setBorderColor(...rgbArgs(colors.border));
+    button.setHighlightColor(...rgbArgs(colors.highlight));
+    button.defaultColor.setRGB(...rgbArgs(colors.text));
+    button.setTextColor(...rgbArgs(colors.text));
   }
 
   resetToDefaults(){

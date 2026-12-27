@@ -33,6 +33,12 @@ const BUTTON_WIDTH_STEP = 10;
 const TEXT_GAP = 4;
 const BUTTON_GAP = 2;
 
+/** Where a help box goes: above a control with their left edges in line, or beside it on the right. */
+export interface HelpBoxPlace {
+  control: GUIControl;
+  side: 'above' | 'right';
+}
+
 /** TSL's names for controller buttons, which it has no pictures of. */
 const CONSOLE_BUTTONS = new Set([
   'whitebutton', 'startbutton', 'xbutton', 'ybutton', 'abutton', 'backbutton', 'bbutton',
@@ -74,7 +80,7 @@ export class InGameConfirm extends GameMenu {
   /** What the tutorial interrupted. */
   private tutorialPerform?: () => void;
   /** A paged help box (the Pazaak tutorial): its pages, its texts and what closing it does. */
-  private help?: { pages: readonly number[], page: number, okText?: number, cancelText?: number, onClose: (accepted: boolean) => void };
+  private help?: { pages: readonly number[], page: number, okText?: number, cancelText?: number, place?: HelpBoxPlace, onClose: (accepted: boolean) => void };
   /** The layout's own Cancel text, while a help box shows another. */
   private cancelText?: string;
   /** The layout's font, while a tutorial has its own up. */
@@ -192,12 +198,13 @@ export class InGameConfirm extends GameMenu {
   /**
    * Show help pages: Continue turns to the next, Back to the one before. Given
    * a cancel text, the first page asks a question instead. `onClose` runs once
-   * the box is gone, so it may open the next one.
+   * the box is gone, so it may open the next one. With a `place` the box sits
+   * beside that control rather than in the middle of the screen.
    */
-  showHelp(pages: readonly number[], onClose: (accepted: boolean) => void, okText?: number, cancelText?: number){
+  showHelp(pages: readonly number[], onClose: (accepted: boolean) => void, okText?: number, cancelText?: number, place?: HelpBoxPlace){
     if(!pages.length){ return; }
     this.endTutorial();
-    this.help = { pages, page: 0, okText, cancelText, onClose };
+    this.help = { pages, page: 0, okText, cancelText, place, onClose };
     this.onOk = () => {};
     this.onCancel = () => {};
     this.showHelpPage(0);
@@ -215,8 +222,24 @@ export class InGameConfirm extends GameMenu {
     this.setOkText(help.okText ?? TLK_CONTINUE);
     this.BTN_CANCEL?.setText(GameState.TLKManager.GetStringById(page > 0 ? TLK_BACK : help.cancelText ?? TLK_BACK).Value);
     this.resizeModal(message);
+    if(help.place) this.placeBeside(help.place);
     this.recalculatePosition();
     this.LB_MESSAGE.updateList();
+  }
+
+  /** The panel's place is measured from the middle of the screen; the box stays on the screen. */
+  private placeBeside({ control, side }: HelpBoxPlace){
+    const { menu, extent } = control;
+    const ratio = (menu.scale || 1) / (this.scale || 1);
+    const box = this.tGuiPanel.extent;
+    const left = (extent.left - menu.width / 2) * ratio;
+    const top = (extent.top - menu.height / 2) * ratio;
+    const x = side === 'right' ? left + extent.width * ratio : left;
+    const y = side === 'right' ? top + (extent.height * ratio - box.height) / 2 : top - box.height;
+    const within = (at: number, size: number, room: number) =>
+      Math.trunc(Math.max(-room / 2, Math.min(at, room / 2 - size)) + size / 2);
+    box.left = within(x, box.width, this.viewWidth);
+    box.top = within(y, box.height, this.viewHeight);
   }
 
   private closeHelp(accepted: boolean){
@@ -227,6 +250,11 @@ export class InGameConfirm extends GameMenu {
 
   private endHelp(){
     if(!this.help) return;
+    if(this.help.place){
+      this.tGuiPanel.extent.left = 0;
+      this.tGuiPanel.extent.top = 0;
+      this.recalculatePosition();
+    }
     this.help = undefined;
     this.setOkText(TLK_OK);
     if(this.cancelText !== undefined){
