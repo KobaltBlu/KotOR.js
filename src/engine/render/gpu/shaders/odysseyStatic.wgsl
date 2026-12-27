@@ -48,6 +48,8 @@
 // USE_DIRT (TSL) adds or subtracts the area dirt volume from the diffuse
 // colour before lighting, sampled at the scrambled world position or at the
 // local position offset by the UVs.
+// USE_TINT (TSL's coloured doors and placeables) adds params11.rgb, -1 to 1
+// per channel, to the light the surface takes.
 //
 // Material params: params0 x alphaTest, y lightmap layer, z 1 = ignore the
 // diffuse texture's alpha; params1 rgb self-illumination colour, w envmap
@@ -524,6 +526,9 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #ifdef USE_DIRT
   rgb = max(rgb + dirt.rgb * material.params3.w, vec3<f32>(0.0));
 #endif
+#ifdef USE_TINT
+  let tintBase = rgb;
+#endif
   // Lighting never goes below black: a negative self-illumination colour (an
   // animated force cage field fading in) dims the surface but must not make
   // an additive mesh subtract from what is behind it.
@@ -602,6 +607,10 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 #endif
 #endif
+#endif
+#ifdef USE_TINT
+  // As if the light itself were that much brighter or darker.
+  rgb = clamp(rgb + tintBase * material.params11.rgb, vec3<f32>(0.0), vec3<f32>(1.0));
 #endif
 #ifdef USE_ENVMAP
 #ifdef USE_WATER

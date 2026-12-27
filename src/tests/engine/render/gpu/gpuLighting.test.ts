@@ -128,6 +128,14 @@ describe("odysseyStatic lighting", () => {
     }
   });
 
+  it("adds a tint to the light only when the object has one", () => {
+    const composer = createShaderComposer();
+    const defines = { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true };
+    const tint = /rgb \+ tintBase \* material\.params11\.rgb/;
+    expect(composer.compose(odysseyStaticSource, { ...defines, USE_TINT: true })).toMatch(tint);
+    expect(composer.compose(odysseyStaticSource, defines)).not.toMatch(tint);
+  });
+
   it("saturates a runtime-baked placeable's light at white, as a vertex colour does", () => {
     const composer = createShaderComposer();
     const baked = composer.compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_LIGHTING: true, USE_LIGHTMAP: true, USE_LIGHTMAP_LIGHTING: true });

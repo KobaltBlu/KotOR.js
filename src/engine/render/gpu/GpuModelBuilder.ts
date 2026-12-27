@@ -51,10 +51,10 @@ export interface OdysseyMaterialOptions {
    */
   envMapOverride?: string;
   /**
-   * Door / placeable UseTweakColor: every mesh takes its MDL diffuse colour,
-   * textured or not, instead of white.
+   * Added to the light every mesh takes, -1 to 1 per channel (TSL's coloured
+   * doors and placeables).
    */
-  useTweakColor?: boolean;
+  tint?: readonly [number, number, number];
   /**
    * Area rooms: meshes without a lightmap take only their own glow and the
    * scene's dynamic-only lights, like lightmapped geometry with nothing baked.
@@ -426,10 +426,14 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   const variation = keepsOwnTexture(mdlMap) ? '' : outfit;
   const map = variation || mdlMap;
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
-  // Untextured and tweaked meshes carry the diffuse colour themselves.
-  if (options.useTweakColor || !isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  // Untextured meshes carry the diffuse colour themselves.
+  if (!isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
   else if (node.diffuse) material.params.set([node.diffuse.r, node.diffuse.g, node.diffuse.b], 31);
   if (node.ambient) material.params.set([node.ambient.r, node.ambient.g, node.ambient.b], 35);
+  if (options.tint) {
+    material.defines.USE_TINT = true;
+    material.params.set(options.tint, 43);
+  }
   // The first game limits lightmap plus live light to white.
   if (lightmap && ApplicationProfile.GameKey === GameEngineType.KOTOR) material.defines.USE_LIGHTMAP_CLAMP = true;
   const roomObject = !!options.roomObjects?.has(node) && !node.backgroundGeometry;

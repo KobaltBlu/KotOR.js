@@ -15,6 +15,7 @@ import { NWScriptEvent } from "@engine/nwscript/events";
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import { GFFObject } from "@core/resource/GFFObject";
+import { getModelTint } from "@engine/module/modelTint";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 
@@ -1257,7 +1258,7 @@ export class Door extends GameObject {
         GameModels.create(mdl, {
           context: this.context,
           static: !!this.static,
-          useTweakColor: !!this.useTweakColor,
+          tint: getModelTint(this),
           castShadow: false,
           receiveShadow: false,
         }).then((door: GpuOdysseyModel) => {

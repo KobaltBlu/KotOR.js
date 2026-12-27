@@ -252,7 +252,7 @@ export class CreatureModelService {
       this.host.model.attachHead(head);
 
       try{
-        if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof GpuOdysseyModel){
+        if(this.host.equipment.HEAD?.model instanceof GpuOdysseyModel && !this.host.equipmentService.hidesHeadgear()){
           this.host.model.attachToHook('gogglehook', this.host.equipment.HEAD.model, head);
         }
         if(this.host.dialogHiddenItems?.head){

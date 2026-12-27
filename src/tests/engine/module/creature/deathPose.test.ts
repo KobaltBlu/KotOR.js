@@ -4,6 +4,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { ModuleCreatureAmbientState as Ambient } from "@core/enums/module/ModuleCreatureAmbientState";
 import { ModuleCreatureAnimState as Anim } from "@core/enums/module/ModuleCreatureAnimState";
+import { GameState } from "@engine/runtime/GameState";
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
 import { chooseCorpsePose, heldCorpsePose, proneDeathRows, proneGetUpRow, releaseCorpsePose } from "@engine/module/creature/deathPose";
 
@@ -61,6 +62,28 @@ describe("the pose a creature dies into", () => {
     new CreatureDeathCorpseService(host).onDeath();
     expect(poses).toEqual([Anim.DEAD_PRONE]);
     expect(host.ambientAnimState).toBe(Ambient.PRONE_DEAD);
+  });
+
+  it("brings up the fallen companion tutorial only when there are companions", () => {
+    const showWindow = jest.fn();
+    const before = { TutorialManager: GameState.TutorialManager, PartyManager: GameState.PartyManager, AutoPauseManager: GameState.AutoPauseManager };
+    const fall = (companions: any[]) => {
+      const host: any = {
+        ...creature(Anim.PAUSE), scripts: {}, weaponPowered() {}, unlinkFromEncounter() {}, scheduleDestroyAsCorpse() {},
+        setAnimationState() {}, clearEffectsOnDeath() {},
+      };
+      const party = [host, ...companions];
+      Object.assign(GameState, {
+        TutorialManager: { showWindow }, AutoPauseManager: { SignalAutoPauseEvent() {} },
+        PartyManager: { party, SwitchToNextLivingMember() {} },
+      });
+      new CreatureDeathCorpseService(host, { getParty: () => party } as any).onDeath();
+    };
+    fall([]);
+    expect(showWindow).not.toHaveBeenCalled();
+    fall([{ isDead: () => false }]);
+    expect(showWindow.mock.calls).toEqual([[15]]);
+    Object.assign(GameState, before);
   });
 
   it("is held again after loading, without dying a second time", () => {

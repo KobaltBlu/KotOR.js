@@ -27,6 +27,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { getModelTint } from "@engine/module/modelTint";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { freezeWorldContainer } from "@engine/render/worldMatrix";
 import { SWPlaceableAppearance } from "@engine/rules/SWPlaceableAppearance";
@@ -899,7 +900,7 @@ export class Placeable extends GameObject {
         context: this.context,
         castShadow: true,
         lighting: true,
-        useTweakColor: !!this.useTweakColor,
+        tint: getModelTint(this, String(this.getName() ?? '')),
         envMapOverride: 'DEFAULT',
       });
 

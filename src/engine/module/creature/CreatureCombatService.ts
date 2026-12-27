@@ -54,6 +54,8 @@ import { TalentSpell } from '@engine/talents/TalentSpell';
 import { TalentObjectType } from '@engine/enums/engine/TalentObjectType';
 import { UIIconTimerType } from '@engine/enums/engine/UIIconTimerType';
 import { OdysseyModelAnimation } from '@engine/odyssey';
+import { EngineMode } from '@engine/enums/engine/EngineMode';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
 import { GameObject } from '@engine/module/game-object/GameObject';
@@ -332,6 +334,10 @@ export class CreatureCombatService {
       Math.random() < 0.3
     ){
       this.playBattleCry();
+    }
+    // A fight takes the player out of free look.
+    if(changed && this.host.isPartyMember() && GameState.Mode === EngineMode.FREELOOK){
+      EngineModeController.SetEngineMode(EngineMode.INGAME);
     }
     this.host.combatData.combatState = true;
     this.host.combatStateTimer = COMBAT_STATE_DURATION_MS;

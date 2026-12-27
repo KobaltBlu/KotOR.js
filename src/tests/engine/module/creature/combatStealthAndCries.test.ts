@@ -5,6 +5,8 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 import { GameState } from '@engine/runtime/GameState';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
+import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { Vector3 } from '@math';
 import { CreatureCombatService } from '@engine/module/creature/CreatureCombatService';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
@@ -105,5 +107,25 @@ describe('battle cries', () => {
     roll.mockReturnValue(0);
     service.setCombatState(true, ExcitedDurationRow.Damage);
     expect(host.playSoundSet).not.toHaveBeenCalled();
+  });
+});
+
+describe('free look', () => {
+  const enterFight = (party: boolean, mode: EngineMode) => {
+    GameState.Mode = mode;
+    const { service } = makeCreature(party);
+    const set = jest.spyOn(EngineModeController, 'SetEngineMode').mockImplementation(() => {});
+    service.setCombatState(true, ExcitedDurationRow.Damage);
+    service.setCombatState(true, ExcitedDurationRow.Damage);
+    const calls = set.mock.calls.map(([to]) => to);
+    set.mockRestore();
+    GameState.Mode = EngineMode.INGAME;
+    return calls;
+  };
+
+  it('ends once when a party member gets into a fight', () => {
+    expect(enterFight(true, EngineMode.FREELOOK)).toEqual([EngineMode.INGAME]);
+    expect(enterFight(false, EngineMode.FREELOOK)).toEqual([]);
+    expect(enterFight(true, EngineMode.INGAME)).toEqual([]);
   });
 });

@@ -5,6 +5,7 @@ import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GFFObject } from '@core/resource/GFFObject';
 import { ExcitedDurationRow } from '@engine/combat/combatEngagement';
 import { CombatInformation } from '@engine/combat/CombatInformation';
@@ -33,6 +34,9 @@ import {
 
 /** baseitems ItemType of a stealth field generator. */
 const STEALTH_UNIT_ITEM_TYPE = 0x2c;
+
+/** appearance.2da row of the hooded Handmaiden. */
+const HANDMAIDEN_APPEARANCE = 454;
 
 /** Slots an order can empty. */
 const UNEQUIP_SLOTS = ([
@@ -697,6 +701,17 @@ export class CreatureEquipmentService {
     setVisible(this.host.equipment.RIGHTHAND, !handsHidden);
     setVisible(this.host.equipment.LEFTHAND, !handsHidden);
     setVisible(this.host.equipment.HEAD, !hidden?.head);
+  }
+
+  /**
+   * TSL: Kreia, Visas and the Handmaiden in her own clothes keep their hood or
+   * veil. What they wear on the head counts, but is not drawn.
+   */
+  hidesHeadgear(): boolean {
+    if(GameState.GameKey !== GameEngineType.TSL) return false;
+    const tag = String(this.host.getTag?.() ?? '').toLowerCase();
+    return tag === 'kreia' || tag === 'visasmarr' ||
+      (tag === 'handmaiden' && Number(this.host.appearance) === HANDMAIDEN_APPEARANCE);
   }
 
   parseEquipmentSlots(){

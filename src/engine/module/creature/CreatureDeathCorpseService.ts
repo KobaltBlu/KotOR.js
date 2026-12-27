@@ -23,6 +23,9 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** tutorial.2da row: companions get up after the fight, losing everyone ends the game. */
+const TUTORIAL_PARTY_MEMBER_DOWN = 15;
+
 export class CreatureDeathCorpseService {
   constructor(
     private readonly host: Creature,
@@ -119,6 +122,7 @@ export class CreatureDeathCorpseService {
       GameState.GameOverManager?.NotifyPartyMemberDeath?.(this.host);
       // Pass AL — Mod_OnPlrDeath / GetLastPlayerDied
       GameState.module?.notifyPlayerDied?.(this.host);
+      if((this.runtime.getParty?.() ?? []).length > 1) GameState.TutorialManager?.showWindow?.(TUTORIAL_PARTY_MEMBER_DOWN);
       const anyAlive = (this.runtime.getParty?.() ?? []).some((pm) => pm && pm !== this.host && !pm.isDead());
       if(anyAlive){
         GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.PartyMemberKilled);
