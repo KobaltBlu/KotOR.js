@@ -28,8 +28,10 @@ export class Mesh extends Node {
   instances: Instances | null = null;
   /** Indices into the renderer's LightBuffer lighting this mesh this frame (up to three). */
   lights: number[] | null = null;
-  /** Draw into the frame's shadow maps (opaque, non-additive materials only). */
+  /** Draw into the frame's shadow maps, whatever the material. */
   castShadow = false;
+  /** Draw into the shadow maps and nowhere else (a rough stand-in for what is seen). */
+  shadowOnly = false;
   /** False leaves it out of Renderer.pick (overlays that must not catch clicks). */
   pickable = true;
   /**

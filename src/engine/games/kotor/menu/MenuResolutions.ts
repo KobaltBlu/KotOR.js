@@ -43,14 +43,14 @@ export class MenuResolutions extends GameMenu {
 
       this.BTN_OK.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.ResolutionManager.screenResolution = this.activeResolution;
-        window.dispatchEvent(new Event('resize'));
-        this.close();
+        this.applyResolution();
       });
 
       this.LB_RESOLUTIONS.onSelected = (res: IScreenResolution) => {
         this.activeResolution = res;
       }
+      this.LB_RESOLUTIONS.setSelectOnLeftClick(true);
+      this.LB_RESOLUTIONS.onActivated = () => this.applyResolution();
 
       // optresolution.gui parks the dialog at design-canvas (150,126) ≈ centered on
       // 640×480. KotOR.js centers by panel size at widget (0,0); zero the GFF
@@ -60,6 +60,13 @@ export class MenuResolutions extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** Switch to the selected resolution and close. */
+  applyResolution() {
+    GameState.ResolutionManager.screenResolution = this.activeResolution;
+    window.dispatchEvent(new Event('resize'));
+    this.close();
   }
 
   show() {

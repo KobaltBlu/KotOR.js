@@ -94,6 +94,7 @@ function creature(experience = 0, joiningXP = 0): any {
     clearAllActions: jest.fn(),
     setPosition(p: Vector3){ this.position.copy(p); },
     setFacing: jest.fn(), getFacing: () => 0, getCurrentRoom: jest.fn(),
+    handleAlignmentInfluence: jest.fn(),
     save(){ return utc(3, this.experience); },
   };
 }
