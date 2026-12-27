@@ -7,6 +7,7 @@ import { IPCDataType } from "@engine/enums/server/ipc/IPCDataType";
 import { IPCMessageType } from "@engine/enums/server/ipc/IPCMessageType";
 import type { EventTimedEvent } from "@engine/events";
 import { GameState } from "@engine/runtime/GameState";
+import { queueEvent } from "@engine/events/queueEvent";
 import type { IPerceptionInfo } from "@engine/interface/engine/IPerceptionInfo";
 import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptStoreState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -780,7 +781,7 @@ export class NWScriptInstance {
      * Add DelayCommand actions to the module's EventQueue
      */
     for(let i = 0, len = this.delayCommands.length; i < len; i++){
-      GameState.module.eventQueue.push(this.delayCommands[i]);
+      queueEvent(GameState.module.eventQueue, this.delayCommands[i]);
     }
 
     /**

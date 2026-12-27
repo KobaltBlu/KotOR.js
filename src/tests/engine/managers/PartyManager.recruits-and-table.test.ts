@@ -289,13 +289,48 @@ describe('party table', () => {
     expect(PartyManager.NPCS[8].canSelect).toBeFalsy();
   });
 
+  test.each([['K1', KOTOR], ['TSL', TSL]] as const)('%s reads as many members as the table counts, the time played, and planets only for a full map', async (_n, game) => {
+    start(game);
+    const gff = await exported();
+    const root = gff.RootNode;
+    const members = root.getFieldByLabel('PT_MEMBERS');
+    for(const id of [2, 3]){
+      const member = new GFFStruct();
+      member.addField(new GFFField(GFFDataType.BYTE, 'PT_IS_LEADER')).setValue(0);
+      member.addField(new GFFField(GFFDataType.INT, 'PT_MEMBER_ID')).setValue(id);
+      members.addChildStruct(member);
+    }
+    root.getFieldByLabel('PT_NUM_MEMBERS').setValue(1);
+    const map = root.getFieldByLabel('GlxyMap').getChildStructs()[0];
+    map.getFieldByLabel('GlxyMapPlntMsk').setValue(2);
+    GameState.time = 90;
+    await PartyManager.Load(gff);
+    expect(PartyManager.CurrentMembers).toEqual([{ isLeader: false, memberID: 2 }]);
+    expect(GameState.time).toBe(0);
+    expect(Planetary.planets[1].enabled).toBe(true);
+
+    Planetary.planets[1].enabled = false;
+    map.getFieldByLabel('GlxyMapNumPnts').setValue(8);
+    root.removeFieldByLabel('PT_PLAYEDSECONDS');
+    root.addField(new GFFField(GFFDataType.DWORD, 'PT_PLAYEDMINUTES')).setValue(3);
+    await PartyManager.Load(gff);
+    expect(GameState.time).toBe(180);
+    expect(Planetary.planets[1].enabled).toBe(false);
+  });
+
   test("a TSL save keeps the party's puppets", async () => {
     jest.spyOn(PartyManager, 'ExportPuppetTemplate').mockResolvedValue(undefined);
     start(TSL);
     PartyManager.CurrentPuppets = [];
     PartyManager.Puppets[0] = { available: false, select: true };
-    PartyManager.AddAvailablePUPByObject(0, creature());
+    const side: any = { id: 0, addMember: jest.fn() };
+    PartyManager.Player = { faction: side } as any;
+    const remote = creature();
+    PartyManager.AddAvailablePUPByObject(0, remote);
+    expect([remote.faction, remote.walkRate]).toEqual([side, 6]);
+    PartyManager.Player = undefined as any;
     expect(PartyManager.AddPartyPuppet(0, creature())).toBe(true);
+    expect(PartyManager.AddPartyPuppet(0, creature())).toBe(false);
     const gff = await exported();
     expect(entries(gff, 'PT_PUPPETS').map((s: any) => s.getFieldByLabel('PT_PUPPET_ID').getValue())).toEqual([0]);
 

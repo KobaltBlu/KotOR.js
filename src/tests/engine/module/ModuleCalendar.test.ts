@@ -1,5 +1,8 @@
 import { describe, expect, test } from "@jest/globals";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
+import { GFFObject } from "@core/resource/GFFObject";
+import { GFFField } from "@core/resource/GFFField";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
 
 (globalThis as any).FileSystemFileHandle = class FileSystemFileHandle {};
 
@@ -166,6 +169,32 @@ describe("ModuleTimeManager", () => {
     const hourLengthMs = manager.minutesPerHour * 60 * 1000;
     manager.updateTime(hourLengthMs / 2);
     expect(manager.transition / hourLengthMs).toBe(0.5);
+  });
+});
+
+describe("the date a module starts on", () => {
+  const start = (fields: Record<string, number>) => {
+    const ifo = new GFFObject();
+    for(const [label, value] of Object.entries(fields)){
+      ifo.RootNode.addField(new GFFField(GFFDataType.DWORD, label)).setValue(value);
+    }
+    const clock = new ModuleTimeManager();
+    clock.setFromIFO(ifo);
+    return [clock.year, clock.month, clock.day, clock.hour, clock.minute, clock.second];
+  };
+
+  test("is 1 June 1340 at 23 hours when the module gives none", () => {
+    expect(start({})).toEqual([1340, 6, 1, 23, 0, 0]);
+    const clock = new ModuleTimeManager();
+    clock.setFromIFO(new GFFObject());
+    expect([clock.minutesPerHour, clock.dawnHour, clock.duskHour]).toEqual([5, 0, 0]);
+  });
+
+  test("keeps what can be and brings the rest back in range", () => {
+    expect(start({ Mod_MinPerHour: 60, Mod_StartYear: 40, Mod_StartMonth: 2, Mod_StartDay: 28, Mod_StartHour: 13, Mod_StartMinute: 7, Mod_StartSecond: 59 }))
+      .toEqual([40, 2, 28, 13, 7, 59]);
+    expect(start({ Mod_MinPerHour: 60, Mod_StartYear: 32001, Mod_StartMonth: 13, Mod_StartDay: 29, Mod_StartHour: 24, Mod_StartMinute: 60, Mod_StartSecond: 60 }))
+      .toEqual([1340, 6, 1, 23, 59, 56]);
   });
 });
 

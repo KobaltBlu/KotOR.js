@@ -11,6 +11,8 @@
 
 export const WALK_RATE_DEFAULT = 7;
 export const WALK_RATE_PLAYER = 0;
+/** Puppets that belong to the party. */
+export const WALK_RATE_VERY_FAST = 6;
 
 /** defaults when appearance drive columns are missing / zero. */
 export const DEFAULT_DRIVE_ACCL = 25;

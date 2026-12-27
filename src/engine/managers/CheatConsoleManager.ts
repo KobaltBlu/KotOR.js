@@ -251,7 +251,7 @@ export class CheatConsoleManager {
     let n = Math.trunc(amount);
     if(n <= 0){ return; }
     if(n < 100){ n = 99; }
-    GameState.PartyManager.AddGold(n);
+    GameState.PartyManager.AddGold(n, false);
   }
 
   static giveItem(resref: string = '', amount: number = 1){

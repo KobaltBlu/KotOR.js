@@ -24,6 +24,7 @@ export enum ScriptHook {
   ModuleOnSpawnButtonDown = 'Mod_OnSpawnBtnDn',
   ModuleOnUnAcquireItem = 'Mod_OnUnAqreItem',
   ModuleOnUserDefined = 'Mod_OnUsrDefined',
+  ModuleOnEquipItem = 'Mod_OnEquipItem',
 
 
   //Area

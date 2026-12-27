@@ -32,20 +32,23 @@ import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { rememberFormerLeaderTarget } from "@engine/combat/combatEngagement";
+import { getFormerLeaderTarget, rememberFormerLeaderTarget } from "@engine/combat/combatEngagement";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { PartyFollowState } from "@engine/pathfinding/partyFollow";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
-import { WALK_RATE_PLAYER } from "@engine/pathfinding/movementRate";
+import { WALK_RATE_PLAYER, WALK_RATE_VERY_FAST } from "@engine/pathfinding/movementRate";
 import { getRoomAtPoint, hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
+import { replaceUnwearableArmor } from "@engine/managers/partyClothes";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { CreatureClass } from "@engine/combat/CreatureClass";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentSkill } from "@engine/talents/TalentSkill";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import { CreatureClassSerializer } from "@engine/module/serialization/CreatureClassSerializer";
+import { readInt } from "@engine/module/serialization/gffFields";
 import { TalentFeatSerializer } from "@engine/module/serialization/TalentFeatSerializer";
 import { TalentSkillSerializer } from "@engine/module/serialization/TalentSkillSerializer";
 
@@ -54,6 +57,11 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, joiningExperience, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
+
+/** The most credits the party can hold. */
+const MAX_GOLD = 999999999;
+/** How far a member standing in a bad spot is moved at most when the trail starts over. */
+const UNSAFE_MEMBER_RADIUS = 5;
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
 const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
@@ -740,7 +748,8 @@ export class PartyManager {
       let planetBits = GlxyMap.getFieldByLabel('GlxyMapPlntMsk').getValue(); //Max 32?
       let currentPlanet = GlxyMap.getFieldByLabel('GlxyMapSelPnt').getValue();
 
-      for(let i = 0; i < planetCount; i++){
+      // Which planets are open counts only for a map of all sixteen.
+      for(let i = 0; planetCount === 16 && i < planetCount; i++){
         GameState.Planetary.SetPlanetAvailable(i,  !!((planetBits >> i) & 0x01));
         GameState.Planetary.SetPlanetSelectable(i, !!((planetBits >> (i + 16)) & 0x01));
       }
@@ -863,10 +872,9 @@ export class PartyManager {
     }
 
     if(gff.RootNode.hasField('PT_PLAYEDSECONDS')){
-      const played = gff.RootNode.getFieldByLabel('PT_PLAYEDSECONDS').getValue() | 0;
-      if(played > 0){
-        GameState.time = played;
-      }
+      GameState.time = gff.RootNode.getFieldByLabel('PT_PLAYEDSECONDS').getValue() | 0;
+    }else{
+      GameState.time = readInt(gff.RootNode, 'PT_PLAYEDMINUTES') * 60;
     }
 
     // TSL LoadTableInfo — PT_SWOOP1..3 only (no PT_SWOOP4..6 in).
@@ -899,9 +907,9 @@ export class PartyManager {
 
     if(gff.RootNode.hasField('PT_MEMBERS')){
       let pms = gff.getFieldByLabel('PT_MEMBERS').getChildStructs();
-      let currentPartyInfo = [];
+      const count = readInt(gff.RootNode, 'PT_NUM_MEMBERS', pms.length);
       GameState.PartyManager.CurrentMembers = [];
-      for(let i = 0; i < pms.length; i++){
+      for(let i = 0; i < Math.min(count, pms.length); i++){
         GameState.PartyManager.CurrentMembers.push({
           isLeader: pms[i].getFieldByLabel('PT_IS_LEADER').getValue() ? true : false,
           memberID: pms[i].getFieldByLabel('PT_MEMBER_ID').getValue()
@@ -1271,17 +1279,18 @@ export class PartyManager {
   /**
    * Add gold to the party manager
    * @param amount - The amount of gold to add
+   * @param showIcon - false for the console cheat, which gives them unannounced
    * @returns void
    */
-  static AddGold(amount: number){
+  static AddGold(amount: number, showIcon = true){
     if(!amount) return;
-    this.Gold += amount;
+    this.Gold = Math.min(MAX_GOLD, this.Gold + amount);
     
     if(this.Gold < 0){
       this.Gold = 0;
     }
 
-    GameState.UINotificationManager.EnableUINotificationIconType(amount > 0 ? UIIconTimerType.CREDITS_RECEIVED : UIIconTimerType.CREDITS_RECEIVED);
+    if(showIcon) GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
   }
 
   /**
@@ -1312,6 +1321,9 @@ export class PartyManager {
     PartyManager.HandOverPerception(previous, pm);
     PartyManager.ProcessEventListener('change', [pm]);
     PartyManager.UpdateLeader();
+    // Each member has its own target, which comes back with the lead.
+    GameState.CursorManager?.setReticleSelectedObject?.(getFormerLeaderTarget(pm) as GameObject | undefined, { lookAt: false });
+    PartyManager.resetFollowPath(pm);
     PartyManager.#OnLeaderChanged();
     return pm;
   }
@@ -1861,12 +1873,18 @@ export class PartyManager {
       }
     }
     PartyManager.#emptyTemplate(template);
+    PartyManager.#templateJoinsPlayer(template, WALK_RATE_PLAYER);
+  }
+
+  /** A stored companion or puppet is on the player's side. */
+  static #templateJoinsPlayer(template: GFFObject, walkRate: number){
+    const root = template.RootNode;
     const set = (label: string, type: GFFDataType, value: number) => {
       const field = root.hasField(label) ? root.getFieldByLabel(label) : root.addField(new GFFField(type, label));
       field.setValue(value);
     };
     set('FactionID', GFFDataType.WORD, PartyManager.Player?.faction?.id ?? 0);
-    set('MovementRate', GFFDataType.BYTE, WALK_RATE_PLAYER);
+    set('MovementRate', GFFDataType.BYTE, walkRate);
   }
 
   static #joinPlayerFaction(creature: Creature){
@@ -1948,6 +1966,7 @@ export class PartyManager {
     pup.available = true;
     pup.select = true;
     pup.template = new GFFObject(buffer);
+    PartyManager.#templateJoinsPlayer(pup.template, WALK_RATE_VERY_FAST);
     PartyManager.Puppets[pupId] = pup;
     void PartyManager.ExportPuppetTemplate(pupId, pup.template);
     return true;
@@ -1965,6 +1984,8 @@ export class PartyManager {
     const pup = PartyManager.Puppets[pupId] || { available: false, select: true };
     pup.available = true;
     pup.select = true;
+    PartyManager.#joinPlayerFaction(object);
+    object.walkRate = WALK_RATE_VERY_FAST;
     pup.template = object.save();
     PartyManager.Puppets[pupId] = pup;
     void PartyManager.ExportPuppetTemplate(pupId, pup.template);
@@ -2196,6 +2217,7 @@ export class PartyManager {
 
   /**
    * TSL AddPartyPuppet / AddPuppet — add available puppet to active party list + SetIsPuppet.
+   * False when it was along already.
    */
   static AddPartyPuppet(pupId = 0, object?: Creature): boolean {
     if(GameState.GameKey != GameEngineType.TSL) return false;
@@ -2208,7 +2230,7 @@ export class PartyManager {
         object.isPuppet = true;
         GameState.module?.aiScheduler?.setAILevel(object, AILevel.VERY_HIGH);
       }
-      return true;
+      return false;
     }
     if(PartyManager.CurrentPuppets.length >= PartyManager.MaxNPCCount) return false;
     // : reject if another slot already caches this object id
@@ -2292,6 +2314,7 @@ export class PartyManager {
       });
     }
     PartyManager.TransferInventory(creature);
+    void replaceUnwearableArmor(creature);
     // SetInParty → AI level VERY_HIGH
     GameState.module?.aiScheduler.setAILevel(creature, AILevel.VERY_HIGH);
     //Check to see if the creature needs to be removed from the creatures array
@@ -2805,6 +2828,7 @@ export class PartyManager {
         partyMember.npcId = memberID;
         partyMember.load();
         PartyManager.TransferInventory(partyMember);
+        await replaceUnwearableArmor(partyMember);
         npc.gameObject = partyMember;
         // Do not clearAllActions after load — that wipes restored ActionList
         // CombatRound SchedActionList / combat targets (mid-combat save resume).
@@ -3158,11 +3182,22 @@ export class PartyManager {
   }
 
   /**
-   * Start the leader's trail over (new area, or the leader was moved).
+   * Start the leader's trail over (new area, another leader, or the leader
+   * was moved). A member standing where nobody can stand moves to the nearest
+   * free spot.
    */
   static resetFollowPath(leader?: Creature){
     if(leader){
-      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0, leader.area ?? GameState.module?.area, leader);
+      const area = leader.area ?? GameState.module?.area;
+      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0, area, leader);
+      if(!area) return;
+      for(const member of PartyManager.party){
+        if(!member || isSafeWalkPoint(area, member.position, member)) continue;
+        const spot = new Vector3();
+        if(findOpenWalkLocation(area, member.position, spot, { radius: UNSAFE_MEMBER_RADIUS, owner: member })){
+          member.setPosition(spot);
+        }
+      }
     }else{
       partyFollowPath.reset();
     }

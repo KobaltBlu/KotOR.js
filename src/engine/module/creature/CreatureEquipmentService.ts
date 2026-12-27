@@ -434,15 +434,16 @@ export class CreatureEquipmentService {
     if(!item){
       return;
     }
+    const worn = await this.wearItem(slot, item);
+    GameState.module?.notifyItemEquipped?.(worn);
+  }
 
+  private async wearItem(slot: number, item: Item): Promise<Item> {
     // Skip appearance reload on unequip — ARMOR/HEAD re-equip awaits loadModel once.
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
     this.host.unequipSlot(slot, false);
     item = item.onEquip(this.host, slot);
     checkForfeitOnEquip(this.host, slot, item);
-    if(GameState.module){
-      GameState.module.lastItemEquipped = item;
-    }
 
     // Stamp hand slots before await so GN_GetWeaponType / attack resolve see the
     // new weapon immediately (ActionEquipItem does not await equipItem).
@@ -456,7 +457,7 @@ export class CreatureEquipmentService {
           this.host.model?.attachToHook('rhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
-        return;
+        return item;
       case ModuleCreatureArmorSlot.LEFTHAND:
         this.host.equipment.LEFTHAND = item;
         // The model it had in another hand is out of the scene.
@@ -466,13 +467,13 @@ export class CreatureEquipmentService {
           this.host.model?.attachToHook('lhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
-        return;
+        return item;
       case ModuleCreatureArmorSlot.RIGHTHAND2:
         this.host.equipment.RIGHTHAND2 = item;
-        return;
+        return item;
       case ModuleCreatureArmorSlot.LEFTHAND2:
         this.host.equipment.LEFTHAND2 = item;
-        return;
+        return item;
     }
 
     await item.loadModel();
@@ -514,6 +515,7 @@ export class CreatureEquipmentService {
         this.host.equipment.HIDE = item;
       break;
     }
+    return item;
   }
 
   unequipSlot(slot = 0x1, reloadModel: boolean = true){

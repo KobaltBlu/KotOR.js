@@ -6838,7 +6838,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.INTEGER,
     args: [ NWScriptDataType.INTEGER, NWScriptDataType.OBJECT ],
     action: function(this: NWScriptInstance, args: [number, GameObject]){
-      return GameState.PartyManager.AddPartyPuppet(args[0], args[1] as Creature) ? NW_TRUE : NW_FALSE;
+      return isCreature(args[1]) && GameState.PartyManager.AddPartyPuppet(args[0], args[1]) ? NW_TRUE : NW_FALSE;
     }
   },
   841: {

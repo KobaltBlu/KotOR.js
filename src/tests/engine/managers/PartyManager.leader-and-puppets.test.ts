@@ -23,6 +23,7 @@ jest.mock('@engine/pathfinding/walkLineClear', () => ({
   ...(jest.requireActual('@engine/pathfinding/walkLineClear') as object),
   getRoomAtPoint: () => ({}),
 }));
+jest.mock('@engine/pathfinding/safeWalkPoint', () => ({ isSafeWalkPoint: () => true }));
 jest.mock('@engine/combat/attackRange', () => ({ getPathPersonalSpace: () => 0.5 }));
 jest.mock('@engine/module/area/AreaLoadContext', () => ({ getDefaultAreaLoadContext: (): undefined => undefined }));
 

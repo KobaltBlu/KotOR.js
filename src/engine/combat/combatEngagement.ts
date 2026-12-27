@@ -121,6 +121,12 @@ export function rememberFormerLeaderTarget(creature: ClientCombatModeCreature | 
   }
 }
 
+/** What a party member was attacking when it last stopped leading, if that is still there. */
+export function getFormerLeaderTarget(creature: object): HeldTarget | undefined {
+  const target = formerLeaderTargets.get(creature);
+  return target?.destroyed || target?.serverDestroyed ? undefined : target;
+}
+
 /**
  * Both games: once on, combat mode stays on while the member still has a
  * hostile creature or a locked door or container picked out. For the leader

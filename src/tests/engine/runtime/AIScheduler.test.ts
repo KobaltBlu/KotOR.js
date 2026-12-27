@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+import { queueEvent } from "@engine/events/queueEvent";
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
 
 jest.mock("@engine/runtime/GameState", () => ({
@@ -204,21 +205,25 @@ describe("AIScheduler.drainDueEvents", () => {
   it("runs due events oldest first and keeps the rest", () => {
     const log: string[] = [];
     const later = event(500, log, "later");
-    GameState.module.eventQueue.push(event(100, log, "first"), later, event(100, log, "second"));
+    for(const e of [event(100, log, "first"), later, event(100, log, "second"), event(40, log, "earliest")]){
+      queueEvent(GameState.module.eventQueue, e as any);
+    }
     new AIScheduler().drainDueEvents();
-    expect(log).toEqual(["first", "second"]);
+    expect(log).toEqual(["earliest", "first", "second"]);
     expect(GameState.module.eventQueue).toEqual([later]);
   });
 
-  it("leaves events queued while draining for the next drain", () => {
+  it("runs what a running event queues without a delay straight after the events already due", () => {
     const log: string[] = [];
-    const queued = event(100, log, "queued");
-    GameState.module.eventQueue.push(event(100, log, "outer", () => GameState.module.eventQueue.push(queued)));
-    const scheduler = new AIScheduler();
-    scheduler.drainDueEvents();
-    expect(log).toEqual(["outer"]);
-    scheduler.drainDueEvents();
-    expect(log).toEqual(["outer", "queued"]);
+    const queue = GameState.module.eventQueue;
+    const outer = event(100, log, "outer", () => {
+      queueEvent(queue, event(130, log, "delayed") as any);
+      queueEvent(queue, event(100, log, "queued") as any);
+    });
+    queue.push(outer, event(100, log, "second"));
+    new AIScheduler().drainDueEvents();
+    expect(log).toEqual(["outer", "second", "queued"]);
+    expect(queue).toHaveLength(1);
   });
 
   it("drops a due event whose object has been removed, without running it", () => {

@@ -1,3 +1,4 @@
+import { readMiniGameAnimEvent } from "@engine/module/minigame/miniGameAnimEvent";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -196,11 +197,10 @@ export class MiniGameObstacle extends GameObject {
    * OnAnimKeyEvent custom_* path — record suffix for SWMG_GetLastEvent, run OnAnimEvent.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
-    const raw = String(e?.event ?? '');
-    if(!raw){ return; }
-    if(!raw.toLowerCase().startsWith('custom_')){ return; }
+    const { custom } = readMiniGameAnimEvent(e?.event, getDefaultRuntimeContext().getGameKey());
+    if(custom === undefined){ return; }
     const modelName = e?.target?.name || this.models?.[0]?.name || this.name || '';
-    getDefaultRuntimeContext().getModule()?.area?.miniGame?.recordAnimEvent?.(raw.substring(7), modelName, this);
+    getDefaultRuntimeContext().getModule()?.area?.miniGame?.recordAnimEvent?.(custom, modelName, this);
     this.onAnimEvent();
   }
 

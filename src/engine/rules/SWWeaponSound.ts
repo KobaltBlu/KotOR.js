@@ -28,66 +28,67 @@ export class SWWeaponSound {
   swingLong2: string = '';
   swingTwirl0: string = '';
   swingTwirl1: string = '';
+  swingTwirl2: string = '';
   clash0: string = '';
   clash1: string = '';
 
   getClothResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.cloth0 : this.cloth1;
   }
 
   getLeatherResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.leather0 : this.leather1;
   }
 
   getArmorResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.armor0 : this.armor1;
   }
 
   getForceFieldResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.forceField0 : this.forceField1;
   }
 
   getMetalResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.metal0 : this.metal1;
   }
 
   getWoodResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.wood0 : this.wood1;
   }
 
   getStoneResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.stone0 : this.stone1;
   }
 
   getHitParryResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.parry0 : this.parry1;
   }
 
   getSwingShortResRef(){
-    const sndIdx = Math.round(Math.random()*2);
+    const sndIdx = Math.floor(Math.random()*3);
     return sndIdx == 0 ? this.swingShort0 : sndIdx == 1 ? this.swingShort1 : this.swingShort2;
   }
 
   getSwingLongResRef(){
-    const sndIdx = Math.round(Math.random()*2);
+    const sndIdx = Math.floor(Math.random()*3);
     return sndIdx == 0 ? this.swingLong0 : sndIdx == 1 ? this.swingLong1 : this.swingLong2;
   }
 
   getSwingTwirlResRef(){
-    const sndIdx = Math.round(Math.random()*1);
-    return sndIdx == 0 ? this.swingTwirl0 : this.swingTwirl1;
+    const sndIdx = Math.floor(Math.random()*3);
+    return sndIdx == 0 ? this.swingTwirl0 : sndIdx == 1 ? this.swingTwirl1 : this.swingTwirl2;
   }
 
   getClashResRef(){
-    const sndIdx = Math.round(Math.random()*1);
+    const sndIdx = Math.floor(Math.random()*2);
     return sndIdx == 0 ? this.clash0 : this.clash1;
   }
 
@@ -120,6 +121,7 @@ export class SWWeaponSound {
     weaponSound.swingLong2 = TwoDAObject.normalizeValue(row.swinglong2, 'string', '');
     weaponSound.swingTwirl0 = TwoDAObject.normalizeValue(row.swingtwirl0, 'string', '');
     weaponSound.swingTwirl1 = TwoDAObject.normalizeValue(row.swingtwirl1, 'string', '');
+    weaponSound.swingTwirl2 = TwoDAObject.normalizeValue(row.swingtwirl2, 'string', '');
     weaponSound.clash0 = TwoDAObject.normalizeValue(row.clash0, 'string', '');
     weaponSound.clash1 = TwoDAObject.normalizeValue(row.clash1, 'string', '');
     return weaponSound;

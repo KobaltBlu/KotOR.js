@@ -1,3 +1,4 @@
+import { replaceUnwearableArmor } from "@engine/managers/partyClothes";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { Area } from "@engine/module/area/Area";
 import { Creature } from "@engine/module/creature/Creature";
@@ -85,6 +86,7 @@ export class AreaPartyBootstrap {
         partyManager.Player.collisionManager.lastGroundFace = undefined;
         partyManager.Player.load();
         partyManager.NotePlayerAlignment?.(partyManager.Player);
+        await replaceUnwearableArmor(partyManager.Player);
         try{
           const model = await partyManager.Player.loadModel();
           partyManager.Player.model = model;
@@ -119,6 +121,7 @@ export class AreaPartyBootstrap {
         }
 
         area.assignArea(player);
+        await replaceUnwearableArmor(player);
 
         try{
           const model = await player.loadModel();

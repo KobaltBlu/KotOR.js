@@ -1371,9 +1371,8 @@ export class CreatureAnimationService {
 
   showLightSaberContactVisual(): void {
     const position = new Vector3();
-    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)){
-      position.copy(this.host.position);
-    }
+    // Nothing flashes on a body without the hook for it.
+    if(!this.host.model?.getNodeWorldPosition('lightsaberhook', position)) return;
     spawnWorldImpactVfx(0xfab, position, this.host.context);
   }
 }

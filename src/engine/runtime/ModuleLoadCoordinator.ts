@@ -212,6 +212,10 @@ export class ModuleLoadCoordinator {
       await GameState.FactionManager.Load();
 
       const module = await GameState.Module.Load(name, waypoint);
+      if(!module?.ifo){
+        ModuleLoadCoordinator.leaveForMainMenu(name);
+        return;
+      }
       GameState.module = module;
       GameState.scene.visible = false;
 
@@ -280,7 +284,20 @@ export class ModuleLoadCoordinator {
     }
   }
 
+  /** A module that is missing or can't be read ends the load at the main menu. */
+  private static leaveForMainMenu(name: string){
+    console.error(`Module ${name} could not be loaded.`);
+    // The module left behind is disposed already.
+    GameState.module = undefined;
+    GameState.isLoadingSave = false;
+    GameState.loadingModule = false;
+    GameState.MenuManager.LoadScreen.close();
+    GameState.GameOverManager.QuitToMainMenu();
+    AudioEngine.Unmute();
+  }
+
   static UnloadModule(){
+    GameState.module?.noteIdCounters?.();
     if(GameState.module){
       EventManager.FireEvent('module.unload', {
         name: GameState.module.name

@@ -1,3 +1,4 @@
+import { readMiniGameAnimEvent } from "@engine/module/minigame/miniGameAnimEvent";
 import { Group, Node } from "@gpu/scene/Node";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -382,8 +383,8 @@ export class MiniGamePlayer extends GameObject {
   }
 
   /**
-   * Target_Offset aim point — model world position + local offset rotated
-   * by model world orientation (BehaviorTrack / the fire callback).
+   * Target_Offset aim point — model world position + the offset, turned the
+   * opposite way to the model.
    */
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
@@ -395,6 +396,7 @@ export class MiniGamePlayer extends GameObject {
       if(this.targetOffset.lengthSq() > 0){
         const q = MiniGamePlayer._aimQuatScratch;
         (model as Node).getWorldQuaternion(q);
+        q.invert();
         MiniGamePlayer._aimOffScratch
           .copy(this.targetOffset)
           .applyQuaternion(q);
@@ -1948,19 +1950,16 @@ export class MiniGamePlayer extends GameObject {
    * custom_* → lastEvent = suffix + OnAnimEvent script; loop → Num_Loops + OnTrackLoop.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
-    const raw = String(e?.event ?? '');
-    if(!raw){ return; }
-    const lower = raw.toLowerCase();
+    const { custom, loop } = readMiniGameAnimEvent(e?.event, getDefaultRuntimeContext().getGameKey());
     const modelName = e?.target?.name || this.models?.[0]?.name || this.name || '';
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
 
-    if(lower.startsWith('custom_')){
-      // stores arg2+7 (suffix after "custom_").
-      mg?.recordAnimEvent?.(raw.substring(7), modelName, this);
+    if(custom !== undefined){
+      mg?.recordAnimEvent?.(custom, modelName, this);
       this.onAnimEvent();
       return;
     }
-    if(lower === 'loop'){
+    if(loop){
       // : if looping != -1, decrement + SetSpeed, then OnTrackLoop script.
       if(typeof this.num_loops === 'number' && this.num_loops !== -1){
         this.num_loops = this.num_loops - 1;

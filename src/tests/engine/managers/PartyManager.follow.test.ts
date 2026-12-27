@@ -18,10 +18,16 @@ jest.mock("@engine/module/guards/isCreature", () => ({ isCreature: () => false }
 jest.mock("@engine/loaders", () => ({ ResourceLoader: {} }));
 jest.mock("@core/filesystem/GameFileSystem", () => ({ GameFileSystem: {} }));
 jest.mock("@engine/save/CurrentGame", () => ({ CurrentGame: {} }));
-jest.mock("@engine/pathfinding/openWalkLocation", () => ({ findOpenWalkLocation: (): boolean => false }));
+jest.mock("@engine/pathfinding/openWalkLocation", () => ({
+  // The nearest free spot is one metre to the side.
+  findOpenWalkLocation: (_area: any, from: any, out: any) => { out.copy(from); out.x += 1; return true; },
+}));
 jest.mock("@engine/pathfinding/partyFollowLine", () => ({ followLineClear: () => true }));
 jest.mock("@engine/combat/attackRange", () => ({ getPathPersonalSpace: () => 0.5 }));
+const mockIsSafe = jest.fn((..._args: any[]) => true);
+jest.mock("@engine/pathfinding/safeWalkPoint", () => ({ isSafeWalkPoint: (...a: any[]) => mockIsSafe(...a) }));
 
+import { Vector3 } from "@math";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { PartyManager } from "@engine/managers/PartyManager";
 import { PartyFollowState } from "@engine/pathfinding/partyFollow";
@@ -30,7 +36,8 @@ import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 function member(id: number): any {
   const queue: any = [];
   queue.add = (a: unknown) => queue.push(a);
-  return { id, npcId: id, isPM: true, actionQueue: queue, isDead: () => false, getPortraitResRef: () => "", perceptionList: [], clearVisibleList: jest.fn() };
+  return { id, npcId: id, isPM: true, actionQueue: queue, isDead: () => false, getPortraitResRef: () => "", perceptionList: [], clearVisibleList: jest.fn(),
+    position: new Vector3(id, 0, 0), setPosition(p: any){ this.position.copy(p); } };
 }
 
 let a: any, b: any, c: any;
@@ -65,7 +72,7 @@ describe("the follow order", () => {
 });
 
 describe("changing leader", () => {
-  it("turns the party like a wheel, keeps the trail, and runs the leader script on the new one", () => {
+  it("turns the party like a wheel, starts the trail over at the new leader, and runs the leader script on the new one", () => {
     partyFollowPath.count = 7;
     const foe = { object: member(9), data: 1 };
     a.perceptionList = [foe, { object: c, data: 3 }];
@@ -73,10 +80,34 @@ describe("changing leader", () => {
     expect(PartyManager.party.map((pm) => pm.id)).toEqual([3, 1, 2]);
     expect(c.perceptionList).toEqual([foe]);
     expect(a.clearVisibleList).toHaveBeenCalledTimes(1);
-    expect(partyFollowPath.count).toBe(7);
+    expect(partyFollowPath.count).toBe(1);
+    expect(partyFollowPath.newest().x).toBe(3);
     expect(partyFollowPath.members[1].hold).toBe(true);
     expect(partyFollowPath.members[2].hold).toBe(true);
     expect(mockRun).toHaveBeenCalledWith("k_hen_leadchng", c);
+  });
+
+  it("lays two points behind the leader and moves whoever stands in a bad spot", () => {
+    const area: any = {};
+    for(const pm of [a, b, c]) pm.area = area;
+    mockIsSafe.mockImplementation((_area, _point, owner) => owner !== b);
+    PartyManager.SwitchLeaderAtIndex(2);
+    mockIsSafe.mockImplementation(() => true);
+    expect(partyFollowPath.count).toBe(3);
+    expect([a, b, c].map((pm) => pm.position.x)).toEqual([1, 3, 3]);
+  });
+
+  it("gives each member back the target it had when it last led", () => {
+    const select = jest.fn();
+    mockGameState.CursorManager = { setReticleSelectedObject: select };
+    const foe = { id: 50 };
+    a.combatData = { lastAttackTarget: foe };
+    PartyManager.SwitchLeaderAtIndex(1);
+    expect(select).toHaveBeenLastCalledWith(undefined, { lookAt: false });
+    PartyManager.SwitchLeaderAtIndex(2);
+    expect(PartyManager.party[0]).toBe(a);
+    expect(select).toHaveBeenLastCalledWith(foe, { lookAt: false });
+    delete mockGameState.CursorManager;
   });
 });
 

@@ -18,7 +18,6 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
 import { floatLevel } from "@engine/combat/floatingNumbers";
 import { recommendedForcePowers } from "@engine/rules/forcePowerChart";
-import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { isFeatBarredForCompanion, isFeatGrantedAt } from "@engine/rules/grantedFeats";
 import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
 
@@ -339,14 +338,9 @@ export class LevelUpManager {
     };
   }
 
-  /** Mod_OnPlrLvlUp after successful LevelUp. */
+  /** The module's level-up script runs for the player's own character only. */
   public static fireOnPlayerLevelUp(creature: Creature){
-    const mod = GameState.module;
-    if(!mod) return;
-    const nwscript = mod.scripts?.[ScriptHook.ModuleOnPlayerLevelUp];
-    if(nwscript){
-      nwscript.run(creature);
-    }
+    if(creature.isPlayerCharacter()) GameState.module?.notifyPlayerLevelUp();
   }
 
   /**

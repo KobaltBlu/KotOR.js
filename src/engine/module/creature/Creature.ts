@@ -2271,8 +2271,8 @@ export class Creature extends GameObject {
   }
 
   /**
-   * PlaySwingSound — weaponsounds row from weaponmattype,
-   * preferring off-hand when it is a lightsaber.
+   * The weaponsounds row of the main hand's weapon, or of a lightsaber in the
+   * off hand. With neither it is the first row, for bare hands.
    */
   private getPlaySwingWeaponSound(){
     const rh = this.equipment.RIGHTHAND;
@@ -2280,7 +2280,7 @@ export class Creature extends GameObject {
     if(lh?.isLightsaber?.()){
       return lh.weaponSound;
     }
-    return rh?.weaponSound || lh?.weaponSound;
+    return rh?.weaponSound ?? GameState.SWRuleSet.weaponSounds?.[0];
   }
 
   /** TSL gear that dampens sound keeps a sneaking wearer's steps silent. */
@@ -3334,7 +3334,7 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Adds to the alignment of the creature.
+   * Adds to the alignment of the creature, without the icon a script's shift shows.
    * @param value - The amount to add to the alignment.
    */
   addGoodEvil(value: number = 0){
@@ -3361,6 +3361,9 @@ export class Creature extends GameObject {
       const globals = GameState.GlobalVariableManager;
       globals.SetGlobalNumber(total, Math.min(127, globals.GetGlobalNumber(total) + Math.abs(shift)));
     }
+    if(shift && !quiet && this.isPartyMember()){
+      GameState.UINotificationManager.EnableUINotificationIconType(shift > 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
+    }
     this.shiftAlignment(shift, quiet);
   }
 
@@ -3377,9 +3380,6 @@ export class Creature extends GameObject {
   private shiftAlignment(shift: number, quiet = false){
     const clamp = (value: number) => Math.min(100, Math.max(0, value));
     const isTSL = GameState.GameKey === GameEngineType.TSL;
-    if(shift && !quiet && this.isPartyMember()){
-      GameState.UINotificationManager.EnableUINotificationIconType(shift > 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
-    }
     if(isTSL && this.isPartyMember() && !this.isPlayerCharacter()){
       this.baseGoodEvil = clamp(this.baseGoodEvil + shift);
       this.handleAlignmentInfluence();
