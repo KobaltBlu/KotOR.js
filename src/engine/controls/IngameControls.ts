@@ -1221,6 +1221,10 @@ export class IngameControls {
       this.toggleFreelook();
     });
 
+    KeyMapper.Actions[KeyMapAction.ToolTips]?.setProcessor( (keymap) => {
+      if(keymap.keyboardInput?.down) TooltipGate.instant = true;
+    });
+
     KeyMapper.Actions[KeyMapAction.WALKMODIFY].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       const pc = GameState.PartyManager.getCurrentPlayer() as Creature | undefined;
@@ -2074,6 +2078,7 @@ export class IngameControls {
 
     this.touch?.update(delta);
 
+    TooltipGate.instant = false;
     KeyMapper.ProcessMappings(GameState.Mode, delta);
 
     // look state: RMB hold, or always-on when Mouse Look (inverted RMB)

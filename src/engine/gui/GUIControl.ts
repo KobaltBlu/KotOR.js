@@ -1275,7 +1275,7 @@ export class GUIControl {
     if(this.text.lines && this.placedHeight !== this.extent.height) this.placeText();
   }
 
-  /** Show the tooltip once the pointer has rested here for a second. */
+  /** Show the tooltip once the pointer has rested here for a second, or at once with the tooltip key held. */
   private updateTooltip(delta: number){
     if(!this.mouseOver){
       this.tooltipWatching = false;
@@ -1305,7 +1305,7 @@ export class GUIControl {
       return;
     }
     this.tooltipTimer += 1000 * delta;
-    if(this.tooltipTimer > TOOLTIP_DELAY_MS && this.tooltipText != '' && tooltipsEnabled()){
+    if(this.tooltipTimer > (TooltipGate.instant ? 0 : TOOLTIP_DELAY_MS) && this.tooltipText != '' && tooltipsEnabled()){
       this.setTooltipVisible(true);
     }
   }

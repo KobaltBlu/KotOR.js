@@ -216,6 +216,7 @@ import {
   playerDesiredFacingRad,
   playerIntegrateRk4,
   playerKillReleasedAxisVelocity,
+  stickDesired,
   playerSetSWAnimationSpeedMag,
   playerShouldApplyTurn,
   playerStepAlongFacing,
@@ -242,7 +243,7 @@ import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
-import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
+import { isCombatMovementBlocked, isFadeStoppingMovement } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
 import { playHitSounds } from "@engine/combat/hitSounds";
@@ -1472,7 +1473,7 @@ export class Creature extends GameObject {
     const inputHeld =
       mayPlayerControl &&
       !!this.playerControl?.active &&
-      !isCombatMovementBlocked(this, GameState.iniConfig);
+      !this.isMovementInputStopped();
     const inputIgnored = tickHeldMovement(this, inputHeld, delta);
     const usePlayerControl =
       mayPlayerControl &&
@@ -3919,6 +3920,12 @@ export class Creature extends GameObject {
     return !(GameState.GameKey === GameEngineType.TSL && this.getHasFeat(CombatFeatType.STEALTH_RUN));
   }
 
+  /** Movement input counts as zero in combat mode with Combat Movement off, and in TSL while the screen is faded. */
+  private isMovementInputStopped(): boolean {
+    return isCombatMovementBlocked(this, GameState.iniConfig)
+      || isFadeStoppingMovement(GameState.GameKey, GameState.FadeOverlayManager?.material);
+  }
+
   /**
    * Control — RK4 accel/drag + turn + DriveAnimationUpdate gate.
    */
@@ -3938,8 +3945,7 @@ export class Creature extends GameObject {
     const driveMax = coalesceDriveMaxSpeed(appearance?.drivemaxspeed ?? 0);
     const vmax = limits.maxSpeed * (this.movementSpeed > 0 ? this.movementSpeed : 1);
 
-    // Combat Movement off: the movement input counts as zero while in combat mode.
-    const inputBlocked = isCombatMovementBlocked(this, GameState.iniConfig);
+    const inputBlocked = this.isMovementInputStopped();
     const axisForward = inputBlocked ? 0 : ctrl.axisForward;
     const axisRight = inputBlocked ? 0 : ctrl.axisRight;
 
@@ -3950,18 +3956,14 @@ export class Creature extends GameObject {
       FollowerCamera.facing,
       walking
     );
-    playerKillReleasedAxisVelocity(
-      ctrl,
-      axisForward,
-      axisRight,
-      FollowerCamera.facing
-    );
+    const stick = stickDesired(axisForward, axisRight, walking);
+    playerKillReleasedAxisVelocity(ctrl, axisForward, axisRight);
 
     const stickZero =
       Math.abs(axisForward) < 1e-4 && Math.abs(axisRight) < 1e-4;
     const prevAnimSpeed = ctrl.lastAnimMoveSpeed;
 
-    const step = playerIntegrateRk4(ctrl, desired.x, desired.y, driveAccl, vmax, delta);
+    const step = playerIntegrateRk4(ctrl, stick.x, stick.y, driveAccl, vmax, delta);
     this.speed = step.speed;
     this.force = step.speed > 1e-4 ? 1 : 0;
 

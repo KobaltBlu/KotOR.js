@@ -57,8 +57,13 @@ import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityColour, partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
+import { TooltipGate } from "@engine/gui/tooltipGate";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
+/** "Hover the mouse cursor over a control to see its hot key." */
+const TLK_TOOLTIP_KEY = 48458;
+const TLK_TOOLTIP_KEY_TSL = 48972;
 
 /** Seconds the target menu stays put after the mouse leaves it. */
 const TARGET_MENU_HOLD_SECONDS = 0.5;
@@ -718,15 +723,39 @@ export class InGameOverlay extends GameMenu {
     this.LBL_CMBTMODEMSG?.show();
   }
 
+  /** The status line's own colour, before a combat message changes it. */
+  private statusLineColor: { r: number; g: number; b: number };
+
+  private keepStatusLineColor(label: GUILabel) {
+    const { r, g, b } = label.text.color;
+    this.statusLineColor ??= { r, g, b };
+  }
+
   /** The status line shown with the action queue: engaged, moving, blocked and so on. */
   drawCombatMessage() {
     const label = this.LBL_CMBTMODEMSG;
     if(!label) return;
     const text = GameState.TLKManager.GetStringById(getCombatMessageStrRef())?.Value || '';
     if(label.text.text != text) label.setText(text);
+    this.keepStatusLineColor(label);
     const [r, g, b] = getCombatMessageColor();
     if(label.text.color.r !== r || label.text.color.g !== g || label.text.color.b !== b) label.setTextColor(r, g, b);
     if(label.text.material) label.text.material.uniforms.opacity.value = getCombatMessageOpacity();
+  }
+
+  /** With the tooltip key held, the status line says how to see the hot keys instead. */
+  drawTooltipKeyMessage() {
+    const label = this.LBL_CMBTMODEMSG;
+    if(!label) return;
+    const strRef = GameState.GameKey == GameEngineType.TSL ? TLK_TOOLTIP_KEY_TSL : TLK_TOOLTIP_KEY;
+    const text = GameState.TLKManager.GetStringById(strRef)?.Value || '';
+    if(label.text.text != text) label.setText(text);
+    this.keepStatusLineColor(label);
+    const { r, g, b } = this.statusLineColor;
+    label.setTextColor(r, g, b);
+    if(label.text.material) label.text.material.uniforms.opacity.value = 1;
+    this.LBL_CMBTMSGBG?.show();
+    label.show();
   }
 
   hideCombatUI() {
@@ -1594,6 +1623,7 @@ export class InGameOverlay extends GameMenu {
       if (this.LBL_QUEUE0?.isVisible()) releaseCombatMessage();
       this.hideCombatUI();
     }
+    if (TooltipGate.instant) this.drawTooltipKeyMessage();
 
     if (this.mobileHud?.active) {
       this.mobileHud.afterUpdate();

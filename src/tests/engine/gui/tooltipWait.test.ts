@@ -96,6 +96,15 @@ describe('tooltips', () => {
     expect([plain.tooltipVisible, row.tooltipVisible]).toEqual([false, true]);
   });
 
+  it('show at once while the tooltip key is held', () => {
+    const c = control();
+    c.onHoverIn();
+    TooltipGate.instant = true;
+    wait(c, 0.1);
+    TooltipGate.instant = false;
+    expect(shown).toHaveBeenCalledTimes(1);
+  });
+
   it('are off in free look, which does not count towards the wait', () => {
     const c = control();
     c.onHoverIn();
