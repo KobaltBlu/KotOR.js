@@ -65,6 +65,23 @@ function plainFrame(c: SceneCollector, scene: Node, roots: Node[]) {
 }
 
 describe('SceneCollector', () => {
+  it('lists the shadow-only parts that cast, switched on and off while nothing moves', () => {
+    const { scene, roots, meshes } = world();
+    const caster = meshes[0], onRoot = meshes[meshes.length - 1];
+    caster.shadowOnly = onRoot.shadowOnly = true;
+    caster.castShadow = true;
+    const fast = new SceneCollector(device), names = () => fast.shadowOnly.map((m) => m.name);
+    for (let i = 0; i < 3; i++) frame(fast, scene, roots);
+    expect(names()).toEqual([caster.name]);
+    onRoot.castShadow = true;
+    frame(fast, scene, roots);
+    expect(names()).toEqual([caster.name, onRoot.name]);
+    caster.castShadow = false;
+    frame(fast, scene, roots);
+    expect(names()).toEqual([onRoot.name]);
+    expect(fast.dynamic).not.toContain(caster);
+  });
+
   it('gives the lists the long way gives, whatever changes between frames', () => {
     let seed = 5;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;

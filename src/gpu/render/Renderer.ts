@@ -794,7 +794,7 @@ export class Renderer {
   private readonly staticLists: ReadonlyMap<string | number, readonly Mesh[]>;
   private readonly dynamic: readonly Mesh[];
   /** Casters that only draw into the shadow maps. */
-  private readonly shadowOnly: Mesh[] = [];
+  private readonly shadowOnly: Mesh[];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
   /** What this frame's transparents ask of the forward pass. */
@@ -917,6 +917,7 @@ export class Renderer {
     this.collector = new SceneCollector(device);
     this.staticLists = this.collector.staticLists;
     this.dynamic = this.collector.dynamic;
+    this.shadowOnly = this.collector.shadowOnly;
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
@@ -1393,8 +1394,6 @@ export class Renderer {
     scene.traverseVisible(collector.visit);
     if (roots) for (const root of roots) root.traverseVisible(collector.visit);
     collector.end();
-    this.shadowOnly.length = 0;
-    for (const mesh of collector.shadowOnly) if (mesh.castShadow) this.shadowOnly.push(mesh);
   }
 
   /**

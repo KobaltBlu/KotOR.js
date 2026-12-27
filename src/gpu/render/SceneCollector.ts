@@ -31,7 +31,7 @@ export class SceneCollector {
   /** Static meshes by bundle group, in the order walked. */
   readonly staticLists = new Map<string | number, Mesh[]>();
   readonly dynamic: Mesh[] = [];
-  /** Meshes that only draw into the shadow maps, casting this frame or not. */
+  /** Meshes that only draw into the shadow maps, and cast this frame. */
   readonly shadowOnly: Mesh[] = [];
   /** Counts the frames that collected other static lists than the one before (at least one per such frame). */
   staticChanges = 0;
@@ -63,7 +63,12 @@ export class SceneCollector {
       }
     }
     if (this.dynamic.length !== this.dynamicCount) this.dynamic.length = this.dynamicCount;
-    if (this.shadowOnly.length !== this.shadowOnlyCount) this.shadowOnly.length = this.shadowOnlyCount;
+    // Whether a part casts changes from frame to frame, without its run being sorted again.
+    const casters = this.shadowOnly;
+    let casting = 0;
+    for (let i = 0; i < this.shadowOnlyCount; i++) if (casters[i].castShadow) casters[casting++] = casters[i];
+    this.shadowOnlyCount = casting;
+    if (casters.length !== casting) casters.length = casting;
   }
 
   readonly visit = (node: Node): void => {
