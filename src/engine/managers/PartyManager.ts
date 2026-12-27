@@ -1,4 +1,4 @@
-import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed, shareLog } from "@engine/multiplayer/multiplayerRole";
+import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed, shareInfluenceChange, shareLog } from "@engine/multiplayer/multiplayerRole";
 import { LogList } from "@engine/multiplayer/shared/sharedLog";
 import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
@@ -524,6 +524,8 @@ export class PartyManager {
       PartyManager.influenceLostMask |= bit;
     }
     PartyManager.influenceStatusPending = true;
+    // A script can keep the next change out of the summary, for everyone.
+    if(!GameState.StatusSummaryManager?.state?.suppressed) shareInfluenceChange(npcId | 0, gained);
     GameState.StatusSummaryManager?.UpdateStatus(
       gained ? StatusUpdate.INFLUENCE_GAINED : StatusUpdate.INFLUENCE_LOST, npcId | 0,
     );

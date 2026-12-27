@@ -64,6 +64,10 @@ export enum SharedEvent {
   Area = 31,
   /** A line for the messages screen. */
   Log = 32,
+  /** How much each companion is swayed (TSL). */
+  Influence = 33,
+  /** A companion was swayed just now, which players are told of. */
+  InfluenceChange = 34,
 }
 
 export enum AwayReason {
@@ -154,6 +158,8 @@ export const SHARED_CODECS = {
   }),
   /** `always` when it is shown whatever the player's settings. */
   [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32, always: bool }),
+  [SharedEvent.Influence]: struct({ values: list(struct({ npcId: u8, value: i32 }), 32) }),
+  [SharedEvent.InfluenceChange]: struct({ npcId: u8, isGain: bool }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

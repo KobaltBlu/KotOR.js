@@ -19,6 +19,7 @@ import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEven
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
+import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
 import { showLog } from "@engine/multiplayer/shared/sharedLog";
 import { showEffects } from "@engine/multiplayer/shared/shownEffects";
 import { VisualPlayer } from "@engine/multiplayer/shared/VisualPlayer";
@@ -129,6 +130,8 @@ export class SharedReceiver {
         return;
       }
       case SharedEvent.Area: showArea(decodeShared(SharedEvent.Area, data)); return;
+      case SharedEvent.Influence: showInfluence(decodeShared(SharedEvent.Influence, data)); return;
+      case SharedEvent.InfluenceChange: showInfluenceChange(decodeShared(SharedEvent.InfluenceChange, data)); return;
       case SharedEvent.Log: showLog(decodeShared(SharedEvent.Log, data)); return;
       case SharedEvent.Looks: this.#visuals.looks(decodeShared(SharedEvent.Looks, data)); return;
       case SharedEvent.Flash: this.#visuals.flash(decodeShared(SharedEvent.Flash, data)); return;

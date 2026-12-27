@@ -104,6 +104,8 @@ export interface MultiplayerHooks {
   signalled?(from: { id: number }, to: { id: number }, event: number): boolean;
   /** Host: something was written to the messages screen. */
   log?(line: LogLine): void;
+  /** Host: a companion was swayed, which players are told of. */
+  influence?(npcId: number, isGain: boolean): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
@@ -358,6 +360,10 @@ export function sharedVisuals(): VisualHooks | undefined {
 /** The rules run on the host alone, so the others read there what came of them. */
 export function shareLog(line: LogLine): void {
   if(role === 'host') hooks.log?.(line);
+}
+
+export function shareInfluenceChange(npcId: number, isGain: boolean): void {
+  if(role === 'host') hooks.influence?.(npcId, isGain);
 }
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {

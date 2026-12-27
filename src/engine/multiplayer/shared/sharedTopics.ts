@@ -6,6 +6,7 @@ import type { Item } from "@engine/module/Item";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import { areaTopic } from "@engine/multiplayer/shared/sharedArea";
+import { influenceTopic } from "@engine/multiplayer/shared/sharedInfluence";
 import { effectsTopic } from "@engine/multiplayer/shared/shownEffects";
 import type { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
@@ -130,6 +131,7 @@ export function commonTopics(): SharedTopic[] {
     ...party.map(experienceTopic),
     ...party.map(growthTopic),
     ...party.map(effectsTopic),
+    ...influenceTopic(),
     ...areaTopic(),
     ...[...party, ...others].map(gearTopic),
     ...[...party, ...others, ...placeables, ...doors].map(looksTopic),

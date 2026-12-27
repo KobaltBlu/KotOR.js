@@ -318,6 +318,7 @@ export class HostGame {
       log: ({ list, words, speaker = '', color = 0, type = 0, always = false }) => this.#tellAll(SharedEvent.Log, encodeShared(SharedEvent.Log, {
         list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0, always,
       })),
+      influence: (npcId, isGain) => this.#tellAll(SharedEvent.InfluenceChange, encodeShared(SharedEvent.InfluenceChange, { npcId, isGain })),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
