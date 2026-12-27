@@ -21,6 +21,9 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { BootTimeline } from "@core/utility/BootTimeline";
 import { PresentTimings } from "@engine/debug/PresentTimings";
 
+/** How far ahead of the camera conversations gather their lights (metres). */
+const DIALOG_LIGHT_FOCUS_DISTANCE = 5;
+
 /**
  * Main update loop, mode ticks, and viewport/shadow prep before render.
  */
@@ -381,7 +384,7 @@ export class GameLoop {
       GameState.MenuManager.InGameBark.update(delta);
     }
     GameLoop.updateViewportFrustum();
-    GameLoop.updateLightFocus(GameState.currentCamera);
+    GameLoop.updateDialogLightFocus(GameState.currentCamera);
     GameLoop.updateEnvironmentSim(delta, GameLoop.isWorldPaused());
     GameState.CameraShakeManager.update(delta, GameState.currentCamera);
 
@@ -447,6 +450,12 @@ export class GameLoop {
   static updateLightFocus(target: { position?: { x: number; y: number; z: number } } | null | undefined): void {
     const p = target?.position;
     if (p) GameState.lightFocus.set(p.x, p.y, p.z);
+  }
+
+  /** Conversations prioritize lights around the point the camera looks at, five metres ahead of it. */
+  static updateDialogLightFocus(camera: { position: Vector3; getWorldDirection(out: Vector3): Vector3 } | null | undefined): void {
+    if (!camera) return;
+    camera.getWorldDirection(GameState.lightFocus).multiplyScalar(DIALOG_LIGHT_FOCUS_DISTANCE).add(camera.position);
   }
 
   /** Paused state used by the non-ingame loops (matches their module tickPaused gate). */

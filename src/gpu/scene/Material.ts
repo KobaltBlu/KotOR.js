@@ -77,8 +77,8 @@ export class Material {
 
   readonly color = new Color(1, 1, 1);
   opacity = 1;
-  /** Shader-specific values, packed after color/opacity and alphaTest (MaterialData params0.yzw, params1-7). */
-  readonly params = new Float32Array(31);
+  /** Shader-specific values, packed after color/opacity and alphaTest (MaterialData params0.yzw, params1-9). Light and ambient response (31-33, 35-37) start at full. */
+  readonly params = new Float32Array(39).fill(1, 31, 34).fill(1, 35, 38);
   readonly textures = new Map<string, MaterialTexture>();
 
   /** Bumped by markDataChanged(); the renderer re-uploads material data. */

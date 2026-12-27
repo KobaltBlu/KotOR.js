@@ -27,6 +27,10 @@ struct MaterialData {
   params5: vec4<f32>,
   params6: vec4<f32>,
   params7: vec4<f32>,
+  // rgb how much of the lights' colour the surface takes, w shader-specific.
+  params8: vec4<f32>,
+  // rgb how much of the ambient colour the surface takes, w shader-specific.
+  params9: vec4<f32>,
 };
 
 @group(0) @binding(1) var<storage, read> objects: array<ObjectData>;
