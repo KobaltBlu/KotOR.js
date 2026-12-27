@@ -12,6 +12,8 @@ import {
 import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
+import type { GUIControl, GUIListBox } from "@engine/gui";
+import type { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 
 /**
  * Inventory filters.
@@ -350,6 +352,14 @@ export function unwrapInventoryListNode(node: InventoryListNode | undefined): It
   if(!node) return undefined;
   if(node instanceof GUIItemEquipped) return node.node;
   return node as Item;
+}
+
+/** TSL: an item stops being new once the player moves off its row. */
+export function leaveInventoryRow(list: GUIListBox | undefined, row: GUIControl | undefined): void {
+  const item = unwrapInventoryListNode(row?.node as InventoryListNode | undefined);
+  if(!item?.newItem) return;
+  clearInventoryItemNewFlag(item);
+  if(list?.children?.includes(row)) (row as GUIInventoryItem).refreshRowChrome?.();
 }
 
 export function clearInventoryItemNewFlag(item: Item | undefined): void {

@@ -195,15 +195,26 @@ export class MenuGalaxyMap extends GameMenu {
     this.LBL_PLANETNAME.setText(planet.getName());
     this.LBL_DESC.setText(planet.getDescription());
 
+    this.currentPlanet = planetIndex;
+
+    // The planet before goes even when the new one has no model of its own.
+    if(this._3dViewPlanetModel){
+      this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
+      this._3dViewPlanetModel.dispose();
+      this._3dViewPlanetModel = undefined;
+    }
+    if(!planet.model){ return; }
+
     Planetary.getModel(planet.model).then((mdl) => {
       // Still showing this planet once the model is ready?
       if(!mdl || this.currentPlanet !== planetIndex){ return; }
-      this._3dViewPlanet.removeModel(this._3dViewPlanetModel);
-      this._3dViewPlanetModel?.dispose();
-      this._3dViewPlanetModel = undefined;
       GameModels.create(mdl, {
         context: this._3dViewPlanet
       }).then((model: GpuOdysseyModel) => {
+        if(this.currentPlanet !== planetIndex || this._3dViewPlanetModel){
+          model?.dispose();
+          return;
+        }
         this._3dViewPlanetModel = model;
         this._3dViewPlanet.camera.position.copy(model.camerahook.position);
         this._3dViewPlanet.camera.quaternion.copy(model.camerahook.quaternion);
@@ -238,8 +249,6 @@ export class MenuGalaxyMap extends GameMenu {
         TextureLoader.LoadQueue();
       });
     });
-
-    this.currentPlanet = planetIndex;
   }
 
   /** Light or unlight a planet's button. */

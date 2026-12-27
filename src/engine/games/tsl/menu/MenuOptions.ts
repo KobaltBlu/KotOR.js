@@ -146,6 +146,8 @@ export class MenuOptions extends K1_MenuOptions {
         this.setDescription(TLK_DESC_QUIT);
       });
 
+      // Only the first time it opens; from then on it is Load Game.
+      this.selectedControl = this.BTN_SAVEGAME;
       resolve();
     });
   }

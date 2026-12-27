@@ -101,16 +101,27 @@ describe('menu tabs', () => {
     const store = manager.MenuInventory;
     store.childMenu = undefined;
     store.open();
-    expect(Load).not.toHaveBeenCalled();
+    expect(Load).not.toHaveBeenCalledWith('k_pend_screenchg');
     Load.mockReturnValue(undefined);
     expect(() => manager.MenuEquipment.open()).not.toThrow();
   });
 
-  it('TSL runs no script', async () => {
+  it('TSL has no lesson script', async () => {
     gs.GameKey = GameEngineType.TSL;
     const { manager } = await setup(TSLMenuTop);
     manager.MenuInventory.open();
-    expect(Load).not.toHaveBeenCalled();
+    expect(Load).not.toHaveBeenCalledWith('k_pend_screenchg');
+  });
+
+  it.each([['KotOR', MenuTop], ['TSL', TSLMenuTop]])('%s: the way back to the Ebon Hawk is worked out before the first screen shows, not on each change', async (_name, Top) => {
+    const { top, manager } = await setup(Top);
+    const order: string[] = [];
+    Load.mockImplementation((name: string) => ({ run: () => { order.push(name); } }));
+    manager.MenuInventory.show = () => { order.push('show'); };
+    gs.GameKey = GameEngineType.TSL;
+    manager.MenuInventory.open();
+    top.BTN_EQU.click();
+    expect(order).toEqual(['k_sup_guiopen', 'show']);
   });
 
   it.each([['KotOR', MenuTop], ['TSL', TSLMenuTop]])('%s: a press on the tab already open does nothing', async (name, Top) => {

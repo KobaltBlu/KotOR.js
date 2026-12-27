@@ -6,7 +6,16 @@ import { GameState } from "@engine/runtime/GameState";
  * look, under the cursor or with the journal open, stays steady.
  */
 export function pulseJournalMark(icon: GUIControl | undefined){
+  pulseMark(icon, () => GameState.JournalManager.HasNewEntries());
+}
+
+/** The inventory icon does the same while the party holds an item not looked at yet. */
+export function pulseInventoryMark(icon: GUIControl | undefined){
+  pulseMark(icon, () => !!GameState.InventoryManager?.getInventory?.()?.some((item) => !!item?.newItem));
+}
+
+function pulseMark(icon: GUIControl | undefined, somethingNew: () => boolean){
   if(!icon) return;
   const highlighted = icon.chrome?.material?.uniforms.hovered.value > 0.5;
-  icon.setPulsingAlpha(!highlighted && GameState.JournalManager.HasNewEntries(), false, true);
+  icon.setPulsingAlpha(!highlighted && somethingNew(), false, true);
 }

@@ -46,6 +46,7 @@ export class MenuMessages extends K1_MenuMessages {
   declare LBL_EFFECTS_BAD: GUILabel;
 
   messageType: MessageType = MessageType.DIALOG;
+  protected hsModeCheat = ['y', 'up', 'a', 'y'] as const;
 
   constructor(){
     super();
@@ -183,6 +184,15 @@ export class MenuMessages extends K1_MenuMessages {
 
   }
   
+
+  triggerControllerXPress() {
+    this.noteCheatPress('x');
+  }
+
+  triggerControllerYPress() {
+    super.triggerControllerYPress();
+    this.noteCheatPress('y');
+  }
 
   /** The Filter label carries the symbol, where the console layout puts it. */
   protected padFilterControl(): GUIControl | undefined {

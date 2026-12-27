@@ -85,6 +85,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   declare BTN_DONE: GUIButton;
 
   protected playerLeadsOnOpen = false;
+  protected framesEveryPortrait = true;
 
   char: Creature;
   previewNpcId: number = -1;
@@ -109,6 +110,13 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     if(!this.requireAccept) this.manager.MenuTop.BTN_JOU.click();
   }
 
+  /** Y hands control to the next member still standing. */
+  triggerControllerYPress() {
+    this.playGuiSound('gui_scroll');
+    const next = GameState.PartyManager.party.findIndex((member, i) => i > 0 && !member.isDead());
+    if(next > 0) GameState.PartyManager.SwitchLeaderAtIndex(next);
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
@@ -126,7 +134,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
 
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onBack();
+        this.onBackPressed();
       });
 
       this.BTN_ACCEPT.addEventListener('click', (e) => {

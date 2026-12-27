@@ -88,6 +88,12 @@ export class MenuStore extends K1_MenuStore {
     });
   }
 
+  /** Every visit starts with everything on show. */
+  open(){
+    this.filter = StoreFilter.ALL;
+    super.open();
+  }
+
   /** What the leader wears comes first, then the bag. */
   getFilteredSellInventory(): (Item | GUIItemEquipped)[] {
     const leader = GameState.PartyManager.party[0];

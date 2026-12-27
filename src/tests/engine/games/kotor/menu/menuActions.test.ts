@@ -190,11 +190,15 @@ describe('inventory Use button', () => {
     menu.useSelectedItem();
     expect(fromStringRef).toHaveBeenLastCalledWith(42485);
 
+    // One that can be used waits for the last one's turn to pass.
     menu.selected = item({ inventoryCanUse: 1 });
     menu.UpdateSelected();
-    expect(menu.BTN_USEITEM.color).toEqual([0, 0.6, 1]);
+    expect(menu.BTN_USEITEM.color).toEqual([0.5, 0.5, 0.5]);
     menu.useSelectedItem();
     expect(fromStringRef).toHaveBeenLastCalledWith(42409);
+    PartyManager.party[0].instantItemCooldownMs = 0;
+    menu.update(0);
+    expect(menu.BTN_USEITEM.color).toEqual([0, 0.6, 1]);
   });
 
   it('has its own full-health text in TSL, where a droid may use a squad kit regardless', () => {
@@ -249,7 +253,7 @@ describe('party selection', () => {
     menu.onHoverNpc(1);
     menu.onHoverNpc(2);
     expect(menu.LBL_NPC_NAME.shown).toBe(false);
-    expect(menu.BTN_ACCEPT.color).toEqual([0.5, 0.5, 0.5]);
+    expect(menu.BTN_ACCEPT.text).toBe('text38455');
     menu.onToggleNpc = jest.fn();
     menu.onToggleFocused();
     expect(menu.onToggleNpc).not.toHaveBeenCalled();

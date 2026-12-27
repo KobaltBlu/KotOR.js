@@ -15,6 +15,8 @@ const TLK_SHOW_FEEDBACK = 42143;
 /** The Messages tutorial, shown when the screen opens. */
 const TUTORIAL_MESSAGES = 12;
 
+type PadPress = 'a' | 'x' | 'y' | 'up';
+
 /**
  * MenuMessages class.
  *
@@ -34,8 +36,8 @@ export class MenuMessages extends GameMenu {
 
   mode: number = 0;
 
-  /** A hidden key sequence that posts "Punch it, Chewie!" and switches the camera's hyperspace mode on. */
-  static readonly HS_MODE_CHEAT_KEYS = [')', '/', "'", ')'] as const;
+  /** A hidden sequence of pad presses that posts "Punch it, Chewie!" and switches the camera's hyperspace mode on. */
+  protected hsModeCheat: readonly PadPress[] = ['x', 'up', 'a', 'x'];
   hsModeCheatIdx = 0;
 
   constructor(){
@@ -57,16 +59,14 @@ export class MenuMessages extends GameMenu {
       });
       this._button_b = this.BTN_EXIT;
       this.BTN_SHOW.addEventListener('click', (e) => {
+        // The button stands for X, unless another pad button is what pressed it.
+        if(!this.pressedByPad) this.noteCheatPress('x');
         if(this.mode == 0){
           this.mode = 1;
         }else{
           this.mode = 0;
         }
         this.updateListVisibility();
-      });
-
-      this.addEventListener('keydown', (e: KeyboardEvent) => {
-        this.handleHsModeCheatKey(e);
       });
 
       resolve();
@@ -91,13 +91,12 @@ export class MenuMessages extends GameMenu {
     list.protoClickSelects = this.selectsOnClick(list);
   }
 
-  /** Track the hidden key sequence and fire it when it completes. */
-  handleHsModeCheatKey(e: KeyboardEvent){
-    const key = e.key;
-    const seq = MenuMessages.HS_MODE_CHEAT_KEYS;
-    if(key !== seq[this.hsModeCheatIdx]){
+  /** Track the hidden sequence and fire it when it completes. */
+  protected noteCheatPress(press: PadPress){
+    const seq = this.hsModeCheat;
+    if(press !== seq[this.hsModeCheatIdx]){
       this.hsModeCheatIdx = 0;
-      if(key !== seq[0]) return;
+      if(press !== seq[0]) return;
     }
     this.hsModeCheatIdx++;
     if(this.hsModeCheatIdx < seq.length) return;
@@ -171,6 +170,7 @@ export class MenuMessages extends GameMenu {
 
   /** D-pad up / down switch the message filter. */
   triggerControllerDUpPress() {
+    this.noteCheatPress('up');
     this.stepPadFilter(-1);
   }
 
@@ -178,8 +178,24 @@ export class MenuMessages extends GameMenu {
     this.stepPadFilter(1);
   }
 
+  private pressedByPad = false;
+
   protected stepPadFilter(_step: number) {
+    this.pressedByPad = true;
     this.BTN_SHOW?.click();
+    this.pressedByPad = false;
+  }
+
+  /** X switches the list, like the button. */
+  triggerControllerXPress() {
+    this.BTN_SHOW?.click();
+  }
+
+  triggerControllerAPress() {
+    this.pressedByPad = true;
+    super.triggerControllerAPress();
+    this.pressedByPad = false;
+    this.noteCheatPress('a');
   }
 
   /** Left stick moves through the messages. */

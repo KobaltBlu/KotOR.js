@@ -119,7 +119,8 @@ export class MenuJournal extends GameMenu {
         e.stopPropagation();
         this.swapQuestList();
         this.updateList();
-        this.UpdateLabels();
+        // The sort button keeps its words until it is next pressed.
+        this.updateListLabels();
       });
 
       // Quest items open over the journal.
@@ -143,11 +144,15 @@ export class MenuJournal extends GameMenu {
     super.hide();
   }
 
-  /** Switch between active and completed quests; the other list's sort becomes the saved one. */
+  /**
+   * Switch between active and completed quests. The list coming up keeps its
+   * own sort, but the saved one, which the title names, is that of the list left.
+   */
   protected swapQuestList(){
     this.clearSeenNew();
+    const left = this.sort;
     this.mode = this.mode === JournalQuestMode.ACTIVE ? JournalQuestMode.COMPLETED : JournalQuestMode.ACTIVE;
-    GameState.JournalManager.SortOrder = this.sort;
+    GameState.JournalManager.SortOrder = left;
   }
 
   protected noteSeen(entry: JournalEntry){
@@ -206,11 +211,12 @@ export class MenuJournal extends GameMenu {
       this.mode == JournalQuestMode.ACTIVE ? GameState.TLKManager.GetStringById(STRREF_MODE_ACTIVE).Value :
       this.mode == JournalQuestMode.COMPLETED ? GameState.TLKManager.GetStringById(STRREF_MODE_COMPLETED).Value : ''
     );
+    const sort = GameState.JournalManager.SortOrder as JournalSort;
     let sortModeLabel = (
-      this.sort == JournalSort.RECIEVED ? GameState.TLKManager.GetStringById(STRREF_BY_RECIEVED).Value :
-      this.sort == JournalSort.NAME ? GameState.TLKManager.GetStringById(STRREF_BY_NAME).Value :
-      this.sort == JournalSort.PRIORITY ? GameState.TLKManager.GetStringById(STRREF_BY_PRIORITY).Value :
-      this.sort == JournalSort.PLANET ? GameState.TLKManager.GetStringById(STRREF_BY_PLANET).Value : ''
+      sort == JournalSort.RECIEVED ? GameState.TLKManager.GetStringById(STRREF_BY_RECIEVED).Value :
+      sort == JournalSort.NAME ? GameState.TLKManager.GetStringById(STRREF_BY_NAME).Value :
+      sort == JournalSort.PRIORITY ? GameState.TLKManager.GetStringById(STRREF_BY_PRIORITY).Value :
+      sort == JournalSort.PLANET ? GameState.TLKManager.GetStringById(STRREF_BY_PLANET).Value : ''
     );
 
     return `${questModeLabel} - ${sortModeLabel}`;
@@ -218,6 +224,10 @@ export class MenuJournal extends GameMenu {
 
   UpdateLabels(){
     this.BTN_SORT.setText(this.GetSortModeBTNLabel());
+    this.updateListLabels();
+  }
+
+  private updateListLabels(){
     this.BTN_SWAPTEXT.setText(this.GetQuestModeBTNLabel());
     this.LBL_TITLE.setText(this.GetMenuTitle());
   }
@@ -252,6 +262,7 @@ export class MenuJournal extends GameMenu {
     this.markNewQuests();
     if(entries.length){
       this.selected = entries[0];
+      this.noteSeen(this.selected);
       this.UpdateSelected();
     }else{
       this.LBL_ITEM_DESCRIPTION.setItem(null);

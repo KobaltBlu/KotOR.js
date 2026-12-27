@@ -535,6 +535,9 @@ export class GameMenu {
 
   open(){
     const sounds = !this.manager.activeMenus?.includes(this) && this.hasMenuSounds();
+    if(this.isTabScreen() && !this.manager.MenuTop.changingTab && !this.manager.activeMenus?.some((menu) => menu.isTabScreen())){
+      this.manager.MenuTop.onMenuOpening?.();
+    }
     this.manager.Add(this);
     this.show();
     if(this.isTabScreen()) this.manager.MenuTop.onTabOpened();

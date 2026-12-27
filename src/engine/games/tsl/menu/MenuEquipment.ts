@@ -1,5 +1,5 @@
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
-import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
+import type { GUILabel, GUIButton, GUIListBox, GUIControl } from "@engine/gui";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { MenuEquipment as K1_MenuEquipment, type EquipListNode } from "@engine/games/kotor/menu/MenuEquipment";
@@ -14,6 +14,7 @@ import {
   isLargeWeapon,
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
+import { leaveInventoryRow } from "@engine/games/inventoryMenu";
 import { rgbArgs } from "@engine/gui/guiTextPalette";
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.
@@ -147,7 +148,9 @@ export class MenuEquipment extends K1_MenuEquipment {
 
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
       // leaves GFF PADDING (equip_p.gui LB_ITEMS); do not force 2.
-      this.LB_ITEMS.onSelected = (item: Item | any) => {
+      this.LB_ITEMS.onSelected = (item: Item | any, row: GUIControl) => {
+        if(this.activeRow !== row) leaveInventoryRow(this.LB_ITEMS, this.activeRow);
+        this.activeRow = row;
         this.updateSelected(item);
       };
       this.LB_ITEMS.onActivated = () => this.commitEquipmentSelection();
@@ -282,8 +285,12 @@ export class MenuEquipment extends K1_MenuEquipment {
     (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(show);
   }
 
+  private activeRow: GUIControl | undefined;
+
   hide() {
     super.hide();
+    leaveInventoryRow(this.LB_ITEMS, this.activeRow);
+    this.activeRow = undefined;
     if(this.shownNPC !== LEADER) this.showCompanion(LEADER);
     (this.manager?.MenuTop as MenuTop | undefined)?.showChangeButtons(true);
   }

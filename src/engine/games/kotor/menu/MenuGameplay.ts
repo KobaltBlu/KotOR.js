@@ -13,8 +13,6 @@ const TLK_DESC_INVERTCAM = 48014;
 const TLK_DESC_AUTOSAVE = 38038;
 const TLK_DESC_REVERSE = 48213;
 const TLK_DESC_DISABLEMOVE = 42484;
-const TLK_DESC_MOUSE = 49071;
-const TLK_DESC_KEYMAP = 49072;
 
 /**
  * MenuGameplay class.
@@ -141,12 +139,6 @@ export class MenuGameplay extends GameMenu {
       });
       this.CB_DISABLEMOVE.addEventListener('hover', () => {
         this.setDescription(TLK_DESC_DISABLEMOVE);
-      });
-      this.BTN_MOUSE.addEventListener('hover', () => {
-        this.setDescription(TLK_DESC_MOUSE);
-      });
-      this.BTN_KEYMAP.addEventListener('hover', () => {
-        this.setDescription(TLK_DESC_KEYMAP);
       });
 
       resolve();

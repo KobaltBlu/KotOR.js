@@ -344,6 +344,7 @@ export class MenuStore extends GameMenu {
     if(GameState.PartyManager.Gold < price){
       return;
     }
+    this.playGuiSound('gui_invadd');
     GameState.PartyManager.AddGold(-price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     // Endless stock hands out copies; the last of any other stock moves over itself.
@@ -355,6 +356,7 @@ export class MenuStore extends GameMenu {
 
   sellItem(item: Item){
     if(!this.storeObject) return;
+    this.playGuiSound('gui_invdrop');
     const price = this.getItemSellPrice(item);
     GameState.PartyManager.AddGold(price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));

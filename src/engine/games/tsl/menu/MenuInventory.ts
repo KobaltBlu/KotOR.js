@@ -1,12 +1,13 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
-import type { GUILabel, GUIButton, GUIListBox } from "@engine/gui";
+import type { GUILabel, GUIButton, GUIListBox, GUIControl } from "@engine/gui";
 import { MenuInventory as K1_MenuInventory } from "@engine/games/kotor/menu/MenuInventory";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import {
   InventoryFilter,
   getCurrentInventoryFilter,
+  leaveInventoryRow,
   setCurrentInventoryFilter,
   type InventoryListNode,
 } from "@engine/games/inventoryMenu";
@@ -104,7 +105,9 @@ export class MenuInventory extends K1_MenuInventory {
       });
 
       this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
-      this.LB_ITEMS.onSelected = (item: InventoryListNode) => {
+      this.LB_ITEMS.onSelected = (item: InventoryListNode, row: GUIControl) => {
+        if(this.activeRow !== row) leaveInventoryRow(this.LB_ITEMS, this.activeRow);
+        this.activeRow = row;
         this.selected = item;
         this.UpdateSelected();
       }
@@ -119,6 +122,13 @@ export class MenuInventory extends K1_MenuInventory {
       this.LB_ITEMS.offset.x = 0;
       resolve();
     });
+  }
+
+  private activeRow: GUIControl | undefined;
+
+  hide(){
+    super.hide();
+    this.activeRow = undefined;
   }
 
   /** Set the category and highlight its button. */

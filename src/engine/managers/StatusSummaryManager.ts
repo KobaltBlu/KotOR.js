@@ -118,7 +118,7 @@ export class StatusSummaryManager {
       this.flash(rows.map((r) => r.row));
       panel.onClosed = () => this.afterSummary();
       panel.open();
-      panel.setRows(rows);
+      panel.setRows(rows, state.lightShift > state.darkShift);
       const journal = rows.some((r) => r.row === StatusRow.JOURNAL);
       state.reset();
       if(journal) GameState.TutorialManager?.showWindow?.(14);

@@ -154,27 +154,17 @@ export class MenuInventory extends GameMenu {
     const filter = getCurrentInventoryFilter();
     const nodes = collectInventoryListNodes(pc, filter, this.isK2Inventory);
 
-    let selectIndex = 0;
-    if(preserveSelection && this.activatingItem){
-      const idx = nodes.findIndex((n) => unwrapInventoryListNode(n) === this.activatingItem);
-      if(idx >= 0) selectIndex = idx;
-      else if(this.activatedIndex >= 0){
-        selectIndex = Math.min(this.activatedIndex, Math.max(0, nodes.length - 1));
-      }
-    }else if(this.selected){
-      const selectedItem = unwrapInventoryListNode(this.selected);
-      const idx = nodes.findIndex((n) => unwrapInventoryListNode(n) === selectedItem);
-      if(idx >= 0) selectIndex = idx;
-    }
-
-    const savedScroll = preserveSelection ? this.activatedScroll : this.LB_ITEMS.scroll;
+    // Back to the top, unless an item was just used: the list then stays where it was.
+    const used = preserveSelection && !!this.activatingItem;
+    const selectIndex = used ? Math.max(0, Math.min(this.activatedIndex, nodes.length - 1)) : 0;
+    const scroll = used ? Math.max(0, Math.min(this.activatedScroll, nodes.length - 1)) : 0;
 
     this.LB_ITEMS.setItems(nodes, {
       selectIndex: nodes.length ? selectIndex : -1,
     });
 
-    if(nodes.length && typeof savedScroll === 'number'){
-      this.LB_ITEMS.scroll = savedScroll;
+    if(nodes.length){
+      this.LB_ITEMS.scroll = scroll;
       this.LB_ITEMS.updateList?.();
     }
 
@@ -247,8 +237,19 @@ export class MenuInventory extends GameMenu {
   }
 
   private useButtonColor: GUIRGB | undefined;
+  private waitingToUse = false;
 
-  /** Greyed for an item that can't be used, but still pressed to hear why. */
+  update(delta: number = 0){
+    super.update(delta);
+    if(this.isItemCoolingDown() !== this.waitingToUse) this.updateUseButton();
+  }
+
+  /** The leader used an item in combat a moment ago. */
+  protected isItemCoolingDown(): boolean {
+    return (this.getActiveCreature()?.instantItemCooldownMs || 0) > 0;
+  }
+
+  /** Greyed for an item that can't be used, or not yet, but still pressed to hear why. */
   protected updateUseButton(){
     const button = this.BTN_USEITEM;
     if(!button) return;
@@ -257,7 +258,8 @@ export class MenuInventory extends GameMenu {
       const { r, g, b } = button.defaultColor;
       this.useButtonColor = { r, g, b };
     }
-    const { r, g, b } = this.canUseSelectedItem() ? this.useButtonColor : USE_BUTTON_GREY;
+    this.waitingToUse = this.isItemCoolingDown();
+    const { r, g, b } = this.canUseSelectedItem() && !this.waitingToUse ? this.useButtonColor : USE_BUTTON_GREY;
     button.defaultColor.setRGB(r, g, b);
     if(!button.hover) button.setTextColor(r, g, b);
   }
@@ -304,6 +306,8 @@ export class MenuInventory extends GameMenu {
     super.hide();
     for(const item of this.seenNewItems) clearInventoryItemNewFlag(item);
     this.seenNewItems.clear();
+    this.selected = undefined;
+    this.LB_ITEMS?.setItems([]);
   }
 
   show() {

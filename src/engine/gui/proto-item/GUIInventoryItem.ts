@@ -181,6 +181,12 @@ export class GUIInventoryItem extends GUIProtoItem {
     return this.widget;
   }
 
+  /** The item is no longer new: the row takes its usual colours. */
+  refreshRowChrome(): void {
+    this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
+    this.onSelect?.call(this);
+  }
+
   /** An item row is a button even where the layout's sample row is not (K1's container). */
   pulsesSelectedText(): boolean {
     return true;

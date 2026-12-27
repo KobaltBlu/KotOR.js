@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, LBL_MapView } from "@engine/gui";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIButton } from "@engine/gui";
@@ -26,6 +27,9 @@ const TUTORIAL_RETURN = 39;
 const HOSTILE_REPUTATION = 10;
 
 const GREY = { r: 0.5, g: 0.5, b: 0.5 };
+/** KotOR's leave buttons when they can't be used. */
+const K1_DISABLED_TEXT = { r: 0, g: 0.33, b: 0.49 };
+const K1_DISABLED_BORDER = { r: 0.35, g: 0.35, b: 0.35 };
 const WHITE = { r: 1, g: 1, b: 1 };
 
 /**
@@ -48,9 +52,6 @@ export class MenuMap extends GameMenu {
   BTN_PRTYSLCT: GUIButton;
   BTN_RETURN: GUIButton;
   BTN_EXIT: GUIButton;
-
-  onOpenScript: NWScriptInstance;
-  openScript: string;
 
   onTransitScript: NWScriptInstance;
   transitScript: string;
@@ -117,12 +118,9 @@ export class MenuMap extends GameMenu {
       this._button_x = this.BTN_RETURN;
       this._button_b = this.BTN_EXIT;
 
-      this.openScript = 'k_sup_guiopen';
       this.transitScript = 'k_sup_gohawk';
 
-      this.onOpenScript = NWScript.Load('k_sup_guiopen');
       this.onTransitScript = NWScript.Load('k_sup_gohawk');
-      NWScript.SetGlobalScript('k_sup_guiopen', true);
       NWScript.SetGlobalScript('k_sup_gohawk', true);
 
       this.miniMap = new LBL_MapView(this.LBL_Map);
@@ -193,10 +191,11 @@ export class MenuMap extends GameMenu {
   /** Party selection and Return in their usable or greyed-out colours. */
   protected colourLeaveButtons(){
     const standard = guiTextPalette().standard;
+    const tsl = GameState.GameKey === GameEngineType.TSL;
     const paint = (btn: GUIButton, on: boolean) => {
       if(!btn) return;
-      const text = on ? standard : GREY;
-      const border = on ? WHITE : GREY;
+      const text = on ? standard : tsl ? GREY : K1_DISABLED_TEXT;
+      const border = on ? WHITE : tsl ? GREY : K1_DISABLED_BORDER;
       btn.setTextColor(text.r, text.g, text.b);
       btn.setBorderColor(border.r, border.g, border.b);
     };
@@ -236,8 +235,6 @@ export class MenuMap extends GameMenu {
   show() {
     super.show();
     this.manager.MenuTop.LBLH_MAP.onHoverIn();
-    if (this.onOpenScript instanceof NWScriptInstance)
-      this.onOpenScript.run();
 
     this.LBL_Area?.setText(GameState.module?.area?.areaName?.getValue?.() ?? '');
     this.miniMap.mapNoteSelected = this.miniMap.areaMap.getRevealedMapNotes()[0];
