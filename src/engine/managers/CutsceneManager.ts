@@ -2515,6 +2515,9 @@ export class CutsceneManager {
     // SendDialogEntryNode retry — before current-entry WaitFlags tick.
     this.tickParticipantRetry(delta);
 
+    // The line just sent may have ended the conversation.
+    if(!this.dialog) return;
+
     this.dialog.stuntActors.forEach( async (actor) => {
       const gameObject = actor.gameObject;
       if(gameObject){

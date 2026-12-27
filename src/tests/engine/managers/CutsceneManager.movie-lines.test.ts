@@ -88,3 +88,15 @@ describe('a movie played by the line itself', () => {
     }
   });
 });
+
+describe('a held line that ends the conversation', () => {
+  it('leaves nothing more to update', () => {
+    const camera = jest.spyOn(CutsceneManager, 'updateCamera').mockImplementation(() => {});
+    jest.spyOn(CutsceneManager, 'showEntry').mockImplementation(() => { CutsceneManager.dialog = undefined as any; });
+    CutsceneManager.dialog = { stuntActors: new Map() } as any;
+    CutsceneManager.pendingEntry = {} as any;
+    CutsceneManager.pendingAdvance = true;
+    expect(() => CutsceneManager.update(0.02)).not.toThrow();
+    expect(camera).not.toHaveBeenCalled();
+  });
+});
