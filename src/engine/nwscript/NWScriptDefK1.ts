@@ -81,7 +81,7 @@ import { ResourceLoader } from "@engine/loaders";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
 import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { queueEquipItem } from "@engine/actions/queueEquipItem";
-import { queueUnequipItem } from "@engine/actions/queueUnequipItem";
+import { FEEDBACK_UNEQUIP_ARMOR_IN_COMBAT, queueUnequipItem } from "@engine/actions/queueUnequipItem";
 import { itemForTalent, useItemPower } from "@engine/combat/useItemPower";
 import { resizeItemStack } from "@engine/actions/resizeItemStack";
 import { disableTrapForScript } from "@engine/actions/mineSkill";
@@ -746,6 +746,13 @@ NWScriptDefK1.Actions = {
       }
 
       const obj = this.caller as Creature;
+      if(!isItem(args[0]) || !obj.area) return;
+
+      if(obj.combatData?.combatState && obj.equipment.ARMOR === args[0]){
+        if(obj.isPartyMember()) GameState.FeedbackMessageManager?.SendFeedbackMessage(FEEDBACK_UNEQUIP_ARMOR_IN_COMBAT);
+        return;
+      }
+      if(!obj.getCommadable()) return;
 
       const action = new GameState.ActionFactory.ActionDropItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);

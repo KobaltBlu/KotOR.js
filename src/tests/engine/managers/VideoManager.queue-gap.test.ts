@@ -8,9 +8,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("@engine/video/BIKObject", () => ({ BIKObject: class { stop() {} dispose() {} async play() {} } }));
-jest.mock("@engine/audio/AudioEngine", () => ({ AudioEngine: { SetSoundMode: () => {}, engines: [] as unknown[] } }));
+jest.mock("@engine/audio/AudioEngine", () => ({ AudioEngine: { SetSoundMode: (...args: unknown[]) => soundMode(...args), engines: [] as unknown[] } }));
 jest.mock("@engine/games/kotor/menu/MainMovies", () => ({ MainMovies: { setMovieShown: () => {} } }));
 const restore = jest.fn();
+const soundMode = jest.fn();
 const setMode = jest.fn();
 jest.mock("@engine/runtime/GameState", () => ({ GameState: { Mode: 0 } }));
 jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController: { RestoreEnginePlayMode: () => restore(), SetEngineMode: (mode: number) => setMode(mode) } }));
@@ -66,6 +67,15 @@ describe("VideoManager between queued movies", () => {
     await Promise.resolve();
     expect(seen).toEqual(["a", "b", "c"]);
     expect(done).toBe(true);
+  });
+
+  it("keeps the music for a script's movie only when asked", () => {
+    for(const [keepMusic, arg] of [[undefined, 0], [true, 1]] as const){
+      soundMode.mockClear();
+      void VideoManager.playScriptMovie("a", keepMusic);
+      expect(soundMode.mock.calls[0][1]).toBe(arg);
+      VideoManager.skipMovie();
+    }
   });
 
   it("keeps each movie's own skip setting, and skips the whole queue unless told otherwise", async () => {

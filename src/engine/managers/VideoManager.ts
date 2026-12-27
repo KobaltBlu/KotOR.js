@@ -19,6 +19,8 @@ interface QueuedMovie {
 
 interface MovieBatch {
   movies: QueuedMovie[];
+  /** Music picked to play through movies carries on. */
+  keepMusic?: boolean;
   /** Skipping goes on to the next movie, rather than past all of them. */
   separateSkips: boolean;
   onComplete?: Function;
@@ -137,7 +139,7 @@ export class VideoManager {
       this.currentMovie = { name: movieName, skippable: skipable };
       this.isPlaying = true;
       // PlayMovie: SetSoundMode(3) when not skippable
-      AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
+      AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, this.batch?.keepMusic ? 1 : 0);
       // AddMovieToExoArrayList → SetMovieShown
       MainMovies.setMovieShown(movieName, true);
       await this.bikObject.play(movieName, () => {
@@ -226,9 +228,9 @@ export class VideoManager {
    * A script's PlayMovie. The games hold the script until the movie ends, so
    * several in a row play one after the other.
    */
-  static async playScriptMovie(movieName: string): Promise<void> {
+  static async playScriptMovie(movieName: string, keepMusic: boolean = false): Promise<void> {
     if (!movieName || this.moviesDisabled()) return;
-    await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true });
+    await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true, keepMusic });
   }
 
   private static async startBatch(batch: MovieBatch): Promise<void> {

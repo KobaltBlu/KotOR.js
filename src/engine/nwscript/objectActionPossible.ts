@@ -9,6 +9,7 @@ import { getOpenLockDC } from "@engine/actions/lockPicking";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { GameState } from "@engine/runtime/GameState";
 
 /** DOOR_ACTION_* / PLACEABLE_ACTION_* (the two share values). */
 export const OBJECT_ACTION_OPEN = 0;
@@ -17,7 +18,7 @@ export const OBJECT_ACTION_BASH = 2;
 export const OBJECT_ACTION_IGNORE = 3;
 export const OBJECT_ACTION_KNOCK = 4;
 
-/** Spell id the Knock action needs uses left of. */
+/** Spell id the Knock action asks the Force points for. */
 const SPELL_KNOCK = 0x5d;
 
 /**
@@ -29,7 +30,8 @@ const SPELL_KNOCK = 0x5d;
  *   reaching the lock DC;
  * - BASH: the object is not plot (locked or not);
  * - IGNORE: always;
- * - KNOCK: not plot, no key needed, and the creature can cast Knock.
+ * - KNOCK: not plot, no key needed, and the creature has a class and the Force
+ *   points for it. It need not know the power.
  */
 export function isObjectActionPossible(
   caller: GameObject | undefined,
@@ -66,7 +68,8 @@ export function isObjectActionPossible(
     case OBJECT_ACTION_IGNORE:
       return true;
     case OBJECT_ACTION_KNOCK:
-      return !object.plot && !object.keyRequired && !!creature.getHasSpell(SPELL_KNOCK);
+      return !object.plot && !object.keyRequired && creature.classes.length > 0
+        && creature.hasForcePointsFor(new GameState.TalentSpell(SPELL_KNOCK));
   }
   return false;
 }

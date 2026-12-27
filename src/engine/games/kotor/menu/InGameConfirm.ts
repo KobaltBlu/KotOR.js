@@ -251,11 +251,11 @@ export class InGameConfirm extends GameMenu {
       this.LB_MESSAGE.setRowFont(this.messageFont);
       this.messageFont = undefined;
     }
+    this.icon = '';
     if(this.tutorialRow < 0) return;
     this.tutorialRow = -1;
     this.tutorialPage = 0;
     this.tutorialPerform = undefined;
-    this.icon = '';
     this.setOkText(TLK_OK);
   }
 
@@ -409,15 +409,16 @@ export class InGameConfirm extends GameMenu {
     this.open();
   }
 
-  /** A box with one button, which says OK unless given its own text. */
-  fromStringRef(strRef: number, okText?: number){
+  /** A box with one button, which says OK unless given its own text, and a picture above the text if given one. */
+  fromStringRef(strRef: number, okText?: number, icon: string = ''){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
-    this.fromString(tlkString.Value, okText);
+    this.fromString(tlkString.Value, okText, icon);
   }
 
-  fromString(message: string, okText?: number){
+  fromString(message: string, okText?: number, icon: string = ''){
     this.endTutorial();
+    this.icon = icon;
     if(okText !== undefined){
       this.setOkText(okText);
       this.ownOkText = true;

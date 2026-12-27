@@ -1,4 +1,4 @@
-import { Box3, Vector3 } from "@math";
+import { Box3, Matrix4, Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -24,6 +24,46 @@ const _toEye = new Vector3();
 const _hitPoint = new Vector3();
 const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
+const _toWalkmesh = new Matrix4();
+const _localFrom = new Vector3();
+const _localTo = new Vector3();
+const _faceNormal = new Vector3();
+const _edgeA = new Vector3();
+const _edgeB = new Vector3();
+const _crossing = new Vector3();
+
+/** The line starts on the front side of the face, or on it, and comes out behind it, or ends on it. */
+function entersFace(from: Vector3, to: Vector3, corners: Vector3[]): boolean {
+  _edgeA.subVectors(corners[1], corners[0]);
+  _edgeB.subVectors(corners[2], corners[1]);
+  _faceNormal.crossVectors(_edgeA, _edgeB);
+  if(_faceNormal.length() < 1e-8) return false;
+  _faceNormal.normalize();
+  const plane = _faceNormal.dot(corners[0]);
+  const start = _faceNormal.dot(from) - plane;
+  const end = _faceNormal.dot(to) - plane;
+  if(start < 0 || end > 0 || start === end) return false;
+  _crossing.lerpVectors(from, to, start / (start - end));
+  return corners.every((corner, i) => {
+    _edgeA.subVectors(corners[(i + 1) % 3], corner);
+    _edgeB.subVectors(_crossing, corner);
+    return _edgeA.cross(_edgeB).dot(_faceNormal) >= 0;
+  });
+}
+
+/** Whether a face of a room's walkmesh that hides things stands in the line. */
+function roomBlocksLine(wok: any, from: Vector3, to: Vector3): boolean {
+  if(wok.matrixWorld) _toWalkmesh.copy(wok.matrixWorld).invert();
+  else _toWalkmesh.identity();
+  _localFrom.copy(from).applyMatrix4(_toWalkmesh);
+  _localTo.copy(to).applyMatrix4(_toWalkmesh);
+  const faces: any[] = wok.getFacesInBox?.(_losBox, _losFaceScratch) ?? wok.faces;
+  return faces.some((face) => {
+    if(!isLineOfSightBlockingFace(face)) return false;
+    const corners = [wok.vertices[face.a], wok.vertices[face.b], wok.vertices[face.c]];
+    return corners.every(Boolean) && entersFace(_localFrom, _localTo, corners);
+  });
+}
 
 /**
  * True if eye-height visual LOS / hasVisualLos from→to succeeds.
@@ -39,20 +79,25 @@ export function hasVisualLos(
     hitPoint?: Vector3;
     /** Leave placeables out: a crate or a console does not hide what stands behind it. */
     seePastPlaceables?: boolean;
+    /**
+     * A script's question, asked of the very points given, which often lie on
+     * the floor: a face only blocks a line that comes in from its front.
+     */
+    exactPoints?: boolean;
   } = {}
 ): boolean {
   if(!area) return true;
-  const eye = options.eyeHeight ?? 1.5;
+  const eye = options.exactPoints ? 0 : options.eyeHeight ?? 1.5;
   const a = _fromEye.set(from.x, from.y, from.z + eye);
   const b = _toEye.set(to.x, to.y, to.z + eye);
   const dist = a.distanceTo(b);
-  if(dist < 0.05) return true;
+  if(dist < 0.05 && !options.exactPoints) return true;
 
   const canMemoize = !options.hitPoint;
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
   const cacheKey = canMemoize
-    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB, options.seePastPlaceables ? 'p' : ''].map((value) =>
+    ? [a.x, a.y, a.z, b.x, b.y, b.z, eye, ignoreA, ignoreB, options.seePastPlaceables ? 'p' : '', options.exactPoints ? 'x' : ''].map((value) =>
       typeof value === 'number' ? value.toFixed(3) : value
     ).join('|')
     : '';
@@ -100,6 +145,13 @@ export function hasVisualLos(
   const rooms = area.rooms;
   if(!rooms?.length) return finish(true);
   _losBox.setFromPoints([a, b]).expandByScalar(0.05);
+
+  if(options.exactPoints){
+    return finish(!rooms.some((room) => {
+      const wok = room?.collisionManager?.walkmesh;
+      return !!wok?.faces?.length && roomBlocksLine(wok, a, b);
+    }));
+  }
 
   let bestDistSq = Infinity;
   let blocked = false;

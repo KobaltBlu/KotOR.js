@@ -17,12 +17,17 @@ import {
   OBJECT_ACTION_OPEN,
   OBJECT_ACTION_UNLOCK,
 } from "@engine/nwscript/objectActionPossible";
+import { GameState } from "@engine/runtime/GameState";
 
-function creature(security = 0, knock = false): any {
+(GameState as any).TalentSpell = class { constructor(public id: number){} };
+
+function creature(security = 0, forcePoints = false, classes = [{}]): any {
   return {
     objectType: GameObjectType.Creature,
     getSkillRank: () => security,
-    getHasSpell: (id: number) => knock && id === 0x5d,
+    classes,
+    getHasSpell: () => false,
+    hasForcePointsFor: (spell: any) => forcePoints && spell.id === 0x5d,
   };
 }
 
@@ -70,10 +75,11 @@ describe("isObjectActionPossible", () => {
     expect(isObjectActionPossible(creature(20), door(), OBJECT_ACTION_UNLOCK, true)).toBe(false);
   });
 
-  it("allows ignore always, and knock only for a caster on a non-plot keyless door", () => {
+  it("allows ignore always, and knock on a non-plot keyless door for anyone with a class and the Force points", () => {
     expect(isObjectActionPossible(creature(), door({ plot: true }), OBJECT_ACTION_IGNORE, true)).toBe(true);
     expect(isObjectActionPossible(creature(0, true), door({ locked: true }), OBJECT_ACTION_KNOCK, true)).toBe(true);
     expect(isObjectActionPossible(creature(0, false), door({ locked: true }), OBJECT_ACTION_KNOCK, true)).toBe(false);
+    expect(isObjectActionPossible(creature(0, true, []), door({ locked: true }), OBJECT_ACTION_KNOCK, true)).toBe(false);
     expect(isObjectActionPossible(creature(0, true), door({ plot: true }), OBJECT_ACTION_KNOCK, true)).toBe(false);
   });
 

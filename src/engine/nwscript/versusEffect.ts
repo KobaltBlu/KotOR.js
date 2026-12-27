@@ -10,9 +10,9 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
  * @file versusEffect.ts
  */
 
-/** VersusRacialTypeEffect — set racialtypes row on the effect. */
+/** VersusRacialTypeEffect — set racialtypes row on the effect. A race outside 0-7 changes nothing. */
 export function versusRacialTypeEffect(effect: GameEffect | undefined, racialType: number): GameEffect | undefined {
-  if(!effect) return effect;
+  if(!effect || racialType < 0 || racialType > 7) return effect;
   const t = effect.type;
   // Attack / Damage / AC / Skill: race at int[2]
   if(
@@ -49,13 +49,13 @@ export function versusRacialTypeEffect(effect: GameEffect | undefined, racialTyp
   return effect;
 }
 
-/** VersusAlignmentEffect — law/chaos + good/evil. */
+/** VersusAlignmentEffect — law/chaos + good/evil. Only the first is checked: outside 0-3 it changes nothing. */
 export function versusAlignmentEffect(
   effect: GameEffect | undefined,
   lawChaos: number,
   goodEvil: number
 ): GameEffect | undefined {
-  if(!effect) return effect;
+  if(!effect || lawChaos < 0 || lawChaos > 3) return effect;
   const t = effect.type;
   if(
     t === GameEffectType.EffectAttackIncrease ||

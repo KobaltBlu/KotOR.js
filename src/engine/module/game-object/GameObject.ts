@@ -291,6 +291,8 @@ export class GameObject {
    * INVALID until registered via aiScheduler.addObject.
    */
   aiLevel: AILevel = AILevel.INVALID;
+  /** The level before a script last set one, for ResetCreatureAILevel. */
+  aiLevelBeforeScript: AILevel = AILevel.INVALID;
   /** Elapsed world-time accumulator for the per-object 6s heartbeat (ms). */
   _aiHeartbeatElapsedMs: number = 0;
   /** World time (ms) of the last aiUpdate — used to accumulate skipped-frame delta. */
