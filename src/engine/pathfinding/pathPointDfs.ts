@@ -154,7 +154,9 @@ export function pathPointDfsSearch(options: {
 
       const px = node.vector.x;
       const py = node.vector.y;
-      if(table.shouldPrune(px, py, gCost, remaining)){
+      // The walker's own spot stays out of the table: standing right on a path
+      // point, it would rule that point out.
+      if(depth > 0 && table.shouldPrune(px, py, gCost, remaining)){
         return false;
       }
 
@@ -176,7 +178,7 @@ export function pathPointDfsSearch(options: {
           return false;
         }
       );
-      table.put(px, py, gCost, remaining);
+      if(depth > 0) table.put(px, py, gCost, remaining);
 
       onPath.add(node);
       for(let i = 0; i < successors.length; i++){

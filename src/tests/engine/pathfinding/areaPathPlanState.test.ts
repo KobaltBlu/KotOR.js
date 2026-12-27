@@ -29,6 +29,8 @@ jest.mock("@engine/pathfinding/pathPlanBudget", () => ({
 }));
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
   hasClearWalkLine: (...args: unknown[]) => hasClearWalkLine(...args),
+  hasWalkLineClear: () => ({ code: 0 }),
+  WalkLineHitCode: { NonWalk: -1 },
   farthestClearPoint: (_area: unknown, from: Vector3) => from.clone(),
 }));
 jest.mock("@engine/pathfinding/gridPath", () => ({ buildGridPath: (): undefined => undefined }));
@@ -120,6 +122,20 @@ describe("AreaPath.traverseToPoint plan state", () => {
     });
     expect(() => ap.traverseToPoint(owner, origin, dest)).toThrow("boom");
     expect(linkCounts(ap)).toEqual([1, 1]);
+  });
+
+  it("goes on next tick when the search runs out of time before its first point", () => {
+    const ap = makeAreaPath();
+    search.mockImplementationOnce((self) => {
+      self.incomplete = true;
+      self.dfsResume = { startX: 0, startY: 0, endX: 10, endY: 0, transTable: {}, costBudget: 1 };
+    });
+    const r = ap.traverseToPoint(owner, origin, dest);
+    expect(r.incomplete).toBe(true);
+    expect(r.partial).toBeFalsy();
+    expect(r.points).toEqual([]);
+    ap.traverseToPoint(owner, origin, dest);
+    expect(search.mock.calls[1][1].resume).toBeDefined();
   });
 
   it("runs the direct-line test when the pending resume is for other endpoints", () => {

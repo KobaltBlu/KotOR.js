@@ -174,6 +174,7 @@ export function tickCreatureWalk(
         }else{
           const fails = (creature.pathBlockFailCount | 0) + 1;
           creature.pathBlockFailCount = fails;
+          creature.walkBumpCount = (creature.walkBumpCount | 0) + 1;
           if(fails < 6){
             const hex = buildPathAroundCreature(creature, blocker as Creature);
             if(hex.spliced){

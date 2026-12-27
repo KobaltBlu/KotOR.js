@@ -17,7 +17,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { EngineDebugType } from "@engine/enums/engine";
 import { EngineDebugController } from "@engine/runtime/EngineDebugController";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
-import { hasClearWalkLine, farthestClearPoint } from "@engine/pathfinding/walkLineClear";
+import { farthestClearPoint, hasClearWalkLine, hasWalkLineClear, WalkLineHitCode } from "@engine/pathfinding/walkLineClear";
 import { buildGridPath } from "@engine/pathfinding/gridPath";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -557,6 +557,9 @@ export class AreaPath {
       }
 
       this.clearSmoothSession(ownerId);
+      // Out of time before the first point: the search goes on next tick. It
+      // hasn't shown that there is no way.
+      if(path.incomplete) return path;
       const gridAfterPth = this.gridPathToComputed(owner, origin, dest, originPoint, range);
       if(gridAfterPth){
         return this.finishWithSmoothSelection(gridAfterPth, owner, origin, dest, smooth);
@@ -759,8 +762,8 @@ export class AreaPath {
   }
 
   /**
-   * When full path fails: return 2-point path to farthest clear sample, or empty.
-   * Mirrors buildWalkPath (in-area) return-2 partial when binary expand finds a clear point.
+   * No way there: go straight towards it as far as the line is clear. When the
+   * line leaves the walkable ground itself, the walker stays where it is.
    */
   private partialClearPath(
     owner: GameObject,
@@ -768,11 +771,13 @@ export class AreaPath {
     dest: Vector3,
     originPoint: PathPoint
   ): ComputedPath {
-    const clear = farthestClearPoint(this.area, origin, dest, {
+    const options = {
       owner,
       personalSpace: getPathPersonalSpace(owner as Creature),
       checkCreatures: true,
-    });
+    };
+    const leavesGround = hasWalkLineClear(this.area, origin, dest, options).code === WalkLineHitCode.NonWalk;
+    const clear = leavesGround ? origin : farthestClearPoint(this.area, origin, dest, options);
     if(clear.distanceToSquared(origin) < 0.01){
       // Stay-put path — never return empty (buildHelperLine / movers expect points)
       const stay = PathPoint.FromVector3(origin);

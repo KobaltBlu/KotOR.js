@@ -95,6 +95,7 @@ jest.mock("@engine/movement/teleport", () => ({
 
 jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
+  getCreaturePersonalSpace: () => 0.5,
 }));
 
 const mockFindSafeLocation = jest.fn<(...args: any[]) => any>();
@@ -1572,6 +1573,8 @@ describe("ActionMoveToPoint waypoint arrival", () => {
     const action = new ActionMoveToPoint();
     action.setOwner(owner);
     (action as any).computedPath = makeMockPath(points);
+    // The last step didn't get nearer the waypoint.
+    (action as any).waypointHindered = true;
     return { owner, action: action as any };
   }
 
@@ -1585,7 +1588,14 @@ describe("ActionMoveToPoint waypoint arrival", () => {
   const corner = new Vector3(9.79, -4.72, 9);
   const upRamp = new Vector3(-9.81, -5.57, 9);
 
-  it("leaves a corner waypoint early when the next leg is walkable", () => {
+  it("walks right onto a waypoint while nothing hinders it", () => {
+    const { owner, action } = makeAction(new Vector3(9.5, -4.31, 9), [corner, upRamp]);
+    action.waypointHindered = false;
+    expect(action.isPathPointReached(owner, 0.45, 2)).toBe(false);
+    expect(action.isPathPointReached(owner, 0, 2)).toBe(true);
+  });
+
+  it("leaves a corner waypoint it can't step onto when the next leg is walkable", () => {
     const { owner, action } = makeAction(new Vector3(9.5, -4.31, 9), [corner, upRamp]);
     expect(action.isPathPointReached(owner, 0.45, 2)).toBe(true);
   });

@@ -38,7 +38,9 @@ import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { isStrandedWalkGoal, isWalkIslandFace, nearestPointOnWalkerPart } from "@engine/pathfinding/walkIslands";
-import { ensureSafeStandingPosition } from "@engine/pathfinding/safeStanding";
+import { hasClearWalkLine } from "@engine/pathfinding/walkLineClear";
+import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
+import { ensureSafeStandingPosition, moveToSafeSpotNear } from "@engine/pathfinding/safeStanding";
 import {
   CreatureLocoState,
   setCreatureLocoState,
@@ -64,10 +66,16 @@ const DRIVE_STALL_MOVED = 1e-3;
 const DRIVE_STALL_MAX_ESCAPES = 3;
 /** A step that covers less than this share of its expected headway is stalled. */
 const STEP_STALL_PROGRESS = 0.25;
-/** Distance at which an intermediate waypoint counts as reached. */
+/** Distance at which an intermediate waypoint the walker can't step onto counts as reached. */
 const WAYPOINT_ARRIVE = 0.5;
 /** Distance at which a waypoint is reached even if the next leg looks blocked. */
 const WAYPOINT_ARRIVE_EXACT = 0.1;
+/** The walker is on the waypoint. */
+const ON_WAYPOINT = 1e-3;
+/** Walking into somebody this many times ends the order, in both games. */
+const MAX_WALK_BUMPS = 6;
+/** How far a walker standing too close to something is moved before it plans a way round. */
+const SAFE_START_RADIUS = 2.0;
 /**
  * While a body-block keeps dropping the path, replot at most this often. The
  * walk tick clears the path on every blocked step, so without a cadence a
@@ -170,6 +178,11 @@ export class ActionMoveToPoint extends Action {
   private wallStallFrom: Vector3 = new Vector3(Infinity, Infinity, Infinity);
   private wallStallTime = 0;
 
+  private bumpsCounted = false;
+
+  /** Something kept the last step from getting nearer the waypoint. */
+  private waypointHindered = false;
+
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
 
@@ -254,6 +267,11 @@ export class ActionMoveToPoint extends Action {
       this.owner.force = 0;
       this.owner.speed = 0;
       return ActionStatus.FAILED;
+    }
+
+    if(!this.bumpsCounted){
+      this.bumpsCounted = true;
+      this.owner.walkBumpCount = 0;
     }
 
     if(this.jamRepathCooldown > 0){
@@ -399,7 +417,9 @@ export class ActionMoveToPoint extends Action {
       const area = this.owner.area;
       // Fresh plot only — Incomplete resume must not re-snap endpoints every
       // frame (jitters dest and forces traverseToPoint to restart).
-      if(this.pathFindInfo?.lastCode !== WalkPathCode.Incomplete && !this.reuseResolvedGoal(this.owner, chaseLive)){
+      if(this.pathFindInfo?.lastCode === WalkPathCode.Incomplete){
+        this.keepPlannedGoal();
+      }else if(!this.reuseResolvedGoal(this.owner, chaseLive)){
         if(area && typeof area.isPointWalkable === 'function' && !area.isPointWalkable(this.target_position)){
           // A goal off the walkmesh plans to the closest point that can be
           // reached (the game's grid search returns its closest result).
@@ -460,6 +480,7 @@ export class ActionMoveToPoint extends Action {
           walkResult = this.stepWalkUpdate(this.owner, point.vector, run, delta);
         }else{
           this.computedPath.pop();
+          this.waypointHindered = false;
           const next = this.computedPath.points[0];
           if(next){
             stepGoal = next.vector;
@@ -468,6 +489,8 @@ export class ActionMoveToPoint extends Action {
         }
       }
 
+      this.waypointHindered = walkResult === CreatureWalkResult.BLOCKED ||
+        this.isStepStalled(this.owner, stepFromX, stepFromY, stepGoal, run, delta);
       if(walkResult === CreatureWalkResult.ARRIVED){
         this.consumeArrivedPathPoint(this.owner, range);
       }
@@ -487,15 +510,16 @@ export class ActionMoveToPoint extends Action {
       if(walkResult === CreatureWalkResult.ARRIVED){
         // Nothing stopped this step.
       }else if(
-        (
-          walkResult === CreatureWalkResult.BLOCKED ||
-          this.isStepStalled(this.owner, stepFromX, stepFromY, stepGoal, run, delta)
-        ) &&
+        this.waypointHindered &&
         (this.waitingForDoor = findOpeningDoorOnLine(this.owner.area, this.owner.position, stepGoal ?? this.target_position))
       ){
         // Walked into a door that is still swinging open: stand and wait.
         this.driveStallTime = 0;
         this.pauseWalkInPlace(this.owner);
+      }else if(walkResult === CreatureWalkResult.BLOCKED && !chaseLive && this.owner.walkBumpCount >= MAX_WALK_BUMPS){
+        this.stopMoving(this.owner);
+        this.setComputedPath(undefined);
+        return ActionStatus.COMPLETE;
       }else if(walkResult === CreatureWalkResult.BLOCKED){
         // null = keep walking; COMPLETE / FAILED (undefined) = terminal
         const blockedStatus = this.handleWalkmeshBlocked(
@@ -550,6 +574,15 @@ export class ActionMoveToPoint extends Action {
       this.setComputedPath(undefined);
       return ActionStatus.COMPLETE;
     }
+  }
+
+  /**
+   * Go on to the spot the current plan leads to. The goal as ordered can be
+   * taken by somebody, and no way leads right up to it.
+   */
+  private keepPlannedGoal(): void {
+    const planned = this.pathFindInfo?.dest;
+    if(planned) this.target_position.copy(planned);
   }
 
   /** Use where this creature's last move resolved the same raw goal, if recent. */
@@ -740,13 +773,17 @@ export class ActionMoveToPoint extends Action {
     if(!point) return;
     if(this.isPathPointReached(owner, Utility.Distance2D(owner.position, point.vector), range)){
       this.computedPath.pop();
+      this.waypointHindered = false;
     }
   }
 
   /**
    * Whether the leading path point counts as reached at this distance. A
-   * waypoint short of the destination is reached within {@link WAYPOINT_ARRIVE},
-   * but only if the leg after it can be walked from where the mover stands:
+   * waypoint short of the destination is walked right onto, as in both games:
+   * the leg after it was only found clear from there, and cutting the corner
+   * can brush past somebody the route goes round. One the mover can't step
+   * onto is reached within {@link WAYPOINT_ARRIVE}, but only if the leg after
+   * it can be walked from where the mover stands:
    * a corner waypoint (the foot of a ramp, say) left early puts the mover on
    * the wrong side of the corner, where the next leg crosses a gap or runs
    * head-on into the corner's end.
@@ -762,11 +799,14 @@ export class ActionMoveToPoint extends Action {
       return pointDistance <= WAYPOINT_ARRIVE_EXACT ||
         Utility.Distance2D(owner.position, this.target_position) <= range;
     }
-    if(pointDistance > WAYPOINT_ARRIVE) return false;
+    if(pointDistance <= ON_WAYPOINT) return true;
+    if(!this.waypointHindered || pointDistance > WAYPOINT_ARRIVE) return false;
     if(pointDistance <= WAYPOINT_ARRIVE_EXACT) return true;
     const after = points[1]?.vector;
-    return !after || !owner.area ||
-      isWalkmeshLegClear(owner.area, owner.position, after, owner);
+    return !after || !owner.area || (
+      isCreatureCapsuleClear(owner.area, owner.position, after, { owner }).clear &&
+      isWalkmeshLegClear(owner.area, owner.position, after, owner)
+    );
   }
 
   private syncBlockedComputedPath(owner: Creature): void {
@@ -886,6 +926,7 @@ export class ActionMoveToPoint extends Action {
     }
     this.jamRepathCooldown = JAM_REPATH_COOLDOWN_S;
 
+    this.keepPlannedGoal();
     this.repathFromCurrentPosition();
 
     const area = owner.area;
@@ -917,6 +958,7 @@ export class ActionMoveToPoint extends Action {
     const area = owner.area;
     if(!area) return false;
 
+    this.keepPlannedGoal();
     const realDest = this.target_position.clone();
     const detour = findWalkClearDetour(
       area,
@@ -1215,10 +1257,23 @@ export class ActionMoveToPoint extends Action {
     this.owner.actionQueue.addFront(move);
   }
 
+  /**
+   * Both games plan a way round only from a spot the walker can safely stand
+   * on: one too close to somebody or to a wall is first put on the nearest.
+   */
+  private takeSafeStart(owner: Creature): void {
+    if(this.pathFindInfo?.lastCode === WalkPathCode.Incomplete) return;
+    const area = owner.area;
+    if(!area?.path?.points?.length || isSafeWalkPoint(area, owner.position, owner)) return;
+    if(hasClearWalkLine(area, owner.position, this.target_position, owner)) return;
+    moveToSafeSpotNear(owner, owner.position, SAFE_START_RADIUS);
+  }
+
   calculatePath(){
     if(!isCreature(this.owner)) return;
 
     const area = this.owner?.area;
+    this.takeSafeStart(this.owner);
     if(!this.pathFindInfo){
       this.pathFindInfo = {
         ownerId: this.owner.id,

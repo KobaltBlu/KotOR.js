@@ -652,6 +652,8 @@ export class Creature extends GameObject {
    * TestDistance fails before giving up (hex while < 6).
    */
   pathBlockFailCount: number;
+  /** Times the current move order walked into somebody who doesn't step aside. */
+  walkBumpCount = 0;
   /** Which way round a creature in the way to try first. */
   detourOtherSide = false;
   /**
@@ -1846,34 +1848,6 @@ export class Creature extends GameObject {
 
     if(target instanceof EngineLocation || target instanceof GameObject){
 
-      let distance = 0.1;
-      let creatures = this.area?.creatures ?? [];
-
-      //Check if creatures are too close to location
-      for(let i = 0; i < creatures.length; i++){
-        let creature = creatures[i];
-        if(this == creature)
-          continue;
-
-        let d = target.position.distanceTo(creature.position);
-        if(d < 1.0){
-          distance = 2.0;
-        }
-      }
-
-      //Check if party are too close to location
-      const party = getDefaultRuntimeContext().getParty?.() ?? [];
-      for(let i = 0; i < party.length; i++){
-        let creature = party[i];
-        if(this == creature)
-          continue;
-
-        let d = target.position.distanceTo(creature.position);
-        if(d < 1.0){
-          distance = 2.0;
-        }
-      }
-
       let action = getDefaultRuntimeContext().createAction('ActionMoveToPoint');
       action.setParameter(0, ActionParameterType.FLOAT, target.position.x);
       action.setParameter(1, ActionParameterType.FLOAT, target.position.y);
@@ -1881,7 +1855,8 @@ export class Creature extends GameObject {
       action.setParameter(3, ActionParameterType.DWORD, this.area?.id ?? target.area?.id ?? 0);
       action.setParameter(4, ActionParameterType.DWORD, target instanceof EngineLocation ? GameObjectConstant.OBJECT_INVALID : target.id );
       action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, Math.max(1.5, distance));
+      // Walked all the way to the spot, however close somebody stands to it.
+      action.setParameter(6, ActionParameterType.FLOAT, 0);
       action.setParameter(7, ActionParameterType.INT, 0);
       action.setParameter(8, ActionParameterType.FLOAT, timeout > 0 ? timeout : 0);
       this.actionQueue.add(action);
