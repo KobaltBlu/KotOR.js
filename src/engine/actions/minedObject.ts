@@ -167,6 +167,25 @@ export function runMineEvent(target: MinedObject, causedBy: GameObject | undefin
   removeMine(target);
 }
 
+/** Schedule trap destruction: destroy event now, 2 ms wait, then the fade. */
+export function fadeDestroyTrap(target: GameObject){
+  target.setFadeOutTime(0.002);
+  target.setDelayUntilDestroy(0);
+  target.setWillDestroy(true);
+}
+
+/** A door's or placeable's mine has been disarmed: it can no longer go off. */
+export function disarmMinedObject(target: MinedObject){
+  if(!target.trapFlag) return;
+  target.trapFlag = false;
+  const mine = target.linkedToObject;
+  target.linkedToObject = undefined;
+  if(isTrigger(mine)) fadeDestroyTrap(mine);
+  target.getScriptInstance(
+    isDoor(target) ? ScriptHook.DoorOnDisarm : ScriptHook.PlaceableOnDisarm
+  )?.run(target);
+}
+
 /** Blast roll against the lock. The mine is spent whether or not it gives. */
 function blastLock(target: MinedObject, causedBy: GameObject | undefined, strength: number){
   const setter = isCreature(causedBy) ? causedBy : undefined;

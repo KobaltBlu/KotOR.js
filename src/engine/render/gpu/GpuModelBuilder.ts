@@ -43,7 +43,8 @@ export interface OdysseyMaterialOptions {
   /**
    * Object-level envmap (appearance.2da ENVMAP, baseitems PartEnvMap): wins
    * over the TXI envmap and makes every part's texture alpha a reflection
-   * mask. "DEFAULT" is the area's DefaultEnvMap.
+   * mask. "DEFAULT" is the area's DefaultEnvMap; see resolveObjectEnvMap for
+   * a blank name and for areas without one.
    */
   envMapOverride?: string;
   /**
@@ -476,6 +477,21 @@ export function resolveEnvMapName(name: unknown, defaultEnvMap: string): string 
   return isTextureName(resolved.toLowerCase()) ? resolved.toLowerCase() : '';
 }
 
+/**
+ * What an object's own envmap name does to its textures: a map to use in
+ * place of theirs, '' to take their map away, or undefined to leave them be.
+ * Both "DEFAULT" and a blank name go by the area's DefaultEnvMap, so neither
+ * does anything in an area without one (nearly all of them).
+ */
+export function resolveObjectEnvMap(name: string | undefined, defaultEnvMap: string): string | undefined {
+  if (name === undefined) return undefined;
+  const value = name.trim();
+  if (value && value.toUpperCase() !== 'DEFAULT') return resolveEnvMapName(value, '');
+  const areaMap = resolveEnvMapName('DEFAULT', defaultEnvMap);
+  if (!areaMap) return undefined;
+  return value ? areaMap : '';
+}
+
 const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',
   minFilter: 'linear',
@@ -554,6 +570,7 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
  */
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
+  material.alphaTest = 0;
   delete material.defines.USE_NORMALMAP;
   delete material.defines.USE_BUMP_FRAME;
   if (bump.kind === 'tga') {
@@ -584,7 +601,7 @@ export function isTextureName(name: string): boolean {
  * rules (TXI / TPC header), bind the TXI's environment cube map, and show
  * the material once everything is bound.
  */
-export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride = '', staticGeometry = false, bumpMesh: BumpMesh | null = null): Promise<void> {
+export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride?: string, staticGeometry = false, bumpMesh: BumpMesh | null = null): Promise<void> {
   const loadDiffuse = async (): Promise<Awaited<ReturnType<GpuTextureCache['load']>>> => {
     const found = isTextureName(map) ? await textures.load(map) : null;
     return found ?? (isTextureName(fallbackMap) ? textures.load(fallbackMap) : null);
@@ -600,11 +617,17 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
     textures.animate(material, diffuse);
     const a = diffuse.alpha;
-    // An object envmap turns the texture alpha into its reflection mask.
-    const masked = !!envMapOverride;
+    // An object envmap turns the texture alpha into its reflection mask. One
+    // that isn't in the game files changes nothing.
+    const objectMap = resolveObjectEnvMap(envMapOverride, textures.defaultEnvMap);
+    const objectEnv = objectMap ? await textures.load(objectMap) : null;
+    const masked = objectMap === '' || !!objectEnv;
     material.params[1] = a.ignoreAlpha || masked ? 1 : 0;
     if (a.alphaTest > 0 && !masked) material.alphaTest = a.alphaTest;
-    if (a.transparent && !(masked && !a.decal)) { material.transparent = true; material.depthWrite = false; }
+    // Blended textures keep their depth writes: what they show hides whatever
+    // draws behind it afterwards.
+    if (a.transparent && !(masked && !a.decal)) material.transparent = true;
+    if (a.decal) material.depthWrite = false;
     // Additive meshes draw with the blended pass, after all opaque geometry:
     // they write no depth, so an opaque surface behind one drawn later would
     // paint over its glow.
@@ -623,7 +646,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
       return loaded?.uploaded.dimension === 'cube' ? loaded : null;
     };
     const water = typeof diffuse.txi.waterAlpha === 'number';
-    const ownEnv = !envMapOverride || diffuse.txi.bumpMapTexture ? await loadEnv(diffuse.txi.envMapTexture) : null;
+    const ownEnv = !masked || diffuse.txi.bumpMapTexture ? await loadEnv(diffuse.txi.envMapTexture) : null;
     // Water and previews always show their bump map.
     const use = !bumpMesh ? 'light' : water ? 'reflection' : bumpMapUse(bumpMesh, !!ownEnv);
     const bump = use === 'none' ? null : await applyBumpMap(material, diffuse.txi, textures);
@@ -646,8 +669,8 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
       }
     }
     // A bump-lit mesh shines instead of taking the object's envmap.
-    const env = envMapOverride && !bumpLit ? await loadEnv(envMapOverride) : ownEnv;
-    if (env) {
+    const env = masked && !bumpLit ? objectEnv : ownEnv;
+    if (env && env.uploaded.dimension === 'cube') {
       material.setTexture('envMap', { texture: env.uploaded.texture, dimension: 'cube', sampler: ENVMAP_SAMPLER });
       material.defines.USE_ENVMAP = true;
       material.params[6] = typeof diffuse.txi.envMapAlpha === 'number' ? diffuse.txi.envMapAlpha : 1;

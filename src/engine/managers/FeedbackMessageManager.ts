@@ -6,7 +6,9 @@ import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { formatTlkWithCustoms } from "@engine/world/tlkTokens";
+import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
+import { postLogLine, skillCheckLine } from "@engine/combat/combatLog";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /**
  * FeedbackMessageManager class.
@@ -48,29 +50,27 @@ export class FeedbackMessageManager {
     this.FeedbackOptions.EnableToolTips = this.INIConfig.getProperty('Game Options.Enable Tooltips') == 1;
   }
 
-  static AddEntry(entry: FeedbackMessageEntry, opts?: { bypassStatusSummary?: boolean }){
-    if(!opts?.bypassStatusSummary && !this.GetFeedbackTypeEnabled(FeedbackOption.StatusSummary)){
-      return;
-    }
-    FeedbackMessageManager.Entries.push(entry);
+  /** The log keeps the newest 64 lines. */
+  static readonly MAX_ENTRIES = 64;
+
+  static AddEntry(entry: FeedbackMessageEntry){
+    if(!entry.message) return;
+    const { Entries, MAX_ENTRIES } = FeedbackMessageManager;
+    Entries.push(entry);
+    if(Entries.length > MAX_ENTRIES) Entries.splice(0, Entries.length - MAX_ENTRIES);
   }
 
-  /**
-   * Append a resolved string to the Messages feedback buffer.
-   * Status Summary gated unless `bypassStatusSummary` (e.g. SendMessageToPC).
-   */
+  /** Append a resolved string to the Messages feedback buffer. */
   static AddMessage(
     message: string,
     color: FeebackMessageColor = FeebackMessageColor.INFO,
     type: number = 0,
-    opts?: { bypassStatusSummary?: boolean },
   ){
-    if(!message) return;
     const entry = new FeedbackMessageEntry();
     entry.message = message;
     entry.color = color;
     entry.type = type;
-    this.AddEntry(entry, opts);
+    this.AddEntry(entry);
   }
 
   /**
@@ -81,30 +81,44 @@ export class FeedbackMessageManager {
     this.AddMessage(message, color);
   }
 
-  /**
-   * SendFeedbackMessage → client
-   * AddFeedbackMessage.
-   * Simple IDs map to GetGUIString / TLK indices (case N → TLK).
-   */
+  /** Talk table text of each numbered message. */
   static readonly FEEDBACK_TLK: Readonly<Record<number, number>> = {
-    0: 0x59b,
-    7: 0x595,   // CounterSpell OOR (out of combat)
-    0xb: 0x59e,
-    0xe: 0x596,
-    0xf: 0x597,
-    0x10: 0x598,
-    // Heal action — GUI-string mapped TLKs (fallback message if missing)
-    0x37: 0x5c1,
-    0x38: 0x5c2,
-    0x52: 0x5b5,  // You triggered a Mine!
-    // 0xd = already-locked etc. needs object context — callers use dedicated paths
+    0x00: 0x59b, 0x01: 0x59c, 0x06: 0x594, 0x07: 0x595, 0x0b: 0x59e, 0x0d: 0x59f, 0x0e: 0x596, 0x0f: 0x597,
+    0x10: 0x598, 0x15: 0x599, 0x17: 0x59a, 0x1f: 0x592, 0x26: 0x591, 0x2c: 0x590,
+    0x32: 0x5a9, 0x33: 0x5aa, 0x3a: 0x5ab, 0x3b: 0x593, 0x3c: 0x5ac, 0x3e: 0x5ad, 0x3f: 0x5ae,
+    0x40: 0x5af, 0x42: 0x5b0, 0x43: 0x5b1, 0x44: 0x5b2, 0x52: 0x5b5, 0x60: 0x5bc, 0x62: 0x5be, 0x6c: 0x5bf,
+    0x75: 0x5c1, 0x77: 0x5c3, 0x79: 0x5c5, 0x7a: 0x5c4, 0x7b: 0x5c6, 0x7d: 0x5c7, 0x7e: 0x5c8,
+    0x80: 0x5c9, 0x81: 0x5ca, 0x82: 0x5cb, 0x83: 0x5cc, 0x84: 0x5cd, 0x85: 0x5ce, 0x86: 0x5cf, 0x87: 0x5d0,
+    0x89: 0x5d1, 0x8a: 0x5d2, 0x8e: 0xa5a8, 0x8f: 0xa5c6, 0x90: 0x5d3, 0x92: 0x5d4, 0x94: 0x5d5, 0x95: 0x5d6,
+    0x97: 0x5d7, 0xa0: 0x5d8, 0xa1: 0x5d9, 0xa2: 0x5da, 0xa3: 0x5db, 0xa4: 0x5dc, 0xa5: 0x5dd,
+    0xb6: 0x600, 0xb7: 0x601, 0xb8: 0x7e28, 0xbd: 0x5de, 0xbe: 0x5df, 0xbf: 0x5e0, 0xc0: 0x5e1, 0xc1: 0x5e2,
+    0xc2: 0x5e3, 0xc7: 0x5e6, 0xcd: 0x5e4, 0xce: 0x5e5, 0xcf: 0x5e8, 0xd0: 0x5e9, 0xd1: 0x5ea, 0xd4: 0x5eb,
+    0xda: 0x5ec, 0xe3: 0xa623, 0xe4: 0x407,
   };
 
-  /**
-   * BroadcastSkillData — skill check summary to feedback.
-   * Full CC message path is net-oriented; we surface roll/rank/DC/result in the log.
-   */
+  /** Messages only TSL has. */
+  static readonly FEEDBACK_TLK_TSL: Readonly<Record<number, number>> = {
+    0xe5: 0xbb79, 0xe8: 0x1cb56, 0xeb: 0x1fe1f,
+  };
+
+  /** First and last of the numbers that read as string 0. Any other unknown number says nothing. */
+  static readonly FEEDBACK_WITHOUT_TEXT: readonly (readonly [number, number])[] = [
+    [0x02, 0x05], [0x08, 0x09], [0x0c, 0x0c], [0x11, 0x14], [0x16, 0x16], [0x20, 0x25], [0x27, 0x2b], [0x2d, 0x30],
+    [0x34, 0x34], [0x36, 0x39], [0x3d, 0x3d], [0x41, 0x41], [0x45, 0x48], [0x4a, 0x51], [0x61, 0x61], [0x63, 0x67],
+    [0x6a, 0x6b], [0x76, 0x76], [0x78, 0x78], [0x7c, 0x7c], [0x7f, 0x7f], [0x88, 0x88], [0x8b, 0x8d], [0x91, 0x91],
+    [0x93, 0x93], [0x96, 0x96], [0x98, 0x98], [0xba, 0xbc], [0xc4, 0xc5], [0xc8, 0xca], [0xd2, 0xd3], [0xd5, 0xd9],
+    [0xdb, 0xe2],
+  ];
+
+  /** Messages about fights, which TSL keeps in its combat list. */
+  static isCombatFeedback(id: number): boolean {
+    return id === 0x3e || id === 0x44 || (id >= 0x7d && id <= 0x8d) || (id >= 0x90 && id <= 0x92) ||
+      id === 0xdf || id === 0xe3 || id === 0xe4;
+  }
+
+  /** A skill check by the creature the player controls. Nobody else's is told. */
   static BroadcastSkillData(data: {
+    creature?: GameObject;
     skillBroadcastId: number;
     roll: number;
     rank: number;
@@ -112,69 +126,42 @@ export class FeedbackMessageManager {
     autoFlag: number;
     result: number;
   }){
-    const roll = data.roll | 0;
-    const rank = data.rank | 0;
-    const dc = data.dc | 0;
-    const total = roll + rank;
-    const outcome =
-      data.result === 1 ? "success" :
-      data.result === 3 ? "auto-fail" :
-      "fail";
-    this.AddMessage(
-      `Skill check (${data.skillBroadcastId | 0}): ${roll}+${rank}=${total} vs DC ${dc} — ${outcome}`,
-      FeebackMessageColor.INFO,
-      data.skillBroadcastId | 0,
-    );
+    if(!data.creature || data.creature !== GameState.PartyManager.getCurrentPlayer()) return;
+    postLogLine(skillCheckLine(data.creature, {
+      skill: data.skillBroadcastId,
+      rankName: data.skillBroadcastId,
+      roll: data.roll,
+      rank: data.rank,
+      dc: data.dc,
+      succeeded: data.result === 1,
+    }));
   }
 
   /**
-   * Send a combat/action feedback message by ID.
-   * @param feedbackId ushort passed to SendFeedbackMessage
+   * Add one of the games' numbered messages.
+   * @param customs what goes in the blanks of its text
    */
-  static SendFeedbackMessage(
-    feedbackId: number,
-    color: FeebackMessageColor = FeebackMessageColor.INFO
-  ){
-    const tlk = this.FEEDBACK_TLK[feedbackId | 0];
-    if(tlk == null){
-      this.AddMessage(`Feedback ${feedbackId | 0}`, color, feedbackId | 0);
-      return;
+  static SendFeedbackMessage(feedbackId: number, customs: string[] = []){
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    let strRef = this.FEEDBACK_TLK[feedbackId] ?? (isTSL ? this.FEEDBACK_TLK_TSL[feedbackId] : undefined);
+    if(strRef === undefined){
+      if(!this.FEEDBACK_WITHOUT_TEXT.some(([first, last]) => feedbackId >= first && feedbackId <= last)) return;
+      strRef = 0;
     }
-    this.AddStrRef(tlk, [], color);
+    postLogLine(formatTlkWithCustoms(strRef, customs), { combat: this.isCombatFeedback(feedbackId) });
   }
 
   /**
-   * DisplayFeedBackText — FeedBackText.2da row → floaty + status summary.
-   * Rows: 0 Resisted, 1 Immune, 2 Saved.
+   * Float a row of feedbacktext.2da over an object: 0 Resisted, 1 Immune,
+   * 2 Saved. It shows even with floating numbers off, and is not logged.
    */
   static DisplayFeedBackText(target: GameObject | undefined, textConstant: number){
     if(!target) return;
-
-    const table =
-      GameState.TwoDAManager.datatables.get('feedbacktext') ||
-      GameState.TwoDAManager.datatables.get('FeedBackText');
-    if(!table) return;
-
-    const row =
-      table.getByID?.(textConstant) ||
-      table.getRowByIndex?.(textConstant) ||
-      table.rows?.[textConstant];
+    const row = GameState.TwoDAManager.datatables.get('feedbacktext')?.rows?.[textConstant];
     if(!row) return;
-
-    const strRef = parseInt(String(row.strref ?? row.StrRef ?? ''), 10);
-    if(!Number.isFinite(strRef) || strRef < 0) return;
-
-    const text =
-      GameState.TLKManager.GetStringById(strRef)?.getDisplayText?.() ||
-      GameState.TLKManager.GetStringById(strRef)?.Value ||
-      '';
-    if(!text) return;
-
-    if(this.GetFeedbackTypeEnabled(FeedbackOption.FloatingNumbers)){
-      TextSprite3D.CreateOnObject(target, text, TextSprite3DType.INFORMATION, 1500);
-    }
-
-    this.AddMessage(text, FeebackMessageColor.INFO);
+    const strRef = parseInt(String(row.strref ?? ''), 10) || 0;
+    const text = strRef > 0 ? tlkText(strRef) : 'BAD STRREF';
+    if(text) TextSprite3D.CreateOnObject(target, text, TextSprite3DType.INFORMATION, 1500);
   }
 
   /**

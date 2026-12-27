@@ -1,30 +1,43 @@
 import { Vector3 } from "@math";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
-import { probeDriveStepClear } from "@engine/pathfinding/driveStepClear";
-import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
-import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
+import { ActionType } from "@core/enums/actions/ActionType";
+import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { followLineClear } from "@engine/pathfinding/partyFollowLine";
+import {
+  createFollowMember,
+  PartyFollowState,
+  type PartyFollowMember,
+} from "@engine/pathfinding/partyFollow";
 import { GameState } from "@engine/runtime/GameState";
-import { getPathPersonalSpace } from "@engine/combat/attackRange";
+import { Utility } from "@core/utility/Utility";
 
 /**
- * Party leader trail ring — samples used by follow-leader state machine
- * (waiting, advance, teleport catch-up, recalculate slot goals).
+ * The leader's trail: a ring of the points the leader walked over, and where
+ * each follower is and should be along it.
  *
- * Each ring entry stores center XYZ, bearing in radians (leader.rotation.z),
- * and precomputed formation laterals for party slots 1–2 (stamped two writes
- * back via Z-rotation of formation offsets). Recalc/teleport use center trail;
- * waiting/approach goals apply formation laterals on the trail back-point.
+ * Bearings are in radians, the same way round as a creature's rotation.z.
  */
 
 export const FOLLOW_RING_SIZE = 100;
-/** Skip a new sample when sqdist to previous < 0.25 and LOS is clear. */
+/** A new point needs this much distance to the last one (squared), unless the line to it broke. */
 const MIN_POINT_DIST_SQ = 0.25;
-/** Default PrimaryRange from ranges.2da when table missing. */
+/** Follow distance when ranges.2da has none. */
 const DEFAULT_FOLLOW_RANGE = 5.0;
-/** Stagger between party slots. */
-const SLOT_STAGGER = 0.35;
-/** Fallback formation locals when PartyManager unavailable (pattern 0). */
+/** The first follower keeps this much closer than the follow distance, the second as much further. */
+const SLOT_STAGGER = 1.0;
+/** Goals are taken from the trail again once the last follower is this far behind (squared). */
+export const FOLLOW_GOAL_DIST_SQ = 49.0;
+/** The trail is smoothed while every follower moves at least this fast. */
+const SMOOTH_MIN_SPEED = 0.1;
+/** Points of a smoothed trail are at most this far apart. */
+const SMOOTH_SPACING = 1.0;
+/** How far behind the leader a fresh trail starts, and how far a safe spot may be from there. */
+const SEED_SPACING = 1.5;
+const SEED_RADIUS = 2.0;
+/** A leader that moved faster than this between two frames was placed, not walking. */
+const LEADER_MAX_SPEED = 25;
+/** Formation when the party manager has none. */
 const DEFAULT_FORMATION_SLOT1 = { x: 1.5, y: -0.7 };
 const DEFAULT_FORMATION_SLOT2 = { x: -1.5, y: 0.8 };
 
@@ -33,66 +46,91 @@ export type FollowPathPoint = {
   y: number;
   z: number;
   bearing: number;
-  /** Precomputed lateral goal for party slot 1 (idx==1). */
-  offset1x: number;
-  offset1y: number;
-  offset1z: number;
-  /** Precomputed lateral goal for party slot 2. */
-  offset2x: number;
-  offset2y: number;
-  offset2z: number;
 };
 
-function emptyPoint(): FollowPathPoint {
-  return {
-    x: 0, y: 0, z: 0, bearing: 0,
-    offset1x: 0, offset1y: 0, offset1z: 0,
-    offset2x: 0, offset2y: 0, offset2z: 0,
-  };
-}
+const nextIndex = (i: number): number => i < FOLLOW_RING_SIZE - 1 ? i + 1 : 0;
+const prevIndex = (i: number): number => i > 0 ? i - 1 : FOLLOW_RING_SIZE - 1;
 
-/**
- * Party leader trail ring (100 slots).
- */
+const distSq = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number => {
+  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return dx * dx + dy * dy + dz * dz;
+};
+
 export class PartyFollowPath {
-  readonly points: FollowPathPoint[] = Array.from({ length: FOLLOW_RING_SIZE }, emptyPoint);
-  /** Write head — next slot to write. */
+  readonly points: FollowPathPoint[] = Array.from({ length: FOLLOW_RING_SIZE }, () => ({ x: 0, y: 0, z: 0, bearing: 0 }));
+  /** Next slot to write. */
   writeHead = 0;
-  /** Valid point count capped at 100. */
+  /** Points in use, at most FOLLOW_RING_SIZE. */
   count = 0;
-  /** Last clear LOS sample when a wall break inserts an intermediate point. */
-  private lastClear = new Vector3();
-  private hasLastClear = false;
+  /** Follow data of each party slot; slot 0 is the leader's and unused. */
+  readonly members: PartyFollowMember[] = [createFollowMember(), createFollowMember(), createFollowMember()];
+  /** How fast the leader is walking (world units a second). */
+  leaderSpeed = 0;
 
-  /** Per party-slot ring cursor for teleport catch-up. */
-  memberCursor: number[] = [0, 0, 0];
-  /** Cached goal index from recalculateFollowPoints. */
-  memberGoalIndex: number[] = [0, 0, 0];
-  private memberGoal = [
-    new Vector3(),
-    new Vector3(),
-    new Vector3(),
-  ];
-  private readonly _tmp = new Vector3();
-  private readonly _tmp2 = new Vector3();
+  private readonly lastClear = new Vector3();
+  private readonly leaderPos = new Vector3();
+  private leaderSeen: Creature | undefined;
+  private leaderDelta = 0;
+  private readonly _a = new Vector3();
+  private readonly _b = new Vector3();
 
-  reset(leaderPos?: Vector3, bearing: number = 0){
+  /**
+   * Start a new trail at the leader. With an area, two safe points behind the
+   * leader come first, so followers have somewhere to go straight away.
+   */
+  reset(leaderPos?: Vector3, bearing: number = 0, area?: Area, leader?: Creature){
     this.writeHead = 0;
     this.count = 0;
-    this.hasLastClear = false;
-    this.memberCursor = [0, 0, 0];
-    this.memberGoalIndex = [0, 0, 0];
-    if(leaderPos){
-      this.pushPoint(leaderPos.x, leaderPos.y, leaderPos.z, bearing);
-      this.lastClear.copy(leaderPos);
-      this.hasLastClear = true;
+    for(const p of this.points){
+      p.x = leaderPos?.x ?? 0;
+      p.y = leaderPos?.y ?? 0;
+      p.z = leaderPos?.z ?? 0;
+      p.bearing = bearing;
+    }
+    for(const member of this.members){
+      Object.assign(member, createFollowMember());
+      if(leaderPos){
+        member.cursor.copy(leaderPos);
+        member.goal.copy(leaderPos);
+      }
+    }
+    if(!leaderPos) return;
+    if(area && leader){
+      for(const back of [SEED_SPACING, 2 * SEED_SPACING]){
+        this._a.set(
+          leaderPos.x + Math.sin(bearing) * back,
+          leaderPos.y - Math.cos(bearing) * back,
+          leaderPos.z
+        );
+        if(findOpenWalkLocation(area, this._a, this._b, { radius: SEED_RADIUS, owner: leader })){
+          this.pushPoint(this._b.x, this._b.y, this._b.z, bearing);
+        }
+      }
+    }
+    this.pushPoint(leaderPos.x, leaderPos.y, leaderPos.z, bearing);
+    this.lastClear.copy(leaderPos);
+  }
+
+  /** The follow data of a party slot, for slots that follow. */
+  member(partyIndex: number): PartyFollowMember | undefined {
+    return partyIndex === 1 || partyIndex === 2 ? this.members[partyIndex] : undefined;
+  }
+
+  /** Have a slot start over: its orders were cleared or someone new took it. */
+  resetMember(partyIndex: number){
+    const member = this.member(partyIndex);
+    if(member) member.state = PartyFollowState.Reset;
+  }
+
+  /** The leader changed: everyone starts over and lets the new leader get away first. */
+  leaderChanged(){
+    for(let slot = 1; slot <= 2; slot++){
+      this.members[slot].state = PartyFollowState.Reset;
+      this.members[slot].hold = true;
     }
   }
 
-  /**
-   * Follow distance from ranges.2da: FollowState 0 → row 14 (close), 1 → row 15 (far).
-   * Default PrimaryRange 5.0 when table missing.
-   */
+  /** Follow distance from ranges.2da: row 14 for close, 15 for far. */
   getFollowRange(): number {
     const ranges = GameState.SWRuleSet?.ranges;
     const followState = (GameState.PartyManager?.FollowState ?? 0) | 0;
@@ -102,568 +140,356 @@ export class PartyFollowPath {
     return typeof n === 'number' && n > 0 ? n : DEFAULT_FOLLOW_RANGE;
   }
 
-  /** Slot follow distance for trail back-walk (recalc / waiting). */
+  /** How far back on the trail a slot follows. */
   getSlotFollowDistance(partyIndex: number): number {
     const range = this.getFollowRange();
-    if(partyIndex === 2) return range + SLOT_STAGGER;
-    return range - SLOT_STAGGER;
-  }
-
-  private prevIndex(i: number): number {
-    return i > 0 ? i - 1 : FOLLOW_RING_SIZE - 1;
+    return partyIndex === 2 ? range + SLOT_STAGGER : range - SLOT_STAGGER;
   }
 
   private pushPoint(x: number, y: number, z: number, bearing: number){
     const p = this.points[this.writeHead];
     p.x = x; p.y = y; p.z = z; p.bearing = bearing;
-    // Laterals stamped after count≥3 on writeHead−2
-    p.offset1x = x; p.offset1y = y; p.offset1z = z;
-    p.offset2x = x; p.offset2y = y; p.offset2z = z;
-
-    this.writeHead = this.writeHead < FOLLOW_RING_SIZE - 1 ? this.writeHead + 1 : 0;
+    this.writeHead = nextIndex(this.writeHead);
     if(this.count < FOLLOW_RING_SIZE) this.count++;
+  }
 
-    if(this.count >= 3){
-      this.stampFormationLaterals();
-    }
+  /** The newest point of the trail. */
+  newest(): FollowPathPoint {
+    return this.points[prevIndex(this.writeHead)];
   }
 
   /**
-   * Stamp formation laterals: center(writeHead−2) +
-   * Z-rotation(bearing writeHead−1) × formation offsets for slots 1–2.
+   * Record the leader's position, if it moved far enough or the straight line
+   * from the last point broke. Party members don't break a line.
    */
-  private stampFormationLaterals(){
-    const i1 = this.prevIndex(this.writeHead); // writeHead−1
-    const i2 = this.prevIndex(i1);             // writeHead−2
-    const entry = this.points[i2];
-    const bearing = this.points[i1].bearing;
-    const cos = Math.cos(bearing);
-    const sin = Math.sin(bearing);
-
-    const offs = GameState.PartyManager?.getFormationOffsets?.();
-    const slot1 = offs?.[1] ?? DEFAULT_FORMATION_SLOT1;
-    const slot2 = offs?.[2] ?? DEFAULT_FORMATION_SLOT2;
-
-    // Local (+X right, +Y forward) → world via Z rotation of trail bearing
-    const r1x = slot1.x * cos - slot1.y * sin;
-    const r1y = slot1.x * sin + slot1.y * cos;
-    entry.offset1x = entry.x + r1x;
-    entry.offset1y = entry.y + r1y;
-    entry.offset1z = entry.z;
-
-    const r2x = slot2.x * cos - slot2.y * sin;
-    const r2y = slot2.x * sin + slot2.y * cos;
-    entry.offset2x = entry.x + r2x;
-    entry.offset2y = entry.y + r2y;
-    entry.offset2z = entry.z;
-  }
-
-  /**
-   * Record leader position when moved enough or LOS breaks.
-   * Bearing is stored in radians (leader.rotation.z).
-   */
-  processPoint(
-    leader: Creature,
-    area: Area | undefined
-  ): void {
+  processPoint(leader: Creature, area: Area | undefined): void {
     if(!leader) return;
     const point = leader.position;
-    // Keep ring bearing in radians throughout
     const bearing = leader.rotation?.z ?? 0;
-
-    if(!this.hasLastClear){
-      this.lastClear.copy(point);
-      this.hasLastClear = true;
-    }
-
     if(this.count === 0){
       this.pushPoint(point.x, point.y, point.z, bearing);
       this.lastClear.copy(point);
-      this.recalculateFollowPoints();
       return;
     }
 
-    const lastIdx = this.prevIndex(this.writeHead);
-    const last = this.points[lastIdx];
-    const dx = point.x - last.x;
-    const dy = point.y - last.y;
-    const dz = point.z - last.z;
-    const distSq = dx * dx + dy * dy + dz * dz;
-
-    this._tmp.set(last.x, last.y, last.z);
-    // Thin static + capsule (party soft) — not plot-grade hasWalkLineClear.
-    const los = !area || followTrailLineClear(area, leader, this._tmp, point);
-
-    if(los){
-      this.lastClear.copy(point);
-    }else{
-      // Insert last clear sample before continuing (wall-break branch)
+    const last = this.newest();
+    this._a.set(last.x, last.y, last.z);
+    const moved = distSq(point, last);
+    const clear = !area || followLineClear(area, leader, this._a, point, { partyPasses: true });
+    if(!clear){
       this.pushPoint(this.lastClear.x, this.lastClear.y, this.lastClear.z, bearing);
-      this.lastClear.copy(point);
     }
-
-    // Skip dense samples when close and LOS clear
-    if(distSq < MIN_POINT_DIST_SQ && los){
-      return;
-    }
+    this.lastClear.copy(point);
+    if(moved < MIN_POINT_DIST_SQ && clear) return;
 
     this.pushPoint(point.x, point.y, point.z, bearing);
-    if(this.count >= 3){
-      this.recalculateFollowPoints();
-      // Densify / string-pull when party has companions and ring is warm
-      const partyCount = GameState.PartyManager?.party?.length ?? 0;
-      if(partyCount > 1 && this.count > 4 && this.needsSmoothDensify()){
-        this.smoothFollowPath(area, leader);
-      }
+    if(this.count < 3) return;
+    if(this.shouldSmooth(leader)) this.smoothFollowPath(area, leader);
+
+    // Someone with other orders keeps up on the trail, ready to fall in again.
+    const party = GameState.PartyManager?.party;
+    for(let slot = 1; slot <= 2; slot++){
+      const creature = party?.[slot];
+      if(!creature || hasFollowOrder(creature)) continue;
+      this.members[slot].cursor.copy(this.members[slot].goal);
+      this.members[slot].cursorIndex = this.members[slot].goalIndex;
     }
   }
 
-  /** True when any consecutive trail segment is longer than 1.0 (densify trigger). */
-  private needsSmoothDensify(): boolean {
-    if(this.count < 2) return false;
-    let i = this.prevIndex(this.writeHead);
-    for(let n = 0; n < this.count - 1; n++){
-      const cur = this.points[i];
-      const prev = this.points[this.prevIndex(i)];
-      const dx = cur.x - prev.x;
-      const dy = cur.y - prev.y;
-      const dz = cur.z - prev.z;
-      if(dx * dx + dy * dy + dz * dz > 1.0){
-        return true;
-      }
-      i = this.prevIndex(i);
+  private shouldSmooth(leader: Creature): boolean {
+    const partyCount = Math.min(GameState.PartyManager?.party?.length ?? 0, 3);
+    if(partyCount < 2) return false;
+    if(distSq(this.members[this.furthestSlot()].cursor, leader.position) >= FOLLOW_GOAL_DIST_SQ) return true;
+    for(let slot = 1; slot < partyCount; slot++){
+      if(this.members[slot].speed < SMOOTH_MIN_SPEED) return false;
     }
-    return false;
+    return true;
+  }
+
+  /** How far along the ring a slot is, the newest point highest; -1 when nobody is in it. */
+  private slotProgress(slot: number): number {
+    if(!GameState.PartyManager?.party?.[slot]) return -1;
+    const index = this.members[slot].cursorIndex;
+    return index < this.writeHead ? index + FOLLOW_RING_SIZE : index;
+  }
+
+  /** The slot whose place on the trail is nearest the leader. */
+  closestSlot(): number {
+    return this.slotProgress(1) <= this.slotProgress(2) ? 2 : 1;
+  }
+
+  /** The slot whose place on the trail is furthest behind the leader. */
+  furthestSlot(): number {
+    const second = this.slotProgress(2);
+    return second >= 0 && second < this.slotProgress(1) ? 2 : 1;
   }
 
   /**
-   * Walk back along the center trail by `distance`.
-   * Uses leader path points, not lateral offsets.
-   * `stopAtCursor` — stop if ring index hits member cursor.
+   * Once a frame: note the leader's speed, and take new goals from the trail
+   * once the last follower has fallen far enough behind. Until then everyone
+   * stays put, so small steps of the leader don't set the party off.
+   */
+  update(leader: Creature | undefined, delta: number): void {
+    if(!leader){
+      this.leaderSeen = undefined;
+      this.leaderSpeed = 0;
+      return;
+    }
+    if(this.leaderSeen === leader && this.leaderDelta > 0){
+      const speed = Utility.Distance2D(leader.position, this.leaderPos) / this.leaderDelta;
+      this.leaderSpeed = speed <= LEADER_MAX_SPEED ? speed : 0;
+    }else{
+      this.leaderSpeed = 0;
+    }
+    this.leaderSeen = leader;
+    this.leaderPos.copy(leader.position);
+    this.leaderDelta = delta;
+
+    if(this.count < 3 || !GameState.PartyManager?.party?.[1]) return;
+    if(distSq(this.members[this.furthestSlot()].cursor, leader.position) < FOLLOW_GOAL_DIST_SQ) return;
+    if(!this.turnRound()) this.recalculateFollowPoints();
+  }
+
+  /**
+   * The leader came back past the party: followers fall in where they are
+   * needed instead of walking the whole loop, and swap sides.
+   */
+  private turnRound(): boolean {
+    const heading = this.members[this.closestSlot()].heading;
+    const bearing = this.newest().bearing;
+    if(-Math.sin(bearing) * heading.x + Math.cos(bearing) * heading.y >= 0) return false;
+    this.recalculateFollowPoints();
+    for(let slot = 1; slot <= 2; slot++){
+      const member = this.members[slot];
+      if(!GameState.PartyManager?.party?.[slot]) continue;
+      switch(member.state){
+        case PartyFollowState.Reset:
+        case PartyFollowState.FindPath:
+        case PartyFollowState.WaitingForPath:
+        case PartyFollowState.OffsetWaitDest:
+        case PartyFollowState.PathWaitDest:
+          continue;
+      }
+      member.cursor.copy(member.goal);
+      member.cursorIndex = member.goalIndex;
+      member.state = PartyFollowState.MovingToOffset;
+    }
+    GameState.PartyManager?.invertFormation?.();
+    return true;
+  }
+
+  /**
+   * The point `distance` back along the trail, and the trail point after it.
+   * With `stopAtIndex` it goes no further back than that point.
+   * @returns false when the trail is too short.
    */
   getPointBackFromStart(
     distance: number,
     out: Vector3,
     outIndex: { value: number },
-    stopAtCursor?: number
+    stopAtIndex?: number
   ): boolean {
+    outIndex.value = 0;
     if(this.count < 3){
       out.set(0, 0, 0);
-      outIndex.value = 0;
       return false;
     }
-
-    let i = this.prevIndex(this.writeHead);
+    let i = prevIndex(this.writeHead);
     let remaining = distance;
-    let x = this.points[i].x;
-    let y = this.points[i].y;
-    let z = this.points[i].z;
-    let left = this.count;
-    outIndex.value = i;
-
-    while(left >= 0 && remaining > 0){
-      if(stopAtCursor != null && i === stopAtCursor){
-        out.set(x, y, z);
-        outIndex.value = i;
-        return true;
-      }
-      const prev = this.prevIndex(i);
-      left--;
-      const p = this.points[prev];
-      const sx = p.x - x;
-      const sy = p.y - y;
-      const sz = p.z - z;
-      const segSq = sx * sx + sy * sy + sz * sz;
-      if(remaining * remaining <= segSq){
-        const len = Math.sqrt(segSq) || 1;
-        out.set(
-          x + (sx / len) * remaining,
-          y + (sy / len) * remaining,
-          z + (sz / len) * remaining
-        );
-        outIndex.value = i;
-        return true;
-      }
-      remaining -= Math.sqrt(segSq);
-      x = p.x; y = p.y; z = p.z;
-      i = prev;
-      outIndex.value = i;
-    }
-
-    // Exhausted trail before covering `distance` — still return oldest point
-    out.set(x, y, z);
-    return true;
-  }
-
-  /**
-   * Refresh per-slot goals from the center trail:
-   * slot1 = trail back (range − stagger), slot2 = trail back (range + stagger).
-   */
-  recalculateFollowPoints(): void {
-    const range = this.getFollowRange();
-    const idxBox = { value: 0 };
-
-    if(this.getPointBackFromStart(
-      range - SLOT_STAGGER, this._tmp, idxBox, this.memberCursor[1]
-    )){
-      this.memberGoal[1].copy(this._tmp);
-      this.memberGoalIndex[1] = idxBox.value;
-    }
-    if(this.getPointBackFromStart(
-      range + SLOT_STAGGER, this._tmp, idxBox, this.memberCursor[2]
-    )){
-      this.memberGoal[2].copy(this._tmp);
-      this.memberGoalIndex[2] = idxBox.value;
-    }
-  }
-
-  /**
-   * Goal for party member at party index (1 or 2). Falls back if ring cold.
-   * Recalc/teleport use center trail points.
-   */
-  getFollowGoal(partyIndex: number, out: Vector3): boolean {
-    if(partyIndex < 1 || partyIndex > 2) return false;
-    if(this.count < 3) return false;
-    out.copy(this.memberGoal[partyIndex]);
-    return true;
-  }
-
-  /**
-   * Walk center trail forward by `budget` from `from` / member cursor
-   * toward the recalculated goal / write head−1.
-   * @returns remaining unused budget (≥0).
-   */
-  advancePointOnPath(
-    budget: number,
-    partyIndex: number,
-    from: Vector3,
-    outAdvanced: Vector3,
-    outIndex: { value: number }
-  ): number {
-    outAdvanced.copy(from);
-    const startCursor = this.memberCursor[partyIndex] ?? this.prevIndex(this.writeHead);
-    outIndex.value = startCursor;
-    if(partyIndex < 1 || partyIndex > 2 || this.count < 3 || budget <= 0){
-      return Math.max(0, budget);
-    }
-
-    const goal = this.memberGoal[partyIndex];
-    const goalIdx = this.memberGoalIndex[partyIndex] ?? this.prevIndex(this.writeHead);
-    const budgetSq = budget * budget;
-    const startX = from.x;
-    const startY = from.y;
-    const startZ = from.z;
-
-    // If recalculated goal is within original budget of start, snap
-    const gdx = goal.x - startX;
-    const gdy = goal.y - startY;
-    const gdz = goal.z - startZ;
-    if(gdx * gdx + gdy * gdy + gdz * gdz <= budgetSq){
-      outAdvanced.copy(goal);
-      outIndex.value = goalIdx;
-      this.memberCursor[partyIndex] = goalIdx;
-      return 0;
-    }
-
-    let remaining = budget;
-    let x = startX;
-    let y = startY;
-    let z = startZ;
-    let i = startCursor;
-    if(i < 0 || i >= FOLLOW_RING_SIZE) i = this.prevIndex(this.writeHead);
-    const writeLimit = this.prevIndex(this.writeHead);
-    let steps = 0;
-
-    while(remaining > 0 && steps < FOLLOW_RING_SIZE){
-      steps++;
+    for(let left = this.count; left > 0; left--){
       const p = this.points[i];
-      const sx = p.x - x;
-      const sy = p.y - y;
-      const sz = p.z - z;
-      const segLen = Math.sqrt(sx * sx + sy * sy + sz * sz) || 0;
-      const step = segLen <= remaining ? segLen : remaining;
-
-      if(segLen > 1e-6){
-        const t = step / segLen;
-        x += sx * t;
-        y += sy * t;
-        z += sz * t;
-      }
-      outAdvanced.set(x, y, z);
       outIndex.value = i;
-
-      // re-checks goal vs original start each iteration
-      const ogx = goal.x - startX;
-      const ogy = goal.y - startY;
-      const ogz = goal.z - startZ;
-      if(ogx * ogx + ogy * ogy + ogz * ogz <= budgetSq){
-        outAdvanced.copy(goal);
-        outIndex.value = goalIdx;
-        this.memberCursor[partyIndex] = goalIdx;
-        return Math.max(0, remaining - step);
+      if(remaining <= 0 || i === stopAtIndex){
+        out.set(p.x, p.y, p.z);
+        return true;
       }
-
-      if(segLen <= remaining + 1e-6){
-        // Consumed full segment — advance cursor toward write head
-        x = p.x; y = p.y; z = p.z;
-        const next = i < FOLLOW_RING_SIZE - 1 ? i + 1 : 0;
-        if(next === this.writeHead || i === writeLimit){
-          this.memberCursor[partyIndex] = i;
-          return Math.max(0, remaining - step);
-        }
-        i = next;
+      if(left === 1) break;
+      const older = this.points[prevIndex(i)];
+      const length = Math.sqrt(distSq(older, p));
+      if(remaining <= length){
+        const t = remaining / length;
+        out.set(p.x + (older.x - p.x) * t, p.y + (older.y - p.y) * t, p.z + (older.z - p.z) * t);
+        return true;
       }
+      remaining -= length;
+      i = prevIndex(i);
+    }
+    out.set(0, 0, 0);
+    return false;
+  }
 
-      remaining -= step;
-      if(remaining <= 0){
-        this.memberCursor[partyIndex] = i;
+  /** Take each follower's goal from the trail, never behind where it already is. */
+  recalculateFollowPoints(): void {
+    const index = { value: 0 };
+    for(let slot = 1; slot <= 2; slot++){
+      const member = this.members[slot];
+      if(this.getPointBackFromStart(this.getSlotFollowDistance(slot), this._a, index, member.cursorIndex)){
+        member.goal.copy(this._a);
+        member.goalIndex = index.value;
+      }
+    }
+  }
+
+  /** A follower's goal on the trail, for other orders that need a place near the party. */
+  getFollowGoal(partyIndex: number, out: Vector3): boolean {
+    const member = this.member(partyIndex);
+    if(!member || this.count < 3) return false;
+    const index = { value: 0 };
+    if(!this.getPointBackFromStart(this.getSlotFollowDistance(partyIndex), out, index)) out.copy(member.goal);
+    return true;
+  }
+
+  /**
+   * Walk along the trail from a member's place by `budget`, no further than
+   * its goal or the newest point.
+   * @returns what is left of the budget.
+   */
+  advancePointOnPath(budget: number, member: PartyFollowMember, out: Vector3, outIndex: { value: number }): number {
+    out.copy(member.cursor);
+    outIndex.value = member.cursorIndex;
+    if(budget <= 0) return budget;
+    if(distSq(member.goal, member.cursor) <= budget * budget){
+      out.copy(member.goal);
+      outIndex.value = member.goalIndex;
+      return budget;
+    }
+    let remaining = budget;
+    let i = member.cursorIndex;
+    for(let steps = 0; steps < FOLLOW_RING_SIZE; steps++){
+      const p = this.points[i];
+      const length = Math.sqrt(distSq(p, out));
+      if(length > remaining){
+        const t = remaining / length;
+        out.set(out.x + (p.x - out.x) * t, out.y + (p.y - out.y) * t, out.z + (p.z - out.z) * t);
+        outIndex.value = i;
         return 0;
       }
+      out.set(p.x, p.y, p.z);
+      remaining -= length;
+      outIndex.value = i;
+      if(nextIndex(i) === this.writeHead) return remaining;
+      i = nextIndex(i);
     }
-
-    this.memberCursor[partyIndex] = i;
-    return Math.max(0, remaining);
+    return remaining;
   }
 
-  /**
-   * Formation lateral at a ring center + bearing (Offset state).
-   */
-  applyFormationLateral(
-    partyIndex: number,
-    centerX: number,
-    centerY: number,
-    centerZ: number,
-    bearing: number,
-    out: Vector3
-  ): void {
+  /** The side spot of a slot at a trail position with the given bearing. */
+  applyFormationLateral(partyIndex: number, center: { x: number; y: number; z: number }, bearing: number, out: Vector3): void {
+    const offsets = GameState.PartyManager?.getFormationOffsets?.();
+    const slot = partyIndex === 2
+      ? (offsets?.[2] ?? DEFAULT_FORMATION_SLOT2)
+      : (offsets?.[1] ?? DEFAULT_FORMATION_SLOT1);
     const cos = Math.cos(bearing);
     const sin = Math.sin(bearing);
-    const offs = GameState.PartyManager?.getFormationOffsets?.();
-    const slot = partyIndex === 2
-      ? (offs?.[2] ?? DEFAULT_FORMATION_SLOT2)
-      : (offs?.[1] ?? DEFAULT_FORMATION_SLOT1);
-    const lx = Math.abs(slot.x) > 1e-4 || Math.abs(slot.y) > 1e-4
-      ? slot
-      : (partyIndex === 2 ? DEFAULT_FORMATION_SLOT2 : DEFAULT_FORMATION_SLOT1);
-    out.set(
-      centerX + (lx.x * cos - lx.y * sin),
-      centerY + (lx.x * sin + lx.y * cos),
-      centerZ
-    );
+    const { x, y, z } = center;
+    out.set(x + slot.x * cos - slot.y * sin, y + slot.x * sin + slot.y * cos, z);
   }
 
-  /**
-   * Waiting / Offset approach goal — recalculated center + formation lateral
-   * rotated by trail bearing.
-   */
+  /** A slot's side spot at its goal, for other orders that need a place near the party. */
   getApproachGoal(partyIndex: number, out: Vector3): boolean {
-    if(!this.getFollowGoal(partyIndex, out)) return false;
-    const goalIdx = this.memberGoalIndex[partyIndex] ?? 0;
-    const bearing = this.points[goalIdx]?.bearing ?? 0;
-    this.applyFormationLateral(partyIndex, out.x, out.y, out.z, bearing, out);
-    return true;
-  }
-
-  /**
-   * Pick a waiting-state trail back-point into member goals.
-   * @returns false if ring too cold or trail back-walk fails.
-   */
-  pickWaitingForPathGoal(partyIndex: number, outCenter: Vector3): boolean {
-    if(partyIndex < 1 || partyIndex > 2) return false;
-    if(this.count <= 4) return false;
-    const idxBox = { value: 0 };
-    const dist = this.getSlotFollowDistance(partyIndex);
-    if(!this.getPointBackFromStart(dist, outCenter, idxBox)){
-      return false;
+    const member = this.member(partyIndex);
+    if(!member || this.count < 3) return false;
+    const index = { value: 0 };
+    if(!this.getPointBackFromStart(this.getSlotFollowDistance(partyIndex), out, index)){
+      out.copy(member.goal);
+      index.value = member.goalIndex;
     }
-    this.memberGoal[partyIndex].copy(outCenter);
-    this.memberGoalIndex[partyIndex] = idxBox.value;
-    this.memberCursor[partyIndex] = idxBox.value;
+    this.applyFormationLateral(partyIndex, out, this.points[index.value].bearing, out);
     return true;
   }
 
   /**
-   * String-pull densify (≥1m steps) then recalculate slot goals.
-   * Called from processPoint when party_count > 1 and ring is warm enough.
+   * Put a slot at its follow distance on the trail, whatever it did before.
+   * @returns false while the trail is too short.
+   */
+  placeOnTrail(partyIndex: number): boolean {
+    const member = this.member(partyIndex);
+    const index = { value: 0 };
+    if(!member || !this.getPointBackFromStart(this.getSlotFollowDistance(partyIndex), this._a, index)) return false;
+    member.cursor.copy(this._a);
+    member.goal.copy(this._a);
+    member.cursorIndex = member.goalIndex = index.value;
+    return true;
+  }
+
+  /**
+   * Straighten the trail from the nearest follower to the leader: keep only
+   * the points needed to get round corners, then space them out evenly. What
+   * lies behind that follower stays as it is, so nobody loses their place.
    */
   smoothFollowPath(area?: Area, leader?: Creature): void {
-    if(this.count < 3) return;
+    const start = this.members[this.closestSlot()].cursorIndex;
+    const end = prevIndex(this.writeHead);
+    if(this.count < 3 || start === end) return;
 
-    const endIdx = this.prevIndex(this.writeHead);
-    let startIdx = this.memberGoalIndex[1] || this.memberGoalIndex[2] || 0;
-    // Walk back to oldest valid sample when cursors unset
-    if(this.count < FOLLOW_RING_SIZE){
-      startIdx = 0;
-    }
-
-    const ordered: FollowPathPoint[] = [];
-    let i = startIdx;
-    for(let n = 0; n < this.count; n++){
-      ordered.push(this.points[i]);
-      if(i === endIdx) break;
-      i = i < FOLLOW_RING_SIZE - 1 ? i + 1 : 0;
-    }
-    if(ordered.length < 2) return;
-
-    // String-pull: keep points where LOS to previous kept point breaks
-    const kept: { x: number; y: number; z: number; bearing: number }[] = [
-      {
-        x: ordered[0].x,
-        y: ordered[0].y,
-        z: ordered[0].z,
-        bearing: ordered[0].bearing,
-      },
-    ];
-    let lastKept = 0;
-    for(let n = 1; n < ordered.length; n++){
-      const from = ordered[lastKept];
-      const to = ordered[n];
-      this._tmp.set(from.x, from.y, from.z);
-      this._tmp2.set(to.x, to.y, to.z);
-      const los = !area || !leader || followTrailLineClear(area, leader, this._tmp, this._tmp2);
-      if(!los){
-        // Commit previous string-pull tip (n-1) then continue from there
-        if(n - 1 > lastKept){
-          const tip = ordered[n - 1];
-          this.appendDensified(
-            kept,
-            kept[kept.length - 1].x,
-            kept[kept.length - 1].y,
-            kept[kept.length - 1].z,
-            tip.x, tip.y, tip.z,
-            tip.bearing
-          );
-          lastKept = n - 1;
-        }
-        this.appendDensified(
-          kept,
-          kept[kept.length - 1].x,
-          kept[kept.length - 1].y,
-          kept[kept.length - 1].z,
-          to.x, to.y, to.z,
-          to.bearing
-        );
-        lastKept = n;
-      }else if(n === ordered.length - 1){
-        this.appendDensified(
-          kept,
-          kept[kept.length - 1].x,
-          kept[kept.length - 1].y,
-          kept[kept.length - 1].z,
-          to.x, to.y, to.z,
-          to.bearing
-        );
+    const kept: Vector3[] = [toVector(this.points[start])];
+    let i = nextIndex(start);
+    let lastClear = i;
+    while(i !== end){
+      if(kept.length >= 2 * FOLLOW_RING_SIZE) break;
+      const from = kept[kept.length - 1];
+      if(this.lineToPoint(area, leader, from, i)){
+        lastClear = i;
+        i = nextIndex(i);
+        continue;
+      }
+      if(distSq(from, this.points[lastClear]) > 1e-10){
+        kept.push(toVector(this.points[lastClear]));
+      }else{
+        kept.push(toVector(this.points[i]));
+        i = nextIndex(i);
+        lastClear = i;
       }
     }
-
-    if(kept.length < 2) return;
-
-    // Rewrite ring from densified trail
-    this.writeHead = 0;
-    this.count = 0;
-    this.hasLastClear = false;
-    this.memberCursor = [0, 0, 0];
-    for(let n = 0; n < kept.length && n < FOLLOW_RING_SIZE; n++){
-      const pt = kept[n];
-      this.pushPoint(pt.x, pt.y, pt.z, pt.bearing);
+    if(!this.lineToPoint(area, leader, kept[kept.length - 1], end)){
+      kept.push(toVector(this.points[lastClear]));
     }
-    const last = kept[kept.length - 1];
-    this.lastClear.set(last.x, last.y, last.z);
-    this.hasLastClear = true;
+    kept.push(toVector(this.points[end]));
+
+    const before = (end - start + FOLLOW_RING_SIZE) % FOLLOW_RING_SIZE;
+    let written = 0;
+    let at = kept[0];
+    this.writeHead = start;
+    for(let n = 0; n < kept.length && written < FOLLOW_RING_SIZE; written++){
+      const target = kept[n];
+      const point = this.points[this.writeHead];
+      const length = Math.sqrt(distSq(target, at));
+      let next = target;
+      if(length > SMOOTH_SPACING){
+        const t = SMOOTH_SPACING / length;
+        next = new Vector3(at.x + (target.x - at.x) * t, at.y + (target.y - at.y) * t, at.z + (target.z - at.z) * t);
+      }else{
+        n++;
+      }
+      if(next.x !== at.x || next.y !== at.y){
+        point.bearing = Math.atan2(at.x - next.x, next.y - at.y);
+      }
+      point.x = next.x; point.y = next.y; point.z = next.z;
+      this.writeHead = nextIndex(this.writeHead);
+      at = next;
+    }
+    this.count = Math.max(0, Math.min(FOLLOW_RING_SIZE, this.count + (written - 1) - before));
     this.recalculateFollowPoints();
   }
 
-  /** Densify so consecutive points advance ≤1.0 world unit. */
-  private appendDensified(
-    out: { x: number; y: number; z: number; bearing: number }[],
-    ax: number, ay: number, az: number,
-    bx: number, by: number, bz: number,
-    bearing: number
-  ){
-    let x = ax;
-    let y = ay;
-    let z = az;
-    for(;;){
-      const dx = bx - x;
-      const dy = by - y;
-      const dz = bz - z;
-      const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      if(dist <= 1e-5){
-        return;
-      }
-      if(dist <= 1.0){
-        out.push({ x: bx, y: by, z: bz, bearing });
-        return;
-      }
-      const inv = 1 / dist;
-      x += dx * inv;
-      y += dy * inv;
-      z += dz * inv;
-      out.push({ x, y, z, bearing });
-    }
-  }
-
-  /**
-   * Advance center-trail ring until a safe stand point is found.
-   */
-  teleportForward(
-    partyIndex: number,
-    area: Area | undefined,
-    out: Vector3
-  ): boolean {
-    if(partyIndex < 1 || partyIndex > 2 || this.count < 3) return false;
-
-    let i = this.memberCursor[partyIndex] ?? this.memberGoalIndex[partyIndex] ?? this.prevIndex(this.writeHead);
-    const writeLimit = this.writeHead;
-    let steps = 0;
-
-    while(steps < FOLLOW_RING_SIZE){
-      i = i < FOLLOW_RING_SIZE - 1 ? i + 1 : 0;
-      steps++;
-      if(i === writeLimit) break;
-
-      const p = this.points[i];
-      // Center trail, not lateral offsets
-      this._tmp.set(p.x, p.y, p.z);
-
-      // Party trail probes allow overlapping party members
-      if(!isSafeWalkPoint(area, this._tmp, undefined, {
-        allowPartyCreatures: true,
-      })){
-        continue;
-      }
-
-      out.copy(this._tmp);
-      this.memberCursor[partyIndex] = i;
-      this.memberGoal[partyIndex].copy(out);
-      this.memberGoalIndex[partyIndex] = i;
-      return true;
-    }
-    return false;
+  private lineToPoint(area: Area | undefined, leader: Creature | undefined, from: Vector3, index: number): boolean {
+    if(!area || !leader) return true;
+    this._b.copy(toVector(this.points[index]));
+    return followLineClear(area, leader, from, this._b, { partyPasses: true });
   }
 }
 
-/** Shared singleton used by PartyManager / FollowLeader. */
+function toVector(p: { x: number; y: number; z: number }): Vector3 {
+  return new Vector3(p.x, p.y, p.z);
+}
+
+function hasFollowOrder(creature: Creature): boolean {
+  const queue = creature.actionQueue;
+  for(let i = 0; i < (queue?.length ?? 0); i++){
+    if(queue[i]?.type === ActionType.ActionFollowLeader) return true;
+  }
+  return false;
+}
+
+/** Shared by the party manager and the follow order. */
 export const partyFollowPath = new PartyFollowPath();
-
-/** Trail / string-pull LOS: thin stadium + party-soft creature capsule. */
-function followTrailLineClear(
-  area: Area,
-  leader: Creature,
-  from: Vector3,
-  to: Vector3
-): boolean {
-  const perspace = getPathPersonalSpace(leader);
-  const probe = probeDriveStepClear(area, from, to, {
-    owner: leader,
-    personalSpace: perspace,
-    softClearStartOverlap: false,
-    collectHitInfo: false,
-  });
-  if(!probe.clear) return false;
-  const creatures = isCreatureCapsuleClear(area, from, to, {
-    owner: leader,
-    allowPartyCreatures: true,
-  });
-  return creatures.clear;
-}

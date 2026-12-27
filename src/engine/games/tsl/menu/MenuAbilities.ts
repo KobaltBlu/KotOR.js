@@ -1,4 +1,5 @@
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { Creature } from "@engine/module/creature/Creature";
 import { MenuAbilities as K1_MenuAbilities } from "@engine/games/kotor/menu/MenuAbilities";
 
 /**
@@ -49,6 +50,11 @@ export class MenuAbilities extends K1_MenuAbilities {
   async menuControlInitializer(skipInit: boolean = false) {
     // abilities_p shares KotOR's control names, so the KotOR handlers work as they are.
     await super.menuControlInitializer(skipInit);
+  }
+
+  /** Charisma, the room and the Force form count here too. */
+  protected getPowerCostChange(creature: Creature, _spell: any, base: number, goodEvil: string): number {
+    return creature.getAdjustedForcePointCost({ forcepoints: base, goodEvil }) - base;
   }
 
   show() {
