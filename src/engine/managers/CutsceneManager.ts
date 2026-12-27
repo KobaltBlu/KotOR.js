@@ -3034,12 +3034,8 @@ export class CutsceneManager {
 
   static removeEventListener(type: string, listener: Function){
     let listeners = this.#eventListeners.get(type);
-    if(!listeners || listeners.indexOf(listener) !== -1){
-      return;
-    }
-    if(listeners){
-      listeners.splice(listeners.indexOf(listener), 1);
-    }
+    const index = listeners ? listeners.indexOf(listener) : -1;
+    if(index !== -1) listeners.splice(index, 1);
   }
 
   static dispatchEvent(type: string, ...args: any[]){
