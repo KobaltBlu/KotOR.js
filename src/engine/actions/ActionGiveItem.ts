@@ -4,6 +4,7 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
 import {
   acquireItem,
+  findItemHolder,
   isCreditsItem,
   isPartyCreature,
   releaseItemFromOwner,
@@ -78,7 +79,8 @@ export class ActionGiveItem extends Action {
       }
     }
 
-    const transfer = nCount > 0 ? releaseItemFromOwner(this.owner, oItem, nCount) : releaseItemFromOwner(this.owner, oItem, -1);
+    const holder = findItemHolder(oItem) ?? this.owner;
+    const transfer = releaseItemFromOwner(holder, oItem, nCount > 0 ? nCount : -1);
     if (!transfer) {
       return ActionStatus.ERROR;
     }
@@ -88,7 +90,6 @@ export class ActionGiveItem extends Action {
       addAsItem,
       displayStatus: bDisplayStatus && isPartyCreature(oGiveTo),
       statusId: UPDATE_STATUS_ITEM_GIVEN,
-      from: this.owner,
     });
 
     return ok ? ActionStatus.COMPLETE : ActionStatus.ERROR;

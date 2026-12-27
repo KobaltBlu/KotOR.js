@@ -5,7 +5,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
 import type { Creature } from "@engine/module/creature/Creature";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
-import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
+import { acquireItem } from "@engine/actions/itemTransfer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
@@ -78,12 +78,7 @@ export class ActionPickUpItem extends Action {
       oItem.model.removeFromParent();
     }
 
-    if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
-      const item = GameState.InventoryManager.acquireItem(oItem);
-      if(item) notifyModuleItemAcquired(item);
-    }else{
-      this.owner.addItem(oItem);
-    }
+    acquireItem(this.owner, oItem);
 
     return ActionStatus.COMPLETE;
   }

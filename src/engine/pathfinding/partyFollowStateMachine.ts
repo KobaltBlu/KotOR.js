@@ -21,7 +21,6 @@ import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear
 import { getMovementFrameId } from "@engine/movement/creatureMovementState";
 import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import type { Creature } from "@engine/module/creature/Creature";
 import { TURN_SPEED_FAST } from "@engine/movement/turnSpeeds";
 import { Utility } from "@core/utility/Utility";
@@ -112,15 +111,10 @@ const _moveGoal = new Vector3();
 
 /**
  * Effective follow walk/run rate × movementSpeed.
- * Stealth forces walk unless STEALTH_RUN feat is present.
+ * Stealth forces walk unless the creature can run in stealth.
  */
 export function getEffectiveFollowRate(owner: Creature, run: boolean): number {
-  const stealth = !!owner.stealthMode;
-  const hasStealthRun =
-    typeof owner.getHasFeat === "function" &&
-    owner.getHasFeat(CombatFeatType.STEALTH_RUN);
-  // Stealth → walk; STEALTH_RUN allows run while stealthed
-  const useRun = run && (!stealth || hasStealthRun);
+  const useRun = run && !owner.isSlowedByStealth?.();
   const base = useRun
     ? (owner.getRunSpeed?.() || 5.4)
     : (owner.getWalkSpeed?.() || 1.7);

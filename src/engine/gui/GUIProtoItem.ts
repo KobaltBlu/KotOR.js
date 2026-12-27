@@ -4,6 +4,9 @@ import type { GFFStruct } from "@core/resource/GFFStruct";
 import { Vector3 } from "@math";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
+import { GUIControlType } from "@core/enums/gui/GUIControlType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import type { GUIListBox } from "@engine/gui/GUIListBox";
 import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
@@ -95,6 +98,15 @@ export class GUIProtoItem extends GUIControl{
   }
 
   /**
+   * Whether the text of the selected row pulses with its frame. Button rows do
+   * in both games; plain text rows only in TSL.
+   */
+  pulsesSelectedText(): boolean {
+    if(GameState.GameKey == GameEngineType.TSL) return true;
+    return this.list?.getProtoItemType?.() === GUIControlType.Button;
+  }
+
+  /**
    * Selected-row chrome only. Do not key off hover — description panes
    * (LB_DESC / noSelectMode) are hoverable for scroll hit-tests but must not
    * pulse or take the highlight text color (OptionsMain sets field).
@@ -105,6 +117,7 @@ export class GUIProtoItem extends GUIControl{
       this.hideBorder();
       // list selection — SetPulsingAlpha(1, 1, 0): edges only
       this.setPulsingAlpha(true, true, false);
+      this.setTextPulsing(this.pulsesSelectedText());
       this.text.color.copy(this.defaultHighlightColor);
       this.text.material.uniforms.diffuse.value = this.text.color;
       this.text.material.needsUpdate = true;

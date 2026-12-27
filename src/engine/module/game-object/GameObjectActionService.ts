@@ -1,5 +1,6 @@
 import { Vector3 } from "@math";
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
+import { CombatMode } from '@core/enums/combat/CombatMode';
 import { ActionType } from '@core/enums/actions/ActionType';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { GFFField } from '@core/resource/GFFField';
@@ -27,10 +28,16 @@ export class GameObjectActionService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /**
+   * Orders that aren't the game's own clean-up (`skipUnclearable`) leave an
+   * object that can't be commanded alone.
+   */
   clearAllActions(skipUnclearable = false){
+    if(skipUnclearable && this.refusesOrders()) return;
     if(skipUnclearable) this.host.combatRound?.clearAllAttacks?.();
     else this.host.combatRound?.clearActions?.();
-    if(skipUnclearable && this.host.combatRound?.roundPaused){
+    // An endless pause, such as a knockdown's, ends only with its cause.
+    if(skipUnclearable && this.host.combatRound?.roundPaused && !this.host.combatRound.infinitePause){
       this.host.combatRound.resetCombatAnimations?.(0);
     }
     this.host.setComputedPath(undefined);
@@ -43,9 +50,13 @@ export class GameObjectActionService {
         if(action.type == ActionType.ActionWait) continue;
         if(typeof action.clearable === 'undefined' || action.clearable){
           this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
+          this.onOrderCleared(action.type);
         }
       }
     }else{
+      for(let i = 0; i < this.host.actionQueue.length; i++){
+        this.onOrderCleared(this.host.actionQueue[i].type);
+      }
       this.host.actionQueue.clear();
     }
     this.runtime.cancelTimingBarFor?.(this.host);
@@ -53,6 +64,17 @@ export class GameObjectActionService {
       (this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature = undefined;
     }
     (this.host as any).clearLocomotionState?.(true);
+  }
+
+  private onOrderCleared(type: ActionType){
+    if(!isCreature(this.host)) return;
+    this.host.combatData?.onOrderCleared?.(type);
+    if(type === ActionType.ActionCounterSpell) this.host.setCombatMode(CombatMode.NONE, true);
+  }
+
+  /** An object that can't be commanded takes no new orders. */
+  refusesOrders(): boolean {
+    return this.host.getCommadable?.() === false;
   }
 
   cancelLocomotionActions(){
@@ -108,6 +130,7 @@ export class GameObjectActionService {
   }
 
   actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionDialogObject');
     action.setParameter(0, ActionParameterType.DWORD, target.id);
     action.setParameter(1, ActionParameterType.STRING, dialogResRef);
@@ -130,12 +153,14 @@ export class GameObjectActionService {
   }
 
   actionUseObject(object: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionUseObject');
     action.setParameter(0, ActionParameterType.DWORD, object.id);
     this.host.actionQueue.add(action);
   }
 
   actionOpenDoor(door: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionOpenDoor');
     action.setParameter(0, ActionParameterType.DWORD, door.id);
     action.setParameter(1, ActionParameterType.INT, 0);
@@ -143,6 +168,7 @@ export class GameObjectActionService {
   }
 
   actionCloseDoor(door: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionCloseDoor');
     action.setParameter(0, ActionParameterType.DWORD, door.id);
     action.setParameter(1, ActionParameterType.INT, 0);

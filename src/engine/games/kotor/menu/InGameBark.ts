@@ -140,13 +140,13 @@ export class InGameBark extends GameMenu {
     this.bark(entry);
   }
 
-  barkFromStringRef(strRef: number){
+  barkFromStringRef(strRef: number, screenX: number = -1, screenY: number = -1){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
     const entry = new DLGNode();
     entry.nodeType = DLGNodeType.ENTRY;
     entry.text = tlkString.Value;
-    this.bark(entry);
+    this.bark(entry, screenX, screenY);
   }
 
   update(delta = 0){
