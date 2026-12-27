@@ -263,6 +263,40 @@ describe('combat retail rules', () => {
       expect(attack.getTotalDamage()).toBe(1);
     });
 
+    it('rolls the gun of a turret or beast, and the claws only when it attacks with them', () => {
+      const roll = (attackType: number) => {
+        const weapon = { ...makeWeapon({ damage: 5, ranged: true }), getMonsterDamage: () => 9, getMonsterMaxDamage: () => 12 };
+        const turret = makeCreature({ right: weapon });
+        turret.isSimpleCreature = () => true;
+        const attack = new CombatAttackData();
+        attack.attackWeapon = weapon;
+        attack.weaponAttackType = attackType;
+        attack.calculateDamage(turret, false);
+        return attack.getTotalDamage();
+      };
+      expect([1, 2].map(roll)).toEqual([5, 5]);
+      expect([3, 4, 5].map(roll)).toEqual([9, 9, 9]);
+    });
+
+    it('takes the most a hit can do from the claws only when it attacks with them', () => {
+      const attack = new CombatAttackData();
+      attack.attackWeapon = { ...makeWeapon({ damage: 5 }), getMonsterMaxDamage: () => 12 } as any;
+      attack.weaponAttackType = 3;
+      expect(attack.getWeaponMaxDamage(makeCreature())).toBe(12);
+      attack.attackWeapon = undefined;
+      expect(attack.getWeaponMaxDamage(makeCreature())).toBe(1);
+    });
+
+    it('adds a power attack to a hit from a beast or turret', () => {
+      const weapon = makeWeapon({ damage: 5 });
+      const beast = makeCreature({ right: weapon });
+      beast.isSimpleCreature = () => true;
+      const attack = new CombatAttackData();
+      attack.attackWeapon = weapon;
+      attack.calculateDamage(beast, false, { getDamageBonus: () => 5 } as any);
+      expect(attack.getTotalDamage()).toBe(10);
+    });
+
     it('rolls a d4 for bare hands in TSL', () => {
       (GameState as any).GameKey = 'TSL';
       expect(CombatAttackData.getUnarmedDamageDie(makeCreature({ size: 2 }))).toBe(4);

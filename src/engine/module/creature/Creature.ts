@@ -38,6 +38,7 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
+import { applyAutoBalance, repairUnscaledCreature } from "@engine/module/creature/autoBalance";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
@@ -474,7 +475,9 @@ export class Creature extends GameObject {
   willbonus: number;
 
   challengeRating: number;
-  /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
+  /** Whether the saved creature had spawned; undefined when the file doesn't say. */
+  spawnScriptFired?: boolean;
+  /** TSL autobalance.2da row (0 = no autobalance): scales the creature to the player's level (see autoBalance). */
   multiplierSet: number;
   /** Kills made during a TSL Fury, undefined outside one. */
   furyKills?: number;
@@ -2575,6 +2578,7 @@ export class Creature extends GameObject {
   override onSpawn(runScript = true){
     resetHeartbeatTimer(this);
     this.heartbeatDue = runScript;
+    if(!runScript) repairUnscaledCreature(this);
     super.onSpawn(runScript);
   }
 
@@ -2613,6 +2617,7 @@ export class Creature extends GameObject {
   }
 
   override runSpawnScript(): void {
+    applyAutoBalance(this);
     const onSpawn = this.scripts[ScriptHook.CreatureOnSpawn];
     if(onSpawn){
       onSpawn.run(this, 0);

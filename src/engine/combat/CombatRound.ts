@@ -73,7 +73,7 @@ import {
   type LogPart,
 } from "@engine/combat/combatLog";
 import { wouldHurt } from "@engine/combat/damageMitigation";
-import { getDifficultyOptMultiplier, getWeaponMaxDice } from "@engine/combat/difficultySettings";
+import { getDifficultyOptMultiplier } from "@engine/combat/difficultySettings";
 import { tlkText } from "@engine/world/tlkTokens";
 import { formatAttackSummaryFeedback, AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
 import {
@@ -3026,11 +3026,9 @@ export class CombatRound {
     attack.mitigateFor(creature, target);
     if(!target || this.weaponSucks || attack.getTotalDamage() > 0) return;
     if(!target.plot){
-      const weapon = attack.attackWeapon;
       const { channels, strength, specialization, bonus, misc } = attack.log?.damage ?? createAttackLog().damage;
       const elemental = channels.reduce((sum, value, i) => i >= DamageType.UNIVERSAL ? sum + value : sum, 0);
-      const dice = weapon ? getWeaponMaxDice(weapon) : CombatAttackData.getUnarmedDamageDie(creature);
-      const most = dice + elemental + strength + specialization + bonus + misc;
+      const most = attack.getWeaponMaxDamage(creature) + elemental + strength + specialization + bonus + misc;
       if(wouldHurt(target, most, attack.getWeaponDamageFlags(), attack.getDamagePower(creature, target))) return;
     }
     sendFeedbackTo(creature, FEEDBACK_WEAPON_INEFFECTIVE);

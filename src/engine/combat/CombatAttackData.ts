@@ -41,6 +41,7 @@ import {
   getWeaponMaxDice,
   weightWeaponDiceRoll,
 } from "@engine/combat/difficultySettings";
+import { autoBalanceDamageMultiplier } from '@engine/module/creature/autoBalance';
 import { GameState } from "@engine/runtime/GameState";
 import {
   lookupCombatObjectById,
@@ -279,6 +280,9 @@ export class CombatAttackData {
       ? creature.combatRound.getCriticalHitMultiplier(this.attackWeapon, feat, creature)
       : 1;
 
+    // TSL multiplies the dice of creatures scaled to the player's level.
+    const diceMultiplier = autoBalanceDamageMultiplier(creature);
+
     // Damage that lowers the total (negative STR, EffectDamageDecrease).
     let penalty = 0;
     this.mitigated = false;
@@ -294,25 +298,17 @@ export class CombatAttackData {
     if(!this.attackWeapon){
       const die = CombatAttackData.getUnarmedDamageDie(creature);
       for(let i = 0; i < critMultiplier; i++){
-        const weighted = weightWeaponDiceRoll(
-          die > 1 ? Dice.roll(1, `d${die}` as DiceType) : 1,
-          die,
-          creature,
-          this.reactObject
-        );
+        const roll = die > 1 ? Dice.roll(1, `d${die}` as DiceType) : 1;
+        const weighted = weightWeaponDiceRoll(roll * diceMultiplier, die, creature, this.reactObject);
         this.damageList[DamageType.BLUDGEONING].addDamage(weighted);
         parts.channels[DamageType.BLUDGEONING] += weighted;
       }
-    }else if(!creature.isSimpleCreature()){
-      const maxDice = getWeaponMaxDice(this.attackWeapon);
+    }else{
+      const claws = this.isCreatureWeaponAttack();
+      const maxDice = this.getWeaponMaxDamage(creature) * diceMultiplier;
       for(let i = 0; i < critMultiplier; i++){
-        const baseRoll = this.attackWeapon.getBaseDamage();
-        const weighted = weightWeaponDiceRoll(
-          baseRoll,
-          maxDice,
-          creature,
-          this.reactObject
-        );
+        const baseRoll = claws ? this.attackWeapon.getMonsterDamage() : this.attackWeapon.getBaseDamage();
+        const weighted = weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
         parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
       }
@@ -333,19 +329,10 @@ export class CombatAttackData {
           parts.bonus += massive;
         }
       }
-    }else{
-      for(let i = 0; i < critMultiplier; i++){
-        const amount = this.attackWeapon.getMonsterDamage();
-        this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(amount);
-        parts.channels[this.attackWeapon.getBaseDamageType()] += Math.max(0, amount || 0);
-      }
     }
 
     // Power attacks, bare hands included, and what feats add to every hit.
-    let bonusDamage = 0;
-    if(!this.attackWeapon || !creature.isSimpleCreature()){
-      bonusDamage += (feat?.getDamageBonus?.() || 0) + CombatAttackData.getCombatModeDamageBonus(creature);
-    }
+    let bonusDamage = (feat?.getDamageBonus?.() || 0) + CombatAttackData.getCombatModeDamageBonus(creature);
     bonusDamage += getFeatDamageBonus(
       creature, attackType, this.rangedAttack, !!creature.combatRound?.isLightsaberEquipped?.(creature)
     );
@@ -400,6 +387,20 @@ export class CombatAttackData {
     this.applyDamagePenalty(penalty);
     this.ensureMinimumDamage();
     this.updateKillingBlow();
+  }
+
+  /**
+   * Claws and bites roll their own damage property instead of the item's dice,
+   * whatever the creature looks like: a turret or beast with a gun uses the gun.
+   */
+  private isCreatureWeaponAttack(): boolean {
+    return this.weaponAttackType >= 3 && this.weaponAttackType <= 5;
+  }
+
+  /** The most the dice of this attack's weapon, or bare hands, can roll. */
+  getWeaponMaxDamage(creature: Creature): number {
+    if(!this.attackWeapon) return CombatAttackData.getUnarmedDamageDie(creature);
+    return this.isCreatureWeaponAttack() ? this.attackWeapon.getMonsterMaxDamage() : getWeaponMaxDice(this.attackWeapon);
   }
 
   /** Elemental bonuses count with their own kind of damage, the rest on their own. */

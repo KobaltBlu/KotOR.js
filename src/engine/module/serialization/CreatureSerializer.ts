@@ -124,6 +124,7 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     if (root.hasField('Gold')) target.gold = readDword(root, 'Gold');
     if (root.hasField('BlindSpot')) target.blindSpot = readFloat(root, 'BlindSpot');
     if (root.hasField('ChallengeRating')) target.challengeRating = readFloat(root, 'ChallengeRating');
+    if (root.hasField('CreatnScrptFird')) target.spawnScriptFired = readBoolByte(root, 'CreatnScrptFird');
     if (root.hasField('MultiplierSet')) target.multiplierSet = readByte(root, 'MultiplierSet');
     if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
 
