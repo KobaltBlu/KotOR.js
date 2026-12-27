@@ -24,6 +24,7 @@ import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { SaveSpace } from "@engine/save/SaveSpace";
 import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { saveTimeAt, saveTimeFromTicks, saveTimeToTicks } from "@engine/save/saveTime";
 import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
@@ -64,8 +65,6 @@ export interface PCAutoSaveParams {
   statusSummary?: GFFStruct;
 }
 
-const winEpoch = new Date("01-01-1601 UTC").getTime();
-
 /**
  * SaveGame class.
  *
@@ -90,7 +89,7 @@ export class SaveGame {
   SAVENUMBER = 0;
   /** The total time played in seconds */
   TIMEPLAYED: number;
-  /** The timestamp when the save was created */
+  /** TSL: the player's clock when the save was made, read with the getUTC methods (see saveTime.ts) */
   TIMESTAMP: Date;
   /** Gameplay hint value (unused in most cases) */
   GAMEPLAYHINT: number;
@@ -198,7 +197,7 @@ export class SaveGame {
     this.GAMEPLAYHINT = 0;
     this.STORYHINT = 0;
     this.STORYHINTS = [0,0,0,0,0,0,0,0,0,0];
-    this.TIMESTAMP = new Date();
+    this.TIMESTAMP = saveTimeAt();
     this.CHEATUSED = false;
 
     if(options.loadNFO !== false){
@@ -334,8 +333,7 @@ export class SaveGame {
       }
 
       if(this.savenfo.RootNode.hasField('TIMESTAMP')){
-        let timestamp: bigint = this.savenfo.getFieldByLabel('TIMESTAMP').getValue();
-        this.TIMESTAMP = new Date(parseInt((timestamp/10000n) as any) + winEpoch);
+        this.TIMESTAMP = saveTimeFromTicks(this.savenfo.getFieldByLabel('TIMESTAMP').getValue());
       }
 
       if(this.savenfo.RootNode.hasField('PCNAME')){
@@ -1361,9 +1359,8 @@ export class SaveGame {
 
     if(GameState.GameKey == GameEngineType.TSL){
       // TSL: TIMESTAMP, PCNAME, SAVENUMBER, STORYHINT0..9
-      const fileTime = BigInt(Date.now() - winEpoch) * 10000n;
       const timestampBuf = new Uint8Array(8);
-      new DataView(timestampBuf.buffer).setBigUint64(0, fileTime, true);
+      new DataView(timestampBuf.buffer).setBigUint64(0, saveTimeToTicks(saveTimeAt()), true);
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD64, 'TIMESTAMP')).setData(timestampBuf);
 
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(GameState.PartyManager.GetPlayerName());

@@ -53,8 +53,8 @@ export class GUISaveGameItem extends GUIProtoItem {
     if(this.node.isNewSave) return this.node.getFullName();
     const at = this.node.TIMESTAMP;
     const time = formatTlkWithCustoms(TLK_SAVE_TIME, [
-      MONTHS[at.getMonth()], twoDigits(at.getDate()), String(at.getFullYear()),
-      twoDigits(at.getHours()), twoDigits(at.getMinutes()), twoDigits(at.getSeconds()),
+      MONTHS[at.getUTCMonth()], twoDigits(at.getUTCDate()), String(at.getUTCFullYear()),
+      twoDigits(at.getUTCHours()), twoDigits(at.getUTCMinutes()), twoDigits(at.getUTCSeconds()),
     ]);
     if(this.node.getIsAutoSave()) return tlkText(TLK_AUTO_SAVE) + "\n" + time;
     if(this.node.getIsQuickSave()) return tlkText(TLK_QUICK_SAVE) + "\n" + time;

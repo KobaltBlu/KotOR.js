@@ -67,7 +67,7 @@ describe('save list', () => {
     jest.spyOn(ConfigClient, 'get').mockImplementation(() => override);
     G.Flags = { EnableOverride: false };
     const row = (node: SaveGame) => bare(TSLSaveRow, { node });
-    const TIMESTAMP = new Date(2005, 1, 8, 9, 5, 3);
+    const TIMESTAMP = new Date(Date.UTC(2005, 1, 8, 9, 5, 3));
     expect(row(save('000004 - Game3', { SAVENUMBER: 4, SAVEGAMENAME: 'Peragus', TIMESTAMP })).getNodeName())
       .toBe('4 : Peragus\nFeb 08, 2005 - 09:05:03');
     expect(row(save('000000 - QUICKSAVE', { TIMESTAMP })).getNodeName()).toBe('Quick Save\nFeb 08, 2005 - 09:05:03');
