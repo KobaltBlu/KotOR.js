@@ -1,3 +1,4 @@
+import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -6667,6 +6668,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject]){
       if(isGameObject(args[0])){
         args[0].triggerHeartbeat();
+        if(isCreature(args[0])) resetHeartbeatTimer(args[0]);
       }
     }
   },

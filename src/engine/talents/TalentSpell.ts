@@ -214,6 +214,7 @@ export class TalentSpell extends TalentObject {
     if((oCaster as any)?.canAffordSpell && !(oCaster as any).canAffordSpell(this)){
       return;
     }
+    if(oCaster?.getCommadable?.() === false) return;
     // GetSelfForcePowers / range P — never cast personal/friendly HUD
     // powers at the look-at party member.
     if(oCaster){

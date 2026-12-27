@@ -27,7 +27,12 @@ export class GameObjectActionService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /**
+   * Orders that aren't the game's own clean-up (`skipUnclearable`) leave an
+   * object that can't be commanded alone.
+   */
   clearAllActions(skipUnclearable = false){
+    if(skipUnclearable && this.refusesOrders()) return;
     if(skipUnclearable) this.host.combatRound?.clearAllAttacks?.();
     else this.host.combatRound?.clearActions?.();
     // An endless pause, such as a knockdown's, ends only with its cause.
@@ -54,6 +59,11 @@ export class GameObjectActionService {
       (this.host as { foundEnemyCreature?: unknown }).foundEnemyCreature = undefined;
     }
     (this.host as any).clearLocomotionState?.(true);
+  }
+
+  /** An object that can't be commanded takes no new orders. */
+  refusesOrders(): boolean {
+    return this.host.getCommadable?.() === false;
   }
 
   cancelLocomotionActions(){
@@ -109,6 +119,7 @@ export class GameObjectActionService {
   }
 
   actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionDialogObject');
     action.setParameter(0, ActionParameterType.DWORD, target.id);
     action.setParameter(1, ActionParameterType.STRING, dialogResRef);
@@ -131,12 +142,14 @@ export class GameObjectActionService {
   }
 
   actionUseObject(object: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionUseObject');
     action.setParameter(0, ActionParameterType.DWORD, object.id);
     this.host.actionQueue.add(action);
   }
 
   actionOpenDoor(door: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionOpenDoor');
     action.setParameter(0, ActionParameterType.DWORD, door.id);
     action.setParameter(1, ActionParameterType.INT, 0);
@@ -144,6 +157,7 @@ export class GameObjectActionService {
   }
 
   actionCloseDoor(door: GameObject){
+    if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionCloseDoor');
     action.setParameter(0, ActionParameterType.DWORD, door.id);
     action.setParameter(1, ActionParameterType.INT, 0);

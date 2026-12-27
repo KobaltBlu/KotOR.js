@@ -103,6 +103,13 @@ export function ambientForSetState(state: number): ModuleCreatureAmbientState {
   }
 }
 
+/** States in which a creature still walks: its state script moves it about. */
+export function isMobileSetState(state: number): boolean {
+  return state === GameEffectSetStateType.CONFUSED
+    || state === GameEffectSetStateType.FRIGHTENED
+    || state === GameEffectSetStateType.DROID_CONFUSED;
+}
+
 export function getActiveSetStateType(creature: Creature): number {
   let highest = 0;
   const effects = creature.effects || [];
