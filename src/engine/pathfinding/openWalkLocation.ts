@@ -33,6 +33,12 @@ const NO_VISIBLE_CANDIDATE = 0x60;
 /** Radius of the first ring round the center. */
 const FIRST_RING = 1.0;
 
+/**
+ * Least distance between two tries. A creature with next to no personal space
+ * and nowhere to stand would otherwise try millions of points.
+ */
+const MIN_SEARCH_STEP = 0.1;
+
 function searchSpace(options: OpenWalkLocationOptions): number {
   return options.personalSpace || getPathPersonalSpace(options.owner) || 0.35;
 }
@@ -169,7 +175,7 @@ export function findOpenWalkLocation(
   if(!area || !center || !out) return false;
 
   const radius = options.radius ?? 20;
-  const step = searchSpace(options);
+  const step = Math.max(MIN_SEARCH_STEP, searchSpace(options));
 
   out.copy(center);
   out.z = computeHeightAtPoint(area, out);

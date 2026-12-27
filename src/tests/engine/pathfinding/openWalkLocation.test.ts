@@ -61,13 +61,13 @@ describe("findOpenWalkLocation line back to the center", () => {
 });
 
 describe("findOpenWalkLocation rings", () => {
-  const search = (radius: number): { x: number; y: number }[] => {
+  const search = (radius: number, personalSpace?: number): { x: number; y: number }[] => {
     const tried: { x: number; y: number }[] = [];
     mockSafe.mockImplementation((_area: unknown, point: Vector3) => {
       tried.push({ x: point.x - center.x, y: point.y - center.y });
       return false;
     });
-    findOpenWalkLocation({ isPointWalkable: () => true } as unknown as Area, center, new Vector3(), { radius });
+    findOpenWalkLocation({ isPointWalkable: () => true } as unknown as Area, center, new Vector3(), { radius, personalSpace });
     return tried;
   };
 
@@ -80,6 +80,10 @@ describe("findOpenWalkLocation rings", () => {
     const sizes = new Set(search(2.5).map((p) => Math.max(Math.abs(p.x), Math.abs(p.y))));
     expect([...sizes]).toEqual([0, 1, 1.5, 2]);
     expect(search(1)).toHaveLength(1);
+  });
+
+  it("keeps its tries apart for a creature with next to no personal space", () => {
+    expect(search(2, 0.01).length).toBeLessThan(2000);
   });
 
   it("tries only the center without a radius in K1, and one ring in TSL", () => {
