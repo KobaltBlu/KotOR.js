@@ -25,6 +25,8 @@ jest.mock('@engine/loaders', () => ({
             this.played.push(clip);
             return { length: mockClips[name][clip] };
           },
+          playAnimationOrDefault(clip: string) { return this.playAnimation(clip) ?? this.playAnimation('default'); },
+          setLightPriority: jest.fn(),
         });
       },
     },
@@ -79,6 +81,13 @@ describe('visual effect models', () => {
     expect(object.removeEffect).not.toHaveBeenCalled();
     run(0.6);
     expect(object.removeEffect).toHaveBeenCalled();
+  });
+
+  it('a lasting one with neither clip loops its default', async () => {
+    mockClips.v_fieldmark = { default: 1 };
+    const { effect, run } = await start({ type_fd: 'D', imp_impact_node: 'v_fieldmark' }, Duration.PERMANENT);
+    run(5);
+    expect(effect.impact_model.played).toEqual(['default']);
   });
 
   it('a lasting one plays its impact, then loops until the effect ends', async () => {

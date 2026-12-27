@@ -1,5 +1,5 @@
 import { Matrix4, Quaternion, Sphere, Vector3 } from "@math";
-import { BufferUsage, Geometry, Instances, Material, Mesh, Node, ShaderStage, type ComputeJob, type ShaderComposer, type ShaderLibrary } from "@gpu";
+import { BufferUsage, DrawLayer, Geometry, Instances, Material, Mesh, Node, ShaderStage, type ComputeJob, type DrawOrder, type ShaderComposer, type ShaderLibrary } from "@gpu";
 import {
   OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_ROTATION, PARTICLE_SERIAL, PARTICLE_SPIN, PARTICLE_STATE,
   type EmitterEnvironment,
@@ -60,6 +60,8 @@ export function chunkResRef(node: OdysseyModelNodeEmitter): string {
 export interface GpuEmitterHandle {
   readonly control: OdysseyParticleEmitter;
   readonly mesh: Mesh;
+  /** Its place among the scene's see-through draws; `group` is the object it belongs to, null in a room. */
+  readonly order: DrawOrder;
   /**
    * Tick at the node's world matrix; `target` is the reference node's world
    * matrix (lightning and point-to-point end). A `delta` of 0 (the game
@@ -456,6 +458,8 @@ export class GpuEmitter implements GpuEmitterHandle {
   private ticked = false;
   private warmFirst = false;
   private objectAlpha = 1;
+  /** All particles draw after the scene; those that only add light come last. */
+  readonly order: DrawOrder;
   /** The models a chunk emitter's particles carry. */
   private readonly chunks: GpuChunks | null = null;
 
@@ -467,6 +471,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     this.sim = device.createBuffer({ label: `emitter-sim:${node.name}`, size: SIM_FLOATS * 4, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.simGroup = system.createBindGroup(this.sim, this.buffer);
 
+    this.order = { layer: DrawLayer.PARTICLES, fade: 1, late: emitterBlend(node.blendMode) === 'additive', group: null, rank: node.renderOrder || 0 };
     const chunk = chunkResRef(node);
     const strip = node.renderMode === 'Motion_Blur' || node.renderMode === 'Linked';
     const doubleSided = !!node.twoSidedTex || strip;
@@ -499,7 +504,7 @@ export class GpuEmitter implements GpuEmitterHandle {
   private createMesh(material: Material, name: string): Mesh {
     const mesh = new Mesh(this.system.quad, material);
     mesh.name = name;
-    mesh.renderOrder = this.control.node.renderOrder || 0;
+    mesh.order = this.order;
     const instances = Instances.fromBuffer(this.buffer, this.capacity, PARTICLE_FLOATS);
     instances.count = 0;
     // Particles live in world space: never cull the emitter by its node's bounds.
@@ -510,7 +515,8 @@ export class GpuEmitter implements GpuEmitterHandle {
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
   update(delta: number, matrixWorld: Matrix4, target?: Matrix4 | null, objectAlpha = 1, object?: Matrix4): void {
-    const sortCenter = (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(matrixWorld);
+    // An object's emitters sort by where the object stands, a room's by their own place.
+    const sortCenter = (this.mesh.sortCenter ??= new Vector3()).setFromMatrixPosition(this.order.group && object ? object : matrixWorld);
     for (const pass of this.framePasses) {
       pass.sortCenter = sortCenter;
       const material = pass.material;

@@ -546,6 +546,7 @@ export class GpuPlanarReflections {
         target.bundleGroup = mesh.bundleGroup;
         target.pickable = mesh.pickable;
         target.renderOrder = mesh.renderOrder;
+        target.order = mesh.order;
         target.layers.mask = mesh.layers.mask;
         target.lights = mesh.lights;
         mesh.add(target);

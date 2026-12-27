@@ -237,7 +237,7 @@ export function playSpellProjectileTravelAnimation(model: GpuOdysseyModel){
 
 /** projectile SetAnimation case 2 → impact01 (non-looping). */
 function playImpactAnimation(model: GpuOdysseyModel){
-  if(model.playAnimation('impact01', false)){
+  if(model.playAnimationOrDefault('impact01', false)){
     model.animationManager?.update?.(0);
     return;
   }

@@ -9,6 +9,7 @@ import { EffectLoopSound } from "@engine/effects/EffectLoopSound";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { EFFECT_LIGHT_PRIORITY } from "@engine/render/odysseyLighting";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
@@ -126,6 +127,7 @@ export class EffectBeam extends GameEffect {
           context: this.object.context,
         }).then((model: GpuOdysseyModel) => {
           this.model = model;
+          model.setLightPriority(EFFECT_LIGHT_PRIORITY);
           // The effect is applied without waiting for its model.
           if(this.applied) this.attachBeam();
           resolve();

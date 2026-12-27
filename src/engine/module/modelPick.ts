@@ -19,10 +19,11 @@ type PickNode = Node & { odysseyModelNode?: OdysseyModelNode; opacity?: number }
  * meets the front of the model's own triangles, parts that are never drawn
  * included: a creature is hit on the solid shapes of its bones, not on its
  * skin. Lightsaber blades are never hit. Whatever hangs from the model (a
- * head, a weapon) counts as part of it.
+ * head, a weapon) counts as part of it, unless `skip` leaves it out.
  */
-export function rayHitModel(ray: Ray, model: Node, maxDistance = Infinity): number {
+export function rayHitModel(ray: Ray, model: Node, maxDistance = Infinity, skip?: (node: Node) => boolean): number {
   const node = model as PickNode;
+  if(skip?.(node)) return Infinity;
   if(!node.visible || (node.opacity ?? 1) <= PICK_MIN_OPACITY) return Infinity;
   const source = node.odysseyModelNode;
   let nearest = maxDistance;
@@ -36,7 +37,7 @@ export function rayHitModel(ray: Ray, model: Node, maxDistance = Infinity): numb
     }
   }
   for(const child of node.children){
-    const distance = rayHitModel(ray, child, nearest);
+    const distance = rayHitModel(ray, child, nearest, skip);
     if(distance < nearest){
       nearest = distance;
       hit = true;

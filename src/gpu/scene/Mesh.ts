@@ -5,6 +5,7 @@ import type { Material } from './Material';
 import type { Skin } from './Skin';
 import type { Dangly } from './Dangly';
 import type { Instances } from './Instances';
+import type { DrawOrder } from '../render/RenderList';
 
 export type MeshTopology = 'triangle-list' | 'triangle-strip' | 'line-list' | 'line-strip' | 'point-list';
 
@@ -58,6 +59,8 @@ export class Mesh extends Node {
    * particles).
    */
   sortBias = 0;
+  /** Its place among the see-through draws before distance counts; null for a plain part of the scene. */
+  order: DrawOrder | null = null;
 
   constructor(public geometry: Geometry, public material: Material) {
     super();

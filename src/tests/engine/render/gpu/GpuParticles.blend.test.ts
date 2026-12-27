@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Quaternion, Vector3 } from "@math";
-import { createShaderComposer, Material } from "@gpu";
+import { createShaderComposer, DrawLayer, Material } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
@@ -260,6 +260,20 @@ describe("GpuEmitter draws", () => {
   });
 });
 
+describe("particle draw order", () => {
+  it("sorts an object's emitters by where it stands, a room's by their own place", () => {
+    const { system } = fakeSystem();
+    const emitter = new GpuEmitter(system, emitterNode({ renderOrder: 3, blendMode: 'Lighten' }, FOUNTAIN), textureCache(), []);
+    expect(emitter.mesh.renderOrder).toBe(0);
+    expect(emitter.mesh.order).toMatchObject({ layer: DrawLayer.PARTICLES, late: true, rank: 3 });
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(5);
+    emitter.order.group = {};
+    emitter.update(0.1, at(5), null, 1, at(2));
+    expect(emitter.mesh.sortCenter!.x).toBe(2);
+  });
+});
+
 describe("particle shaders", () => {
   const composer = createShaderComposer();
   composer.register('odyssey_soft_particles', softParticlesSource);
@@ -272,6 +286,13 @@ describe("particle shaders", () => {
     const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true, PARTICLE_ALPHA_TEST: true });
     expect(full).toContain("rgb = apply_fog(rgb, input.position.xy, input.distance)");
     expect(full).toContain("if (alpha <= input.alphaTest) { discard; }");
+  });
+
+  it("turn grey under Force Sight, before the fog", () => {
+    const full = composer.compose(odysseyParticleSource, { MAP_BINDING: 0, PARTICLE_FOG: true });
+    const grey = full.indexOf("dot(rgb, vec3<f32>(0.3, 0.59, 0.11)) * frame.fogParams.z");
+    expect(grey).toBeGreaterThan(0);
+    expect(full.indexOf("rgb = apply_fog(rgb, input")).toBeGreaterThan(grey);
   });
 
   it("weights the frame-blend passes", () => {

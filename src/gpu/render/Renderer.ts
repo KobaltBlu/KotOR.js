@@ -23,7 +23,7 @@ import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
 import { MaterialRegistry } from './MaterialRegistry';
 import { ObjectDataBuffer } from './ObjectDataBuffer';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
-import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
+import { boundsSortDepth, compareOpaque, compareTransparent, hashString, sortTransparent, type DrawOrder } from './RenderList';
 import { RenderTargets } from './RenderTargets';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
@@ -388,6 +388,7 @@ interface DrawItem {
   record: GeometryRecord;
   objectIndex: number;
   renderOrder: number;
+  order: DrawOrder | null;
   pipelineId: number;
   materialId: number;
   /** The material's textureVersion when the pipeline was chosen. */
@@ -1329,6 +1330,7 @@ export class Renderer {
       item.record = record;
       item.objectIndex = index;
       item.renderOrder = mesh.renderOrder;
+      item.order = mesh.order;
       item.pipelineId = state.pipelineId;
       item.materialId = mesh.material.id;
       item.textureVersion = mesh.material.textureVersion;
@@ -1371,7 +1373,7 @@ export class Renderer {
     this.materials.flush();
 
     this.opaque.sort(compareOpaque);
-    this.transparent.sort(compareTransparent);
+    sortTransparent(this.transparent);
     // Opaque overlay first, then transparent back to front.
     this.overlayItems.sort((a, b) => {
       const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;

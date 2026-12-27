@@ -9,6 +9,7 @@ import { PixelFormat } from "@core/enums/graphics/tpc/PixelFormat";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import { TXIPROCEDURETYPE } from "@core/enums/graphics/txi/TXIPROCEDURETYPE";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { PixelManager } from "@core/utility/PixelManager";
 import { TPCObject } from "@core/resource/TPCObject";
 import { TXI } from "@core/resource/TXI";
 import { decodeTGA } from "@core/utility/TGADecoder";
@@ -642,11 +643,26 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   };
 }
 
+/** The cube side each of a TGA's six pictures goes to, and its clockwise quarter turns on the way (both games). */
+const TGA_CUBE_SIDES = [1, 0, 2, 3, 4, 5];
+const TGA_CUBE_TURNS = [3, 1, 0, 2, 2, 0];
+
+/** A TGA's six pictures as the sides of a cube map. */
+export function arrangeCubeFaces(pictures: readonly Uint8Array[], size: number): Uint8Array[] {
+  const sides: Uint8Array[] = [];
+  pictures.forEach((picture, i) => {
+    let side = picture;
+    for (let turn = 0; turn < TGA_CUBE_TURNS[i]; turn++) side = PixelManager.Rotate90deg(side, 4, size, size);
+    sides[TGA_CUBE_SIDES[i]] = side;
+  });
+  return sides;
+}
+
 /** An uncompressed TGA (cubemaps and cycle sheets included) as an upload source. */
 function tgaTextureSource(name: string, tga: Uint8Array, txi: TXI): FoundTexture {
   const decoded = decodeTGA(tga);
   const layers = decoded.faces
-    ? decoded.faces.map((data) => [{ data, width: decoded.width, height: decoded.width }])
+    ? arrangeCubeFaces(decoded.faces, decoded.width).map((data) => [{ data, width: decoded.width, height: decoded.width }])
     : [[{ data: decoded.data, width: decoded.width, height: decoded.height }]];
   const source: TextureSource = { label: name, format: 'rgba8', width: decoded.width, height: decoded.faces ? decoded.width : decoded.height, layers };
   return { source, frames: decoded.faces ? undefined : sliceTGACycle(name, decoded.data, decoded.width, decoded.height, decoded.origin, txi), txi, hasAlpha: decoded.hasAlpha, kind: 'tga', oneChannel: tga[2] === 3 || tga[2] === 11 };

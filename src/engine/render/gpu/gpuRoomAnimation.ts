@@ -24,9 +24,11 @@ function keyframed(node: ClipNode): boolean {
 /**
  * Lowercased names of a room's nodes that move or change: those a loop clip
  * keyframes (more than one key), everything under them, and dangly meshes.
- * Their meshes can't sit in the room's static bundle.
+ * Their meshes can't sit in the room's static bundle. In both games only the
+ * room's object (see roomObjectNodes) is animated: a key on any other part
+ * does nothing.
  */
-export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animations'>): Set<string> {
+export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animations'>, roomObjects: ReadonlySet<OdysseyModelNode>): Set<string> {
   const driven = new Set<string>();
   for (const clip of model.animations ?? []) {
     if (!isRoomLoopClip(clip.name)) continue;
@@ -40,7 +42,7 @@ export function animatedRoomNodes(model: Pick<OdysseyModel, 'rootNode' | 'animat
   const animated = new Set<string>();
   const walk = (node: OdysseyModelNode, inherited: boolean): void => {
     const name = (node.name ?? '').toLowerCase();
-    const moving = inherited || driven.has(name) || (node.nodeType & OdysseyModelNodeType.Dangly) !== 0;
+    const moving = inherited || (driven.has(name) && roomObjects.has(node)) || (node.nodeType & OdysseyModelNodeType.Dangly) !== 0;
     if (moving && name) animated.add(name);
     for (const child of node.children ?? []) walk(child, moving);
   };

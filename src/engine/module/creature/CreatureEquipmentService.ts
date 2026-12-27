@@ -1,5 +1,6 @@
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { PLAYER_WEAPON_LIGHT_PRIORITY, WEAPON_LIGHT_PRIORITY } from "@engine/render/odysseyLighting";
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { ActionParameterType } from '@core/enums/actions/ActionParameterType';
@@ -443,6 +444,9 @@ export class CreatureEquipmentService {
   /** Put a weapon in a hand, at the size the creature's appearance gives its weapons. */
   attachWeapon(hook: 'lhand' | 'rhand', weapon: GpuOdysseyModel): void {
     weapon.scale.setScalar(this.host.creatureAppearance?.weaponscale || 1);
+    // The light of the player's own weapon goes before everyone else's.
+    const player = GameState.PartyManager?.party?.[0];
+    weapon.setLightPriority(this.host === player ? PLAYER_WEAPON_LIGHT_PRIORITY : WEAPON_LIGHT_PRIORITY);
     this.host.model?.attachToHook(hook, weapon);
   }
 

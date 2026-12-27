@@ -1363,9 +1363,9 @@ export class GpuAreaView {
 
   private async buildRoom(room: AreaRoom, name: string, area: Area): Promise<void> {
     const source = room.model.sourceModel;
-    const animated = animatedRoomNodes(source);
-    const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
     const roomObjects = roomObjectNodes(source, name);
+    const animated = animatedRoomNodes(source, roomObjects);
+    const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
     const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, roomLighting: true, roomObjects, origin: room.position });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
@@ -1417,6 +1417,7 @@ export class GpuAreaView {
       model.disposeEmitters();
       return;
     }
+    model.holdStill((node) => roomObjects.has(node));
     const own: Mesh[] = [];
     for (const mesh of model.meshes) {
       const node = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;

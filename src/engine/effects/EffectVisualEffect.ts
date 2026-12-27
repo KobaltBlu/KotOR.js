@@ -9,6 +9,7 @@ import { MDLLoader } from "@engine/loaders";
 import type { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { EFFECT_LIGHT_PRIORITY } from "@engine/render/odysseyLighting";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { BitWise } from "@core/utility/BitWise";
 import { Utility } from "@core/utility/Utility";
@@ -210,9 +211,10 @@ export class EffectVisualEffect extends GameEffect {
     if(!clock){
       const impact = model.playAnimation('impact');
       if(!impact && !this.isOneShot()){
-        model.playAnimation('duration', true);
+        model.playAnimationOrDefault('duration', true);
         clock = { phase: 'duration' };
       }else{
+        if(!impact) model.playAnimationOrDefault('impact');
         clock = { phase: 'impact', left: impact ? impact.length * 1000 : NO_IMPACT_MS };
       }
       this.impactClocks[key] = clock;
@@ -228,7 +230,7 @@ export class EffectVisualEffect extends GameEffect {
           clock.phase = 'fade';
           clock.left += FADE_MS;
         }else{
-          model.playAnimation('duration', true);
+          model.playAnimationOrDefault('duration', true);
           clock.phase = 'duration';
           clock.left = undefined;
         }
@@ -465,6 +467,7 @@ export class EffectVisualEffect extends GameEffect {
    * model is not shown then.
    */
   private mountOn(model: GpuOdysseyModel, node: string): boolean {
+    model.setLightPriority(EFFECT_LIGHT_PRIORITY);
     const host = this.object.model;
     if(host instanceof GpuOdysseyModel){
       if(node && !host.hasNode(node)) return false;

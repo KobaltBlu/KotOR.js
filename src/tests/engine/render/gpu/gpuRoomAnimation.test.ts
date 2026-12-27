@@ -20,7 +20,7 @@ describe('GpuRoomAnimation', () => {
     expect(isRoomLoopClip('default')).toBe(false);
   });
 
-  it('marks keyframed nodes, their children and dangly meshes', () => {
+  it("marks the room object's keyframed nodes, their children and dangly meshes", () => {
     const clip = {
       name: 'animloop01',
       rootNode: { name: 'room', controllers: keys(1), children: [
@@ -30,8 +30,10 @@ describe('GpuRoomAnimation', () => {
       nodes: [] as any[],
     };
     const other = { name: 'default', rootNode: { name: 'floor', controllers: keys(5), children: [] as any[] }, nodes: [] as any[] };
-    const animated = animatedRoomNodes({ rootNode: root, animations: [clip, other] } as any);
-    expect([...animated].sort()).toEqual(['blade', 'fan', 'flag']);
+    const animated = (objects: any[]) => [...animatedRoomNodes({ rootNode: root, animations: [clip, other] } as any, new Set(objects))].sort();
+    expect(animated([root.children[1], root.children[1].children[0]])).toEqual(['blade', 'fan', 'flag']);
+    // Keyed outside it, the fan stays as it was placed.
+    expect(animated([])).toEqual(['flag']);
   });
 
   it('finds what stands in the room as an object: all under its "a" node', () => {

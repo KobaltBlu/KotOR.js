@@ -6,6 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
+import { GameState } from '@engine/runtime/GameState';
 import { CreatureEquipmentService } from '@engine/module/creature/CreatureEquipmentService';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 import { createTestRuntimeContext } from '@engine/runtime/context';
@@ -13,7 +14,7 @@ import { createTestRuntimeContext } from '@engine/runtime/context';
 describe('CreatureEquipmentService', () => {
   it('a weapon is held at the size the appearance gives it, or its own', () => {
     const attachToHook = jest.fn();
-    const weapon = { scale: { setScalar: jest.fn() } };
+    const weapon = { scale: { setScalar: jest.fn() }, setLightPriority: jest.fn() };
     const host: any = { model: { attachToHook }, creatureAppearance: { weaponscale: 1.5 } };
     const service = new CreatureEquipmentService(host, createTestRuntimeContext());
     service.attachWeapon('rhand', weapon as any);
@@ -21,6 +22,17 @@ describe('CreatureEquipmentService', () => {
     service.attachWeapon('lhand', weapon as any);
     expect(weapon.scale.setScalar.mock.calls).toEqual([[1.5], [1]]);
     expect(attachToHook.mock.calls).toEqual([['rhand', weapon], ['lhand', weapon]]);
+  });
+
+  it("the light of the player's own weapon goes before other weapons'", () => {
+    const weapon = { scale: { setScalar: jest.fn() }, setLightPriority: jest.fn() };
+    const host: any = { model: { attachToHook: jest.fn() } };
+    const service = new CreatureEquipmentService(host, createTestRuntimeContext());
+    service.attachWeapon('rhand', weapon as any);
+    (GameState as any).PartyManager = { party: [host] };
+    service.attachWeapon('rhand', weapon as any);
+    delete (GameState as any).PartyManager;
+    expect(weapon.setLightPriority.mock.calls).toEqual([[4], [2]]);
   });
 
   it('GetItemInSlot returns equipped items and undefined for empty slots', () => {
