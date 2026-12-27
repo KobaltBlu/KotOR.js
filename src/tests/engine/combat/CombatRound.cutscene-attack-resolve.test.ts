@@ -90,6 +90,7 @@ jest.mock('@engine/render/TextSprite3D', () => ({
 }));
 
 jest.mock('@engine/combat/CombatProjectile', () => ({
+  getActiveForceShield: () => 0,
   getProjectileImpactPosition: () => ({ x: 1, y: 2, z: 3, clone: () => ({ x: 1, y: 2, z: 3 }) }),
   spawnCombatProjectile: jest.fn(),
 }));
@@ -173,6 +174,7 @@ function makeTarget() {
     combatData: { lastAttacker: undefined },
     onAttacked: jest.fn(),
     getAC: () => 10,
+    getHasFeat: () => false,
   } as any;
 }
 
@@ -191,7 +193,7 @@ describe('CutsceneAttack calculateWeaponAttack stamp', () => {
     round.offHandAttacks = 0;
   });
 
-  it('stamps PHYSICAL + weapon flag channel (not BASE) when resultsCalculated', () => {
+  it('deals the scripted amount once, as the weapon type of damage', () => {
     const action = new CombatRoundAction(creature);
     action.resultsCalculated = true;
     action.attackResult = AttackResult.HIT_SUCCESSFUL;
@@ -208,10 +210,8 @@ describe('CutsceneAttack calculateWeaponAttack stamp', () => {
 
     const attack = round.attackList[0];
     expect(attack.attackResult).toBe(AttackResult.HIT_SUCCESSFUL);
-    // SetBaseDamage → PHYSICAL (0xE); SetDamage(ENERGY flags) → ENERGY
-    expect(attack.damageList[DamageType.PHYSICAL].damageValue).toBe(42);
     expect(attack.damageList[DamageType.ENERGY].damageValue).toBe(42);
-    expect(attack.damageList[DamageType.BASE].damageValue).not.toBe(42);
+    expect(attack.getTotalDamage()).toBe(42);
     expect(attack.rangedAttack).toBe(true);
     expect(attack.reactObject).toBe(target);
     expect(attack.attackWeapon).toBe(weapon);
@@ -234,9 +234,7 @@ describe('CutsceneAttack calculateWeaponAttack stamp', () => {
 
     const attack = round.attackList[0];
     expect(attack.attackResult).toBe(AttackResult.MISS);
-    // Unset channel stays -1; scripted damage must not be applied on miss
-    expect(attack.damageList[DamageType.PHYSICAL].damageValue).not.toBe(99);
-    expect(attack.damageList[DamageType.BASE].damageValue).not.toBe(99);
+    expect(attack.getTotalDamage()).toBe(0);
     expect(attack.rangedAttack).toBe(true);
   });
 });
@@ -246,9 +244,8 @@ describe('CutsceneAttack scripted apply / on-hit', () => {
     (mitigateDamageAmount as jest.Mock).mockClear();
 
     const attack = new CombatAttackData();
-    attack.setScriptedCutsceneDamage(50, {
-      getDamageFlags: () => 0x1000,
-    } as any);
+    attack.attackWeapon = { getDamageFlags: () => 0x1000 } as any;
+    attack.setScriptedCutsceneDamage(50);
 
     const effects: any[] = [];
     const target = {
@@ -261,7 +258,9 @@ describe('CutsceneAttack scripted apply / on-hit', () => {
     attack.applyDamageEffectToCreature(owner, target, { scriptedResults: true });
 
     expect(mitigateDamageAmount).not.toHaveBeenCalled();
-    expect(attack.damageList[DamageType.PHYSICAL].damageValue).toBe(50);
+    expect(effects).toHaveLength(1);
+    const dealt = Array.from({ length: 15 }, (_, i) => effects[0].getInt(i)).filter((n) => n > 0);
+    expect(dealt).toEqual([50]);
     expect(attack.damageApplied).toBe(true);
   });
 
@@ -277,7 +276,7 @@ describe('CutsceneAttack scripted apply / on-hit', () => {
     const attack = round.attackList[0];
     attack.attackResult = AttackResult.HIT_SUCCESSFUL;
     attack.reactObject = target;
-    attack.setScriptedCutsceneDamage(12, creature.equipment.RIGHTHAND);
+    attack.setScriptedCutsceneDamage(12);
 
     const visualsSpy = jest.spyOn(CombatRound, 'resolveOnHitVisuals').mockImplementation(() => {});
     round.signalAttackResult(attack);
@@ -312,7 +311,7 @@ describe('CutsceneAttack resolveRangedAttack VFX packing', () => {
     const attack = round.attackList[0];
     expect(attack.rangedAttack).toBe(true);
     expect(attack.attackResult).toBe(AttackResult.HIT_SUCCESSFUL);
-    expect(attack.damageList[DamageType.PHYSICAL].damageValue).toBe(12);
+    expect(attack.getTotalDamage()).toBe(12);
     expect(attack.damageApplyDelay).toBeGreaterThanOrEqual(0);
     expect(attack.reaxnDelay).toBeGreaterThanOrEqual(0);
   });

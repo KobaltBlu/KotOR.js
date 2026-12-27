@@ -77,8 +77,8 @@ export class MainMusic extends GameMenu {
         this.onSongPicked(node);
       };
 
-      // Picking a song plays it.
-      this.LB_MUSIC.onClicked = (node: MusicItem) => {
+      // A double click on a song plays it.
+      this.LB_MUSIC.onActivated = (node: MusicItem) => {
         this.onSongPicked(node);
         this.onPlayPicked();
       };

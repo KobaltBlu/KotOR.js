@@ -239,9 +239,7 @@ export class MenuOptions extends GameMenu {
   }
 
   triggerControllerAPress() {
-    if (this.selectedControl) {
-      this.selectedControl.click();
-    }
+    this.pressControl(this.selectedControl);
   }
 
   triggerControllerRStickYPress(positive = false) {

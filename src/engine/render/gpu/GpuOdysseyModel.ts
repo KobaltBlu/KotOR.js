@@ -19,6 +19,7 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLigh
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import { isLoopingRun } from "@engine/odyssey/AnimRun";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
 import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
@@ -29,7 +30,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, isModelFogged, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/gpuEditorMeshes";
@@ -153,6 +154,8 @@ export class GpuOdysseyLight implements IAnimatedLight {
   readonly dynamicType: number;
   readonly affectDynamic: boolean;
   readonly isFading: boolean;
+  /** Marked in the MDL to cast shadows. */
+  readonly castsShadow: boolean;
   /** MDL lens flare (elements, radius), when the light has flare colour shifts. */
   readonly flare: IOdysseyModelFlare | null;
   /** Lens flare occlusion fade 0–1, stepped by the flare pass's line-of-sight check. */
@@ -167,6 +170,7 @@ export class GpuOdysseyLight implements IAnimatedLight {
     this.dynamicType = source.dynamicFlag | 0;
     this.affectDynamic = !!source.affectDynamicFlag;
     this.isFading = !!source.fadingLightFlag;
+    this.castsShadow = !!source.shadowFlag;
     this.flare = source.flare?.colorShifts?.length ? source.flare : null;
     // Constant controllers carry the authored values.
     const first = (type: number) => source.controllers?.get(type)?.data?.[0];
@@ -197,6 +201,8 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   odysseyModelNode?: OdysseyModelNode;
   /** The mesh built for this node, if any. */
   mesh?: Mesh;
+  /** A part that is never seen, only its shadow. */
+  shadowMesh?: Mesh;
   animatedMaterial?: GpuAnimatedMaterial;
   light?: GpuOdysseyLight;
   emitter?: OdysseyParticleEmitter;
@@ -340,6 +346,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
+  /** The parts that cast shadows, seen or not. */
+  private readonly shadowMeshes: Mesh[] = [];
   /** Models its Reference nodes hang (built and released with it). */
   private readonly references: GpuOdysseyModel[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -377,6 +385,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private shieldTexture = '';
   /** The attached head model, if any. Its nodes now live in this model's tables. */
   head?: GpuOdysseyModel;
+  /** The attached head's nodes. */
+  private readonly headNodes = new Set<IAnimatedNode>();
+  /** Names of the clips in this model's own file, as against those borrowed from its supermodels. */
+  private readonly ownClips = new Set<string>();
   /** Nodes no clip on this model may move (a head's copies of the body's headhook ancestors). */
   pinnedNodes: Set<IAnimatedNode> | null = null;
   private skinsDirty = true;
@@ -491,7 +503,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    */
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
-    options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
+    options = { ...options, fogged: options.fogged ?? isModelFogged(model), shadowParts: !!options.castShadow && isShadowCastingModel(model) };
     instance.textures = textures;
     instance.buildOptions = options;
     const pending: Promise<void>[] = [];
@@ -606,6 +618,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     // The head keeps its own clips (facial overlays) on its own nodes.
     const head = this.head;
     if (head) {
+      this.playHeadClip(head);
       head.posedThisFrame = false;
       head.animateFrame = posingNow;
       head.animationManager.update(delta);
@@ -779,7 +792,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.markStateChanged();
         }
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity);
+        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
@@ -845,6 +858,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const target = this.nodes.get(object.parent?.name ?? '');
       if (target && target !== object.parent) moves.push([object, target]);
     });
+    root.traverse((object) => { this.headNodes.add(object as unknown as IAnimatedNode); });
     for (const [node, target] of moves) target.add(node);
     headhook.add(root);
 
@@ -900,6 +914,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
     child.mountedOn = this;
+    // A weapon drawn (or loaded) in stealth ripples like the hand holding it.
+    child.setDistortion(this.distortion);
     child.setScreenReflections(this.screenReflections);
     return true;
   }
@@ -908,6 +924,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
     if (child.mountedOn === this) child.mountedOn = null;
+    child.setDistortion(false);
     child.removeFromParent();
   }
 
@@ -929,11 +946,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.headLook = null;
   }
 
-  /** Start an animation by name or index; returns the clip, or undefined if the model lacks it. */
-  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false): OdysseyModelAnimation | undefined {
+  /**
+   * Start an animation by name or index; returns the clip, or undefined if the
+   * model lacks it. At a negative speed it runs from its last frame to its first.
+   */
+  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false, speed = 1): OdysseyModelAnimation | undefined {
     const clip = this.resolveAnimation(animation);
     if (!clip) return undefined;
-    const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
+    const start = speed < 0 ? clip.length : 0;
+    const state = { loop, cFrame: 0, elapsed: start, lastTime: start, delta: 0, lastEvent: -1, events: [] as unknown[], speed };
     this.animationManager.playAnimation(clip, loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET, state as never);
     // The game reads the clip's animations.2da row (flags, looping) off the state.
     const current = this.animationManager.currentAnimation;
@@ -948,6 +969,30 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   stopAnimation(): void {
     this.animationManager.stopAnimation();
+  }
+
+  /**
+   * A head with its own version of the body's current clip plays that on its
+   * own nodes (a companion's blinking and jaw while standing idle). Without
+   * one, the body's clip drives the head.
+   */
+  private playHeadClip(head: GpuOdysseyModel): void {
+    const base = this.animationManager.getActiveBaseRun();
+    const name = base?.animation?.name ?? '';
+    const clip = head.ownClips.has(name) ? head.animationMap.get(name) : undefined;
+    const playing = head.animationManager.getActiveBaseRun();
+    if (!base || !clip) {
+      if (playing) head.animationManager.clearBaseRuns(true);
+      return;
+    }
+    if (playing?.animation !== clip) head.playAnimation(clip, isLoopingRun(base), base.state.speed ?? 1);
+    else playing.state.speed = base.state.speed;
+  }
+
+  /** How far a clip moves a node: the attached head's own size on its nodes, else the body's. */
+  positionScaleFor(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number {
+    if (this.head && node && this.headNodes.has(node)) return this.head.animationMap.get(animation.name)?.positionScale ?? 1;
+    return animation.positionScale;
   }
 
   /** Name of the newest overlay clip on this model, if any. */
@@ -982,16 +1027,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     return this.animationManager.currentAnimation?.name;
   }
 
-  /** 'detonate' fires the index-th explosion emitter; other events go to game logic as 'playEvent'. */
-  playEvent(name: string, index: number): void {
+  /** 'detonate' fires every explosion emitter of the model; other events go to game logic as 'playEvent'. */
+  playEvent(name: string): void {
     if (name !== 'detonate') {
       this.dispatchEvent({ type: 'playEvent', event: name } as never);
       return;
     }
-    let i = 0;
     for (const { emitter } of this.emitters) {
-      if (emitter.control.updateMode !== 'Explosion') continue;
-      if (i++ === index) emitter.control.detonate();
+      if (emitter.control.updateMode === 'Explosion') emitter.control.detonate();
     }
   }
 
@@ -1019,6 +1062,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (this.distortion) return true;
     const classification = Number(this.sourceModel.modelHeader?.classification ?? 0);
     return (classification & OdysseyModelClass.TILE) !== 0;
+  }
+
+  /**
+   * The model's scene is about to be drawn for the first time: its emitters
+   * (and its attachments') that have not run yet start with their smoke and
+   * flames already full.
+   */
+  warmEmitters(): void {
+    for (const { emitter } of this.emitters) emitter.warm();
+    for (const child of this.attachments) child.warmEmitters();
+    for (const rider of this.riders) rider.warmEmitters();
+    this.head?.warmEmitters();
   }
 
   /** Stop simulating this model's emitters (and its attachments'); call when it is removed. */
@@ -1063,10 +1118,22 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
+  /** Whether the model, and what it carries, casts shadows this frame. */
+  setShadowCasting(on: boolean): void {
+    for (const mesh of this.shadowMeshes) mesh.castShadow = on;
+    for (const child of this.attachments) child.setShadowCasting(on);
+    for (const rider of this.riders) rider.setShadowCasting(on);
+  }
+
   setLights(indices: number[] | null): void {
     for (const mesh of this.meshes) mesh.lights = indices;
     for (const child of this.attachments) child.setLights(indices);
     for (const rider of this.riders) rider.setLights(indices);
+  }
+
+  /** Whether the model, or one it carries, has lights or particles that show beyond its own meshes. */
+  get shinesOffScreen(): boolean {
+    return this.emitters.length > 0 || this.lights.some((light) => light.affectsDynamicObjects) || this.attachments.some((child) => child.shinesOffScreen);
   }
 
   onNodesPosed(): void {
@@ -1247,6 +1314,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
+    if (!node.mesh && options.shadowParts && castsPartShadow(source)) {
+      const mesh = buildShadowMesh(source as OdysseyModelNodeMesh);
+      if (mesh) node.add(mesh);
+      node.shadowMesh = mesh ?? undefined;
+    }
+    const caster = node.shadowMesh ?? (node.mesh?.castShadow ? node.mesh : undefined);
+    if (caster) this.shadowMeshes.push(caster);
     if (!isMesh && options.hiddenMeshes && (type & OdysseyModelNodeType.Mesh)
       && !(type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin))) {
       const mesh = buildHiddenMesh(source as OdysseyModelNodeMesh);
@@ -1281,6 +1355,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Take down what buildNodeContent made for `node`: its mesh (with its dangly, trail and skin bindings), emitter and light. */
   private clearNodeContent(node: GpuOdysseyNode): void {
     const mesh = node.mesh;
+    removeWhere(this.shadowMeshes, (m) => m === mesh || m === node.shadowMesh);
+    if (node.shadowMesh) node.remove(node.shadowMesh);
+    node.shadowMesh = undefined;
     if (mesh) {
       removeWhere(this.meshes, (m) => m === mesh);
       removeWhere(this.danglies, (d) => d.mesh === mesh);
@@ -1538,7 +1615,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         binding.dangly.reset();
       } else {
         _invQuat.copy(_worldQuat).invert();
-        _deltaQuat.copy(binding.lastQuaternion).invert().multiply(_worldQuat);
+        // A vertex keeps its place in the world as the mesh turns, so it turns the other way in the mesh's space.
+        _deltaQuat.copy(_invQuat).multiply(binding.lastQuaternion);
         const wind = this.wind?.(_worldPos, dt);
         if (wind) _localWind.set(wind.x, wind.y, wind.z).applyQuaternion(_invQuat).multiplyScalar(20);
         else _localWind.set(0, 0, 0);
@@ -1567,11 +1645,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.hturn = this.nodes.get('hturn_g');
   }
 
-  private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false): void {
+  /**
+   * Take on a model's clips, own ones first. `positionScale` is what a
+   * borrowed clip's movements are multiplied by to suit this body.
+   */
+  private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false, positionScale = 1): void {
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
+      animation.positionScale = positionScale;
+      if (!fromSuperModel) this.ownClips.add(animation.name);
       // Supermodel node ids are remapped onto this model's id space. The
       // remapped nodes depend only on the MDL's hierarchy, so every instance
       // of it shares one read-only set (per-instance lookups are keyed by uuid).
@@ -1592,10 +1676,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   private async loadSuperModels(name: string): Promise<void> {
+    let positionScale = this.sourceModel.modelHeader?.scale ?? 1;
     for (let depth = 0; name && depth < 8; depth++) {
       const superModel: OdysseyModel | undefined = await MDLLoader.loader.load(name).catch((): undefined => undefined);
       if (!superModel) return;
-      this.addAnimations(superModel.animations ?? [], true);
+      this.addAnimations(superModel.animations ?? [], true, positionScale);
+      positionScale *= superModel.modelHeader?.scale ?? 1;
       const next = (superModel.modelHeader?.superModelName ?? '').toLowerCase();
       name = next && next.indexOf('null') === -1 ? next : '';
     }

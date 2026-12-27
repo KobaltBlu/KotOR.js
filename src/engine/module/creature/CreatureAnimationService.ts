@@ -45,6 +45,7 @@ import {
 } from '@engine/module/animation/resolvePlaybackMode';
 import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
+import { holdCorpsePose, isCorpsePose, proneDeathRows, proneGetUpRow } from '@engine/module/creature/deathPose';
 import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
@@ -159,15 +160,17 @@ export class CreatureAnimationService {
               !this.host.animationState.animation.fireforget &&
               this.host.animationState.animation.looping
             );
-          this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping);
-          if(this.host.model.animationManager?.currentAnimationState){
-            this.host.model.animationManager.currentAnimationState.speed =
-              this.host.animationState.speed < 0 ? this.host.animationState.speed : (this.host.animationState.speed || 1);
-          }
+          const speed = this.host.animationState.speed || 1;
+          this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping, speed);
           this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, this.host.animationState.index);
         }else if(isForcePushRecovering(this.host) && this.host.fp_land_played){
           // Get-up clip finished a frame ahead of the recovery timer.
           finishForcePushSequence(this.host);
+        }else if(this.host.animationState.next?.length){
+          this.host.animationState.animation = this.host.animationState.next.shift();
+          this.host.animationState.started = false;
+        }else if(this.host.animationState.index == ModuleCreatureAnimState.DEAD_PRONE){
+          this.host.animationState.started = false;
         }else if(
           this.host.animationState.index == ModuleCreatureAnimState.DIE ||
           this.host.animationState.index == ModuleCreatureAnimState.DIE1
@@ -196,9 +199,15 @@ export class CreatureAnimationService {
             this.host.setAnimationState(ModuleCreatureAnimState.READY);
           }
         }else if(getDefaultRuntimeContext().getMode() == EngineMode.DIALOG && this.host.animationState.index != ModuleCreatureAnimState.PAUSE){
-          // SetDialogAnimations owns the pose until the next entry — re-apply
-          // looping talk/listen/READY instead of falling through to idle pause.
-          this.host.animationState.started = false;
+          if(isAnimation2DAFlagSet(this.host.animationState.animation.fireforget)){
+            // A one-shot gesture (greeting, nod, shrug...) plays once per line,
+            // then the creature idles for the rest of it.
+            this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
+          }else{
+            // The line owns the pose until the next entry — re-apply
+            // looping talk/listen/READY instead of falling through to idle pause.
+            this.host.animationState.started = false;
+          }
         }else if(
           (
             this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
@@ -235,11 +244,8 @@ export class CreatureAnimationService {
         this.host.animationState.started = true;
       }
     }else if(this.host.isDead() || this.host.willDestroy){
-      if(
-        this.host.animationState.index != ModuleCreatureAnimState.DEAD &&
-        this.host.animationState.index != ModuleCreatureAnimState.DEAD1
-      ){
-        this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+      if(!isCorpsePose(this.host.animationState.index)){
+        holdCorpsePose(this.host);
         this.host.deathAnimationPlayed = true;
       }
     }else{
@@ -271,6 +277,7 @@ export class CreatureAnimationService {
     }
     if(this.host.model.bonesInitialized){
       this.host.model.animateFrame = true;
+      this.host.model.animationManager.completeBlends();
       this.host.model.update(0.0000000000000000000001);
       this.host.model.flushPose();
     }
@@ -514,7 +521,7 @@ export class CreatureAnimationService {
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
-      stealth: !!this.host.stealthMode,
+      stealth: this.host.isSlowedByStealth(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
         ? GameEngineType.TSL
         : GameEngineType.KOTOR,
@@ -524,8 +531,9 @@ export class CreatureAnimationService {
   animationConstantToAnimation( animation_constant = 10000 ): SWAnimation | undefined {
     const animations = getDefaultRuntimeContext().getSWRuleSet?.()?.animations;
 
-    // The push pose sequence outlives the 0.1 s FORCEPUSH state.
-    const debilitatedState = this.host.getDebilitatedState() ||
+    // The push pose sequence outlives the 0.1 s FORCEPUSH state. The dead lie
+    // dead, whatever still holds them.
+    const debilitatedState = this.host.isDead() ? 0 : this.host.getDebilitatedState() ||
       (isForcePushRecovering(this.host) ? GameEffectSetStateType.FORCEPUSH : 0);
     const debilitated = resolveDebilitatedCreatureAnimation(
       debilitatedState,
@@ -561,13 +569,33 @@ export class CreatureAnimationService {
     }
 
     const previousAnim = this.host.animationState?.animation;
+    const previousIndex = this.host.animationState?.index;
+    // A speed (or running backwards) belongs to the animation it was given for.
+    if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;
     this.host.animationState.animation = this.host.animationConstantToAnimation(animState);
+    this.host.animationState.next = undefined;
+    this.applyProneDeath(animState, previousIndex);
     this.host.animationState.started = false;
     if(this.host.animationState.animation){
       this.host.animationMissingLogged = false;
     }
     this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, animState, previousAnim);
+  }
+
+  /** Falling into the prone corpse pose takes several clips, and it has a get-up of its own. */
+  private applyProneDeath(index: ModuleCreatureAnimState, previous: ModuleCreatureAnimState | undefined){
+    const entering = index === ModuleCreatureAnimState.DEAD_PRONE && !isCorpsePose(previous);
+    const leaving = previous === ModuleCreatureAnimState.DEAD_PRONE && index === ModuleCreatureAnimState.GET_UP_DEAD;
+    if(!entering && !leaving){ return; }
+    const animations = getDefaultRuntimeContext().getSWRuleSet?.()?.animations;
+    if(!animations){ return; }
+    const simple = this.host.isSimpleCreature();
+    const rows = entering ? proneDeathRows(previous, simple) : [proneGetUpRow(simple)];
+    const clips = rows.map((row) => animations[row]).filter(Boolean);
+    if(!clips.length){ return; }
+    this.host.animationState.animation = clips.shift();
+    this.host.animationState.next = clips;
   }
 
   resetAnimationState(){
@@ -628,6 +656,27 @@ export class CreatureAnimationService {
       // Non-overlay NWScript overlay opcode still falls through to base play.
       this.host.playTwoDAAnimation(anim);
     }
+  }
+
+  /**
+   * Swing at a bolt that is being turned back, over whatever the creature is
+   * doing. A one-shot animation that is already playing is left alone.
+   */
+  playBoltDeflection(){
+    if(this.host.isDead() || isAnimation2DAFlagSet(this.host.animationState?.animation?.fireforget)) return;
+    const id = Math.random() < 0.5
+      ? ModuleCreatureAnimState.BLASTER_DEFLECTION_1H
+      : ModuleCreatureAnimState.BLASTER_DEFLECTION_2H;
+    const animation = this.host.animationConstantToAnimation(id);
+    if(!animation?.name) return;
+    this.host.overlayAnimationState = {
+      animationIndex: id,
+      animationName: animation.name.toLowerCase(),
+      animation,
+      started: false,
+      speed: 1,
+      stopFlag: resolveOverlayStopFlags(id),
+    };
   }
 
   applyOverlayToBodyAndHead(name: string, data: SWAnimation){
@@ -1142,6 +1191,7 @@ export class CreatureAnimationService {
   showEquippedItemsAfterAnimation(){
     if(!this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = false;
+    this.host.thrownLightsaber?.dispose();
     const show = (item: Item | undefined) => {
       if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = true;

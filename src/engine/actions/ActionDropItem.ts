@@ -3,6 +3,7 @@ import { ActionStatus, ActionType } from "@core/enums";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
@@ -55,7 +56,9 @@ export class ActionDropItem extends Action {
     if(!dropped){
       return ActionStatus.FAILED;
     }
+    notifyModuleItemLost(dropped, this.owner);
 
+    dropped.setPossessor(undefined);
     dropped.placedInWorld = true;
     dropped.position.copy(this.owner.position);
     dropped.position.x += Math.cos(this.owner.getFacing()) * 0.5;

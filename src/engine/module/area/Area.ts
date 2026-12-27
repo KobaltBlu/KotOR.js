@@ -44,6 +44,7 @@ import { IGrassProperties } from "@core/interface/area/IGrassProperties";
 import { IAreaDirtLayer, IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import { CombatProjectile } from "@engine/combat/CombatProjectile";
+import type { ThrownLightsaber } from "@engine/combat/ThrownLightsaber";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { AreaEffect } from "@engine/module/AreaEffect";
@@ -500,8 +501,8 @@ export class Area extends GameObject {
   stealthXPEnabled = 0;
 
   /**
-   * The amount of XP that will be subtracted from the stealthXP if the player is perceived by an enemy
-   * If a player is able to successfully hide from an enemy, the stealthXPLoss will be added to the player's stealthXP after it's divided by two
+   * The amount of XP that is taken off stealthXP 6 seconds after a creature notices the player.
+   * Nothing gives it back.
    */
   stealthXPLoss = 0;
 
@@ -540,7 +541,7 @@ export class Area extends GameObject {
   restrictMode: number;
 
   spellInstances: SpellCastInstance[] = [];
-  combatProjectiles: CombatProjectile[] = [];
+  combatProjectiles: (CombatProjectile | ThrownLightsaber)[] = [];
   textSprites: TextSprite3D[] = [];
 
   roomWalkmeshes: OdysseyWalkMesh[] = [];
@@ -1452,7 +1453,7 @@ export class Area extends GameObject {
     this.spellInstances.push(spellInstance);
   }
 
-  attachCombatProjectile(projectile: CombatProjectile){
+  attachCombatProjectile(projectile: CombatProjectile | ThrownLightsaber){
     if(!projectile) return;
     this.combatProjectiles.push(projectile);
   }
@@ -2289,7 +2290,8 @@ export class Area extends GameObject {
     this.enteredFromSave = false;
     const nwscript = this.scripts[ScriptHook.AreaOnEnter];
     if(!nwscript){ return; }
-    nwscript.enteringObject = GameState.PartyManager.party[0];
+    // Minigame areas have no party on the field; the player still enters them.
+    nwscript.enteringObject = GameState.PartyManager.party[0] ?? GameState.PartyManager.getFirstPC();
     // Only this script, and any it runs at once, is told about the load;
     // commands it delays are not.
     GameState.enterScriptFromSave = fromSave;
@@ -2536,18 +2538,9 @@ export class Area extends GameObject {
     this.stealthXPEnabled = stealthXPEnabled ? 1 : 0;
   }
 
-  addStealthXP(){
-    this.stealthXP += Math.floor(this.stealthXPLoss/2);
-    if(this.stealthXP > this.stealthXPMax){
-      this.stealthXP = this.stealthXPMax;
-    }
-  }
-
-  subtractStealthXP(){
-    this.stealthXP -= this.stealthXPLoss;
-    if(this.stealthXP < 0){
-      this.stealthXP = 0;
-    }
+  /** Someone has noticed the player: take the area's loss off what stealth would earn. */
+  loseStealthXP(){
+    this.stealthXP = Math.max(0, this.stealthXP - this.stealthXPLoss);
   }
 
   getAreaPropertiesStruct(){

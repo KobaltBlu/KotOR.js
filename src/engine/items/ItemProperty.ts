@@ -9,6 +9,10 @@ import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropert
 /** Property types both games keep in the active (activatable) list; every other type is passive. */
 const ACTIVE_PROPERTY_TYPES = new Set([10, 37, 46, 53]);
 
+export function isActiveProperty(propertyName: number): boolean {
+  return ACTIVE_PROPERTY_TYPES.has(propertyName);
+}
+
 class SWSubTypeBase {
   id: number;
   name: number;
@@ -196,6 +200,8 @@ export class ItemProperty {
           costTableRow = this.costTableRandomCheck();
           return parseInt(costTableRow.amount);
         break;
+        case ModuleItemCostTable.Negative_Modifiers:
+          return parseInt(this.costTableRandomCheck().value);
         case ModuleItemCostTable.DancingScimitar:
           //Random Cost Check
           costTableRow = this.costTableRandomCheck();
