@@ -272,6 +272,7 @@ export class ActionMoveToPoint extends Action {
     if(!this.bumpsCounted){
       this.bumpsCounted = true;
       this.owner.walkBumpCount = 0;
+      this.owner.reportedInTheWay = undefined;
     }
 
     if(this.jamRepathCooldown > 0){
@@ -469,6 +470,8 @@ export class ActionMoveToPoint extends Action {
     if(distance > arrive){
       let walkResult: CreatureWalkResult | undefined;
       let stepGoal: Vector3 | undefined;
+      const orders = this.owner.actionQueue;
+      const isQueued = orders?.[0] === this;
       const stepFromX = this.owner.position.x;
       const stepFromY = this.owner.position.y;
 
@@ -488,6 +491,9 @@ export class ActionMoveToPoint extends Action {
           }
         }
       }
+
+      // A script that heard of the step dropped this move for something else.
+      if(isQueued && !orders.includes(this)) return ActionStatus.COMPLETE;
 
       this.waypointHindered = walkResult === CreatureWalkResult.BLOCKED ||
         this.isStepStalled(this.owner, stepFromX, stepFromY, stepGoal, run, delta);

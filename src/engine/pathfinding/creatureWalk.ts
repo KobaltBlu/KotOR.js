@@ -14,7 +14,7 @@ import {
 } from "@engine/pathfinding/locomotion";
 import { isCreatureCapsuleClear } from "@engine/pathfinding/creatureCapsuleClear";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/friendlyNudge";
-import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { goRoundCreature } from "@engine/pathfinding/pathBlocked";
 import { isInUseRange } from "@engine/actions/useRange";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -176,8 +176,12 @@ export function tickCreatureWalk(
           creature.pathBlockFailCount = fails;
           creature.walkBumpCount = (creature.walkBumpCount | 0) + 1;
           if(fails < 6){
-            const hex = buildPathAroundCreature(creature, blocker as Creature);
-            if(hex.spliced){
+            const wayRound = goRoundCreature(creature, blocker as Creature);
+            if(wayRound.newOrders){
+              creature.locomotionScale = savedScale;
+              return DriveUpdateResult.BLOCKED;
+            }
+            if(wayRound.spliced){
               creature.pathBlockFailCount = 0;
               creature.locomotionScale = savedScale;
               return DriveUpdateResult.BLOCKED;

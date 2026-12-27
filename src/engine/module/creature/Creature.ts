@@ -86,6 +86,7 @@ import {
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import type { InterAreaWaypoint } from "@engine/pathfinding/interAreaPath";
 import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { isPathEnemy, runPathBlockedScript } from "@engine/pathfinding/pathBlocked";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/friendlyNudge";
 import { resolvePlayerControlStep } from "@engine/movement/playerControlPolicy";
 import { tickExternalForceStep } from "@engine/movement/externalForcePolicy";
@@ -654,6 +655,8 @@ export class Creature extends GameObject {
   pathBlockFailCount: number;
   /** Times the current move order walked into somebody who doesn't step aside. */
   walkBumpCount = 0;
+  /** Who stood in the way, and where, when the script last heard of it. */
+  reportedInTheWay: { id: number; x: number; y: number } | undefined;
   /** Which way round a creature in the way to try first. */
   detourOtherSide = false;
   /**
@@ -2991,10 +2994,6 @@ export class Creature extends GameObject {
     // both arcs fail → pathfail with foundEnemy=INVALID;
     // splice ok + hostile on arc → pathfail with that enemy.
     if(isCreature(blocker)){
-      const runPathfail = () => {
-        GameState.NWScript.Run('k_def_pathfail01', this);
-      };
-
       // walk step distance test → nudgeFriendlyCreatures before hex/pathfail
       const bumpTo = this.position.clone();
       const lastVel = state.actualVelocity;
@@ -3014,10 +3013,8 @@ export class Creature extends GameObject {
       }
 
       // : reputation of blocker toward this mover (GetReputation < 11)
-      const hostileBlocker = (blocker.getReputation?.(this) ?? 100) < 11;
-      if(hostileBlocker){
-        this.foundEnemyCreature = blocker;
-        runPathfail();
+      if(isPathEnemy(blocker, this)){
+        runPathBlockedScript(this, blocker, blocker);
         // : commandable mover skips hex after hostile pathfail
         if(this.getCommadable?.()){
           return;
@@ -3028,16 +3025,14 @@ export class Creature extends GameObject {
 
       const result = buildPathAroundCreature(this, blocker);
       if(result.spliced){
-        if(result.foundEnemyOnPath && (result.foundEnemyOnPath.getReputation?.(this) ?? 100) < 11){
-          this.foundEnemyCreature = result.foundEnemyOnPath;
-          runPathfail();
+        if(result.foundEnemyOnPath && isPathEnemy(result.foundEnemyOnPath, this)){
+          runPathBlockedScript(this, blocker, result.foundEnemyOnPath);
         }
         return;
       }
 
-      // Both CW/CCW failed — clears foundEnemy then pathfail
       this.foundEnemyCreature = undefined;
-      runPathfail();
+      if(result.bothWaysShut) runPathBlockedScript(this, blocker);
       return;
     }
 

@@ -31,6 +31,8 @@ export type PathAroundCreatureResult = {
    * Caller may run pathfail with foundEnemy set when hostile.
    */
   foundEnemyOnPath?: Creature;
+  /** Neither way round is clear. */
+  bothWaysShut?: boolean;
 };
 
 type EntryExit = {
@@ -324,7 +326,7 @@ export function buildPathAroundCreature(
   }
 
   if(bestScore === 0 || !bestArc?.length){
-    return { spliced: false };
+    return { spliced: false, bothWaysShut: true };
   }
 
   // Map workPoints indices back onto path.points (skip synthetic prepend at 0).
