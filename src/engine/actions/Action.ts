@@ -19,7 +19,7 @@ import {
 } from "@engine/pathfinding/creatureLoco";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
-import { openBag } from "@engine/multiplayer/bags/guestBags";
+import { openBag, stoodInFor } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 
 /**
@@ -49,6 +49,9 @@ export class Action {
 
   /** The guest's bag in use when this was asked for, which its items go to and come from. */
   readonly bag = openBag();
+
+  /** The guest's bag that counted as the host's character's when this was asked for. */
+  readonly stoodInFor = stoodInFor();
 
   /** The player whose private talk this was asked for in. */
   readonly privateSpeaker = privateSpeaker();

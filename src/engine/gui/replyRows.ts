@@ -8,15 +8,16 @@ const DIMMED = 0.55;
 /** Changes when the replies have to be drawn again; empty when nobody else has a say in them. */
 export function replyLookMark(): string {
   const look = conversationLook();
-  return look ? `${look.canPick}/${look.marked}` : '';
+  return look ? `${look.canPick}/${look.marked}/${look.barred}` : '';
 }
 
 /** Greys out replies this player can't pick, and points out the one picked. `replyOf` gives a row's reply. */
 export function paintReplyRows(list: GUIListBox, replyOf: (row: number) => number, look: ConversationLook | undefined = conversationLook()): void {
-  if(!look || look.canPick) return;
-  list.clearSelection();
+  if(!look || (look.canPick && !look.barred.length)) return;
+  if(!look.canPick) list.clearSelection();
   const { standard, highlight } = guiTextPalette();
   list.children.forEach((row, i) => {
+    if(look.canPick && !look.barred.includes(replyOf(i))) return;
     row.disableHover = true;
     const marked = replyOf(i) === look.marked;
     const shade = marked ? 1 : DIMMED;

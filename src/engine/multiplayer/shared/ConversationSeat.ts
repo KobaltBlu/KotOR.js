@@ -16,6 +16,8 @@ export interface ConversationLook {
   canPick: boolean;
   /** The reply this player picked, or -1. */
   marked: number;
+  /** Replies that are not for this player to pick. */
+  barred: readonly number[];
 }
 
 interface Table {
@@ -51,6 +53,16 @@ export class ConversationSeat {
     return this.#pick < 0 && body.voters.some((v) => v.player === self && !v.picked);
   }
 
+  canPickReply(reply: number): boolean {
+    return this.canPick && !this.#barred().includes(reply);
+  }
+
+  /** What only the one who pays can pick. */
+  #barred(): readonly number[] {
+    const body = this.#body;
+    return body?.voting && body.payer !== this.table.self() ? body.costly : [];
+  }
+
   /** This conversation is another player's alone. */
   #isWatching(body?: DialogBody): boolean {
     return !!body?.speaker && !body.voters.some((v) => v.player === this.table.self());
@@ -63,7 +75,7 @@ export class ConversationSeat {
   look(): ConversationLook | undefined {
     const body = this.#body;
     if(!body?.open) return undefined;
-    return { notice: this.#notice(body), canPick: this.canPick, marked: this.#pick };
+    return { notice: this.#notice(body), canPick: this.canPick, marked: this.#pick, barred: this.#barred() };
   }
 
   #notice(body: DialogBody): string {
@@ -79,7 +91,10 @@ export class ConversationSeat {
     const missing = body.voters.filter((v) => !v.picked && !(v.player === self && this.#pick >= 0));
     const left = Math.max(0, Math.ceil(body.seconds - (this.table.now() - this.#takenAt)));
     const time = body.seconds > 0 ? ` ${left} ${left === 1 ? 'second' : 'seconds'} left.` : '';
-    if(missing.some((v) => v.player === self)) return `Pick a reply.${time}`;
+    if(missing.some((v) => v.player === self)) {
+      const rule = this.#barred().length && body.payer >= 0 ? ` Only ${nameOf(body.payer)} can pick what costs credits.` : '';
+      return `Pick a reply.${rule}${time}`;
+    }
     return missing.length ? `Waiting for ${listNames(missing.map((v) => nameOf(v.player)))}.${time}` : '';
   }
 

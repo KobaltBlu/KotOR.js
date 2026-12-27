@@ -43,6 +43,26 @@ describe('HostConversation', () => {
     expect(cutscene.onReplySelect).not.toHaveBeenCalled();
   });
 
+  it('lets only the one who pays pick what costs credits', () => {
+    const taking = { instructions: new Map([[0, { action: 1 }], [8, { action: 444 }]]) };
+    const lines = [{ name: 'thanks', script: taking }, { name: 'fine' }];
+    const reply = (index: number, script?: unknown) => ({ script, entries: [{ index }], dialog: { getEntryByIndex: (i: number) => lines[i] } });
+    // One charges by itself, one through the line that follows, one not at all.
+    cutscene.currentReplies = [reply(1, taking), reply(0), reply(1)];
+    let payer: number | undefined = GUEST;
+    talk = new HostConversation(() => players, undefined, undefined, () => payer);
+    talk.update(0);
+    expect(talk.body()).toMatchObject({ costly: [0, 1], payer: GUEST });
+    talk.move(HOST, TalkMove.Reply, 0);
+    talk.move(HOST, TalkMove.Reply, 1);
+    expect(talk.body().voters).toEqual([{ player: HOST, picked: false }, { player: GUEST, picked: false }]);
+    talk.move(HOST, TalkMove.Reply, 2);
+    talk.move(GUEST, TalkMove.Reply, 0);
+    expect(talk.body().voters).toEqual([{ player: HOST, picked: true }, { player: GUEST, picked: true }]);
+    payer = undefined;
+    expect(talk.body().payer).toBe(-1);
+  });
+
   it('goes on with what is left when a player drops out', () => {
     talk.move(HOST, TalkMove.Reply, 0);
     talk.update(0.1);

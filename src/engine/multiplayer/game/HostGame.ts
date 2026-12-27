@@ -126,7 +126,7 @@ export class HostGame {
   #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)], (player, classId) => {
     const seat = this.#seats.get(player);
     if(seat) seat.path = classId;
-  }, (creature) => creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id);
+  }, (creature) => creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id, () => this.#payer());
   #seat = new ConversationSeat(conversationTable(() => this.session.players(), () => HOST_PLAYER_ID, () => this.now()));
   #seatMark = '';
   #lastUpdate = 0;
@@ -837,6 +837,12 @@ export class HostGame {
     this.#seat.take(body);
   }
 
+  /** Whose credits the conversation is about: those of whoever started it. */
+  #payer(): number | undefined {
+    const { payer } = GameState.CutsceneManager;
+    return payer ? this.session.playing().find((guest) => this.#seats.get(guest.id)?.hero?.bag === payer)?.id : HOST_PLAYER_ID;
+  }
+
   /** The host's own player has one vote, like anyone else. */
   #talk(move: TalkMove, reply: number): boolean {
     const isAnswer = GameState.CutsceneManager.state === ConversationState.WAITING_FOR_PC_CHOICE;
@@ -844,7 +850,7 @@ export class HostGame {
     if(move === TalkMove.Reply && !isAnswer) return false;
     this.#takeSeat();
     if(move === TalkMove.Reply){
-      if(!this.#seat.canPick) return true;
+      if(!this.#seat.canPickReply(reply)) return true;
       this.#seat.picked(reply);
     }
     this.#conversation.move(HOST_PLAYER_ID, move, reply);

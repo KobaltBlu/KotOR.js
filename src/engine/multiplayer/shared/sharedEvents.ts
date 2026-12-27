@@ -86,6 +86,8 @@ export const SHARED_CODECS = {
     voters: list(struct({ player: u8, picked: bool }), 16),
     /** Who wants to skip this line, and who wants to end the conversation. */
     skips: list(u8, 16), leaves: list(u8, 16),
+    /** The replies on offer that cost credits, and the only player who can pick those; -1 when they have left. */
+    costly: list(u8, 256), payer: i32,
   }),
   [SharedEvent.Bark]: struct({ resref: text(32), entry: i32, screenX: i32, screenY: i32 }),
   [SharedEvent.Screen]: struct({

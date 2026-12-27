@@ -24,7 +24,30 @@ export function setBagOwners(next: ReadonlyMap<number, Bag>): void {
 }
 
 export function bagOf(creature: { id: number } | undefined): Bag | undefined {
+  if(standingInFor && creature && creature === GameState.PartyManager.Player) return standingInFor;
   return creature && owners.get(creature.id);
+}
+
+/**
+ * The host's character does the talking in a conversation that a guest started.
+ * Scripts of that conversation then pay from, and give to, the guest's bag.
+ */
+let standingInFor: Bag | undefined;
+
+/** The guest's bag that counts as the host's character's, for work that is finished later. */
+export function stoodInFor(): Bag | undefined {
+  return standingInFor;
+}
+
+/** Does `work` with this bag as the one of the host's character; their own when undefined. `work` must not wait for anything. */
+export function withStandIn<T>(bag: Bag | undefined, work: () => T): T {
+  const before = standingInFor;
+  standingInFor = bag;
+  try{
+    return work();
+  }finally{
+    standingInFor = before;
+  }
 }
 
 /** The guest's bag in use, for work that is finished later. */

@@ -6,8 +6,9 @@ import { EventTimedEvent } from '@engine/events/EventTimedEvent';
 import { GlobalVariableManager as Globals } from '@engine/managers/GlobalVariableManager';
 import { PartyManager } from '@engine/managers/PartyManager';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { stoodInFor } from '@engine/multiplayer/bags/guestBags';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { privateSpeaker, rememberGlobals, setGlobalOwners, withPrivateSpeaker } from '@engine/multiplayer/private-talks/privateTalk';
+import { askInTalk, privateSpeaker, rememberGlobals, setGlobalOwners, withPrivateSpeaker, withTalk } from '@engine/multiplayer/private-talks/privateTalk';
 import type { OwnGlobals } from '@engine/multiplayer/private-talks/privateTalk';
 import { isPrivateGlobal, isPrivateItem, setPrivateThings } from '@engine/multiplayer/private-talks/privateThings';
 import { GameState } from '@engine/runtime/GameState';
@@ -117,5 +118,21 @@ describe('a private talk\'s scripts', () => {
     queue.process(0);
     expect(seen).toEqual([guest, guest]);
     expect(privateSpeaker()).toBeUndefined();
+  });
+});
+
+describe('a shared talk that a guest started', () => {
+  const payer = { items: [] as any[], credits: 20 };
+  const calling = (action: number): any => ({ instructions: new Map([[0, { action }]]) });
+
+  it('has the guest pay and be paid, also by what its scripts leave for later', () => {
+    const seen = withTalk({ payer }, calling(444), () => [stoodInFor(), new EventTimedEvent().stoodInFor, new Action(1).stoodInFor]);
+    expect(seen).toEqual([payer, payer, payer]);
+    expect(askInTalk({ payer }, calling(418), () => stoodInFor() === payer)).toBe(true);
+    expect(stoodInFor()).toBeUndefined();
+  });
+
+  it('means the host by the host in scripts that go through all players', () => {
+    expect(withTalk({ payer }, calling(549), stoodInFor)).toBeUndefined();
   });
 });

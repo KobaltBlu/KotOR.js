@@ -16,7 +16,7 @@ import { DLGCameraAngle } from "@core/enums/dialog/DLGCameraAngle";
 import type { DLGObject } from "@engine/dialog/DLGObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
-import { isApart, withTalk } from "@engine/multiplayer/private-talks/privateTalk";
+import { askInTalk, isApart, withTalk } from "@engine/multiplayer/private-talks/privateTalk";
 
 class DummyScriptInstance extends NWScriptInstance {
   name: string = 'SWG_DUMMY_SCRIPT';
@@ -229,10 +229,8 @@ export class DLGNode {
   }
 
   runScripts(){
-    withTalk(GameState.CutsceneManager, () => {
-      this.runScript1();
-      this.runScript2();
-    });
+    withTalk(GameState.CutsceneManager, this.script, () => this.runScript1());
+    withTalk(GameState.CutsceneManager, this.script2, () => this.runScript2());
   }
 
   runActiveScript1(){
@@ -278,24 +276,21 @@ export class DLGNode {
    * a single present Active script is evaluated alone.
    */
   runActiveScripts(): boolean {
-    // Only a private talk's conditions are asked on behalf of whoever started it.
     const talk = GameState.CutsceneManager;
-    return talk?.privateOwner ? withTalk(talk, () => this.runConditions()) : this.runConditions();
-  }
-
-  private runConditions(): boolean {
+    const first = () => askInTalk(talk, this.isActive, () => this.runActiveScript1());
+    const second = () => askInTalk(talk, this.isActive2, () => this.runActiveScript2());
     const hasActive1 = !!this.isActive;
     const hasActive2 = !!this.isActive2;
     if(hasActive1 && hasActive2){
-      const a = this.runActiveScript1();
-      const b = this.runActiveScript2();
+      const a = first();
+      const b = second();
       return this.Logic ? (a || b) : (a && b);
     }
     if(hasActive1){
-      return this.runActiveScript1();
+      return first();
     }
     if(hasActive2){
-      return this.runActiveScript2();
+      return second();
     }
     return true;
   }

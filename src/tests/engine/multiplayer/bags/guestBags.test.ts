@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { InventoryManager } from '@engine/managers/InventoryManager';
-import { bagHolding, carriedBy, creditsOf, mainBag, mainCredits, openBag, setBagOwners, withBag, withBagOf } from '@engine/multiplayer/bags/guestBags';
+import { bagHolding, bagOf, carriedBy, creditsOf, mainBag, mainCredits, openBag, setBagOwners, withBag, withBagOf, withStandIn } from '@engine/multiplayer/bags/guestBags';
 import { setPrivateThings } from '@engine/multiplayer/private-talks/privateThings';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -132,6 +132,19 @@ describe('guests\' bags', () => {
   it('give the credits back when the work fails', () => {
     expect(() => withBagOf(guest, () => { GameState.PartyManager.Gold = 1; throw new Error('no'); })).toThrow('no');
     expect([GameState.PartyManager.Gold, purse.credits]).toEqual([500, 1]);
+  });
+
+  it('count as the host\'s character\'s while they stand in for the guest', () => {
+    GameState.PartyManager.Player = host;
+    withStandIn(purse, () => {
+      expect([creditsOf(host), creditsOf(other)]).toEqual([40, 7]);
+      withBagOf(host, () => { GameState.PartyManager.Gold += 10; add('reward'); });
+      // Handing something to the host themselves is still possible.
+      withBag(undefined, () => { GameState.PartyManager.Gold += 1; });
+    });
+    expect([GameState.PartyManager.Gold, purse.credits]).toEqual([501, 50]);
+    expect(bag.map((i) => i.getTag())).toContain('reward');
+    expect(bagOf(host)).toBeUndefined();
   });
 
   it('change nothing in a game without guests', () => {

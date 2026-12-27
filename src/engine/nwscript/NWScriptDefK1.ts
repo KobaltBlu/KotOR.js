@@ -1,5 +1,5 @@
 import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
-import { bagOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
@@ -614,8 +614,8 @@ NWScriptDefK1.Actions = {
           withBagOf(args[1], () => GameState.InventoryManager.acquireItem(item));
         }else if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
           GameState.InventoryManager.acquireItem(item);
-          // TSL's bHideMessage keeps the item off the Status Summary.
-          if(!args[3]){
+          // TSL's bHideMessage keeps the item off the Status Summary, and so does a guest being the one who got it.
+          if(!args[3] && !openBag()){
             GameState.StatusSummaryManager?.AddItemReceived(item.getName?.() ?? '');
           }
         }else{

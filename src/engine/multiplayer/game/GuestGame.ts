@@ -374,7 +374,7 @@ export class GuestGame {
 
   #talk(move: TalkMove, reply: number): void {
     if(move === TalkMove.Reply){
-      if(reply < 0 || !this.#seat.canPick) return;
+      if(reply < 0 || !this.#seat.canPickReply(reply)) return;
       this.#seat.picked(reply);
     }
     this.#send(makeOrder(TALK_ORDERS[move], { value: reply }));

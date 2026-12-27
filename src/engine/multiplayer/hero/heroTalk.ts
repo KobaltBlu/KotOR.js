@@ -39,6 +39,11 @@ export function listenForHero(listener: GameObject): GameObject {
   return starter ? Player : listener;
 }
 
+/** The guest's hero who started the conversation that is about to start or has started. */
+export function heroWhoStarted(): Creature | undefined {
+  return starter;
+}
+
 /** The guest's hero who started the latest conversation, if it was with this object. */
 export function heroWhoSpokeTo(object: unknown): Creature | undefined {
   return starter && object && object === GameState.CutsceneManager.owner ? starter : undefined;

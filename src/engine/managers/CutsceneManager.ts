@@ -1,5 +1,5 @@
 import { isMultiplayerGuest, isTalkShared, shareBark } from "@engine/multiplayer/multiplayerRole";
-import { leaveHeroPlace, listenAsOwner, listenForHero, privateOwnerOf, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
+import { heroWhoStarted, leaveHeroPlace, listenAsOwner, listenForHero, privateOwnerOf, takeHeroPlace } from "@engine/multiplayer/hero/heroTalk";
 import { storyParty } from "@engine/multiplayer/hero/storyParty";
 import { TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
@@ -112,6 +112,8 @@ export class CutsceneManager {
   static conversationEpoch: number = 0;
   /** Set when a guest started the conversation: what it gives goes into their bag. */
   static bag: Bag | undefined;
+  /** Set when a guest started a conversation everyone shares: what it costs and gives is theirs. */
+  static payer: Bag | undefined;
   /** pseudo-random camera angle state. */
   static dialogCameraPrng: DialogPseudoRandomState | undefined;
   /** TSL alien VO take PRNG (InitializePseudoRandomAlienVOVariation). */
@@ -720,6 +722,7 @@ export class CutsceneManager {
     this.pendingPartyDialogSwitch = undefined;
     this.bag = privateOwner ? bagOf(privateOwner) : openBag();
     this.privateOwner = privateOwner;
+    this.payer = privateOwner ? undefined : bagOf(heroWhoStarted()) ?? openBag();
     this.undoPrivate = privateOwner && rememberGlobals(privateOwner);
 
     this.active = true;
@@ -1422,12 +1425,12 @@ export class CutsceneManager {
         // The conversation went away with its owner.
       }else if (!aborted) {
         if(this.dialog.scripts.onEndConversation){
-          withTalk(this, () => this.dialog.scripts.onEndConversation.run(this.owner, 0));
+          withTalk(this, this.dialog.scripts.onEndConversation, () => this.dialog.scripts.onEndConversation.run(this.owner, 0));
         }
       }else{
         console.log('CutsceneManager.endConversation: onEndConversationAbort', this.dialog.scripts.onEndConversationAbort);
         if(this.dialog.scripts.onEndConversationAbort){
-          withTalk(this, () => this.dialog.scripts.onEndConversationAbort.run(this.owner, 0));
+          withTalk(this, this.dialog.scripts.onEndConversationAbort, () => this.dialog.scripts.onEndConversationAbort.run(this.owner, 0));
         }
         this.undoPrivate?.();
       }
@@ -1467,6 +1470,7 @@ export class CutsceneManager {
     this.restorePostDialogLeader();
     leaveHeroPlace();
     this.privateOwner = undefined;
+    this.payer = undefined;
     this.undoPrivate = undefined;
 
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).

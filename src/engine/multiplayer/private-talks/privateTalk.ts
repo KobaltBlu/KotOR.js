@@ -1,8 +1,9 @@
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
-import { withBag } from "@engine/multiplayer/bags/guestBags";
+import { withBag, withStandIn } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { isPrivateGlobal } from "@engine/multiplayer/private-talks/privateThings";
+import { callsCommand, GET_NEXT_PC } from "@engine/nwscript/scriptCalls";
 
 /**
  * A private talk is between one player and whoever they speak to. While its
@@ -53,11 +54,27 @@ export function withPrivateSpeaker<T>(creature: Creature | undefined, work: () =
 interface Talk {
   privateOwner?: Creature;
   bag?: Bag;
+  payer?: Bag;
 }
 
+type Script = Parameters<typeof callsCommand>[0];
+
 /** Runs a script of this conversation. */
-export function withTalk<T>(talk: Talk | undefined, work: () => T): T {
-  return withPrivateSpeaker(talk?.privateOwner, () => withBag(talk?.bag, work));
+export function withTalk<T>(talk: Talk | undefined, script: Script, work: () => T): T {
+  return withPrivateSpeaker(talk?.privateOwner, () => withBag(talk?.bag, () => withPayer(talk, script, work)));
+}
+
+/** Runs a script with whoever started the conversation as the one who pays and is paid. */
+function withPayer<T>(talk: Talk | undefined, script: Script, work: () => T): T {
+  if(!talk?.payer) return work();
+  // A script that goes through all players means each of them.
+  return withStandIn(callsCommand(script, GET_NEXT_PC) ? undefined : talk.payer, work);
+}
+
+/** Asks a condition of this conversation. */
+export function askInTalk(talk: Talk | undefined, script: Script, ask: () => boolean): boolean {
+  // Only a private talk's conditions are asked on behalf of whoever started it.
+  return talk?.privateOwner ? withTalk(talk, script, ask) : withPayer(talk, script, ask);
 }
 
 /** The running script's player's own value, or undefined when they have none and the shared one counts. */

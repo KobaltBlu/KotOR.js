@@ -5,7 +5,7 @@ import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { GameEvent } from "@engine/events/GameEvent";
-import { openBag, withBag } from "@engine/multiplayer/bags/guestBags";
+import { openBag, stoodInFor, withBag, withStandIn } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker, withPrivateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 
 /**
@@ -21,6 +21,8 @@ export class EventTimedEvent extends GameEvent {
   offset: number;
   /** The guest's bag in use when this was set off. */
   readonly bag = openBag();
+  /** The guest's bag that counted as the host's character's when this was set off. */
+  readonly stoodInFor = stoodInFor();
   /** The player whose private talk set this off. */
   readonly privateSpeaker = privateSpeaker();
 
@@ -70,7 +72,7 @@ export class EventTimedEvent extends GameEvent {
     if(!this.script){ return; }
     this.script.setCaller(this.getCaller());
     this.script.seekTo(this.offset);
-    withPrivateSpeaker(this.privateSpeaker, () => withBag(this.bag, () => this.script.runScript()));
+    withPrivateSpeaker(this.privateSpeaker, () => withBag(this.bag, () => withStandIn(this.stoodInFor, () => this.script.runScript())));
   }
 
   export(){

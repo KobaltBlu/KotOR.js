@@ -7,7 +7,7 @@ const voter = (player: number, picked = false) => ({ player, picked });
 
 const body = (changes: Partial<DialogBody> = {}): DialogBody => ({
   open: true, conversation: 1, resref: 'talk', owner: 50, listener: 10, speaker: 0, line: 1, entry: 0, waiting: true, replies: [0, 1],
-  voting: false, seconds: 0, voters: [], skips: [], leaves: [], ...changes,
+  voting: false, seconds: 0, voters: [], skips: [], leaves: [], costly: [], payer: 0, ...changes,
 });
 
 function sit(self: number) {
@@ -21,10 +21,10 @@ describe('ConversationSeat', () => {
     const talk = body({ speaker: 11, voters: [voter(1)] });
     const others = sit(0).seat;
     others.take(talk);
-    expect(others.look()).toEqual({ canPick: false, marked: -1, notice: 'Only Bastila can answer here.' });
+    expect(others.look()).toEqual({ canPick: false, marked: -1, barred: [], notice: 'Only Bastila can answer here.' });
     const own = sit(1).seat;
     own.take(talk);
-    expect(own.look()).toEqual({ canPick: true, marked: -1, notice: '' });
+    expect(own.look()).toEqual({ canPick: true, marked: -1, barred: [], notice: '' });
   });
 
   it('lets everyone pick once when the group votes', () => {
@@ -67,5 +67,14 @@ describe('ConversationSeat', () => {
     const { seat } = sit(0);
     seat.take(body({ voting: true, voters: [voter(0), voter(1), voter(2)], leaves: [1, 2] }));
     expect(seat.look()?.notice).toBe('Bastila and Carth want to end this conversation.');
+  });
+
+  it('keeps what costs credits for the one who pays', () => {
+    const vote = body({ voting: true, voters: [voter(0), voter(1)], costly: [1], payer: 1 });
+    const [luke, bastila] = [sit(0).seat, sit(1).seat];
+    for(const seat of [luke, bastila]) seat.take(vote);
+    expect([luke.canPickReply(0), luke.canPickReply(1), bastila.canPickReply(1)]).toEqual([true, false, true]);
+    expect(luke.look()).toMatchObject({ canPick: true, barred: [1], notice: 'Pick a reply. Only Bastila can pick what costs credits.' });
+    expect(bastila.look()).toMatchObject({ barred: [], notice: 'Pick a reply.' });
   });
 });
