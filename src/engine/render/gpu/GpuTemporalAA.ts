@@ -1,5 +1,5 @@
 import { Matrix4 } from "@math";
-import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, ViewHistory, type TwoViews, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
+import { Texture, TextureUsage, ShaderStage, MOTION_FORMAT, PassCache, ViewHistory, type TwoViews, type GPUCamera, type PostEffect, type PostEffectTarget, type Renderer } from "@gpu";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 /** The share of each new frame in the history (lower: smoother, slower to settle). */
@@ -57,7 +57,6 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   private readonly uniforms: GPUBuffer;
   private readonly data = new Float32Array(16 * 2 + 12);
   private readonly pipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
-  private current: Texture | null = null;
   private histories: [Texture, Texture] | null = null;
   private read = 0;
   private hasHistory = false;
@@ -70,8 +69,13 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   private jitter: readonly [number, number] = [0, 0];
   private depthClear = 0;
   private readonly noMotion: Texture;
+  /** Into the history written next (they take turns) and the scene colour. */
+  private readonly drawInto = new PassCache((next, color) => ({
+    label: 'temporal-aa',
+    colorAttachments: [{ view: color!, loadOp: 'clear', storeOp: 'store' }, { view: next, loadOp: 'clear', storeOp: 'store' }],
+  }));
   readonly views = new ViewHistory(this, () => ({
-    current: null, histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
+    histories: null, read: 0, hasHistory: false, frame: 0, cut: true,
     previousViewProjection: new Matrix4(), previousCamera: new Matrix4(),
   }));
 
@@ -125,7 +129,7 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     if (!target.depth) return;
     const { width, height } = target.color;
-    this.ensureTargets(width, height, target.format);
+    this.ensureTargets(width, height);
     const fresh = this.cut || !this.hasHistory;
     const d = this.data;
     d.set(this.inverseViewProjection.elements, 0);
@@ -133,29 +137,11 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
     d.set([width, height, 1 / width, 1 / height, TAA_CURRENT_SHARE, fresh ? 1 : 0, this.depthClear, target.motion ? 1 : 0, this.jitter[0], this.jitter[1], 0, 0], 32);
     this.device.queue.writeBuffer(this.uniforms, 0, d);
 
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.current!.handle }, [width, height]);
     const [a, b] = this.histories!;
     const history = this.read === 0 ? a : b;
     const next = this.read === 0 ? b : a;
-    const group = this.device.createBindGroup({
-      label: 'temporal-aa',
-      layout: this.groupLayout,
-      entries: [
-        { binding: 0, resource: this.current!.createView() },
-        { binding: 1, resource: history.createView() },
-        { binding: 2, resource: target.depth.createView() },
-        { binding: 3, resource: this.sampler },
-        { binding: 4, resource: { buffer: this.uniforms } },
-        { binding: 5, resource: (target.motion ?? this.noMotion).createView() },
-      ],
-    });
-    const pass = encoder.beginRenderPass({
-      label: 'temporal-aa',
-      colorAttachments: [
-        { view: target.color.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-        { view: next.createView(), loadOp: 'clear', clearValue: { r: 0, g: 0, b: 0, a: 0 }, storeOp: 'store' },
-      ],
-    });
+    const group = this.group(target.replace(), history, target.depth, target.motion ?? this.noMotion);
+    const pass = encoder.beginRenderPass(this.drawInto.into(next.createView(), target.color.createView()));
     pass.setPipeline(this.pipeline(target.format));
     pass.setBindGroup(0, group);
     pass.draw(3);
@@ -168,20 +154,45 @@ export class GpuTemporalAA implements PostEffect, TwoViews {
   }
 
   dispose(): void {
-    this.current?.dispose();
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
     this.views.release();
     this.uniforms.destroy();
     this.noMotion.dispose();
+    this.groups.length = 0;
   }
 
-  private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {
-    if (this.current && this.current.width === width && this.current.height === height && this.current.handle.format === format) return;
-    this.current?.dispose();
+  /** Two per camera come back in turn: each history texture is read every other frame. */
+  private readonly groups: { textures: readonly Texture[]; bound: GPUBindGroup }[] = [];
+
+  private group(...textures: [Texture, Texture, Texture, Texture]): GPUBindGroup {
+    const [current, history, depth, motion] = textures;
+    for (const { textures: held, bound } of this.groups) {
+      if (held[0] === current && held[1] === history && held[2] === depth && held[3] === motion) return bound;
+    }
+    const bound = this.device.createBindGroup({
+      label: 'temporal-aa',
+      layout: this.groupLayout,
+      entries: [
+        { binding: 0, resource: current.createView() },
+        { binding: 1, resource: history.createView() },
+        { binding: 2, resource: depth.createView() },
+        { binding: 3, resource: this.sampler },
+        { binding: 4, resource: { buffer: this.uniforms } },
+        { binding: 5, resource: motion.createView() },
+      ],
+    });
+    // Those of textures replaced since (a resize) drop out.
+    if (this.groups.length >= 4) this.groups.shift();
+    this.groups.push({ textures, bound });
+    return bound;
+  }
+
+  private ensureTargets(width: number, height: number): void {
+    const held = this.histories?.[0];
+    if (held && held.width === width && held.height === height) return;
     this.histories?.[0].dispose();
     this.histories?.[1].dispose();
-    this.current = new Texture(this.device, { label: 'taa-current', size: [width, height], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const history = (label: string) => new Texture(this.device, { label, size: [width, height], format: 'rgba16float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT });
     this.histories = [history('taa-history-a'), history('taa-history-b')];
     this.hasHistory = false;

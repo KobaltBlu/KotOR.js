@@ -6,8 +6,8 @@ import { GRASS_DETAIL_HIGH, type GrassDetail } from "@engine/render/gpu/grassDet
  * Grass culling on the GPU: each frame the CPU picks, per spatial bin, the
  * prefix of clumps the distance LOD can still show (bins are shuffled, so a
  * prefix is an even thinning) and drops bins off screen; a compute pass then
- * tests those clumps one by one and packs the survivors into a single
- * indirect draw per room. Nothing it drops could have drawn a pixel.
+ * tests those clumps one by one and packs the survivors, nearest first, into
+ * a single indirect draw per room. Nothing it drops could have drawn a pixel.
  */
 
 /** One spatial bin of a room's grass: a run of its packed clumps. */
@@ -23,6 +23,9 @@ export interface GrassCullBin {
 
 /** u32s per range: first clump, clump count, two unused. */
 export const GRASS_CULL_RANGE_U32S = 4;
+
+/** Distance buckets the cull pass sorts clumps into (BUCKETS in odysseyGrassCull.wgsl). */
+export const GRASS_CULL_BUCKETS = 256;
 
 /**
  * How far any vertex of a clump can reach from its root, as a multiple of

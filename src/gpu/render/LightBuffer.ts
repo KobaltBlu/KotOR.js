@@ -32,6 +32,9 @@ export class LightBuffer {
   private listWords = 0;
   private readonly listOffsets = new Map<readonly number[], number>();
 
+  /** The staged lights, LIGHT_FLOATS each, `count` of them (then their lists). */
+  get records(): Float32Array { return this.data; }
+
   constructor(readonly device: GPUDevice, initialCapacity = 64) {
     this.buffer = this.allocate(initialCapacity);
   }
@@ -79,6 +82,11 @@ export class LightBuffer {
     this.listRecords = records;
     if (max === Number.POSITIVE_INFINITY) this.listOffsets.set(lights!, first);
     return [first, count];
+  }
+
+  /** {@link pushList} for a whole list that isn't empty: its word offset, without a pair to hold it. */
+  listOffset(lights: readonly number[]): number {
+    return this.listOffsets.get(lights) ?? this.pushList(lights)[0];
   }
 
   /** Read a staged light back (tests, debugging). */

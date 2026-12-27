@@ -19,10 +19,11 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLigh
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import { HeldPose } from "@engine/odyssey/HeldPose";
 import { isLoopingRun } from "@engine/odyssey/AnimRun";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
+import { createAnimationSyncReference, synchronizeAnimationToModel, type AnimationSyncReference } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
@@ -49,10 +50,6 @@ const isBlade = (mesh: Mesh): boolean => mesh.order === BLADE_ORDER;
 
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
-const _worldPos = new Vector3();
-const _worldQuat = new Quaternion();
-const _worldScale = new Vector3();
-const _invQuat = new Quaternion();
 const _deltaQuat = new Quaternion();
 const _parentDelta = new Vector3();
 const _localWind = new Vector3();
@@ -269,9 +266,18 @@ const MAX_REFERENCE_DEPTH = 4;
 interface DanglyBinding {
   mesh: Mesh;
   dangly: Dangly;
+  pose: HeldPose;
   lastPosition: Vector3;
   lastQuaternion: Quaternion;
   initialized: boolean;
+  /** The world version `pose` was read at. */
+  worldVersion: number;
+  /** The last step was made standing still, so its turn and shift hold until the mesh moves. */
+  still: boolean;
+  /** Turns the world into the mesh's space (as of the last step). */
+  inverse: Quaternion;
+  /** The wind where the mesh stands still, for Dangly.stepAgain. */
+  windHere: ((out: Vector3) => void) | null;
 }
 
 interface SkinBinding {
@@ -658,10 +664,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Lip sync and head look composed onto the pose just sampled. */
   private poseLookAndLips(hturn: GpuOdysseyNode | undefined): void {
     if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-    if (hturn) {
-      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
-      this.skinsDirty = true;
-    }
+    if (hturn && applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch)) this.skinsDirty = true;
   }
 
   /** Pose now if an update deferred it (clips at their current time). */
@@ -820,12 +823,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const held = this.poseOwed && !this.posedSinceFrame;
     if (held) {
       this.heldPrepareDelta += delta;
+      // It may still have moved as a whole, carrying its lights and emitters.
+      if (this.isWorldStale()) this.settleMatrixWorld();
     } else if (this.animateFrame || this.posedSinceFrame) {
       const step = delta + this.heldPrepareDelta;
       this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
       if (this.worldVisibleOnly) this.updateVisibleMatrixWorld();
-      else this.updateMatrixWorld();
+      else this.settleMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
       if (this.danglies.length) this.updateDanglies(step);
       if (this.saberTrails.length) this.updateSaberTrails(step);
@@ -1196,6 +1201,21 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const child of this.attachments) child.setForceShield(texture);
   }
 
+  /**
+   * setLights with a list the caller reuses: copied, and only when it differs
+   * from the last one, so most frames hand the meshes the list they have.
+   */
+  setLightList(indices: readonly number[]): void {
+    const own = this.lightList;
+    let same = own.length === indices.length;
+    for (let i = 0; same && i < own.length; i++) same = own[i] === indices[i];
+    // A new array: the light buffer knows lists by their array.
+    if (!same) this.lightList = indices.slice();
+    this.setLights(indices.length ? this.lightList : null);
+  }
+
+  private lightList: number[] = [];
+
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
   /** Whether the model, and what it carries, casts shadows this frame. */
   setShadowCasting(on: boolean): void {
@@ -1205,7 +1225,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   setLights(indices: number[] | null): void {
-    for (const mesh of this.meshes) mesh.lights = indices;
+    const meshes = this.meshes;
+    for (let i = 0; i < meshes.length; i++) if (meshes[i].lights !== indices) meshes[i].lights = indices;
     for (const { emitter } of this.emitters) emitter.setLights(indices);
     for (const child of this.attachments) child.setLights(indices);
     for (const rider of this.riders) rider.setLights(indices);
@@ -1702,7 +1723,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const rest = mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
     mesh.dangly = new Dangly(vertices, normals, danglyWeights(source, count),
       source.danglyDisplacement ?? 0, source.danglyTightness ?? 0, source.danglyPeriod ?? 0, rest);
-    this.danglies.push({ mesh, dangly: mesh.dangly, lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false });
+    this.danglies.push({ mesh, dangly: mesh.dangly, pose: new HeldPose(), lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false, worldVersion: -1, still: false, inverse: new Quaternion(), windHere: null });
   }
 
   /**
@@ -1715,23 +1736,43 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (delta === 0 && !this.swaysWhilePaused) return;
     const dt = Math.max(0.0125, Math.min(delta, 0.035));
     for (const binding of this.danglies) {
-      binding.mesh.matrixWorld.decompose(_worldPos, _worldQuat, _worldScale);
-      if (!binding.initialized || binding.lastPosition.distanceTo(_worldPos) > 5) {
-        binding.initialized = true;
-        binding.dangly.reset();
-      } else {
-        _invQuat.copy(_worldQuat).invert();
-        // A vertex keeps its place in the world as the mesh turns, so it turns the other way in the mesh's space.
-        _deltaQuat.copy(_invQuat).multiply(binding.lastQuaternion);
-        const wind = this.wind?.(_worldPos, dt);
-        if (wind) _localWind.set(wind.x, wind.y, wind.z).applyQuaternion(_invQuat).multiplyScalar(20);
-        else _localWind.set(0, 0, 0);
-        _parentDelta.copy(binding.lastPosition).sub(_worldPos).applyQuaternion(_invQuat);
-        binding.dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
+      const mesh = binding.mesh, dangly = binding.dangly;
+      const worldPos = binding.pose.position, worldQuat = binding.pose.rotation;
+      // A matrix written by hand flags nothing, so it is read each time.
+      let moved = false;
+      if (binding.worldVersion !== mesh.worldVersion || mesh.matrixWorldAutoUpdate !== true) {
+        moved = binding.pose.follow(mesh.matrixWorld);
+        binding.worldVersion = mesh.worldVersion;
       }
-      binding.lastPosition.copy(_worldPos);
-      binding.lastQuaternion.copy(_worldQuat);
+      if (binding.still && !moved) {
+        dangly.stepAgain(dt, binding.windHere!);
+        continue;
+      }
+      binding.still = false;
+      if (!binding.initialized || binding.lastPosition.distanceTo(worldPos) > 5) {
+        binding.initialized = true;
+        dangly.reset();
+      } else {
+        const inverse = binding.inverse.copy(worldQuat).invert();
+        // A vertex keeps its place in the world as the mesh turns, so it turns the other way in the mesh's space.
+        _deltaQuat.copy(inverse).multiply(binding.lastQuaternion);
+        this.windOn(worldPos, dt, inverse, _localWind);
+        _parentDelta.copy(binding.lastPosition).sub(worldPos).applyQuaternion(inverse);
+        dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
+        // From where it already stood, so the next step from here is the same.
+        binding.still = !moved;
+        if (binding.still) binding.windHere = (out) => this.windOn(worldPos, dangly.dt, inverse, out);
+      }
+      binding.lastPosition.copy(worldPos);
+      binding.lastQuaternion.copy(worldQuat);
     }
+  }
+
+  /** The wind at a place, in the space `inverse` turns the world into. */
+  private windOn(position: Vector3, dt: number, inverse: Quaternion, out: Vector3): void {
+    const wind = this.wind?.(position, dt);
+    if (wind) out.set(wind.x, wind.y, wind.z).applyQuaternion(inverse).multiplyScalar(20);
+    else out.set(0, 0, 0);
   }
 
   /** Name, node-number and root lookups the animation manager binds against. */
@@ -1756,29 +1797,52 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * borrowed clip's movements are multiplied by to suit this body.
    */
   private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false, positionScale = 1): void {
+    // Both depend on this model alone, so work them out once for the whole list.
+    const cache = fromSuperModel ? superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length) : null;
+    let reference: AnimationSyncReference | undefined;
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
       animation.positionScale = positionScale;
       if (!fromSuperModel) this.ownClips.add(animation.name);
-      // Supermodel node ids are remapped onto this model's id space. The
-      // remapped nodes depend only on the MDL's hierarchy, so every instance
-      // of it shares one read-only set (per-instance lookups are keyed by uuid).
-      if (fromSuperModel) {
-        const cache = superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length);
-        const synced = cache.get(source);
-        if (synced) {
-          animation.nodes = synced.nodes;
-          animation.rootNode = synced.rootNode;
-        } else {
-          synchronizeAnimationToModel(animation, this.nodes, this.nodesById);
-          cache.set(source, { nodes: animation.nodes, rootNode: animation.rootNode });
-        }
-      }
+      if (cache) this.deferSync(animation, source, cache, reference ??= createAnimationSyncReference(this.nodes, this.nodesById));
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
+  }
+
+  /**
+   * Supermodel node ids are remapped onto this model's id space, when the
+   * animation's nodes are first read: a creature inherits hundreds of
+   * animations and plays a few. The remapped nodes depend only on the MDL's
+   * hierarchy, so every instance of it shares one read-only set (per-instance
+   * lookups are keyed by uuid).
+   */
+  private deferSync(
+    animation: OdysseyModelAnimation, source: OdysseyModelAnimation,
+    cache: WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>, reference: AnimationSyncReference,
+  ): void {
+    const settle = (nodes: OdysseyModelAnimation['nodes'], rootNode: OdysseyModelAnimation['rootNode']): void => {
+      const data = { writable: true, enumerable: true, configurable: true };
+      Object.defineProperties(animation, { nodes: { ...data, value: nodes }, rootNode: { ...data, value: rootNode } });
+    };
+    const sync = (): void => {
+      let synced = cache.get(source);
+      if (!synced) {
+        const own: SyncedAnimationNodes = { nodes: source.nodes, rootNode: source.rootNode };
+        synchronizeAnimationToModel(own, this.nodes, this.nodesById, reference);
+        cache.set(source, synced = own);
+      }
+      settle(synced.nodes, synced.rootNode);
+    };
+    const lazy = <K extends 'nodes' | 'rootNode'>(key: K): PropertyDescriptor => ({
+      enumerable: true,
+      configurable: true,
+      get: () => { sync(); return animation[key]; },
+      set: (value: OdysseyModelAnimation[K]) => { sync(); animation[key] = value; },
+    });
+    Object.defineProperties(animation, { nodes: lazy('nodes'), rootNode: lazy('rootNode') });
   }
 
   private async loadSuperModels(name: string): Promise<void> {
@@ -1835,7 +1899,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private updateSaberTrails(delta: number): void {
     for (const { blade, trail, ribbon } of this.saberTrails) {
       if (!ribbon.update(delta, blade.matrixWorld)) continue;
-      trail.geometry.markDataChanged();
+      trail.geometry.markDataChanged(ribbon.positions);
+      if (ribbon.uvsChanged) trail.geometry.markDataChanged(ribbon.uvs);
       trail.drawRange = { start: 0, count: ribbon.indexCount };
       trail.visible = ribbon.active && ribbon.indexCount > 0;
       blade.drawRange = trail.visible ? { start: 0, count: 0 } : null;
@@ -1872,17 +1937,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.skinsDirty = false;
     for (const binding of this.skins) {
       const skin = binding.mesh.skin!;
-      _skinInverse.copy(binding.mesh.matrixWorld).invert();
-      let reach = 0;
-      for (let slot = 0; slot < binding.bones.length; slot++) {
-        const bone = binding.bones[slot];
+      const toSkin = _skinInverse.copy(binding.mesh.matrixWorld).invert().elements;
+      const { bones, inverses } = binding;
+      let reachSq = 0;
+      for (let slot = 0; slot < bones.length; slot++) {
+        const bone = bones[slot];
         if (!bone) { skin.setBone(slot, _bone.identity().elements); continue; }
-        _bone.multiplyMatrices(_skinInverse, bone.matrixWorld).multiply(binding.inverses[slot]);
-        skin.setBone(slot, _bone.elements);
         // Bound the posed shape: rest sphere moved by the furthest bone offset.
-        const e = _bone.elements;
-        reach = Math.max(reach, Math.hypot(e[12], e[13], e[14]));
+        const offsetSq = skin.setBoneProduct(slot, toSkin, bone.matrixWorld.elements, inverses[slot].elements);
+        if (offsetSq > reachSq) reachSq = offsetSq;
       }
+      const reach = Math.sqrt(reachSq);
       const sphere = skin.boundingSphere ??= new Sphere();
       sphere.center.copy(binding.restSphere.center);
       sphere.radius = binding.restSphere.radius * 1.25 + reach;

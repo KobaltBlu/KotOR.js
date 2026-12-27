@@ -927,7 +927,6 @@ export class GpuAreaView {
     this.grassLean?.dispose();
     this.depthOfField.dispose();
     this.speedBlur.dispose();
-    this.overbrighten.dispose();
     this.screenSpace.dispose();
     this.probes.dispose();
     this.planar.dispose();
@@ -1495,6 +1494,8 @@ export class GpuAreaView {
   /** Skip sampling the parts of a room animator's loop whose whole path is out of view. */
   private cullAnimatorPaths(model: GpuOdysseyModel, frustum: Frustum | null): void {
     const manager = model.animationManager;
+    // Most rooms play nothing, and hold nothing hidden.
+    if (model.animLoops.length === 0 && !model.worldVisibleOnly && manager && !manager.poseSkip) return;
     const loop = model.animLoops.length === 1 ? model.animLoops[0] : undefined;
     if (!manager || !loop || !model.bonesInitialized) {
       if (manager) manager.poseSkip = null;
@@ -1582,7 +1583,8 @@ export class GpuAreaView {
     if (enhanced === this.grownEnhanced) return;
     this.grownEnhanced = enhanced;
     for (const room of area.rooms ?? []) {
-      if (!room.roomName || !(room.model instanceof GpuOdysseyModel)) continue;
+      // One still being built grows its grass once it is.
+      if (!room.roomName || !room.model || !this.rooms.has(room.roomName)) continue;
       this.dropGrass(room.roomName);
       void this.buildGrass(room, room.roomName).catch((error) => console.warn('GpuAreaView: grass', error));
     }
@@ -1593,9 +1595,10 @@ export class GpuAreaView {
     // Rooms schedule their culling again as they update.
     this.grassCuller.begin();
     this.regrowGrass(area);
+    if (GameState.grassManager) GameState.grassManager.grown = this.grass.size > 0;
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
-    if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    if (field && this.trample) this.trample.sync(field);
     if (!this.enhancedGrass()) this.grassLean?.update(GameState.windManager, view.position, area.grass?.quadSize ?? 1, this.worldDelta);
     // Enhanced grass parts for the player by being trampled, so only blasts bend it here.
     this.grassGusts?.update(GameState.windManager?.pointSourceWinds.filter((wind) => !wind.walker) ?? [], view.position);
@@ -1717,6 +1720,9 @@ export class GpuAreaView {
     for (const child of node.children) this.collectLoose(child, isHud);
   }
 
+  /** The light indices of the object being asked about (reused). */
+  private readonly lightScratch: number[] = [];
+
   /**
    * Stage room lights, then object lights, into the frame's light buffer and
    * give each object the best three of those in its room and the rooms seen
@@ -1816,8 +1822,7 @@ export class GpuAreaView {
   private lightModel(model: GpuOdysseyModel, position: Vector3, room: AreaRoom | null, max: number): void {
     let fades = this.objectFades.get(model);
     if (!fades) this.objectFades.set(model, fades = new Map());
-    const indices = fadeObjectLights(this.renderer.lights, this.lightsReaching(room), position, fades, this.worldDelta, [], max);
-    model.setLights(indices.length ? indices : null);
+    model.setLightList(fadeObjectLights(this.renderer.lights, this.lightsReaching(room), position, fades, this.worldDelta, this.lightScratch, max));
   }
 
   /**
@@ -2039,6 +2044,9 @@ export class GpuAreaView {
     return this.steppedTime;
   }
 
+  /** The game canvas's box this one was last laid over (null: placed otherwise). */
+  private placedAt: DOMRect | null = null;
+
   private placeCanvas(): void {
     const target = GameState.canvas;
     if (!target) return;
@@ -2051,6 +2059,9 @@ export class GpuAreaView {
     const output = GpuAreaView.outputSize;
     if (!output) {
       this.renderer.autoResize = true;
+      const placed = this.placedAt;
+      if (placed && placed.left === rect.left && placed.top === rect.top && placed.width === rect.width && placed.height === rect.height) return;
+      this.placedAt = rect;
       style.boxShadow = '';
       style.left = `${rect.left}px`;
       style.top = `${rect.top}px`;
@@ -2061,6 +2072,7 @@ export class GpuAreaView {
     // The drawing size is the output's; the box keeps its shape inside the game's,
     // so the camera's aspect (read from the box) matches the frames recorded.
     this.renderer.autoResize = false;
+    this.placedAt = null;
     if (this.canvas.width !== output.width) this.canvas.width = output.width;
     if (this.canvas.height !== output.height) this.canvas.height = output.height;
     const scale = Math.min(rect.width / output.width, rect.height / output.height);

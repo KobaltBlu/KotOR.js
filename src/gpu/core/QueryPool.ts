@@ -13,6 +13,10 @@ export class TimestampQueryPool {
   private readonly labels: string[] = [];
   private next = 0;
   private reading = false;
+  /** When the last reading was taken: passes are timed a few times a second, not every frame. */
+  private readAt = -Infinity;
+  /** Least time between readings, in milliseconds. */
+  interval = 100;
   /** Latest pass durations in milliseconds, by label. */
   readonly durations = new Map<string, number>();
 
@@ -26,6 +30,7 @@ export class TimestampQueryPool {
   /** Reserve a begin/end pair for a pass; returns undefined once full this frame. */
   timestampWrites(label: string): GPURenderPassTimestampWrites | undefined {
     if (this.reading || this.next + 2 > this.capacity) return undefined;
+    if (this.next === 0 && performance.now() - this.readAt < this.interval) return undefined;
     const beginningOfPassWriteIndex = this.next;
     this.labels[this.next / 2] = label;
     this.next += 2;
@@ -45,6 +50,7 @@ export class TimestampQueryPool {
     const count = this.next;
     const labels = this.labels.slice(0, count / 2);
     this.reading = true;
+    this.readAt = performance.now();
     this.readBuffer.handle.mapAsync(MapMode.READ, 0, count * 8).then(() => {
       const times = new BigInt64Array(this.readBuffer.handle.getMappedRange(0, count * 8));
       for (let i = 0; i < labels.length; i++) {

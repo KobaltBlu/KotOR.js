@@ -20,7 +20,7 @@ jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController:
 jest.mock("@engine/runtime/GameStateEvents", () => ({ GameStateEvents: { processEventListener: () => {} } }));
 jest.mock("@engine/runtime/skipIntroOption", () => ({ shouldSkipIntro: () => false }));
 jest.mock("@engine/render/gpu/GpuOdysseyModel", () => ({ GpuOdysseyModel: { flushPoses: () => {}, deferPoses: true } }));
-jest.mock("@engine/render/worldMatrix", () => ({ flushWorldMatrices: () => {} }));
+jest.mock("@engine/render/worldMatrix", () => ({ flushWorldMatrices: () => {}, flushWorldRoots: () => {} }));
 jest.mock("@engine/gui/guiMatrix", () => ({ flushGuiMatrices: () => {} }));
 jest.mock("@engine/render/gpu/GpuAreaView", () => ({ GpuAreaView: { present: () => {} } }));
 

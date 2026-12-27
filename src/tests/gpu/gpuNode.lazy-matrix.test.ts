@@ -68,6 +68,45 @@ describe("Node lazy matrix updates", () => {
     expect(worldX(child)).toBe(6);
   });
 
+  it("leaves nodes alone under a parent whose world matrix is written by hand, until it is", () => {
+    const { scene, root, child } = chain();
+    scene.matrixWorldAutoUpdate = false;
+    child.updateWorldMatrix(true, false);
+    const before = [root.worldVersion, child.worldVersion];
+    child.updateWorldMatrix(true, false);
+    scene.updateMatrixWorld();
+    root.updateWorldMatrix(true, true);
+    expect([root.worldVersion, child.worldVersion]).toEqual(before);
+
+    // Any one of its numbers tells, and so does putting it back.
+    scene.matrixWorld.elements[12] = 7;
+    child.updateWorldMatrix(true, false);
+    expect(worldX(child)).toBe(8);
+    scene.matrixWorld.elements[0] = -1;
+    scene.updateMatrixWorld();
+    expect(worldX(child)).toBe(6);
+    scene.matrixWorld.identity();
+    scene.updateVisibleMatrixWorld();
+    expect(worldX(child)).toBe(1);
+  });
+
+  it("knows when an update would change nothing", () => {
+    const { scene, root, child } = chain();
+    expect(child.isTransformCurrent()).toBe(true);
+    child.position.x = 4;
+    expect(child.isTransformCurrent()).toBe(false);
+    child.position.x = 1;
+    expect(child.isTransformCurrent()).toBe(true);
+    // Its parent moved and was refreshed alone.
+    root.position.x = 2;
+    root.updateWorldMatrix(true, false);
+    expect(child.isTransformCurrent()).toBe(false);
+    scene.updateMatrixWorld();
+    expect(child.isTransformCurrent()).toBe(true);
+    child.pivot = new Vector3();
+    expect(child.isTransformCurrent()).toBe(false);
+  });
+
   it("skips hidden subtrees in the visible walk and catches them up when shown", () => {
     const { scene, root, child } = chain();
     root.visible = false;

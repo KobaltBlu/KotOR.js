@@ -23,6 +23,8 @@ const AI_BUDGET_US = 10000;
 const AI_LEVEL_BUDGET_FRACTION = 0.6;
 /** Warn when a single aiUpdate exceeds this (microseconds). */
 const AI_OVERFLOW_US = 75000;
+/** Objects other than creatures that may run between clock reads. */
+const AI_UNTIMED_OBJECTS = 8;
 
 /**
  * Priority AI scheduler for Module.tick — budgeted `aiUpdate`, every-frame
@@ -42,10 +44,10 @@ export class AIScheduler {
   listIndex: number[] = [0, 0, 0, 0, 0];
   /** Frame delta passed into update (seconds). */
   frameDelta: number = 0;
-  /** Objects reached so far in the current level pass. */
-  private levelVisited = new Set<GameObject>();
-  /** Objects whose aiUpdate already ran this frame, at any level. */
-  private frameRan = new Set<GameObject>();
+  /** Number of the current level pass; each object keeps the last that reached it. */
+  private static levelPass = 0;
+  /** Number of the current frame; each object keeps the last its aiUpdate ran in, at any level. */
+  private static framePass = 0;
 
   reset(){
     this.lists = [[], [], [], [], []];
@@ -163,7 +165,7 @@ export class AIScheduler {
 
     let remainingUs = AI_BUDGET_US;
     const frameStart = performance.now();
-    this.frameRan.clear();
+    const framePass = ++AIScheduler.framePass;
 
     for(let level = AILevel.VERY_HIGH; level >= AILevel.VERY_LOW; level--){
       const list = this.lists[level];
@@ -188,17 +190,18 @@ export class AIScheduler {
       // Objects can leave or join this list during the pass (combat moves a
       // creature to another level at the end of its aiUpdate), so a wrap is
       // any object already run this pass, not just the first one.
-      const visited = this.levelVisited;
-      visited.clear();
+      const levelPass = ++AIScheduler.levelPass;
       let wrapped = false;
       let budgetExhausted = false;
       let ranThisLevel = 0;
-      // One clock read per object: the end of one aiUpdate is the start of the
+      // One clock read per creature, or per few of the rest (doors, placeables,
+      // triggers do next to nothing): the end of one aiUpdate is the start of the
       // next unless events ran in between (the clock is slow to read in some browsers).
       let now = levelStart;
+      let untimed = 0;
 
       while(!budgetExhausted && !wrapped){
-        if(this.drainDueEvents()) now = performance.now();
+        if(this.drainDueEvents()){ now = performance.now(); untimed = 0; }
 
         const elapsedUs = (now - levelStart) * 1000;
         if(ranThisLevel > 0 && elapsedUs >= levelBudgetUs){
@@ -212,14 +215,14 @@ export class AIScheduler {
           break;
         }
 
-        if(visited.has(obj)){
+        if(obj._aiLevelPass === levelPass){
           wrapped = true;
           break;
         }
-        visited.add(obj);
+        obj._aiLevelPass = levelPass;
         // Ran at a higher level before moving down to this one.
-        if(this.frameRan.has(obj)) continue;
-        this.frameRan.add(obj);
+        if(obj._aiFramePass === framePass) continue;
+        obj._aiFramePass = framePass;
 
         ranThisLevel++;
         const aiStart = now;
@@ -229,6 +232,8 @@ export class AIScheduler {
         }catch(e){
           console.error('AIScheduler.aiUpdate', obj, e);
         }
+        if(++untimed < AI_UNTIMED_OBJECTS && !isCreature(obj)) continue;
+        untimed = 0;
         now = performance.now();
         const aiElapsedUs = (now - aiStart) * 1000;
         if(aiElapsedUs > AI_OVERFLOW_US){

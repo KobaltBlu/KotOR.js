@@ -1,6 +1,7 @@
 import { Color, Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import { HeldPose } from "@engine/odyssey/HeldPose";
 import type { IAnimatedEmitter } from "@engine/odyssey/IAnimationTarget";
 import {
   PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_INHERIT, PARTICLE_NEWBORN,
@@ -36,7 +37,6 @@ export interface EmitterEnvironment {
   trace?: SegmentTrace;
 }
 
-const _pos = new Vector3();
 const _scale = new Vector3();
 const _q = new Quaternion();
 const _qa = new Quaternion();
@@ -44,10 +44,16 @@ const _a = new Vector3();
 const _b = new Vector3();
 const _c = new Vector3();
 const _d = new Vector3();
-const _objectPos = new Vector3();
-const _objectQ = new Quaternion();
+/** A rotation, undone. */
+const _back = { x: 0, y: 0, z: 0, w: 1 };
 const _dir = new Quaternion();
 const _trailDir = new Vector3();
+
+/** The turn that takes `from` to `to`. */
+function turnSince(from: Quaternion, to: Quaternion, out: Quaternion): void {
+  _back.x = -from.x; _back.y = -from.y; _back.z = -from.z; _back.w = from.w;
+  out.multiplyQuaternions(to, _back);
+}
 
 /**
  * One MDL emitter's behaviour, renderer free: its parameters (driven by
@@ -164,6 +170,13 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   /** Travel a trail emitter has not yet turned into particles. */
   private readonly trailRest = new Vector3();
   private readonly objectRotation = new Quaternion();
+  private readonly pose = new HeldPose();
+  private readonly objectPose = new HeldPose();
+  /** Whether the emitter, and its object, moved or turned (or first took their place) last tick. */
+  private moved = true;
+  private objectMoved = true;
+  private readonly axisValues = new Float64Array(9);
+  private readonly axesOf = new Float64Array(4).fill(NaN);
   private hasPose = false;
   private detonated = false;
   private burstLastTick = false;
@@ -205,6 +218,18 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
 
   attributeChanged(_attr: string): void {
     // Parameters are read fresh every tick.
+  }
+
+  /** Its world X, Y and Z axes, end to end, for `step.rotation`. */
+  axes(): Float64Array {
+    const { x, y, z, w } = this.step.rotation, of = this.axesOf, out = this.axisValues;
+    if (of[0] === x && of[1] === y && of[2] === z && of[3] === w) return out;
+    of[0] = x; of[1] = y; of[2] = z; of[3] = w;
+    for (let i = 0; i < 3; i++) {
+      _a.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.step.rotation);
+      out[i * 3] = _a.x; out[i * 3 + 1] = _a.y; out[i * 3 + 2] = _a.z;
+    }
+    return out;
   }
 
   /** Explosion emitters fire their burst on the next tick. */
@@ -303,26 +328,33 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
 
   /** The emitter's and its object's movement since the last tick. */
   private trackPose(matrixWorld: Matrix4, object: Matrix4): void {
-    const step = this.step;
-    matrixWorld.decompose(_pos, _q, _scale);
-    object.decompose(_objectPos, _objectQ, _scale);
-    if (this.hasPose) {
+    const step = this.step, had = this.hasPose;
+    const moved = this.pose.follow(matrixWorld), objectMoved = this.objectPose.follow(object);
+    const { position, rotation } = this.pose, { position: objectPosition, rotation: objectRotation } = this.objectPose;
+    if (had) {
       step.previousPosition.copy(step.position);
-      step.deltaRotation.copy(step.rotation).invert().premultiply(_q);
       step.previousObjectPosition.copy(step.objectPosition);
-      step.objectDeltaRotation.copy(this.objectRotation).invert().premultiply(_objectQ);
+      // Standing still, the turn since last tick is last tick's over again.
+      if (moved || this.moved) turnSince(step.rotation, rotation, step.deltaRotation);
+      if (objectMoved || this.objectMoved) turnSince(this.objectRotation, objectRotation, step.objectDeltaRotation);
     } else {
-      step.previousPosition.copy(_pos);
+      step.previousPosition.copy(position);
       step.deltaRotation.identity();
-      step.previousObjectPosition.copy(_objectPos);
+      step.previousObjectPosition.copy(objectPosition);
       step.objectDeltaRotation.identity();
     }
-    step.position.copy(_pos);
-    step.rotation.copy(_q);
-    step.objectPosition.copy(_objectPos);
-    this.objectRotation.copy(_objectQ);
-    step.partDelta.subVectors(_pos, step.previousPosition);
-    step.objectDelta.subVectors(_objectPos, step.previousObjectPosition);
+    if (moved || !had) {
+      step.position.copy(position);
+      step.rotation.copy(rotation);
+    }
+    if (objectMoved || !had) {
+      step.objectPosition.copy(objectPosition);
+      this.objectRotation.copy(objectRotation);
+    }
+    this.moved = moved || !had;
+    this.objectMoved = objectMoved || !had;
+    step.partDelta.subVectors(step.position, step.previousPosition);
+    step.objectDelta.subVectors(step.objectPosition, step.previousObjectPosition);
     // Emitters tied to their object only count movement of their own.
     if (this.node.flags?.canInheritLocal) step.previousPosition.add(step.objectDelta);
   }

@@ -20,6 +20,6 @@ describe('rooms of the layout', () => {
     area.rooms.push(known, new AreaRoom('nowhere', area));
     await AreaResourceBootstrap.loadLayout(area);
     expect(area.rooms.map((r: AreaRoom) => [r.roomName, r.envAudio])).toEqual([['roomb', 0], ['rooma', 3]]);
-    expect(area.rooms[0].position).toEqual(new Vector3(5, 6, 7));
+    expect(area.rooms[0].position.equals(new Vector3(5, 6, 7))).toBe(true);
   });
 });

@@ -3075,13 +3075,23 @@ export class Creature extends GameObject {
   }
 
   isDead(){
-    return this.getHP() <= 0 && !this.min1HP;
+    if(this.min1HP) return false;
+    // Unhurt: the maximum is at least a point, and no damage comes off it.
+    const base = this.hitPoints | 0;
+    if(base > 0 && (this.currentHitPoints | 0) >= base) return false;
+    // Asked many times a frame for every creature: settle it without adding
+    // up equipment, effects and feats when the damage taken is under the
+    // least the maximum can be.
+    if(this.statsService.isDamageBelowLeastMaxHP() || this.statsService.isAliveBeforeFeats()) return false;
+    return this.getHP() <= 0;
   }
 
   /**
    * IsInjured — skip when appearance.disableinjuredanim.
    */
   isInjured(){
+    // At full vitality or above: settled without working the maximum out.
+    if((this.currentHitPoints | 0) >= (this.hitPoints | 0)) return false;
     if(this.getAppearance()?.disableinjuredanim) return false;
     return super.isInjured();
   }

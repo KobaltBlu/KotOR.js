@@ -3,6 +3,7 @@ import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { WindManager } from "@engine/managers/WindManager";
 import { GFFObject } from "@core/resource/GFFObject";
+import type { WallSightLine } from "@engine/pathfinding/visualLos";
 import type { OdysseyFace3 } from "@engine/render/odyssey/OdysseyFace3";
 import { AreaMap } from "@engine/module/area/AreaMap";
 import { AreaWeather } from "@engine/module/area/AreaWeather";
@@ -83,6 +84,7 @@ import { AreaPartyBootstrap } from "@engine/module/area/AreaPartyBootstrap";
 import { AreaPostLoadRevealService } from "@engine/module/area/AreaPostLoadRevealService";
 import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap";
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
+import { hasBlockingFaceNear } from "@engine/pathfinding/blockingFaces";
 import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
 
@@ -167,6 +169,24 @@ function drainDestroy(list: { destroy(): void }[]){
   }
 }
 
+/** What getWalkCandidatesForBox found for one box (its corners in whole millimetres) this frame. */
+interface WalkCandidates {
+  faces: OdysseyFace3[];
+  edges: WalkmeshEdge[];
+  rooms: AreaRoom[];
+  edgesPopulated: boolean;
+  x0: number; y0: number; z0: number;
+  x1: number; y1: number; z1: number;
+  /** Another box with the same hash. */
+  next: WalkCandidates | undefined;
+}
+
+/** By X, then id: the order the X lookup searches. */
+function compareByX(a: GameObject, b: GameObject): number {
+  const dx = a.position.x - b.position.x;
+  return dx !== 0 ? dx : (a.id | 0) - (b.id | 0);
+}
+
 export class Area extends GameObject {
   /** Render backend hooks; installed by GameRuntimeBootstrap. */
   static presentation: IAreaPresentation | undefined;
@@ -218,16 +238,16 @@ export class Area extends GameObject {
   _areaHeartbeatTime: number = 0;
   _areaHeartbeatInitialized: boolean = false;
   frameLosCache: Map<string, boolean> = new Map();
+  /** Sight lines the rooms' walls were asked about (hasVisualLos): rooms never move, so these last. */
+  wallLosMemo: Map<string, WallSightLine> = new Map();
   /** Frame-local memo for getWalkCandidatesForBox (cleared each AIScheduler tick).
    * Raw faces (all overlapping) + optional edges; filters applied on copy-out. */
-  frameWalkCandidateCache: Map<string, {
-    faces: OdysseyFace3[];
-    edges: WalkmeshEdge[];
-    rooms: AreaRoom[];
-    edgesPopulated: boolean;
-  }> = new Map();
+  frameWalkCandidateCache: Map<number, WalkCandidates> = new Map();
   /** XY cell hash for door/placeable static-blocker queries (see staticBlockerGrid). */
   staticBlockerGrid?: StaticBlockerGrid;
+  /** What the X-sorted table was last built from, in order, and the table. */
+  private _sortedMembers?: GameObject[];
+  private _sortedTable?: GameObject[];
   staticBlockerGridDirty: boolean = true;
   /** Players currently in this area — drives Increase/DecreaseAILevelPriority. */
   playersInArea: number = 0;
@@ -1998,37 +2018,51 @@ export class Area extends GameObject {
    * Includes party members in the active area (deduped by id).
    */
   ensureGameObjectsSorted(): void {
-    // Always rebuild so live X positions stay correct after movement.
+    // Always check, so live X positions stay correct after movement; the
+    // table is only replaced (never sorted in place) when something changed.
+    const sources: (GameObject[] | undefined)[] = [
+      this.creatures, GameState.PartyManager?.party as GameObject[], this.items, this.doors, this.triggers, this.encounters,
+      this.waypoints, this.sounds, this.placeables, this.stores, this.areaOfEffects,
+    ];
+    const members = this._sortedMembers ??= [];
+    let count = 0;
+    let same = this.gameObjects === this._sortedTable;
+    for(let s = 0; s < sources.length; s++){
+      const source = sources[s];
+      if(!source) continue;
+      for(let i = 0; i < source.length; i++){
+        if(members[count] !== source[i]){
+          members[count] = source[i];
+          same = false;
+        }
+        count++;
+      }
+    }
+    if(members.length !== count){
+      members.length = count;
+      same = false;
+    }
+    if(same){
+      const table = this.gameObjects;
+      let i = 1;
+      while(i < table.length && compareByX(table[i - 1], table[i]) <= 0) i++;
+      if(i < table.length) this.gameObjects = this._sortedTable = table.slice().sort(compareByX);
+      this.gameObjectsDirty = false;
+      return;
+    }
+
     const seen = new Set<number>();
     const list: GameObject[] = [];
-    const add = (arr: GameObject[] | undefined) => {
-      if(!arr) return;
-      for(let i = 0; i < arr.length; i++){
-        const obj = arr[i];
-        if(!obj) continue;
-        const id = obj.id | 0;
-        if(id && seen.has(id)) continue;
-        if(id) seen.add(id);
-        list.push(obj);
-      }
-    };
-    add(this.creatures);
-    add(GameState.PartyManager?.party as GameObject[]);
-    add(this.items);
-    add(this.doors);
-    add(this.triggers);
-    add(this.encounters);
-    add(this.waypoints);
-    add(this.sounds);
-    add(this.placeables);
-    add(this.stores);
-    add(this.areaOfEffects);
-    list.sort((a, b) => {
-      const dx = a.position.x - b.position.x;
-      if(dx !== 0) return dx;
-      return (a.id | 0) - (b.id | 0);
-    });
-    this.gameObjects = list;
+    for(let i = 0; i < members.length; i++){
+      const obj = members[i];
+      if(!obj) continue;
+      const id = obj.id | 0;
+      if(id && seen.has(id)) continue;
+      if(id) seen.add(id);
+      list.push(obj);
+    }
+    list.sort(compareByX);
+    this.gameObjects = this._sortedTable = list;
     this.gameObjectsDirty = false;
   }
 
@@ -2256,6 +2290,11 @@ export class Area extends GameObject {
     }
   }
 
+  /** False when no room face that stops walking lies within the box (XY). */
+  hasBlockingWalkFaceNear(minX: number, minY: number, maxX: number, maxY: number): boolean {
+    return hasBlockingFaceNear(this, this.rooms, minX, minY, maxX, maxY);
+  }
+
   /** Collect room walkmesh faces and edges whose local AABBs overlap `box`. */
   getWalkCandidatesForBox(
     box: Box3,
@@ -2275,10 +2314,16 @@ export class Area extends GameObject {
     // face-only then full queries share one face-tree descent.
     // Quantize to mm as integers (cheaper than toFixed string formatting).
     const q = (v: number) => (v * 1000 + (v >= 0 ? 0.5 : -0.5)) | 0;
-    const cacheKey =
-      q(box.min.x) + "|" + q(box.min.y) + "|" + q(box.min.z) + "|" +
-      q(box.max.x) + "|" + q(box.max.y) + "|" + q(box.max.z);
-    let cached = this.frameWalkCandidateCache.get(cacheKey);
+    const x0 = q(box.min.x), y0 = q(box.min.y), z0 = q(box.min.z);
+    const x1 = q(box.max.x), y1 = q(box.max.y), z1 = q(box.max.z);
+    // A hash finds the entries, the numbers themselves tell them apart.
+    let hash = Math.imul(x0, 73856093) ^ Math.imul(y0, 19349663) ^ Math.imul(z0, 83492791);
+    hash = Math.imul(hash, 31) ^ Math.imul(x1, 73856093) ^ Math.imul(y1, 19349663) ^ Math.imul(z1, 83492791);
+    const first = this.frameWalkCandidateCache.get(hash);
+    let cached = first;
+    while(cached && (cached.x0 !== x0 || cached.y0 !== y0 || cached.z0 !== z0 || cached.x1 !== x1 || cached.y1 !== y1 || cached.z1 !== z1)){
+      cached = cached.next;
+    }
 
     if(!cached){
       const rawFaces: OdysseyFace3[] = [];
@@ -2294,7 +2339,7 @@ export class Area extends GameObject {
         const cullBox = (wok.box && !wok.box.isEmpty()) ? wok.box
           : (room.box && !room.box.isEmpty()) ? room.box
           : undefined;
-        if(cullBox && !cullBox.intersectsBox(box) && !cullBox.containsBox(box)){
+        if(cullBox && !cullBox.intersectsBox(box)){
           continue;
         }
 
@@ -2312,8 +2357,10 @@ export class Area extends GameObject {
         edges: [],
         rooms: rawRooms,
         edgesPopulated: false,
+        x0, y0, z0, x1, y1, z1,
+        next: first,
       };
-      this.frameWalkCandidateCache.set(cacheKey, cached);
+      this.frameWalkCandidateCache.set(hash, cached);
     }
 
     if(includeEdges && !cached.edgesPopulated){
@@ -2326,7 +2373,7 @@ export class Area extends GameObject {
         const cullBox = (wok.box && !wok.box.isEmpty()) ? wok.box
           : (room.box && !room.box.isEmpty()) ? room.box
           : undefined;
-        if(cullBox && !cullBox.intersectsBox(box) && !cullBox.containsBox(box)){
+        if(cullBox && !cullBox.intersectsBox(box)){
           continue;
         }
         wok.getEdgesInBox(box, edgeScratch);

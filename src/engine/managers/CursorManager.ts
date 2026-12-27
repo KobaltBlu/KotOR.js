@@ -719,27 +719,28 @@ export class CursorManager {
 		const area = GameState.module?.area;
 		if(!area) return undefined;
 		const ray = CursorManager.raycaster.ray;
-		const candidates = new Set<GameObject>([
-			...(GameState.PartyManager.party || []),
-			...(area.creatures || []),
-			...(area.placeables || []),
-			...(area.doors || []),
-			...(area.triggers || []),
-		]);
-		candidates.delete(player);
+		const party = GameState.PartyManager.party || [];
+		const lists: readonly GameObject[][] = [party, area.creatures || [], area.placeables || [], area.doors || [], area.triggers || []];
 
-		let nearest = CursorManager.findNearestRoomHit();
+		// The walls only matter once the ray comes near an object: most frames it comes near none.
+		let nearest = -1;
 		let first: GameObject | undefined;
-		for(const obj of candidates){
-			const model = isTrigger(obj)
-				? (isTrapModelShown(obj, GameState.PartyManager.party) ? obj.trapModel : undefined)
-				: obj.model;
-			if(!isSceneNode(model) || !CursorManager.rayPassesNear(obj)) continue;
-			if(isPlaceable(obj) && !obj.isUseable() && obj.placeableAppearance?.ignorestatichitcheck) continue;
-			const distance = rayHitModel(ray, model, nearest);
-			if(distance < nearest){
-				nearest = distance;
-				first = obj;
+		for(let l = 0; l < lists.length; l++){
+			for(let i = 0; i < lists[l].length; i++){
+				const obj = lists[l][i];
+				if(obj === player || !CursorManager.rayPassesNear(obj)) continue;
+				if(l === 1 && (party as GameObject[]).includes(obj)) continue;
+				const model = isTrigger(obj)
+					? (isTrapModelShown(obj, GameState.PartyManager.party) ? obj.trapModel : undefined)
+					: obj.model;
+				if(!isSceneNode(model)) continue;
+				if(isPlaceable(obj) && !obj.isUseable() && obj.placeableAppearance?.ignorestatichitcheck) continue;
+				if(nearest < 0) nearest = CursorManager.findNearestRoomHit();
+				const distance = rayHitModel(ray, model, nearest);
+				if(distance < nearest){
+					nearest = distance;
+					first = obj;
+				}
 			}
 		}
 		return first;
@@ -830,14 +831,10 @@ export class CursorManager {
 		const mouseX = Mouse.positionViewport.x;
 		const mouseY = Mouse.positionViewport.y;
 		const screen = { x: 0, y: 0 };
-		let bestSticky: GameObject | undefined;
-		let bestStickyDist = Infinity;
+		const near: GameObject[] = [], nearDist: number[] = [];
 
 		for(let i = 0; i < objCount; i++){
 			const obj = objects[i];
-			if(!GameState.GameObjectManager.canSeeObject(player, obj)){
-				continue;
-			}
 			if(!CursorManager.passesMousePickGates(player.position, camera.position, obj.position, MOUSE_PICK_RANGE_SQ)){
 				continue;
 			}
@@ -845,14 +842,25 @@ export class CursorManager {
 				continue;
 			}
 			const distSq = CursorManager.screenDistanceSq(mouseX, mouseY, screen.x, screen.y);
-			if(distSq > threshSq || distSq >= bestStickyDist){
+			if(distSq > threshSq){
 				continue;
 			}
-			bestStickyDist = distSq;
-			bestSticky = obj;
+			near.push(obj);
+			nearDist.push(distSq);
 		}
 
-		return bestSticky;
+		// The nearest one in sight. The sight line is the dearest test, so it is
+		// asked from the nearest out (the earlier of two as near) and stops there.
+		for(let left = near.length; left > 0; left--){
+			let next = -1;
+			for(let i = 0; i < near.length; i++){
+				if(nearDist[i] < (next < 0 ? Infinity : nearDist[next])) next = i;
+			}
+			if(next < 0) break;
+			if(GameState.GameObjectManager.canSeeObject(player, near[next])) return near[next];
+			nearDist[next] = Infinity;
+		}
+		return undefined;
 	}
 
 }

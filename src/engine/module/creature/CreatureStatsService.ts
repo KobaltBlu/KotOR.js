@@ -120,7 +120,7 @@ export class CreatureStatsService {
    * only. Whole points are added as they build up; the rest is kept.
    */
   updateRegen(delta = 0){
-    if(delta <= 0 || this.host.isDead() || this.host.getHP() <= 0 || !this.host.isPartyMember()) return;
+    if(delta <= 0 || !this.host.isPartyMember() || this.host.isDead() || this.host.getHP() <= 0) return;
     if(this.runtime.getGameKey() === 'k2') this.updateRegenTSL(delta);
     else this.updateRegenK1(delta);
   }
@@ -294,6 +294,33 @@ export class CreatureStatsService {
       return playerMaxHitPoints(dice, this.host.getCON(), hasFeat, GameState.GameKey);
     }
     return blueprintMaxHitPoints(this.host.hitPoints, level, this.host.getCON(), hasFeat, GameState.GameKey);
+  }
+
+  /**
+   * True when the creature is alive whatever its Constitution and feats.
+   * Both vitality rules give at least one point a level, so the maximum is
+   * never under the character level: less damage than that leaves some.
+   * False means getHP has to be worked out.
+   */
+  isDamageBelowLeastMaxHP(): boolean {
+    const level = this.characterLevel();
+    // Without levels the maximum is the stored base, which may be 0.
+    if(level <= 0) return false;
+    const damage = (this.host.hitPoints | 0) - (this.host.currentHitPoints | 0);
+    return damage < level;
+  }
+
+  /**
+   * True when the creature is alive whatever its feats, which only ever add
+   * vitality: the blueprint rule gives at least the base plus the
+   * Constitution modifier a level. False means getHP has to be worked out.
+   */
+  isAliveBeforeFeats(): boolean {
+    if(this.isOwnPlayerCharacter()) return false;
+    const level = this.characterLevel();
+    if(level <= 0) return false;
+    const conMod = Math.floor(((this.host.getCON() | 0) - 10) / 2);
+    return (this.host.currentHitPoints | 0) + conMod * level > 0;
   }
 
   /** Script SetMaxHitPoints: replaces the base vitality and leaves the creature at its new maximum. */

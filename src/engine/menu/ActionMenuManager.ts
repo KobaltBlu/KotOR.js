@@ -500,8 +500,6 @@ export class ActionMenuManager {
     // Known powers are hidden while area restrict_mode != 0.
     if(ActionMenuManager.areaIsRestricted()) return;
 
-    const resource = ActionMenuManager.oPC.getForceMenuResource();
-    const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
     // Self uses known class spells only (not armband CastSpell props).
     const entries = ActionMenuManager.buildForceMenuSpellList(
       ActionMenuManager.oPC.getClassSpells(),
@@ -509,6 +507,9 @@ export class ActionMenuManager {
       ForceMenuExclusion.NONE,
       { goodEvil: ActionMenuManager.oPC.getGoodEvil() }
     );
+    if(!entries.length) return;
+    const resource = ActionMenuManager.oPC.getForceMenuResource();
+    const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
 
     for(let i = 0; i < entries.length; i++){
       const { spell } = entries[i];

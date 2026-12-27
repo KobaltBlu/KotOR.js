@@ -225,7 +225,7 @@ function copyMaterialData(source: Material, target: Material): void {
 function copyMaterialTextures(source: Material, target: Material): void {
   for (const slot of [...target.textures.keys()]) if (slot !== 'reflectionMap' && !source.textures.has(slot)) target.textures.delete(slot);
   for (const [slot, texture] of source.textures) if (slot !== 'reflectionMap') target.textures.set(slot, texture);
-  target.textureVersion++;
+  target.markTexturesChanged();
 }
 
 /** A window mesh split into one mesh per pane, each with its own copy of the material. */

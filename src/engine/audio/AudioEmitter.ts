@@ -191,13 +191,8 @@ export class AudioEmitter {
     // Compare with what was last written, not the AudioParams: reading
     // .value crosses into the audio engine, and it holds float32s that never
     // equal the double position, so every emitter rewrote every tick.
-    if(this.mainNode instanceof PannerNode){
-      const px = this.position.x, py = this.position.y, pz = this.position.z + this.elevation;
-      const written = this.pannerWritten;
-      if(written.node !== this.mainNode || written.x !== px || written.y !== py || written.z !== pz){
-        this.writePannerPosition(px, py, pz);
-      }
-    }
+    // A silent emitter (most creatures, most of the time) waits until it plays.
+    if(this.currentSound || this.ffsounds.length) this.syncPannerPosition();
 
     if(this.currentVoiceId != null){
       this.engine?.priorityManager?.updateDistance(this.currentVoiceId, this.getListenerDistanceSq());
@@ -208,6 +203,16 @@ export class AudioEmitter {
 
   /** The panner position last written, so setPosition need not read the AudioParams back. */
   private pannerWritten: { node: AudioNode | null; x: number; y: number; z: number } = { node: null, x: NaN, y: NaN, z: NaN };
+
+  /** Move the panner to the emitter; called before anything starts playing through it. */
+  private syncPannerPosition(): void {
+    if(!(this.mainNode instanceof PannerNode)) return;
+    const px = this.position.x, py = this.position.y, pz = this.position.z + this.elevation;
+    const written = this.pannerWritten;
+    if(written.node !== this.mainNode || written.x !== px || written.y !== py || written.z !== pz){
+      this.writePannerPosition(px, py, pz);
+    }
+  }
 
   private writePannerPosition(x: number, y: number, z: number): void {
     const panner = this.mainNode as PannerNode;
@@ -697,6 +702,8 @@ export class AudioEmitter {
 
   /** Play a sound, or hold it at its start while the game's sounds are paused. */
   private beginSource(source: AudioBufferSourceNode, streamed: boolean, when: number): void {
+    // It may have moved while silent.
+    this.syncPannerPosition();
     source.connect(this.outputFor(streamed));
     startSource(source, when);
     if(this.engine.isHeld?.(this)) holdSource(source);

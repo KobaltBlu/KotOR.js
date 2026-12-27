@@ -49,6 +49,8 @@ export function findWallInSight(rooms: any[] | undefined, from: Vector3, to: Vec
   for(const room of rooms ?? []){
     const wok = room?.collisionManager?.walkmesh;
     if(!wok?.faces?.length) continue;
+    // A line passes a room or two; the rest have no face near it.
+    if(wok.box && !wok.box.isEmpty() && !wok.box.intersectsBox(_lineBox)) continue;
     const faces = wok.getFacesInBox?.(_lineBox, _faces) ?? wok.faces;
     if(!faces.length) continue;
     if(wok.matrixWorld) _toWalkmesh.copy(wok.matrixWorld).invert();

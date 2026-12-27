@@ -1,3 +1,5 @@
+import { restingChanges } from './restingChanges';
+import type { MaterialSlot } from '../render/MaterialRegistry';
 import { Color } from '@math';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import type { Texture } from '../core/Texture';
@@ -28,6 +30,11 @@ export class Material {
   readonly isMaterial = true;
   readonly id = _materialId++;
   name = '';
+  /** Its place in the registry that drew it last (kept by MaterialRegistry). */
+  slot: MaterialSlot | null = null;
+  /** The device its textures were last found to belong to, and the textureVersion they had. */
+  texturesDevice: GPUDevice | null = null;
+  texturesDeviceVersion = -1;
   /** Shader name in the renderer's shader library. */
   shader = 'basic';
   /** Preprocessor defines: change bindings or vertex inputs. */
@@ -35,7 +42,14 @@ export class Material {
   /** WGSL `override` constants: specialise without changing interfaces. */
   constants: Record<string, number | boolean> = {};
 
-  transparent = false;
+  private _transparent = false;
+  private _visible = true;
+  /** On a mesh a collector sorted once (set by SceneCollector): what it was sorted by is counted below. */
+  collected = false;
+  /** On a mesh at rest (RestingObjects): becoming opaque is counted. */
+  resting = false;
+  /** Bumped when a collected material is shown, hidden, made (non-)transparent or given a texture of another device. */
+  static collectChanges = 0;
   blending: MaterialBlending = 'normal';
   depthTest = true;
   depthWrite = true;
@@ -44,7 +58,6 @@ export class Material {
   side: MaterialSide = 'front';
   /** Discard fragments with alpha below this (0 disables). */
   alphaTest = 0;
-  visible = true;
   /**
    * Transparent materials that sample the opaque scene's depth (frame group
    * binding 7, e.g. soft particles). The renderer then copies depth between
@@ -81,27 +94,76 @@ export class Material {
   readonly params = new Float32Array(47).fill(1, 31, 34).fill(1, 35, 38);
   readonly textures = new Map<string, MaterialTexture>();
 
+  /** Drawn from a render bundle (set by StaticBundles): its changes are counted below. */
+  bundled = false;
+  /** Changes to the textures or state of any bundled material: while it stands, no bundle needs its materials looked at. */
+  static bundledChanges = 0;
+  /** Changes to the data of any bundled material. */
+  static bundledDataChanges = 0;
+
   /** Bumped by markDataChanged(); the renderer re-uploads material data. */
   version = 0;
   /** Bumped by setTexture(); the renderer rebuilds the texture bind group. */
   textureVersion = 0;
+  /**
+   * Bumped when the slots or their view dimensions change, which draws depend
+   * on; another texture in the same slot (an animation's next frame) is only
+   * another bind group.
+   */
+  textureSlotsVersion = 0;
   /** Bumped by markStateChanged(); the renderer re-resolves the pipeline. */
   stateVersion = 0;
 
+  get transparent(): boolean { return this._transparent; }
+  set transparent(value: boolean) {
+    if (value === this._transparent) return;
+    this._transparent = value;
+    if (this.resting) { this.resting = false; restingChanges.count++; }
+    if (this.collected) Material.collectChanges++;
+  }
+
+  get visible(): boolean { return this._visible; }
+  set visible(value: boolean) {
+    if (value === this._visible) return;
+    this._visible = value;
+    if (this.collected) Material.collectChanges++;
+  }
+
   setTexture(slot: string, texture: MaterialTexture | null): this {
+    const before = this.textures.get(slot);
     if (texture) this.textures.set(slot, texture);
     else this.textures.delete(slot);
-    this.textureVersion++;
+    if (!texture || !before || before === texture || (before.dimension ?? '2d') !== (texture.dimension ?? '2d')) this.textureSlotsVersion++;
+    this.texturesTouched();
     return this;
+  }
+
+  /** Call after editing `textures` in place. */
+  markTexturesChanged(): void {
+    this.textureSlotsVersion++;
+    this.texturesTouched();
+  }
+
+  private texturesTouched(): void {
+    this.textureVersion++;
+    if (this.bundled) Material.bundledChanges++;
+    // Flipping through frames of an animation leaves it on its device.
+    if (this.collected) {
+      for (const { texture } of this.textures.values()) {
+        if (texture.device !== this.texturesDevice) { Material.collectChanges++; break; }
+      }
+    }
   }
 
   markDataChanged(): void {
     this.version++;
+    if (this.bundled) Material.bundledDataChanges++;
   }
 
   /** Call after changing shader, defines, constants or render state. */
   markStateChanged(): void {
     this.stateVersion++;
+    if (this.bundled) Material.bundledChanges++;
   }
 
   /** Pipeline-relevant state (excludes values that live in material data). */

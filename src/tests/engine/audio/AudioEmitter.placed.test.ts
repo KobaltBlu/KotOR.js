@@ -16,6 +16,9 @@ jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {
 import { AudioEmitter } from '@engine/audio/AudioEmitter';
 import { AudioEmitterType } from '@core/enums/audio/AudioEmitterType';
 
+// Node has no Web Audio; these nodes are none of its panners.
+(globalThis as any).PannerNode ??= class {};
+
 let sources: any[];
 async function placed(over: Record<string, unknown>): Promise<any> {
   const node = () => ({ connect(){}, disconnect(){}, gain: { value: 1, setValueAtTime(v: number){ this.value = v; }, cancelScheduledValues(){} } });

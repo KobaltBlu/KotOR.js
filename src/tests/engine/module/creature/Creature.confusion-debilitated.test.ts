@@ -4,6 +4,7 @@
  * A confused creature counts as debilitated in K1 but not in TSL.
  */
 import { afterEach, describe, expect, it } from '@jest/globals';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameState } from '@engine/runtime/GameState';
 import { CreatureCombatService } from '@engine/module/creature/CreatureCombatService';
@@ -16,7 +17,8 @@ afterEach(() => {
 describe('a confused creature', () => {
   const debilitated = (game: GameEngineType) => {
     (GameState as any).GameKey = game;
-    const host = new Proxy({} as any, { get: (_t, key) => () => key === 'isConfused' });
+    const effects = [{ type: GameEffectType.EffectSetState, applied: true }];
+    const host = new Proxy({} as any, { get: (_t, key) => key === 'effects' ? effects : () => key === 'isConfused' });
     return new CreatureCombatService(host, {} as any).isDebilitated();
   };
 

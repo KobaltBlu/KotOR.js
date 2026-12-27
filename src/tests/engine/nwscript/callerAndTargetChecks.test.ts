@@ -79,7 +79,7 @@ const creature = (): any => {
   c.getMaxHP = () => 50;
   return c;
 };
-const down = (c: any) => { c.getHP = () => 0; return c; };
+const down = (c: any) => { c.currentHitPoints = 0; c.getHP = () => 0; return c; };
 const call = (table: any, id: number, caller: any, ...args: any[]) => table[id].action.call({ caller }, args);
 const run = (id: number, caller: any, ...args: any[]) => call(K1, id, caller, ...args);
 const queued = (object: any) => Array.from(object.actionQueue as any[], (action) => action.type);

@@ -145,14 +145,15 @@ describe("GpuOdysseyModel", () => {
     const model = await GpuOdysseyModel.create(danglyModel(), textures);
     model.wind = () => ({ x: 0, y: 0, z: 0 });
     for (let i = 0; i < 2; i++) { model.update(0.016); model.prepareFrame(0.016); }
-    const step = jest.spyOn(model.danglies[0].dangly, "step");
+    const dangly = model.danglies[0].dangly;
+    dangly.mode = DanglyMode.Hold;
     model.update(0);
     model.prepareFrame(0);
-    expect(step).not.toHaveBeenCalled();
+    expect(dangly.mode).toBe(DanglyMode.Hold);
     model.swaysWhilePaused = true;
     model.update(0);
     model.prepareFrame(0);
-    expect(step.mock.calls[0][0]).toBe(0.0125);
+    expect([dangly.mode, dangly.dt]).toEqual([DanglyMode.Step, 0.0125]);
   });
 
   it("feeds dangly meshes their local motion and resets on teleport", async () => {
@@ -179,6 +180,42 @@ describe("GpuOdysseyModel", () => {
     model.update(0.016);
     model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Reset);
+  });
+
+  it("steps cloth that stands still as if its motion were worked out each frame", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    const { dangly, mesh } = model.danglies[0];
+    let gust = 0;
+    model.wind = () => ({ x: Math.sin(gust), y: Math.cos(gust), z: gust % 1 });
+    model.prepareFrame(0.016);
+    const lastPosition = new Vector3(), lastQuaternion = new Quaternion(), scale = new Vector3();
+    mesh.matrixWorld.decompose(lastPosition, lastQuaternion, scale);
+    for (let i = 0; i < 300; i++) {
+      gust += 0.37;
+      const kind = i % 20;
+      if (kind === 3) { model.position.x += 0.4; model.rotation.z += 0.3; }
+      if (kind === 4) model.quaternion.set(0.1, 0.2, 0.3, 0.9).normalize();
+      if (kind === 12) model.position.x += 30;
+      // A matrix written by hand says nothing about it.
+      if (kind === 15) { mesh.matrixWorldAutoUpdate = false; mesh.matrixWorld.elements[13] += 0.25; }
+      if (kind === 18) mesh.matrixWorldAutoUpdate = true;
+      dangly.mode = DanglyMode.Hold;
+      model.prepareFrame(0.016);
+      const position = new Vector3(), quaternion = new Quaternion();
+      mesh.matrixWorld.decompose(position, quaternion, scale);
+      if (lastPosition.distanceTo(position) > 5) expect(dangly.mode).toBe(DanglyMode.Reset);
+      else {
+        const inverse = quaternion.clone().invert();
+        const wind = model.wind(position, 0.016);
+        dangly.settleWind();
+        expect(dangly.mode).toBe(DanglyMode.Step);
+        expect(dangly.deltaQuaternion.toArray()).toEqual(inverse.clone().multiply(lastQuaternion).toArray());
+        expect(dangly.parentDelta.toArray()).toEqual(lastPosition.clone().sub(position).applyQuaternion(inverse).toArray());
+        expect(dangly.wind.toArray()).toEqual(new Vector3(wind.x, wind.y, wind.z).applyQuaternion(inverse).multiplyScalar(20).toArray());
+      }
+      lastPosition.copy(position);
+      lastQuaternion.copy(quaternion);
+    }
   });
 
   it("turns a dangly mesh's hanging points against its own turn, so they stay put in the world", async () => {

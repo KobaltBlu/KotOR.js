@@ -304,6 +304,25 @@ export class Box3 {
 
   applyMatrix4(matrix: Matrix4 | { elements: ArrayLike<number> }): this {
     if (this.isEmpty()) return this;
+    const e = matrix.elements;
+    if (e[3] === 0 && e[7] === 0 && e[11] === 0 && e[15] === 1) {
+      // A transform: each corner's x is a sum of one term an axis, so the least
+      // sum is the sum of the least terms (and the same for y, z and the greatest).
+      const { x: x0, y: y0, z: z0 } = this.min;
+      const { x: x1, y: y1, z: z1 } = this.max;
+      for (let row = 0; row < 3; row++) {
+        const ax = e[row] * x0, bx = e[row] * x1;
+        const ay = e[4 + row] * y0, by = e[4 + row] * y1;
+        const az = e[8 + row] * z0, bz = e[8 + row] * z1;
+        const t = e[12 + row];
+        const low = Math.min(ax, bx) + Math.min(ay, by) + Math.min(az, bz) + t;
+        const high = Math.max(ax, bx) + Math.max(ay, by) + Math.max(az, bz) + t;
+        if (row === 0) { this.min.x = low; this.max.x = high; }
+        else if (row === 1) { this.min.y = low; this.max.y = high; }
+        else { this.min.z = low; this.max.z = high; }
+      }
+      return this;
+    }
     _points[0].set(this.min.x, this.min.y, this.min.z).applyMatrix4(matrix);
     _points[1].set(this.min.x, this.min.y, this.max.z).applyMatrix4(matrix);
     _points[2].set(this.min.x, this.max.y, this.min.z).applyMatrix4(matrix);

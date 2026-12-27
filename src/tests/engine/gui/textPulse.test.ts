@@ -26,7 +26,7 @@ function control(proto: object){
   Object.assign(c, {
     children: [], borderAlpha: 1, tooltipText: '', disableSelection: false, disableHover: false,
     border: { pulsing: 0 }, highlight: { pulsing: 0 },
-    text: { pulsing: 0, color: { r: 1, g: 1, b: 1 }, material: { uniforms: { opacity: { value: 1 } } } },
+    text: { pulsing: 0, color: { r: 1, g: 1, b: 1 }, material: { uniforms: { opacity: { value: 1 }, diffuse: { value: null } } } },
     chrome: { material: { uniforms: uniforms() } },
     defaultHighlightColor: { r: 1, g: 1, b: 0 }, defaultColor: { r: 0, g: 0, b: 1 },
     setTextColor: () => {}, syncChromeEnableFlags: () => {}, applyChromeHoverState: () => {},

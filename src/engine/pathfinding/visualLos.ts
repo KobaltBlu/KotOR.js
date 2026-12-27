@@ -27,6 +27,17 @@ const _losBox = new Box3();
 const _losFaceScratch: any[] = [];
 const millimetres = (value: number): number => Math.round(value * 1000);
 
+/** A sight line's exact ends, and whether the rooms' walls block it. */
+export interface WallSightLine { ax: number; ay: number; az: number; bx: number; by: number; bz: number; blocked: boolean }
+
+/** Enough for everyone standing about; moving ends leave lines nobody asks for again. */
+const WALL_MEMO_LIMIT = 512;
+
+function remember(walls: Map<string, WallSightLine>, key: string, a: Vector3, b: Vector3, blocked: boolean): void {
+  if(walls.size >= WALL_MEMO_LIMIT) walls.clear();
+  walls.set(key, { ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, blocked });
+}
+
 /**
  * True if eye-height visual LOS / hasVisualLos from→to succeeds.
  */
@@ -57,6 +68,7 @@ export function hasVisualLos(
   const canMemoize = !options.hitPoint;
   const ignoreA = options.ignoreSource?.id ?? '';
   const ignoreB = options.ignoreObject?.id ?? '';
+  // To the millimetre; whole numbers join far faster than formatted decimals.
   const cacheKey = canMemoize
     ? `${millimetres(a.x)}|${millimetres(a.y)}|${millimetres(a.z)}|${millimetres(b.x)}|${millimetres(b.y)}|${millimetres(b.z)}|${millimetres(eye)}`
       + `|${ignoreA}|${ignoreB}|${options.seePastPlaceables ? 'p' : ''}|${options.bothSides ? 'b' : ''}|${options.everySurface ? 's' : ''}`
@@ -68,6 +80,17 @@ export function hasVisualLos(
     losCache?.set(cacheKey, result);
     return result;
   };
+
+  // Two that stand still ask the same of the walls every frame. Behind one, nothing else matters.
+  const walls = canMemoize ? area.wallLosMemo : undefined;
+  const wallKey = walls
+    ? `${millimetres(a.x)}|${millimetres(a.y)}|${millimetres(a.z)}|${millimetres(b.x)}|${millimetres(b.y)}|${millimetres(b.z)}`
+      + `|${options.bothSides ? 'b' : ''}|${options.everySurface ? 's' : ''}`
+    : '';
+  const asked = walls?.get(wallKey);
+  const wallsKnown = asked !== undefined && asked.ax === a.x && asked.ay === a.y && asked.az === a.z
+    && asked.bx === b.x && asked.by === b.y && asked.bz === b.z;
+  if(wallsKnown && asked.blocked) return finish(false);
 
   const ignoreIds: number[] = [];
   if(options.ignoreSource?.id != null) ignoreIds.push(options.ignoreSource.id);
@@ -97,12 +120,15 @@ export function hasVisualLos(
     }
     return finish(false);
   }
+  if(wallsKnown) return finish(true);
 
   // step 2: CheckAABBLineOfSight / los_material_mask on room woks
   const rooms = area.rooms;
   if(!rooms?.length) return finish(true);
   if(!options.bothSides){
-    if(!findWallInSight(rooms, a, b, _hitPoint, options.everySurface)) return finish(true);
+    const wall = findWallInSight(rooms, a, b, _hitPoint, options.everySurface);
+    if(walls) remember(walls, wallKey, a, b, wall);
+    if(!wall) return finish(true);
     if(options.hitPoint) options.hitPoint.copy(_hitPoint);
     return finish(false);
   }
@@ -119,10 +145,12 @@ export function hasVisualLos(
     const room = rooms[r];
     const wok = room?.collisionManager?.walkmesh;
     if(!wok?.aabbNodes?.length && !wok?.faces?.length) continue;
+    // A sight line passes a room or two; the rest have no face near it.
+    if(wok.box && !wok.box.isEmpty() && !wok.box.intersectsBox(_losBox)) continue;
     const faces = wok.getFacesInBox?.(_losBox, _losFaceScratch) ?? wok.faces;
     if(!faces.length) continue;
     const intersects = wok.raycast
-      ? wok.raycast(GameState.raycaster, faces)
+      ? wok.raycast(GameState.raycaster, faces, isLineOfSightBlockingFace)
       : undefined;
     if(!intersects) continue;
     for(let k = 0; k < intersects.length; k++){
@@ -141,6 +169,7 @@ export function hasVisualLos(
     }
   }
 
+  if(walls) remember(walls, wallKey, a, b, blocked);
   if(blocked){
     if(options.hitPoint) options.hitPoint.copy(_hitPoint);
     return finish(false);

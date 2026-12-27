@@ -1,3 +1,4 @@
+import type { SkinInput } from './GpuSkinner';
 import { Buffer } from '../core/Buffer';
 import { BufferUsage } from '../core/constants';
 import type { Geometry, GeometryAttribute, VertexArray } from '../scene/Geometry';
@@ -24,6 +25,8 @@ export interface GeometryRecord {
   /** First index of this geometry in its index pool. */
   firstIndex: number;
   indexCount: number;
+  /** The skinning pass's view of the streams (kept by GpuSkinner). */
+  skinInput?: SkinInput;
 }
 
 interface Stream {
@@ -49,10 +52,13 @@ interface IndexPool extends PooledBuffer {
   allocator: RangeAllocator;
 }
 
-interface Allocation {
+export interface GeometryAllocation {
+  readonly pool: GeometryPool;
   record: GeometryRecord;
   set: VertexPoolSet;
   indexPool: IndexPool | null;
+  /** The geometry's streams, as of the record's revision. */
+  streams: Stream[];
 }
 
 const FORMAT_BYTES: Record<string, number> = { float32: 4, float32x2: 8, float32x3: 12, float32x4: 16, uint32: 4, sint32: 4, unorm8x4: 4, uint8x4: 4, uint16x2: 4, uint16x4: 8, float16x2: 4, float16x4: 8 };
@@ -71,14 +77,18 @@ export class GeometryPool {
   generation = 0;
   private readonly sets = new Map<string, VertexPoolSet>();
   private readonly indexPools = new Map<GPUIndexFormat, IndexPool>();
-  private readonly allocations = new WeakMap<Geometry, Allocation>();
-  private readonly finalizer = new FinalizationRegistry<Allocation>((allocation) => this.freeAllocation(allocation));
+  private readonly allocations = new WeakMap<Geometry, GeometryAllocation>();
+  private readonly finalizer = new FinalizationRegistry<GeometryAllocation>((allocation) => this.freeAllocation(allocation));
   private pendingCopies: GPUCommandEncoder | null = null;
 
   constructor(readonly device: GPUDevice, readonly initialVertices = 1 << 16, readonly initialIndices = 1 << 18) {}
 
   get(geometry: Geometry): GeometryRecord {
-    const existing = this.allocations.get(geometry);
+    let existing = geometry.allocation ?? undefined;
+    if (existing === undefined || existing.pool !== this) {
+      existing = this.allocations.get(geometry);
+      if (existing) geometry.allocation = existing;
+    }
     if (existing && existing.record.revision === geometry.revision) {
       if (existing.record.version !== geometry.version) this.writeData(geometry, existing);
       return existing.record;
@@ -89,6 +99,7 @@ export class GeometryPool {
     }
     const allocation = this.allocate(geometry);
     this.allocations.set(geometry, allocation);
+    geometry.allocation = allocation;
     this.finalizer.register(geometry, allocation, allocation);
     this.writeData(geometry, allocation);
     return allocation.record;
@@ -101,6 +112,7 @@ export class GeometryPool {
     this.finalizer.unregister(allocation);
     this.freeAllocation(allocation);
     this.allocations.delete(geometry);
+    if (geometry.allocation === allocation) geometry.allocation = null;
   }
 
   /** Pool sizes (debugging / stats). */
@@ -118,7 +130,7 @@ export class GeometryPool {
     this.indexPools.clear();
   }
 
-  private allocate(geometry: Geometry): Allocation {
+  private allocate(geometry: Geometry): GeometryAllocation {
     const streams = groupStreams(geometry);
     const vertexCount = streams.length ? Math.min(...streams.map((s) => Math.floor(s.array.byteLength / s.stride))) : 0;
     const key = streams.map(streamKey).join(';');
@@ -155,25 +167,28 @@ export class GeometryPool {
       firstIndex,
       indexCount,
     };
-    return { record, set, indexPool };
+    return { pool: this, record, set, indexPool, streams };
   }
 
-  private writeData(geometry: Geometry, allocation: Allocation): void {
-    const { record, set, indexPool } = allocation;
+  private writeData(geometry: Geometry, allocation: GeometryAllocation): void {
+    const { record, set, indexPool, streams } = allocation;
     this.flushCopies();
     const queue = this.device.queue;
-    groupStreams(geometry).forEach((stream, i) => {
+    // Arrays changed one at a time since the last upload: the rest stand as they are.
+    const single = record.version >= geometry.wholeVersion ? geometry.arrayVersions : null;
+    streams.forEach((stream, i) => {
+      if (single && !((single.get(stream.array) ?? -1) > record.version)) return;
       const pool = set.streams[i];
       const bytes = Math.min(stream.array.byteLength, record.vertexCount * pool.stride);
       writePadded(queue, pool.buffer.handle, record.baseVertex * pool.stride, stream.array, bytes);
     });
-    if (geometry.index && indexPool) {
+    if (!single && geometry.index && indexPool) {
       writePadded(queue, indexPool.buffer.handle, record.firstIndex * indexPool.bytes, geometry.index, geometry.index.byteLength);
     }
     record.version = geometry.version;
   }
 
-  private freeAllocation(allocation: Allocation): void {
+  private freeAllocation(allocation: GeometryAllocation): void {
     const { record, set, indexPool } = allocation;
     if (record.vertexCount > 0) set.allocator.free(record.baseVertex, record.vertexCount);
     if (indexPool && record.indexCount > 0) indexPool.allocator.free(record.firstIndex, record.indexCount);

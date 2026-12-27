@@ -50,6 +50,10 @@ export class ShadowMaps {
   /** Soft: tap spacing as a fraction of the screen's width and height. */
   tapSpacing = 1 / 512;
   private readonly data = new Float32Array(SHADOW_DATA_BYTES / 4);
+  private readonly matrixViews = Array.from({ length: MAX_SHADOW_MAPS }, (_, layer) => {
+    const o = HEADER_FLOATS + layer * LIGHT_FLOATS;
+    return this.data.subarray(o, o + 16);
+  });
   private readonly layerViews: GPUTextureView[] = [];
 
   constructor(readonly device: GPUDevice, size = 4096) {
@@ -76,8 +80,7 @@ export class ShadowMaps {
 
   /** The staged view-projection of a layer (shadow pass, tests). */
   viewProjection(layer: number): Float32Array {
-    const o = HEADER_FLOATS + layer * LIGHT_FLOATS;
-    return this.data.subarray(o, o + 16);
+    return this.matrixViews[layer];
   }
 
   /** Read a staged light's position/influence, params and disc back. */

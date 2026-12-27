@@ -298,6 +298,9 @@ export class GameObject {
   _aiHeartbeatElapsedMs: number = 0;
   /** World time (ms) of the last aiUpdate — used to accumulate skipped-frame delta. */
   _lastAIUpdateWorldMs: number = 0;
+  /** The scheduler's level pass and frame that last came to this object. */
+  _aiLevelPass: number = 0;
+  _aiFramePass: number = 0;
   /** Set by AIScheduler creature loco pass so aiUpdate skips re-processing move actions. */
   _creatureLocoThisFrame: boolean = false;
 
@@ -923,7 +926,8 @@ export class GameObject {
     }
 
     // Find the animation in the model's animation list
-    const animation = this.model.odysseyAnimationMap.get(animationData.name.toLowerCase().trim());
+    const animations = this.model.odysseyAnimationMap;
+    const animation = animations.get(animationData.name) ?? animations.get(animationData.name.toLowerCase().trim());
     if (!animation) {
       return 0;
     }

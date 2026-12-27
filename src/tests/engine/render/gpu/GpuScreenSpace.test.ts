@@ -7,7 +7,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { clearScreenBounds, createShaderComposer, expandScreenBounds, glowBlend, GPUCamera, writesSceneNormals } from "@gpu";
 import { Sphere, Vector3 } from "@math";
-import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, occlusionDistanceFade, occlusionHistoryShare, ENV_LIGHT_LEVEL, heldToEnvmap, REFLECTION_CONE, REFLECTION_OFFSET_PIXELS, REFLECTION_THICKNESS, REFLECTION_THICKNESS_PIXELS, reflectionHitFade, reflectionThickness, REFLECTION_HISTORY_SHARE, REFLECTION_PYRAMID_LEVELS, reflectionBlurLevel, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
+import { OCCLUSION_FADE_PIXELS, OCCLUSION_HISTORY_SHARE, OCCLUSION_RADIUS, OCCLUSION_SAMPLES, occlusionTaps, occlusionDistanceFade, occlusionHistoryShare, ENV_LIGHT_LEVEL, heldToEnvmap, REFLECTION_CONE, REFLECTION_OFFSET_PIXELS, REFLECTION_THICKNESS, REFLECTION_THICKNESS_PIXELS, reflectionHitFade, reflectionThickness, REFLECTION_HISTORY_SHARE, REFLECTION_PYRAMID_LEVELS, reflectionBlurLevel, reflectionHistoryShare, reflectionScale, screenSpaceNoiseFrame } from "@engine/render/gpu/GpuScreenSpace";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import screenSpaceSource from "@engine/render/gpu/shaders/odysseyScreenSpace.wgsl";
 
@@ -54,11 +54,55 @@ describe("screen-space shader", () => {
 
   it("scales the occlusion depth bias and blur tolerance with the pixel footprint", () => {
     const occlusion = screenSpaceSource.slice(screenSpaceSource.indexOf("fn occlusion("));
-    expect(occlusion.slice(0, occlusion.indexOf("\n}\n"))).toContain("scene.z >= q.z + bias");
+    expect(occlusion.slice(0, occlusion.indexOf("\n}\n"))).toContain("radius, bias)");
+    expect(occlusion.slice(0, occlusion.indexOf("\n}\n"))).toContain("let bias = occlusion_bias(radius, p, n)");
+    expect(screenSpaceSource.slice(screenSpaceSource.indexOf("fn occlusion_taps("))).toContain("(scene >= z + bias)");
     const bias = screenSpaceSource.slice(screenSpaceSource.indexOf("fn occlusion_bias("));
     expect(bias.slice(0, bias.indexOf("\n}\n"))).toContain("pixel_footprint(p)");
     const blur = screenSpaceSource.slice(screenSpaceSource.indexOf("fn blurred_occlusion("));
     expect(blur.slice(0, blur.indexOf("\n}\n"))).toContain("pixel_footprint(p)");
+  });
+
+  it("holds the occlusion taps the engine lays out, every one of them used", () => {
+    const table = (name: string) => {
+      const start = screenSpaceSource.indexOf(`const ${name} =`);
+      return [...screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n);", start)).matchAll(/-?\d+\.\d+/g)].map((m) => Number(m[0]));
+    };
+    const taps = occlusionTaps();
+    expect(taps).toHaveLength(OCCLUSION_SAMPLES);
+    expect(screenSpaceSource).toContain(`const OCCLUSION_SAMPLES = ${OCCLUSION_SAMPLES}u;`);
+    for (const [name, key] of [["TAP_COS", "cos"], ["TAP_SIN", "sin"], ["TAP_TILT", "tilt"], ["TAP_REACH", "reach"]] as const) {
+      const values = table(name);
+      expect(values).toHaveLength(OCCLUSION_SAMPLES);
+      values.forEach((value, i) => expect(value).toBeCloseTo(taps[i][key], 6));
+    }
+    const start = screenSpaceSource.indexOf("fn occlusion(");
+    const groups = [...screenSpaceSource.slice(start, screenSpaceSource.indexOf("\n}\n", start)).matchAll(/occlusion_taps\((\d), /g)].map((m) => Number(m[1]));
+    expect(groups).toEqual([0, 1, 2]);
+  });
+
+  it("takes contact steps in whole groups of four", () => {
+    const steps = Number(/const CONTACT_STEPS = (\d+)u;/.exec(screenSpaceSource)?.[1]);
+    expect(steps % 4).toBe(0);
+    expect(screenSpaceSource).toContain("i < CONTACT_STEPS; i += 4u");
+  });
+
+  it("leaves out only projection terms that are 0, with the temporal AA offset in", () => {
+    const camera = new GPUCamera(60, 1.7, 0.1, 500);
+    const m = camera.projectionMatrix.clone();
+    m.elements[8] -= 0.003; m.elements[9] += 0.002;
+    const inverse = m.clone().invert();
+    const p = new Vector3(1.3, -0.7, -6);
+    const e = m.elements, i = inverse.elements;
+    // project() and view_position_at(), written out.
+    const uv = [(0.5 * (e[0] * p.x + e[8] * p.z)) / -p.z + 0.5, (-0.5 * (e[5] * p.y + e[9] * p.z)) / -p.z + 0.5];
+    const clip = p.clone().applyMatrix4(m);
+    expect(uv[0]).toBeCloseTo(clip.x * 0.5 + 0.5, 10);
+    expect(uv[1]).toBeCloseTo(0.5 - clip.y * 0.5, 10);
+    const w = i[11] * clip.z + i[15];
+    expect((i[0] * (uv[0] * 2 - 1) + i[12]) / w).toBeCloseTo(p.x, 6);
+    expect((i[5] * (1 - uv[1] * 2) + i[13]) / w).toBeCloseTo(p.y, 6);
+    expect((i[10] * clip.z + i[14]) / w).toBeCloseTo(p.z, 6);
   });
 
   it("keeps its loops free of continue", () => {

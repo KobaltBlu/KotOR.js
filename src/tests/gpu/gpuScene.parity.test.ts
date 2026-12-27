@@ -285,6 +285,74 @@ describe("StaticBundles", () => {
     expect(bundles.sync(lists, recorder)).toBe(true);
   });
 
+  it("looks at nothing while nothing changed, and notices every change that matters", () => {
+    const { recorder, mesh } = setup();
+    let format = "a";
+    const tokens = new Map<Material, object>();
+    recorder.drawFormat = () => format;
+    const drawToken = recorder.drawToken = jest.fn((m: Mesh) => tokens.get(m.material) ?? tokens.set(m.material, {}).get(m.material)!);
+    const materialIndex = recorder.materialIndex = jest.fn(() => 0);
+    const touchGeometry = recorder.touchGeometry = jest.fn();
+    const recordDraw = recorder.recordDraw = jest.fn((): "drawn" => "drawn");
+    const bundles = new StaticBundles();
+    const meshes = [mesh(0), mesh(1)];
+    const lists = new Map([["room", meshes]]);
+    const frame = () => {
+      for (const f of [drawToken, materialIndex, touchGeometry, recordDraw]) f.mockClear();
+      const reassigned = bundles.sync(lists, recorder);
+      const looked = [drawToken, materialIndex, touchGeometry].map((f) => f.mock.calls.length);
+      bundles.record(recorder, ["fbg"]);
+      return { reassigned, looked, recorded: recordDraw.mock.calls.length };
+    };
+    const quiet = { reassigned: false, looked: [0, 0, 0], recorded: 0 };
+    frame(); frame();
+    expect(frame()).toEqual(quiet);
+
+    // Something outside the bundles changing is not looked at.
+    const other = mesh(5);
+    other.geometry.markDataChanged(); other.material.markDataChanged(); other.material.markStateChanged();
+    expect(frame()).toEqual(quiet);
+
+    // Data goes up again; the draws stand.
+    meshes[1].material.markDataChanged();
+    expect(frame()).toEqual({ reassigned: false, looked: [0, 2, 0], recorded: 0 });
+    expect(frame()).toEqual(quiet);
+    meshes[0].geometry.markDataChanged();
+    expect(frame()).toEqual({ reassigned: false, looked: [2, 2, 2], recorded: 0 });
+
+    // Another token re-records: state, textures, formats, or another material altogether.
+    const retoken = (change: () => void) => { frame(); expect(frame()).toEqual(quiet); tokens.clear(); change(); expect(frame().recorded).toBe(2); };
+    retoken(() => meshes[0].material.markStateChanged());
+    retoken(() => { meshes[0].material.setTexture("map", null); });
+    retoken(() => meshes[0].material.markTexturesChanged());
+    retoken(() => { format = "b"; });
+    retoken(() => { meshes[1].material = new Material(); });
+    retoken(() => { meshes[1].topology = "triangle-strip"; });
+    retoken(() => { meshes[1].geometry = mesh(0).geometry; });
+    // The replacements are followed too.
+    retoken(() => meshes[1].material.markStateChanged());
+
+    meshes[0].markStaticChanged();
+    expect(frame().reassigned).toBe(true);
+    meshes.pop();
+    expect(frame().reassigned).toBe(true);
+  });
+
+  it("keeps trying a mesh that can't be drawn", () => {
+    const { recorder, mesh } = setup();
+    let token: object | null = null;
+    recorder.drawFormat = () => "a";
+    recorder.drawToken = () => token;
+    recorder.recordDraw = jest.fn((): "drawn" | "skipped" => (token ? "drawn" : "skipped"));
+    const bundles = new StaticBundles();
+    const lists = new Map([["room", [mesh(0)]]]);
+    for (let i = 0; i < 3; i++) { bundles.sync(lists, recorder); bundles.record(recorder, []); }
+    expect(recorder.recordDraw).toHaveBeenCalledTimes(1);
+    token = {};
+    bundles.sync(lists, recorder); bundles.record(recorder, []);
+    expect(recorder.recordDraw).toHaveBeenCalledTimes(2);
+  });
+
   it("culls whole groups by their bounds and honours the visible filter", () => {
     const { recorder, mesh } = setup();
     const bundles = new StaticBundles();

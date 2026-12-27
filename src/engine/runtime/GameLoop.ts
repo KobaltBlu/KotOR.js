@@ -15,7 +15,7 @@ import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
-import { flushWorldMatrices } from "@engine/render/worldMatrix";
+import { flushWorldMatrices, flushWorldRoots } from "@engine/render/worldMatrix";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { soundListener } from "@engine/runtime/soundListener";
 import { PointerHold } from "@engine/runtime/pointerHold";
@@ -307,7 +307,9 @@ export class GameLoop {
     GpuOdysseyModel.deferPoses = false;
     try{
       // The scene's matrixWorldAutoUpdate is off: flush the dirty roots only.
-      flushWorldMatrices();
+      // The view brings what hangs from them current as it prepares and draws it.
+      if(GameState.module?.area?.miniGame) flushWorldMatrices();
+      else flushWorldRoots();
       // Menus moved after the GUI update (a bark started by a script, say)
       // draw where they now are, not where they were last frame.
       flushGuiMatrices();

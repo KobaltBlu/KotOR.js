@@ -112,7 +112,7 @@ type Stage = 'film' | 'shrink' | 'overlay';
 /**
  * Odyssey video effects as a final-stage post effect (after force
  * distortion): the film noise and saturation grade, then the clairvoyance and
- * the fury overlay, each drawn over a copy of the scene. An overlay is its
+ * the fury overlay, each drawn from the scene as it was before. An overlay is its
  * own pattern over a small, bent copy of the picture, blended by the
  * pattern's alpha. Set `effect` and the textures every frame; nothing runs without
  * an active stage.
@@ -136,9 +136,9 @@ export class GpuVideoEffects implements PostEffect {
   private readonly paramData = new Float32Array(16);
   private readonly blank: Texture;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private copy: Texture | null = null;
   private small: Texture | null = null;
-  private readonly groups = new Map<string, GPUBindGroup>();
+  /** By the texture the scene is read from, for the noise and rings in the key. */
+  private groups = new WeakMap<Texture, Map<string, GPUBindGroup>>();
   private groupsKey = '';
 
   constructor(private readonly device: GPUDevice) {
@@ -186,12 +186,10 @@ export class GpuVideoEffects implements PostEffect {
     d[12] = width; d[13] = height; d[14] = 0; d[15] = 0;
     this.device.queue.writeBuffer(this.params, 0, d);
 
-    const copy = this.ensureCopy(target);
-    const take = (): void => encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: copy.handle }, [copy.width, copy.height]);
     const run = (stage: Stage, onto: Texture, group: GPUBindGroup): void => {
       const pass = encoder.beginRenderPass({
         label: `video-effect-${stage}`,
-        colorAttachments: [{ view: onto.createView(), loadOp: 'load', storeOp: 'store' }],
+        colorAttachments: [{ view: onto.createView(), loadOp: 'clear', storeOp: 'store' }],
       });
       pass.setPipeline(this.pipeline(stage, target.format));
       pass.setBindGroup(0, group);
@@ -199,32 +197,23 @@ export class GpuVideoEffects implements PostEffect {
       pass.end();
     };
     if (stages.film) {
-      take();
-      run('film', target.color, this.group('film', copy, target.generation, this.blank, this.blank));
+      const scene = target.replace();
+      run('film', target.color, this.group('film', scene, this.blank, this.blank));
     }
     const overlay = (name: string, pattern: Texture): void => {
       const small = this.ensureSmall(target.format);
-      take();
-      run('shrink', small, this.group('shrink', copy, target.generation, this.blank, this.blank));
-      run('overlay', target.color, this.group(name, copy, target.generation, pattern, small));
+      const scene = target.replace();
+      run('shrink', small, this.group('shrink', scene, this.blank, this.blank));
+      run('overlay', target.color, this.group(name, scene, pattern, small));
     };
     if (stages.dream) overlay('dream', this.dreamTexture!);
     if (stages.fury) overlay('fury', this.furyTexture!);
   }
 
   dispose(): void {
-    this.copy?.dispose();
     this.small?.dispose();
     this.blank.dispose();
     this.params.destroy();
-  }
-
-  private ensureCopy(target: PostEffectTarget): Texture {
-    const { width, height } = target.color;
-    if (this.copy && this.copy.width === width && this.copy.height === height && this.copy.handle.format === target.format) return this.copy;
-    this.copy?.dispose();
-    this.copy = new Texture(this.device, { label: 'video-effects-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    return this.copy;
   }
 
   private ensureSmall(format: GPUTextureFormat): Texture {
@@ -235,22 +224,24 @@ export class GpuVideoEffects implements PostEffect {
   }
 
   /** The bind group of a stage, kept until one of the textures behind any of them changes. */
-  private group(name: string, copy: Texture, generation: number, pattern: Texture, small: Texture): GPUBindGroup {
+  private group(name: string, scene: Texture, pattern: Texture, small: Texture): GPUBindGroup {
     const noise = this.noiseTexture ?? this.blank;
     const distortion = this.distortionTexture ?? this.blank;
-    const shared = `${generation}|${textureId(copy)}|${textureId(noise)}|${textureId(distortion)}`;
+    const shared = `${textureId(noise)}|${textureId(distortion)}`;
     if (this.groupsKey !== shared) {
-      this.groups.clear();
+      this.groups = new WeakMap();
       this.groupsKey = shared;
     }
     const key = `${name === 'dream' || name === 'fury' ? 'overlay' : name}|${textureId(pattern)}|${textureId(small)}`;
-    let group = this.groups.get(key);
+    let groups = this.groups.get(scene);
+    if (!groups) this.groups.set(scene, groups = new Map());
+    let group = groups.get(key);
     if (!group) {
       group = this.device.createBindGroup({
         label: `video-effects-${name}`,
         layout: this.layout,
         entries: [
-          { binding: 0, resource: copy.createView() },
+          { binding: 0, resource: scene.createView() },
           { binding: 1, resource: noise.createView({ dimension: '2d' }) },
           { binding: 2, resource: distortion.createView({ dimension: '2d' }) },
           { binding: 3, resource: pattern.createView({ dimension: '2d' }) },
@@ -260,7 +251,7 @@ export class GpuVideoEffects implements PostEffect {
           { binding: 7, resource: small.createView() },
         ],
       });
-      this.groups.set(key, group);
+      groups.set(key, group);
     }
     return group;
   }

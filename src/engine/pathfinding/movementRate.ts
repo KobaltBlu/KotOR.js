@@ -47,6 +47,17 @@ export function resolveMoverateRowIndex(
 ): number {
   if(!table?.rows) return WALK_RATE_PLAYER;
   const rows = table.rows as Record<string | number, CreatureSpeedRow>;
+  let known = _moverateRows.get(rows);
+  if(!known) _moverateRows.set(rows, known = new Map());
+  let index = known.get(moverateToken);
+  if(index === undefined) known.set(moverateToken, index = findMoverateRowIndex(rows, moverateToken));
+  return index;
+}
+
+/** Row index by MOVERATE token, per loaded table (every walking creature asks every frame). */
+const _moverateRows = new WeakMap<object, Map<string | undefined, number>>();
+
+function findMoverateRowIndex(rows: Record<string | number, CreatureSpeedRow>, moverateToken: string | undefined): number {
   const token = (moverateToken || 'NORM').toUpperCase().trim();
   const aliases: Record<string, string> = {
     WEE_FOLK: 'WEE_FOLK',
@@ -94,6 +105,23 @@ export function resolveCreatureSpeedRowIndex(
   return id;
 }
 
+/** A row's rates as numbers, with the values they were read from (every walking creature asks several times a frame). */
+const _rowRates = new WeakMap<object, { walkrate: unknown; runrate: unknown; walk: number; run: number }>();
+
+function rowRates(row: CreatureSpeedRow): { walk: number; run: number } {
+  let known = _rowRates.get(row);
+  if(!known || known.walkrate !== row.walkrate || known.runrate !== row.runrate){
+    known = {
+      walkrate: row.walkrate,
+      runrate: row.runrate,
+      walk: parseFloat(String(row.walkrate)),
+      run: parseFloat(String(row.runrate)),
+    };
+    _rowRates.set(row, known);
+  }
+  return known;
+}
+
 export function getCreatureSpeedRates(
   walkRateId: number,
   moverateToken: string | undefined,
@@ -107,8 +135,7 @@ export function getCreatureSpeedRates(
   if(!row){
     return { walk: fallbackWalk, run: fallbackRun, rowIndex };
   }
-  const walk = parseFloat(String(row.walkrate));
-  const run = parseFloat(String(row.runrate));
+  const { walk, run } = rowRates(row);
   return {
     walk: !Number.isFinite(walk) ? fallbackWalk : walk <= MIN_WALK_RATE ? 0 : walk,
     run: Number.isFinite(run) ? Math.max(MIN_RUN_RATE, run) : fallbackRun,

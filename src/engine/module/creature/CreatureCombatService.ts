@@ -1340,6 +1340,16 @@ export class CreatureCombatService {
   }
 
   isDebilitated(){
+    // Every state below comes from one of two effects, and most creatures have neither.
+    const effects = this.host.effects;
+    if(effects){
+      let any = false;
+      for(let i = 0; i < effects.length && !any; i++){
+        const e = effects[i];
+        any = !!e?.applied && (e.type === GameEffectType.EffectSetState || e.type === GameEffectType.EffectKnockdown);
+      }
+      if(!any) return false;
+    }
     // TSL leaves a confused creature able to act; K1 counts it as debilitated.
     return (this.host.isConfused() && GameState.GameKey !== GameEngineType.TSL)
       || this.host.isStunned()

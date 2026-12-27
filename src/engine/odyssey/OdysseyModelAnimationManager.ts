@@ -25,6 +25,8 @@ import {
   isQueuedRun,
 } from "@engine/odyssey/AnimRun";
 import {
+  BoundControllerKind,
+  SPAN_STRIDE,
   bindAnimation,
   ensureRunFrameCursorArray,
   ensureStateFrameCursorArray,
@@ -66,6 +68,12 @@ const _sample = {} as IOdysseyControllerFrameGeneric;
  * @file OdysseyModelAnimationManager.ts
  */
 export class OdysseyModelAnimationManager {
+  /**
+   * Set by an editor that changes keys or rest poses in place: every sample
+   * then reads the keys afresh. In the game they never change once loaded.
+   */
+  static keysMayChange = false;
+
   model: IAnimatedModel;
 
   /** AnimRun stack, posed in order: base clips oldest first, then queued ones, then overlays. */
@@ -108,7 +116,8 @@ export class OdysseyModelAnimationManager {
   /** When true, controller markNodeTransformDirty is a no-op (manager compares). */
   private _deferControllerDirty = false;
   private _touchedTransformNodes: IAnimatedNode[] = [];
-  private _touchedTransformNodeSet = new Set<IAnimatedNode>();
+  /** This batch's number (never reused by any manager): a node carrying it is already in the list. */
+  private _touchBatch = ++touchBatches;
   /** Model-local bound animation cache (targets are instance-specific). */
   private _boundAnimations = new WeakMap<OdysseyModelAnimation, BoundAnimation>();
 
@@ -139,8 +148,8 @@ export class OdysseyModelAnimationManager {
       }
       return;
     }
-    if(!this._touchedTransformNodeSet.has(node)){
-      this._touchedTransformNodeSet.add(node);
+    if(node.touchedInBatch !== this._touchBatch){
+      node.touchedInBatch = this._touchBatch;
       this._touchedTransformNodes.push(node);
     }
   }
@@ -174,7 +183,7 @@ export class OdysseyModelAnimationManager {
       this.model.posedThisFrame = true;
     }
     this._touchedTransformNodes.length = 0;
-    this._touchedTransformNodeSet.clear();
+    this._touchBatch = ++touchBatches;
     if(perf){
       RenderPerfStats.animMatrixFlushMs += performance.now() - t0;
     }
@@ -573,6 +582,12 @@ export class OdysseyModelAnimationManager {
     const perf = RenderPerfStats.enabled;
     const t0 = perf && typeof performance !== "undefined" ? performance.now() : 0;
 
+    // Nothing plays: a prop, or a marker inside a room.
+    if(!perf && this.runs.length === 0 && this.model.animLoops.length === 0){
+      this.syncLegacyLastAnimation();
+      return;
+    }
+
     // Promote queued runs whose predecessors have finished (QUEUE flag 0x20).
     this.promoteQueuedRuns();
 
@@ -874,6 +889,33 @@ export class OdysseyModelAnimationManager {
     return bound;
   }
 
+  /**
+   * What samplePlainTransform needs of the model, settled once a clip: its
+   * nodes skip updateAnimationNodeBound, which asks the same for each.
+   */
+  private canSamplePlain(): boolean {
+    return !this.model.wasOffscreen && !this.model.playOutOfPlaceActive && !RenderPerfStats.enabled;
+  }
+
+  /** Pose a node by samplePlainTransform, `blend` of the way from where it is; false leaves it to updateAnimationNodeBound. */
+  private posePlainNode(
+    boundNode: BoundAnimation["nodes"][number],
+    state: OdysseyModelAnimationManagerState,
+    discontinuity: boolean,
+    cursors: Int32Array,
+    blend: number
+  ): boolean {
+    if(!(blend === 1 ? boundNode.plainTransform : boundNode.plainBlend && !OdysseyModelAnimationManager.keysMayChange)) return false;
+    if(boundNode.controllers.length === 0) return true;
+    const node = this.modelNode = boundNode.target;
+    if(!node) return true;
+    const sampled = this.samplePlainTransform(boundNode, state, discontinuity, cursors, blend);
+    if(sampled === PlainSample.Unchanged) return true;
+    if(sampled !== PlainSample.Changed) return false;
+    this.markNodeTransformDirty(node);
+    return true;
+  }
+
   private applyRunPose(run: AnimRun, blendWeight: number){
     if(!run.animation) return;
     const bound = this.getBoundAnimation(run.animation);
@@ -881,8 +923,14 @@ export class OdysseyModelAnimationManager {
     const state = run.state;
     const rate = typeof state.speed === "number" ? state.speed : 1;
     const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
-    for(let i = 0, nl = bound.nodes.length; i < nl; i++){
-      this.updateAnimationNode(run, bound.nodes[i], blendWeight, discontinuity);
+    const cursors = run.frameCursorArray;
+    const nodes = bound.nodes;
+    const plain = this.canSamplePlain();
+    const blend = blendWeight < 1 - 1e-6 ? Math.max(0, blendWeight) : 1;
+    for(let i = 0, nl = nodes.length; i < nl; i++){
+      const boundNode = nodes[i];
+      if(plain && this.posePlainNode(boundNode, state, discontinuity, cursors, blend)) continue;
+      this.updateAnimationNodeBound(boundNode, run.animation, state, blendWeight, discontinuity, cursors, run);
     }
   }
 
@@ -986,13 +1034,16 @@ export class OdysseyModelAnimationManager {
         const rate = typeof state.speed === "number" ? state.speed : 1;
         const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
         const skip = this.poseSkip !== null && this.poseSkip.bound === bound ? this.poseSkip : null;
+        const cursors = state.frameCursorArray;
+        const plain = this.canSamplePlain();
         for(let i = 0, nl = bound.nodes.length; i < nl; i++){
           if(skip !== null && skip.skip(i, state.elapsed)){
             // Out of view: on a loop wrap or seek its cursor is stale, so search afresh when it is next sampled.
             if(discontinuity) invalidateCursors(bound.nodes[i], state.frameCursorArray);
             continue;
           }
-          this.updateAnimationNodeBound(bound.nodes[i], anim, state, 1, discontinuity, state.frameCursorArray);
+          if(plain && this.posePlainNode(bound.nodes[i], state, discontinuity, cursors, 1)) continue;
+          this.updateAnimationNodeBound(bound.nodes[i], anim, state, 1, discontinuity, cursors);
         }
       }
     }finally{
@@ -1151,15 +1202,28 @@ export class OdysseyModelAnimationManager {
       RenderPerfStats.animBoundNodesVisited++;
     }
 
+    const w = Math.max(0, Math.min(1, blendWeight));
+    const canBlend = w < 1 - 1e-6;
+
+    // Most bones, most frames: position and orientation keys at full weight.
+    let sampled = PlainSample.Unhandled;
+    if(
+      boundNode.plainTransform && !canBlend && cursors &&
+      !this.model.wasOffscreen && !this.model.playOutOfPlaceActive && !RenderPerfStats.enabled
+    ){
+      sampled = this.samplePlainTransform(boundNode, state, discontinuity, cursors, 1);
+      if(sampled === PlainSample.Unchanged) return;
+      if(sampled === PlainSample.Changed){
+        this.markNodeTransformDirty(this.modelNode);
+        return;
+      }
+    }
+
     anim._position.x = anim._position.y = anim._position.z = 0;
     anim._quaternion.x = anim._quaternion.y = anim._quaternion.z = 0;
     anim._quaternion.w = 1;
 
     this.positionScale = boundNode.positionScale ?? 1;
-
-    const w = Math.max(0, Math.min(1, blendWeight));
-    const canBlend = w < 1 - 1e-6;
-
     this._prevPosition.copy(this.modelNode.position);
     this._prevQuaternion.copy(this.modelNode.quaternion);
     this._prevScale.copy(this.modelNode.scale);
@@ -1222,12 +1286,189 @@ export class OdysseyModelAnimationManager {
       this._deferControllerDirty = false;
     }
 
-    if(this.nodeTransformChanged()){
+    if(sampled === PlainSample.UnhandledChanged || this.nodeTransformChanged()){
       if(RenderPerfStats.enabled) RenderPerfStats.animTransformWrites++;
       this.markNodeTransformDirty(this.modelNode);
     }else if(RenderPerfStats.enabled){
       RenderPerfStats.animUnchangedTransforms++;
     }
+  }
+
+  /**
+   * Sample a node whose keys are all plain positions and orientations: what
+   * PositionController and OrientationController work out, without a call and
+   * several vector copies per key. A curved (bezier) key, or an emitter, is
+   * left to the controllers.
+   *
+   * The keys either side of the time are worked out once and kept in
+   * boundNode.spans until playback leaves them. A bone keyed to the same turn
+   * at both holds it: blending a turn with itself only wobbles its last digit,
+   * which would recompose the bone and the skins on it every frame.
+   */
+  private samplePlainTransform(
+    boundNode: BoundAnimation["nodes"][number],
+    state: OdysseyModelAnimationManagerState,
+    discontinuity: boolean,
+    cursors: Int32Array,
+    blend: number
+  ): PlainSample {
+    const node = this.modelNode;
+    const elapsed = state.elapsed;
+    const controllers = boundNode.controllers;
+    const spans = boundNode.spans;
+    const kept = !discontinuity && !OdysseyModelAnimationManager.keysMayChange;
+    const scale = boundNode.positionScale;
+    let changed = false;
+    for(let i = 0, cl = controllers.length; i < cl; i++){
+      const bc = controllers[i];
+      const o = bc.cursorIndex * SPAN_STRIDE;
+      if(kept && elapsed >= spans[o] && elapsed < spans[o + 1]){
+        const kind: SpanKind = spans[o + 2];
+        let x = spans[o + 3], y = spans[o + 4], z = spans[o + 5];
+        if(kind === SpanKind.Curve){
+          if(writeCurve(node, bc.curve, (elapsed - spans[o]) / (spans[o + 1] - spans[o]), blend)) changed = true;
+          continue;
+        }
+        if(kind <= SpanKind.Move){
+          if(kind === SpanKind.Move){
+            const fl = (elapsed - spans[o]) / (spans[o + 1] - spans[o]);
+            x += spans[o + 7] * fl;
+            y += spans[o + 8] * fl;
+            z += spans[o + 9] * fl;
+          }
+          if(writePosition(node, x, y, z, blend)) changed = true;
+          continue;
+        }
+        let w = spans[o + 6];
+        if(kind !== SpanKind.HoldTurn){
+          let t = (elapsed - spans[o]) / (spans[o + 1] - spans[o]);
+          let s = 1 - t;
+          if(kind === SpanKind.WideTurn){
+            const theta = spans[o + 11], sin = spans[o + 12];
+            s = Math.sin(s * theta) / sin;
+            t = Math.sin(t * theta) / sin;
+          }
+          x = x * s + spans[o + 7] * t;
+          y = y * s + spans[o + 8] * t;
+          z = z * s + spans[o + 9] * t;
+          w = w * s + spans[o + 10] * t;
+          if(kind === SpanKind.NarrowTurn){
+            const l = 1 / Math.sqrt(x * x + y * y + z * z + w * w);
+            x *= l; y *= l; z *= l; w *= l;
+          }
+        }
+        if(writeTurn(node, x, y, z, w, blend)) changed = true;
+        continue;
+      }
+      const data = bc.controller.data as PlainKey[];
+      const isPosition = bc.kind === BoundControllerKind.TransformPos;
+      if(!isPosition && node.emitter) return changed ? PlainSample.UnhandledChanged : PlainSample.Unhandled;
+
+      let last = data[0];
+      let next = last;
+      let fl = 0;
+      // How long this pair of keys holds (never, where it can't be kept).
+      let from = 0, until = 0;
+      const single = bc.controller.frameCount === 1;
+      if(single){
+        from = -Infinity;
+        until = Infinity;
+      }else{
+        let cursor = cursors[bc.cursorIndex];
+        if(discontinuity || cursor < 0 || cursor >= data.length) cursor = binarySearchFrameCursor(data, elapsed);
+        else cursor = resolveFrameCursor(data, elapsed, cursor);
+        cursors[bc.cursorIndex] = cursor;
+        last = data[cursor];
+        if(!last) return changed ? PlainSample.UnhandledChanged : PlainSample.Unhandled;
+        next = data[cursor + 1];
+        if(next){
+          const dt = next.time - last.time;
+          fl = dt === 0 ? 0 : (elapsed - last.time) / dt;
+          if(elapsed >= last.time && elapsed < next.time){ from = last.time; until = next.time; }
+        }else{
+          // Past the last key: hold it.
+          fl = 1;
+          if(elapsed >= last.time){ from = last.time; until = Infinity; }
+          next = last;
+          last = data[cursor - 1] || last;
+        }
+        if(elapsed < last.time) fl = 0;
+        if(fl !== fl) fl = 0;
+        else if(fl > 1) fl = 1;
+        else if(fl < 0) fl = 0;
+        if(isPosition && last !== next && (last.isBezier || next.isBezier)){
+          const rest = restKey(node);
+          const curve = bc.curve ??= new Float64Array(12);
+          layCurve(curve, last, next, scale, rest ? rest.x : 0, rest ? rest.y : 0, rest ? rest.z : 0);
+          if(until === Infinity) keepSpan(spans, o, from, until, SpanKind.HoldPosition, curve[9], curve[10], curve[11], 0);
+          else if(until !== 0) keepSpan(spans, o, from, until, SpanKind.Curve, 0, 0, 0, 0);
+          if(writeCurve(node, curve, fl, blend)) changed = true;
+          continue;
+        }
+      }
+
+      if(isPosition){
+        const rest = restKey(node);
+        const bx = rest ? rest.x : 0, by = rest ? rest.y : 0, bz = rest ? rest.z : 0;
+        let x = last.x * scale + bx, y = last.y * scale + by, z = last.z * scale + bz;
+        if(!single){
+          const dx = (next.x - last.x) * scale, dy = (next.y - last.y) * scale, dz = (next.z - last.z) * scale;
+          if(until !== Infinity && (dx !== 0 || dy !== 0 || dz !== 0)){
+            keepSpan(spans, o, from, until, SpanKind.Move, x, y, z, 0);
+            spans[o + 7] = dx; spans[o + 8] = dy; spans[o + 9] = dz;
+            until = 0;
+          }
+          x += dx * fl;
+          y += dy * fl;
+          z += dz * fl;
+        }
+        if(until !== 0) keepSpan(spans, o, from, until, SpanKind.HoldPosition, x, y, z, 0);
+        if(writePosition(node, x, y, z, blend)) changed = true;
+        continue;
+      }
+
+      let x = last.x, y = last.y, z = last.z, w = last.w;
+      if(next !== last){
+        let nx = next.x, ny = next.y, nz = next.z, nw = next.w;
+        let dot = x * nx + y * ny + z * nz + w * nw;
+        if(dot < 0){
+          nx = -nx; ny = -ny; nz = -nz; nw = -nw;
+          dot = -dot;
+        }
+        const wide = dot < 0.9995;
+        const theta = wide ? Math.acos(dot) : 0;
+        const sin = wide ? Math.sin(theta) : 1;
+        if(!wide && nx === x && ny === y && nz === z && nw === w) fl = 0;
+        else if(until !== Infinity){
+          keepSpan(spans, o, from, until, wide ? SpanKind.WideTurn : SpanKind.NarrowTurn, x, y, z, w);
+          spans[o + 7] = nx; spans[o + 8] = ny; spans[o + 9] = nz; spans[o + 10] = nw;
+          spans[o + 11] = theta; spans[o + 12] = sin;
+          until = 0;
+        }
+        let s = 1 - fl;
+        let t = fl;
+        if(wide){
+          s = Math.sin(s * theta) / sin;
+          t = Math.sin(t * theta) / sin;
+        }
+        x = x * s + nx * t;
+        y = y * s + ny * t;
+        z = z * s + nz * t;
+        w = w * s + nw * t;
+        if(!wide){
+          let l = Math.sqrt(x * x + y * y + z * z + w * w);
+          if(l === 0){
+            x = 0; y = 0; z = 0; w = 1;
+          }else{
+            l = 1 / l;
+            x *= l; y *= l; z *= l; w *= l;
+          }
+        }
+      }
+      if(until !== 0) keepSpan(spans, o, from, until, SpanKind.HoldTurn, x, y, z, w);
+      if(writeTurn(node, x, y, z, w, blend)) changed = true;
+    }
+    return changed ? PlainSample.Changed : PlainSample.Unchanged;
   }
 
   private nodeTransformChanged(): boolean {
@@ -1449,6 +1690,103 @@ export class OdysseyModelAnimationManager {
     controller.setFrame(this, anim, mixed);
     return false;
   }
+}
+
+/** How {@link OdysseyModelAnimationManager} got on sampling a node's plain keys. */
+const enum PlainSample {
+  /** Left to the controllers, nothing written yet. */
+  Unhandled,
+  /** Left to the controllers, after the node was already moved. */
+  UnhandledChanged,
+  Unchanged,
+  Changed,
+}
+
+/** How a kept pair of keys is sampled: positions first, turns after. */
+const enum SpanKind {
+  HoldPosition,
+  Move,
+  HoldTurn,
+  /** Near enough to blend straight and normalize. */
+  NarrowTurn,
+  WideTurn,
+  /** Along BoundController.curve. */
+  Curve,
+}
+
+/** Keep the pair of keys (or the one value held) for the times in [from, until). */
+function keepSpan(spans: Float64Array, o: number, from: number, until: number, kind: SpanKind, x: number, y: number, z: number, w: number): void {
+  spans[o] = from;
+  spans[o + 1] = until;
+  spans[o + 2] = kind;
+  spans[o + 3] = x;
+  spans[o + 4] = y;
+  spans[o + 5] = z;
+  spans[o + 6] = w;
+}
+
+/** Place the node, `blend` of the way from where it is; true when that moves it. */
+function writePosition(node: IAnimatedNode, x: number, y: number, z: number, blend: number): boolean {
+  const p = node.position;
+  const px = p.x, py = p.y, pz = p.z;
+  if(blend !== 1){
+    x = px + (x - px) * blend;
+    y = py + (y - py) * blend;
+    z = pz + (z - pz) * blend;
+  }
+  if(px === x && py === y && pz === z) return false;
+  p.set(x, y, z);
+  return true;
+}
+
+/** The curve joining two keys (see sampleKeyPair), sized and moved to the node's rest position: four points. */
+function layCurve(curve: Float64Array, last: PlainKey, next: PlainKey, scale: number, bx: number, by: number, bz: number): void {
+  const leave = last.c, arrive = next.b;
+  curve[0] = last.x * scale + bx; curve[1] = last.y * scale + by; curve[2] = last.z * scale + bz;
+  curve[3] = curve[0] + (leave?.x || 0) * scale; curve[4] = curve[1] + (leave?.y || 0) * scale; curve[5] = curve[2] + (leave?.z || 0) * scale;
+  curve[9] = next.x * scale + bx; curve[10] = next.y * scale + by; curve[11] = next.z * scale + bz;
+  curve[6] = curve[9] + (arrive?.x || 0) * scale; curve[7] = curve[10] + (arrive?.y || 0) * scale; curve[8] = curve[11] + (arrive?.z || 0) * scale;
+}
+
+/** Place the node `t` of the way along a curve, `blend` of the way there from where it is; true when that moves it. */
+function writeCurve(node: IAnimatedNode, curve: Float64Array, t: number, blend: number): boolean {
+  const s = 1 - t;
+  const a = s * s * s, b = 3 * s * s * t, c = 3 * s * t * t, d = t * t * t;
+  return writePosition(node,
+    a * curve[0] + b * curve[3] + c * curve[6] + d * curve[9],
+    a * curve[1] + b * curve[4] + c * curve[7] + d * curve[10],
+    a * curve[2] + b * curve[5] + c * curve[8] + d * curve[11],
+    blend);
+}
+
+const _turn = new Quaternion(), _turnTo = new Quaternion();
+
+/** Turn the node, `blend` of the way from how it is; true when that moves it. */
+function writeTurn(node: IAnimatedNode, x: number, y: number, z: number, w: number, blend: number): boolean {
+  const q = node.quaternion;
+  const qx = q.x, qy = q.y, qz = q.z, qw = q.w;
+  if(blend !== 1){
+    _turn.set(qx, qy, qz, qw).slerp(_turnTo.set(x, y, z, w), blend);
+    x = _turn.x; y = _turn.y; z = _turn.z; w = _turn.w;
+  }
+  if(qx === x && qy === y && qz === z && qw === w) return false;
+  q.set(x, y, z, w);
+  // The negated quaternion is the same turn.
+  return qx !== -x || qy !== -y || qz !== -z || qw !== -w;
+}
+
+type PlainKey = IOdysseyControllerFrameGeneric & { x: number; y: number; z: number; w: number };
+
+let touchBatches = 0;
+
+/** The first key of the node's own position controller (its rest place), found once a node. */
+function restKey(node: IAnimatedNode): PlainKey | undefined {
+  const helpers = node.controllerHelpers;
+  if(helpers.hasPosition === undefined){
+    helpers.position = node.controllers.get(OdysseyModelControllerType.Position);
+    helpers.hasPosition = helpers.position !== undefined;
+  }
+  return helpers.hasPosition ? helpers.position.data[0] : undefined;
 }
 
 /** A channel's value between two keys: a single number, or a colour. */
