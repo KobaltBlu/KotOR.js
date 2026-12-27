@@ -3,6 +3,8 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { Action } from "@engine/actions/Action";
 import {
   acquireItem,
+  findItemHolder,
+  holdsItem,
   isPartyCreature,
   releaseItemFromOwner,
   showGiveTakeStatus,
@@ -24,7 +26,8 @@ import { isStore } from "@engine/module/guards/isStore";
  * 1 - dword: oTakeFrom (source object id)
  * 2 - int: bDisplayStatus (1 = display party GUI feedback status; UpdateStatus 8 when source is PC)
  *
- * No range / pathfind. Actor must be creature or placeable.
+ * The walk to the source is queued ahead of this action. Nothing happens when
+ * the source no longer has the item. Actor must be creature or placeable.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -67,8 +70,12 @@ export class ActionTakeItem extends Action {
       return ActionStatus.ERROR;
     }
 
+    if (!holdsItem(oTakeFrom, oItem)) {
+      return ActionStatus.COMPLETE;
+    }
+
     const sourceWasParty = isPartyCreature(oTakeFrom);
-    const transfer = releaseItemFromOwner(oTakeFrom, oItem, -1);
+    const transfer = releaseItemFromOwner(findItemHolder(oItem) ?? oTakeFrom, oItem, -1);
     if (!transfer) {
       return ActionStatus.ERROR;
     }
@@ -76,7 +83,6 @@ export class ActionTakeItem extends Action {
     const ok = acquireItem(this.owner, transfer, {
       addAsItem: true,
       displayStatus: false,
-      from: oTakeFrom,
     });
 
     if (ok && bDisplayStatus && sourceWasParty) {

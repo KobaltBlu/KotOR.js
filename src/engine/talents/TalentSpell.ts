@@ -214,6 +214,7 @@ export class TalentSpell extends TalentObject {
     if((oCaster as any)?.canAffordSpell && !(oCaster as any).canAffordSpell(this)){
       return;
     }
+    if(oCaster?.getCommadable?.() === false) return;
     // GetSelfForcePowers / range P — never cast personal/friendly HUD
     // powers at the look-at party member.
     if(oCaster){
@@ -338,8 +339,8 @@ export class TalentSpell extends TalentObject {
     if (row.hasOwnProperty('sentinel'))
       this.sentinel = TwoDAObject.normalizeValue(row.sentinel, 'number', 0);
 
-    if (row.hasOwnProperty('weaponmaster'))
-      this.weaponmaster = TwoDAObject.normalizeValue(row.weaponmaster, 'number', 0);
+    if (row.hasOwnProperty('weapmstr'))
+      this.weaponmaster = TwoDAObject.normalizeValue(row.weapmstr, 'number', 0);
 
     if (row.hasOwnProperty('jedimaster'))
       this.jedimaster = TwoDAObject.normalizeValue(row.jedimaster, 'number', 0);
