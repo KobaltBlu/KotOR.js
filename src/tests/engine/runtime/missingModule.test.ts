@@ -23,11 +23,17 @@ it('closes the load screen and goes to the main menu', async () => {
     setLoadBackground: async () => {}, setProgress: () => {}, showLoadingMessage: async () => {}, open: () => {}, close: jest.fn(),
   };
   const QuitToMainMenu = jest.fn();
+  const order: string[] = [];
+  const VideoManager = {
+    movieQueue: [] as string[], whenIdle: async () => {},
+    queueMovie(name: string){ this.movieQueue.push(name); },
+    playMovieQueue(){ order.push(`play ${this.movieQueue.splice(0)}`); },
+  };
   Object.assign(GameState as any, {
     module: undefined,
     MenuManager: { LoadScreen, ClearMenus: () => {}, LoadInGameMenus: async () => {} },
     FadeOverlayManager: { FadeOut: () => {} },
-    VideoManager: { whenIdle: async () => {}, queueMovie: () => {} },
+    VideoManager,
     VideoEffectManager: { SetVideoEffect: () => {} },
     GameObjectManager: {}, NWScript: { Reload: () => {} }, controls: { initKeys: () => {} },
     FactionManager: { Load: async () => {} }, GameOverManager: { QuitToMainMenu },
@@ -37,8 +43,10 @@ it('closes the load screen and goes to the main menu', async () => {
   jest.spyOn(EngineModeController, 'SetEngineMode').mockImplementation((() => {}) as any);
   jest.spyOn(ModuleLoadCoordinator, 'UnloadModule').mockImplementation(() => {});
   jest.spyOn(AudioEngine, 'Unmute').mockImplementation(() => {});
-  jest.spyOn(Module, 'GetModuleArchives').mockResolvedValue([]);
+  jest.spyOn(Module, 'GetModuleArchives').mockImplementation((async (): Promise<any[]> => { order.push('load'); return []; }) as any);
   await ModuleLoadCoordinator.LoadModule('nowhere', null, 'movie');
+  // The movies on the way start first; the module loads behind them.
+  expect(order).toEqual(['play movie', 'load']);
   expect(LoadScreen.close).toHaveBeenCalled();
   expect(QuitToMainMenu).toHaveBeenCalledTimes(1);
   expect([GameState.loadingModule, GameState.isLoadingSave, GameState.module]).toEqual([false, false, undefined]);

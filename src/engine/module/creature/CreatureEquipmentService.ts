@@ -438,6 +438,12 @@ export class CreatureEquipmentService {
     GameState.module?.notifyItemEquipped?.(worn);
   }
 
+  /** Put a weapon in a hand, at the size the creature's appearance gives its weapons. */
+  attachWeapon(hook: 'lhand' | 'rhand', weapon: GpuOdysseyModel): void {
+    weapon.scale.setScalar(this.host.creatureAppearance?.weaponscale || 1);
+    this.host.model?.attachToHook(hook, weapon);
+  }
+
   private async wearItem(slot: number, item: Item): Promise<Item> {
     // Skip appearance reload on unequip — ARMOR/HEAD re-equip awaits loadModel once.
     // An unawaited unequip reload races the awaited one and disposes hand weapons.
@@ -454,7 +460,7 @@ export class CreatureEquipmentService {
         item.model = undefined;
         await item.loadModel();
         if(item.model instanceof GpuOdysseyModel)
-          this.host.model?.attachToHook('rhand', item.model);
+          this.attachWeapon('rhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
         return item;
@@ -464,7 +470,7 @@ export class CreatureEquipmentService {
         item.model = undefined;
         await item.loadModel();
         if(item.model instanceof GpuOdysseyModel)
-          this.host.model?.attachToHook('lhand', item.model);
+          this.attachWeapon('lhand', item.model);
         // Turned on while its model was still loading.
         if(item.poweredDesired) item.setPowered(true);
         return item;

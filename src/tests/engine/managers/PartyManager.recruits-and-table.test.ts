@@ -64,6 +64,7 @@ function start(game: GameEngineType){
   PartyManager.MaxPartyCount = game === TSL ? 12 : 9;
   for(let i = 0; i < 12; i++) (PartyManager.NPCS as any)[i] = { available: false, canSelect: true, spawned: false };
   PartyManager.CheatUsed = false;
+  PartyManager.SetPlayedSeconds(0);
   PartyManager.XPPool = 0;
   Object.assign(PartyManager, { DisableMap: false, DisableHealthRegen: false, ForfeitConditions: 0, LastForfeitViolation: 0 });
   PazaakManager.ResetCollection();
@@ -304,9 +305,10 @@ describe('party table', () => {
     const map = root.getFieldByLabel('GlxyMap').getChildStructs()[0];
     map.getFieldByLabel('GlxyMapPlntMsk').setValue(2);
     GameState.time = 90;
+    PartyManager.SetPlayedSeconds(90);
     await PartyManager.Load(gff);
     expect(PartyManager.CurrentMembers).toEqual([{ isLeader: false, memberID: 2 }]);
-    expect(GameState.time).toBe(0);
+    expect([GameState.time, PartyManager.GetPlayedSeconds()]).toEqual([0, 0]);
     expect(Planetary.planets[1].enabled).toBe(true);
 
     Planetary.planets[1].enabled = false;
@@ -314,8 +316,24 @@ describe('party table', () => {
     root.removeFieldByLabel('PT_PLAYEDSECONDS');
     root.addField(new GFFField(GFFDataType.DWORD, 'PT_PLAYEDMINUTES')).setValue(3);
     await PartyManager.Load(gff);
-    expect(GameState.time).toBe(180);
+    expect([GameState.time, PartyManager.GetPlayedSeconds()]).toEqual([180, 180]);
     expect(Planetary.planets[1].enabled).toBe(false);
+  });
+
+  test('the time played is real time, rounded, and carries on from what the save holds', async () => {
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    start(TSL);
+    PartyManager.SetPlayedSeconds(100);
+    clock.mockReturnValue(1_000_000 + 60_600);
+    const gff = await exported();
+    expect(gff.RootNode.getFieldByLabel('PT_PLAYEDSECONDS').getValue()).toBe(161);
+    clock.mockReturnValue(5_000_000);
+    await PartyManager.Load(gff);
+    clock.mockReturnValue(5_010_000);
+    expect(PartyManager.GetPlayedSeconds()).toBe(171);
+    clock.mockReturnValue(0);
+    expect(PartyManager.GetPlayedSeconds()).toBe(0);
+    clock.mockRestore();
   });
 
   test("a TSL save keeps the party's puppets", async () => {

@@ -7,6 +7,7 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { ReputationConstant } from "@engine/enums/engine/ReputationConstant";
 
+import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
@@ -136,48 +137,36 @@ export class Faction {
     return this.pickMember((creature) => creature.getAC(), 0, visibleTo);
   }
 
+  /** Neither game adds a faction's credits up: the answer is always 0. */
   getMemberGold(){
-    let gold = 0;
-    let creature;
-    for(let i = 0, len = this.creatures.length; i < len; i++){
-      creature = this.creatures[i];
-      if(creature.faction == this){
-        gold += creature.getGold();
-      }
-    }
-    return gold;
+    return 0;
   }
 
+  /** How the target feels about the members, on average (0 to 100). */
   getAverageReputation(oTarget: GameObject){
-    if(isCreature(oTarget)){
-      let totalRep = 0;
-      let totalCreatures = 0;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          totalRep += this.getCreatureReputation(oTarget);
-          totalCreatures++;
-        }
-      }
-      return Math.floor(totalRep / totalCreatures); 
-    }
-    return -1;
+    if(!isCreature(oTarget)) return 0;
+    const members = this.creatures.filter((creature) => creature.faction == this);
+    if(!members.length) return 0;
+    let total = 0;
+    for(const member of members) total += GameState.FactionManager.GetReputation(oTarget, member);
+    return Math.min(100, Math.max(0, Math.trunc(total / members.length)));
   }
 
+  /**
+   * The faction's alignment as an ALIGNMENT_* constant. A lone member gives its
+   * own; several give good or evil, whichever their average constant is nearer.
+   */
   getAverageGoodEvilAlignment(){
-    // if(oTarget instanceof Creature){
-      let totalGoodEvil = 0;
-      let totalCreatures = 0;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          totalGoodEvil += creature.getGoodEvil();
-          totalCreatures++;
-        }
-      }
-      return Math.floor(totalGoodEvil / totalCreatures); 
-    // }
-    return -1;
+    const NEUTRAL = 1, GOOD = 2, EVIL = 3;
+    const alignments = this.creatures.filter((creature) => creature.faction == this).map((creature) => {
+      const goodEvil = creature.getGoodEvil();
+      if(goodEvil < 41) return EVIL;
+      return goodEvil < 60 ? NEUTRAL : GOOD;
+    });
+    if(!alignments.length) return NEUTRAL;
+    if(alignments.length == 1) return alignments[0];
+    const average = Math.trunc(alignments.reduce((sum, value) => sum + value, 0) / alignments.length);
+    return Math.abs(average - GOOD) < Math.abs(average - EVIL) ? GOOD : EVIL;
   }
 
   getAverageLevel(){
@@ -212,33 +201,13 @@ export class Faction {
     return -1;
   }
 
+  /**
+   * Both games keep adding to one count for every class of every member, so
+   * the answer is the last class of the last member rather than the commonest.
+   */
   getMostFrequestClass(){
-    // if(oTarget instanceof Creature){
-      let classCount = new Map();
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          let creatureClass = creature.getMainClass();
-          if(creatureClass){
-            classCount.set(creatureClass, (typeof classCount.get(creatureClass) == 'number') ? classCount.get(creatureClass) + 1 : 1);
-          }
-        }
-      }
-      if(classCount.size){
-        let bestClass = undefined;
-        let count = -Infinity;
-        for(let c of classCount.entries()){
-          if(c[1] > count){
-            bestClass = c[0];
-            count = c[1];
-          }
-        }
-        return typeof bestClass == 'number' ? bestClass : -1; 
-      }else{
-        return -1;
-      }
-    // }
-    return -1;
+    const members = this.creatures.filter((creature) => creature.faction == this);
+    return members.flatMap((creature) => creature.classes).pop()?.id ?? 0;
   }
 
   /** Where the next search for a member carries on. */

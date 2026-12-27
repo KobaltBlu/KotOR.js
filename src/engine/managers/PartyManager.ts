@@ -296,6 +296,23 @@ export class PartyManager {
   /** TSL: battle-circle forfeit (FORFEITCONDS / FORFEITVIOL). */
   static ForfeitConditions: number = 0;
   static LastForfeitViolation: number = 0;
+  /** Seconds played up to the start of this sitting. */
+  private static storedPlayedSeconds = 0;
+  /** When this sitting began (wall clock, ms). */
+  private static playSessionStart = Date.now();
+
+  /** Whole seconds played: real time, menus, pauses and movies included. */
+  static GetPlayedSeconds(): number {
+    const sitting = (Date.now() - PartyManager.playSessionStart) / 1000;
+    return Math.max(0, Math.round(PartyManager.storedPlayedSeconds + sitting));
+  }
+
+  /** Count on from here (new game, loaded save). */
+  static SetPlayedSeconds(seconds: number){
+    PartyManager.storedPlayedSeconds = Number(seconds) || 0;
+    PartyManager.playSessionStart = Date.now();
+  }
+
   /** CHEATUSED / PT_CHEAT_USED — set when cheat console is used */
   static CheatUsed: boolean = false;
   /** NFO GAMEPLAYHINT (BYTE) */
@@ -722,6 +739,7 @@ export class PartyManager {
     PartyManager.PortraitOrder = [];
     GameState.InventoryManager.clearInventory();
     GameState.time = 0;
+    PartyManager.SetPlayedSeconds(0);
   }
 
   /**
@@ -879,6 +897,7 @@ export class PartyManager {
     }else{
       GameState.time = readInt(gff.RootNode, 'PT_PLAYEDMINUTES') * 60;
     }
+    PartyManager.SetPlayedSeconds(GameState.time);
 
     // TSL LoadTableInfo — PT_SWOOP1..3 only (no PT_SWOOP4..6 in).
     if(gff.RootNode.hasField('PT_SWOOP1')){
@@ -1244,7 +1263,9 @@ export class PartyManager {
         pazaakSideDeckList.addChildStruct(sideDeckStruct);
       }
 
-      partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_PLAYEDSECONDS')).setValue(GameState.time | 0);
+      const playedSeconds = PartyManager.GetPlayedSeconds();
+      PartyManager.SetPlayedSeconds(playedSeconds);
+      partytable.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_PLAYEDSECONDS')).setValue(playedSeconds);
       partytable.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PT_SOLOMODE')).setValue(GameState.SOLOMODE ? 1 : 0);
 
       const tutorial2DA = GameState.TwoDAManager.datatables.get('tutorial');

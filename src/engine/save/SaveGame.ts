@@ -21,6 +21,9 @@ import { SoundMode } from "@core/enums/audio/SoundMode";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
+import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 
@@ -36,6 +39,8 @@ export interface PCAutoSaveParams {
   movies: string[];
   pauseDay: number;
   pauseTime: number;
+  /** What the Status Summary was still waiting to show. */
+  statusSummary?: GFFStruct;
 }
 
 const winEpoch = new Date("01-01-1601 UTC").getTime();
@@ -80,6 +85,8 @@ export class SaveGame {
   pc: GFFObject;
   /** Whether cheats were used in this save game */
   CHEATUSED: boolean;
+  /** TSL: whether the save was made with override files in use */
+  MODDED = false;
   /** Live content string 1 (unused in most cases) */
   LIVE1: string;
   /** Live content string 2 (unused in most cases) */
@@ -224,7 +231,9 @@ export class SaveGame {
       }
 
       if(this.savenfo.RootNode.hasField('CHEATUSED')){
-        this.CHEATUSED = this.savenfo.getFieldByLabel('CHEATUSED').getValue()
+        const flags = this.savenfo.getFieldByLabel('CHEATUSED').getValue() | 0;
+        this.CHEATUSED = !!(flags & 1);
+        this.MODDED = !!(flags & 2);
       }
 
       if(this.savenfo.RootNode.hasField('GAMEPLAYHINT')){
@@ -413,6 +422,7 @@ export class SaveGame {
 
     try{
       GameState.time = this.TIMEPLAYED;
+      GameState.PartyManager.SetPlayedSeconds(this.TIMEPLAYED);
     }catch(e){}
 
     GameState.SaveGame = this;
@@ -512,6 +522,8 @@ export class SaveGame {
     await this.loadInventory();
     if(params){
       GameState.Module.pendingTransitionTime = { pauseDay: params.pauseDay, pauseTime: params.pauseTime };
+      // Saves from before this was kept have an empty struct.
+      if(params.statusSummary?.hasField('DISPLAYSPENDING')) GameState.StatusSummaryManager?.state.load(params.statusSummary);
     }
     GameState.isLoadingSave = false;
     ModuleLoadCoordinator.enteringAutoSave = true;
@@ -543,7 +555,9 @@ export class SaveGame {
     struct.addField(new GFFField(GFFDataType.WORD, 'TIME_MILLISECOND')).setValue(time?.milisecond | 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSEDAY')).setValue(time?.pauseDay >>> 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSETIME')).setValue(time?.pauseTime >>> 0);
-    struct.addField(new GFFField(GFFDataType.STRUCT, 'STATUSSUMMARY')).addChildStruct(new GFFStruct(0));
+    const summary = new GFFStruct(0);
+    GameState.StatusSummaryManager?.state.save(summary, GameState.GameKey == GameEngineType.TSL);
+    struct.addField(new GFFField(GFFDataType.STRUCT, 'STATUSSUMMARY')).addChildStruct(summary);
     return struct;
   }
 
@@ -559,6 +573,7 @@ export class SaveGame {
       movies: [1, 2, 3, 4, 5, 6].map(i => String(get('MOVIE'+i) ?? '')),
       pauseDay: (get('TIME_PAUSEDAY') ?? 0) >>> 0,
       pauseTime: (get('TIME_PAUSETIME') ?? 0) >>> 0,
+      statusSummary: struct.hasField('STATUSSUMMARY') ? struct.getFieldByLabel('STATUSSUMMARY').getChildStructs()[0] : undefined,
     };
   }
 
@@ -1112,6 +1127,11 @@ export class SaveGame {
 
     if(showUI){
       GameState.MenuManager.LoadScreen.setProgress(100);
+      // The game comes back from black, unless a conversation has the screen.
+      if(!GameState.CutsceneManager?.active && !GameState.holdWorldFadeInForDialog){
+        const fade = GameState.FadeOverlayManager;
+        fade?.FadeIn(fade.WORLD_FADE_IN_LENGTH, 0, 0, 0, fade.WORLD_FADE_IN_WAIT);
+      }
       GameState.MenuManager.LoadScreen.close();
     }
   }
@@ -1156,11 +1176,12 @@ export class SaveGame {
     if(!GameState.module){ return; }
 
     let save_id = replace_id >= 2 ? replace_id : Math.max(SaveGame.NEXT_SAVE_ID, 2);
+    const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     if(replace_id < 2){
       SaveGame.NEXT_SAVE_ID = save_id + 1;
     }
 
-    const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, name, save_id, true);
     rememberTitleScreen();
@@ -1179,6 +1200,9 @@ export class SaveGame {
   static async WriteAutoSave(){
     if(!GameState.module || ModuleLoadCoordinator.skipAutoSave){ return; }
     const save_dir_name = '000001 - AUTOSAVE';
+    // Without room the last autosave is kept.
+    if(!(await SaveSpace.hasRoomForAutoSave())) return;
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, true);
   }
@@ -1202,6 +1226,7 @@ export class SaveGame {
   static async QuickSave(){
     if(!GameState.module){ return; }
     const save_dir_name = '000000 - QUICKSAVE';
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 0, true);
   }
@@ -1264,22 +1289,17 @@ export class SaveGame {
     nfo.FileType = 'NFO ';
 
     const moduleResRef = (nfoModuleName || GameState.module.filename || '').toLowerCase();
-    let areaName = '';
-    if(nfoModuleName){
-      areaName = ModuleSaveTable.getAreaNameForModule(nfoModuleName);
-    }
-    if(!areaName){
-      areaName = ModuleSaveTable.getAreaNameForModule(GameState.module.filename);
-    }
-    if(!areaName){
-      try{
-        areaName = GameState.module.area.areaName.getValue();
-      }catch(e){
-        areaName = '';
-      }
-    }
+    // A PC autosave is listed under the module being entered, by its name in
+    // modulesave.2da; every other save under the name of the area it was made in.
+    const areaName = isPCAutoSave
+      ? ModuleSaveTable.getSavedAreaName(moduleResRef)
+      : GameState.module.area?.areaName?.getValue() || '';
 
-    const cheatUsed = GameState.PartyManager.CheatUsed ? 1 : 0;
+    let cheatUsed = GameState.PartyManager.CheatUsed ? 1 : 0;
+    // TSL also marks a save made with override files in use.
+    if(GameState.GameKey == GameEngineType.TSL && isDialogGameModded(GameState.Flags?.EnableOverride, !!ConfigClient.get('look_in_override'))){
+      cheatUsed |= 2;
+    }
     nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'AREANAME')).value = areaName;
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'CHEATUSED')).value = cheatUsed;
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'GAMEPLAYHINT')).value = GameState.PartyManager.GameplayHint | 0;
@@ -1310,7 +1330,7 @@ export class SaveGame {
     if(!isPCAutoSave){
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SAVEGAMENAME')).value = savename;
     }
-    nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).value = GameState.time | 0;
+    nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).value = GameState.PartyManager.GetPlayedSeconds();
 
     if(GameState.GameKey == GameEngineType.TSL){
       // TSL: TIMESTAMP, PCNAME, SAVENUMBER, STORYHINT0..9

@@ -146,7 +146,7 @@ export class CreatureModelService {
       for(const [hook, item] of [['lhand', this.host.equipment.LEFTHAND], ['rhand', this.host.equipment.RIGHTHAND]] as const){
         try{
           if(item?.model instanceof GpuOdysseyModel){
-            this.host.model.attachToHook(hook, item.model);
+            this.host.equipmentService.attachWeapon(hook, item.model);
           }
         }catch(e){
           console.error('Creature.LoadBody', e);

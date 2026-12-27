@@ -300,7 +300,8 @@ export class AIScheduler {
     const tm = GameState.module?.timeManager;
     if(!tm) return performance.now();
     // pauseTime is the in-module millisecond clock used by event scheduling
-    return (tm.pauseDay ?? 0) * 86400000 + (tm.pauseTime ?? 0);
+    // (which starts over with each game day, however long the module makes it)
+    return (tm.pauseDay ?? 0) * tm.MAX_DAY_TIME + (tm.pauseTime ?? 0);
   }
 
   /**

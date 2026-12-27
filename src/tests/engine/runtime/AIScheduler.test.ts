@@ -237,6 +237,21 @@ describe("AIScheduler.drainDueEvents", () => {
   });
 });
 
+describe("time since an object last ran", () => {
+  it("goes on over midnight when the module's day is shorter than a real one", () => {
+    const { GameState } = jest.requireMock("@engine/runtime/GameState") as any;
+    const time = GameState.module.timeManager;
+    const kept = { ...time };
+    Object.assign(time, { MAX_DAY_TIME: 7200000, pauseDay: 3, pauseTime: 7199800 });
+    const scheduler = new AIScheduler() as any;
+    const obj = makeObj(1);
+    scheduler.computeObjectAIDelta(obj, 0.05);
+    Object.assign(time, { pauseDay: 4, pauseTime: 100 });
+    expect(scheduler.computeObjectAIDelta(obj, 0.05)).toBeCloseTo(0.3);
+    Object.assign(time, kept);
+  });
+});
+
 describe("doors woken when the party enters", () => {
   const door = (over: any) => ({ objectType: GameObjectType.Door, scripts: {}, static: false, ...over }) as any;
 

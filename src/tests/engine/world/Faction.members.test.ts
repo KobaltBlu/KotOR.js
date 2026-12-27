@@ -7,6 +7,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 
 import { Faction } from '@engine/world/Faction';
+import { GameState } from '@engine/runtime/GameState';
 
 function faction(...members: object[]){
   const f = new Faction();
@@ -18,6 +19,29 @@ function faction(...members: object[]){
   creatures.forEach((creature) => f.addMember(creature));
   return { f, creatures, at: (creature: any) => creatures.indexOf(creature) };
 }
+
+describe('faction averages', () => {
+  const align = (...values: number[]) => faction(...values.map((value) => ({ getGoodEvil: () => value }))).f.getAverageGoodEvilAlignment();
+
+  it('give an alignment constant: a lone member its own, a group good or evil', () => {
+    expect([align(), align(40), align(41), align(60)]).toEqual([1, 3, 1, 2]);
+    expect([align(50, 50), align(10, 10), align(10, 90), align(90, 90)]).toEqual([2, 3, 2, 2]);
+  });
+
+  it('give how the target feels about the members, from 0 to 100', () => {
+    const feels = [100, 50, 5];
+    const { f, creatures } = faction({}, {}, {});
+    (GameState as any).FactionManager = { GetReputation: (_from: any, to: any) => feels[creatures.indexOf(to)] };
+    expect(f.getAverageReputation({} as any)).toBe(51);
+    expect(new Faction().getAverageReputation({} as any)).toBe(0);
+  });
+
+  it('give the last class of the last member, and no credits', () => {
+    const { f } = faction({ classes: [{ id: 1 }] }, { classes: [{ id: 1 }] }, { classes: [{ id: 0 }, { id: 3 }] });
+    expect([f.getMostFrequestClass(), f.getMemberGold()]).toEqual([3, 0]);
+    expect(new Faction().getMostFrequestClass()).toBe(0);
+  });
+});
 
 describe('faction members', () => {
   it('are weak or strong by level, the leader by challenge rating', () => {

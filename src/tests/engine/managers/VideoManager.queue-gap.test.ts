@@ -11,8 +11,9 @@ jest.mock("@engine/video/BIKObject", () => ({ BIKObject: class { stop() {} dispo
 jest.mock("@engine/audio/AudioEngine", () => ({ AudioEngine: { SetSoundMode: () => {}, engines: [] as unknown[] } }));
 jest.mock("@engine/games/kotor/menu/MainMovies", () => ({ MainMovies: { setMovieShown: () => {} } }));
 const restore = jest.fn();
+const setMode = jest.fn();
 jest.mock("@engine/runtime/GameState", () => ({ GameState: { Mode: 0 } }));
-jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController: { RestoreEnginePlayMode: () => restore() } }));
+jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController: { RestoreEnginePlayMode: () => restore(), SetEngineMode: (mode: number) => setMode(mode) } }));
 
 import { VideoManager } from "@engine/managers/VideoManager";
 import { GameState } from "@engine/runtime/GameState";
@@ -36,6 +37,17 @@ describe("VideoManager between queued movies", () => {
     expect(VideoManager.currentMovie?.name).toBe("next");
     VideoManager.skipMovie();
     expect(restore).toHaveBeenCalledTimes(1);
+  });
+
+  it("hands back to the load screen when a module is still loading behind it", async () => {
+    (GameState as any).loadingModule = true;
+    VideoManager.queueMovie("only", true);
+    await VideoManager.playMovieQueue();
+    (GameState as any).Mode = EngineMode.MOVIE;
+    VideoManager.skipMovie();
+    (GameState as any).loadingModule = false;
+    expect(restore).not.toHaveBeenCalled();
+    expect(setMode).toHaveBeenLastCalledWith(EngineMode.LOADING);
   });
 
   it("plays a script's movies one after the other, and then says it is done", async () => {

@@ -12,6 +12,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { SaveSpace } from "@engine/save/SaveSpace";
 import { planPostLoadRevealFade } from "@engine/runtime/postLoadRevealFade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
@@ -159,16 +160,20 @@ export class ModuleLoadCoordinator {
         startLoadMusic(ModuleSaveTable.getLoadMusicForModule(name));
       }
 
+      // Those movies start now, over the load screen; the module loads behind
+      // them and waits for the last one to end.
+      for(const movie of [sMovie1, sMovie2, sMovie3, sMovie4, sMovie5, sMovie6]){
+        if(movie) GameState.VideoManager.queueMovie(movie, true);
+      }
+      if(GameState.VideoManager.movieQueue?.length){
+        AudioEngine.Unmute(AudioEngineChannel.MOVIE);
+        void GameState.VideoManager.playMovieQueue(undefined, false);
+      }
+
       await GameState.MenuManager.LoadInGameMenus();
       
       GameState.VideoEffectManager.SetVideoEffect(-1);
       GameState.GameObjectManager.playerSelectableObjects = [];
-      GameState.VideoManager.queueMovie(sMovie1, true);
-      GameState.VideoManager.queueMovie(sMovie2, true);
-      GameState.VideoManager.queueMovie(sMovie3, true);
-      GameState.VideoManager.queueMovie(sMovie4, true);
-      GameState.VideoManager.queueMovie(sMovie5, true);
-      GameState.VideoManager.queueMovie(sMovie6, true);
       EngineModeController.SetEngineMode(EngineMode.LOADING);
       
       if(GameState.module){
@@ -211,8 +216,11 @@ export class ModuleLoadCoordinator {
       GameState.controls.initKeys();
       await GameState.FactionManager.Load();
 
+      await SaveSpace.updateEstimate(name);
+
       const module = await GameState.Module.Load(name, waypoint);
       if(!module?.ifo){
+        await GameState.VideoManager.whenIdle();
         ModuleLoadCoordinator.leaveForMainMenu(name);
         return;
       }

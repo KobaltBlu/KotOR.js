@@ -160,6 +160,8 @@ export class GameLoop {
       return;
     }
 
+    GameLoop.updateRealTime(delta);
+
     GameState.controls.Update(delta);
     // No cursor over movies, the credits, the legal screen, or a GUI frame with no menu up
     // yet (the main menu opening after the intro).
@@ -259,6 +261,17 @@ export class GameLoop {
     if(draw) GameState.stats.end();
     GameStateEvents.processEventListener('afterRender', [delta]);
     }, (workMs) => GameLoop.scheduleNextUpdate(workMs));
+  }
+
+  /**
+   * What runs on real time whatever the game is doing (paused, in a menu, in
+   * a conversation, loading or playing a movie): the autosave timer and the
+   * check on fallen party members.
+   */
+  static updateRealTime(delta: number): void {
+    if(!GameState.module && !GameState.loadingModule) return;
+    ModuleSaveTable.updateAutoSaveTimer(delta);
+    GameState.GameOverManager?.TempDeathUpdate(delta);
   }
 
   static UpdateMovie(delta: number = 0): void {
@@ -373,12 +386,6 @@ export class GameLoop {
       }
     }
 
-    GameState.GameOverManager.TempDeathUpdate(delta);
-
-    // The autosave timer is wall-clock time: it keeps counting while paused.
-    if(!GameState.isLoadingSave){
-      ModuleSaveTable.updateAutoSaveTimer(delta);
-    }
     ModuleSaveTable.processAutoSaveRequest();
 
     GameLoop.updateViewportFrustum();

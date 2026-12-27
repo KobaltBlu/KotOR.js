@@ -66,8 +66,8 @@ export const SS_CREDITS_NET = 0x400;
 /** Bits cleared when the summary has been shown. */
 const SS_RESET_MASK = 0x7ff;
 
-/** The flags as TSL saves them, one field each. */
-const SAVED_FLAGS: readonly (readonly [string, number])[] = [
+/** The saved flags, one field each; the marked ones are only TSL's. */
+const SAVED_FLAGS: readonly (readonly [string, number, boolean?])[] = [
   ['DISPLAYSPENDING', SS_DISPLAY_PENDING],
   ['ITEMRECEIVED', SS_ITEM_RECEIVED],
   ['ITEMLOST', SS_ITEM_LOST],
@@ -77,8 +77,8 @@ const SAVED_FLAGS: readonly (readonly [string, number])[] = [
   ['LEVELUPSOUND', SS_LEVEL_UP_SOUND],
   ['NEWQUESTSOUND', SS_NEW_QUEST_SOUND],
   ['COMPLETESOUND', SS_COMPLETE_SOUND],
-  ['DARKALIGNSOUND', SS_DARK_ALIGN_SOUND],
-  ['LIGHTALIGNSOUND', SS_LIGHT_ALIGN_SOUND],
+  ['DARKALIGNSOUND', SS_DARK_ALIGN_SOUND, true],
+  ['LIGHTALIGNSOUND', SS_LIGHT_ALIGN_SOUND, true],
 ];
 
 /** guisounds.2da rows. */
@@ -303,12 +303,16 @@ export class StatusSummaryState {
     return rows;
   }
 
-  /** Write what is waiting to be shown (TSL). The names of items received are not kept. */
-  save(struct: GFFStruct){
+  /**
+   * Write what is waiting to be shown. The names of items received are not
+   * kept, and K1 has no alignment sounds, influence or Force point rows.
+   */
+  save(struct: GFFStruct, isTSL = true){
     const add = (type: GFFDataType, label: string, value: number) => {
       struct.addField(new GFFField(type, label)).setValue(value);
     };
-    for(const [label, flag] of SAVED_FLAGS){
+    for(const [label, flag, onlyTSL] of SAVED_FLAGS){
+      if(onlyTSL && !isTSL) continue;
       add(GFFDataType.BYTE, label, this.flags & flag ? 1 : 0);
     }
     add(GFFDataType.BYTE, 'LIGHTSHIFT', this.lightShift);
@@ -317,6 +321,7 @@ export class StatusSummaryState {
     add(GFFDataType.INT, 'XP', this.xp);
     add(GFFDataType.INT, 'STEALTHXP', this.stealthXp);
     add(GFFDataType.INT, 'SUPPRESSED', this.suppressed);
+    if(!isTSL) return;
     add(GFFDataType.INT, 'INFGAIN', this.influenceGained);
     add(GFFDataType.INT, 'INFLOST', this.influenceLost);
     add(GFFDataType.INT, 'MAXFPGAIN', this.maxFpGained);

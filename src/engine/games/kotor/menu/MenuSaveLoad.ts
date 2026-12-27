@@ -7,6 +7,8 @@ import { TextureLoader } from "@engine/loaders";
 import { Module } from "@engine/module/Module";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { SaveGame } from "@engine/save/SaveGame";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 
 const GREY = { r: 0.5, g: 0.5, b: 0.5 };
@@ -53,6 +55,9 @@ export class MenuSaveLoad extends GameMenu {
   protected static readonly STRREF_CONFIRM_LOAD = 32155;
   protected static readonly STRREF_TOO_MANY_SAVES = 42490;
   protected static readonly STRREF_NO_SAVES = 42491;
+  /** "You need to free <CUSTOM0> more MB to save to a new slot." */
+  protected static readonly STRREF_NO_ROOM = 47989;
+  protected static readonly STRREF_NO_ROOM_TSL = 48754;
   /** Save numbers run up to 999. */
   protected static readonly MAX_SAVE_NUMBER = 999;
 
@@ -148,11 +153,23 @@ export class MenuSaveLoad extends GameMenu {
       return;
     }
 
-    if (savegame instanceof NewSaveItem) {
+    void this.saveIfRoom(savegame);
+  }
+
+  /** Go on to save into the row picked, or say how much space to free first. */
+  protected async saveIfRoom(savegame: SaveGame): Promise<void> {
+    const isNew = savegame instanceof NewSaveItem;
+    const missing = await SaveSpace.missingMegabytes(isNew ? undefined : savegame?.directory);
+    if(missing > 0){
+      const strRef = GameState.GameKey == GameEngineType.TSL ? MenuSaveLoad.STRREF_NO_ROOM_TSL : MenuSaveLoad.STRREF_NO_ROOM;
+      const text = GameState.TLKManager.GetStringById(strRef)?.Value ?? '';
+      this.manager.InGameConfirm.fromString(text.replace('<CUSTOM0>', missing.toFixed(3)));
+      return;
+    }
+    if(isNew){
       this.promptNewSaveName();
       return;
     }
-
     this.confirmOverwriteSelected();
   }
 

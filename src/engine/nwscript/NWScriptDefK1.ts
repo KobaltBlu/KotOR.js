@@ -129,7 +129,7 @@ import { isSaveCapable } from "@engine/module/guards/isSaveCapable";
 import { isSound } from "@engine/module/guards/isSound";
 import { isStore } from "@engine/module/guards/isStore";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { getStandardFaction } from "@engine/nwscript/standardFaction";
+import { INVALID_STANDARD_FACTION, getStandardFaction } from "@engine/nwscript/standardFaction";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { MotionBlurController } from '@engine/render/MotionBlurController';
@@ -2625,10 +2625,8 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     defaults: [null, 0],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
-      if(isCreature(args[0]) && isCreature(args[1])){
-        return args[0].faction == args[1].faction;
-      }
-      return false;
+      const faction = getStandardFaction(args[0]);
+      return faction != INVALID_STANDARD_FACTION && faction == getStandardFaction(args[1]);
     }
   },
   173:{

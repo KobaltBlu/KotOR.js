@@ -55,7 +55,8 @@ export class GUISaveGameItem extends GUIProtoItem {
   createControl(){
     try{
       super.createControl();
-      this.setText(this.getNodeName());
+      const modded = !this.node.isNewSave && this.node.MODDED;
+      this.setText((modded ? '[Modded] ' : '') + this.getNodeName());
     }catch(e){
       console.error(e);
     }

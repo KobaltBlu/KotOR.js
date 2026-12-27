@@ -16,6 +16,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { BitWise } from "@core/utility/BitWise";
 import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
 
 /**
  * GameOverManager — party wipe / death sequence.
@@ -57,6 +58,9 @@ export class GameOverManager {
   /** Milliseconds since the last scan for enemies (scans once a second). */
   static hostileScanMs = 0;
 
+  /** Milliseconds that went by while the check on the fallen could not run. */
+  static heldMs = 0;
+
   /** Milliseconds with at least one dead party member and no visible hostiles. */
   static combatClearMs = 0;
 
@@ -85,6 +89,7 @@ export class GameOverManager {
     this.deathSpeedDirty = false;
     this.hostileScanMs = 0;
     this.combatClearMs = 0;
+    this.heldMs = 0;
     this.lastPartyMemberKilled = undefined;
     FollowerCamera.endDeathCamera();
     GameState.timeScale = 1;
@@ -107,16 +112,23 @@ export class GameOverManager {
   }
 
   /**
-   * Run each frame in a module. If the whole party is down the game is over;
-   * if only some are, they get up after 5 seconds with no enemy in sight.
+   * Run each frame in a module, on real time: pauses, menus and conversations
+   * count. If the whole party is down the game is over; if only some are, they
+   * get up after 5 seconds with no enemy in sight. A TSL message box holds the
+   * check, and the time it was up counts once it closes.
    */
   static TempDeathUpdate(delta: number = 0){
     if(this.gameOver) return;
     if(this.endGamePending) return;
     if(this.suspendTempDeath) return;
     if(!GameState.module?.area) return;
-    if(GameState.Mode == EngineMode.LOADING) return;
-    if(GameState.MenuManager.activeModals.length > 0) return;
+    const held = GameState.Mode == EngineMode.LOADING || GameState.Mode == EngineMode.MOVIE ||
+      GameState.Mode == EngineMode.MINIGAME ||
+      (GameState.GameKey == GameEngineType.TSL && GameState.MenuManager.activeModals.length > 0);
+    if(held){
+      this.heldMs += Math.max(0, delta) * 1000;
+      return;
+    }
 
     const party = GameState.PartyManager.party;
     if(!party?.length) return;
@@ -134,11 +146,17 @@ export class GameOverManager {
     }
 
     if(allDead){
+      // The party can fall mid-conversation, which would keep the camera and the world.
+      if(GameState.Mode == EngineMode.DIALOG && GameState.CutsceneManager?.active){
+        GameState.CutsceneManager.endConversation(true, false);
+      }
       this.RunDeathSequence();
+      if(GameState.Mode != EngineMode.INGAME) EngineModeController.SetEngineMode(EngineMode.INGAME);
       return;
     }
 
-    const deltaMs = Math.max(0, delta) * 1000;
+    const deltaMs = Math.max(0, delta) * 1000 + this.heldMs;
+    this.heldMs = 0;
 
     if(anyDead){
       this.combatClearMs += deltaMs;

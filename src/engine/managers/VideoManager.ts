@@ -285,7 +285,9 @@ export class VideoManager {
     // loads is black, not a GUI frame with the cursor on it. Likewise when the
     // intro ends (or is skipped) before the menus and cursor have loaded.
     if (GameState.Mode === EngineMode.MOVIE && !this.hasMoviesLeft() && !GameState.loadingBehindIntro) {
-      EngineModeController.RestoreEnginePlayMode();
+      // A module change goes on loading behind its movies.
+      if (GameState.loadingModule) EngineModeController.SetEngineMode(EngineMode.LOADING);
+      else EngineModeController.RestoreEnginePlayMode();
     }
     if (!this.batch && !this.batches.length) this.settleIdle();
   }

@@ -11,6 +11,18 @@ import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorS
 import { createTestRuntimeContext } from '@engine/runtime/context';
 
 describe('CreatureEquipmentService', () => {
+  it('a weapon is held at the size the appearance gives it, or its own', () => {
+    const attachToHook = jest.fn();
+    const weapon = { scale: { setScalar: jest.fn() } };
+    const host: any = { model: { attachToHook }, creatureAppearance: { weaponscale: 1.5 } };
+    const service = new CreatureEquipmentService(host, createTestRuntimeContext());
+    service.attachWeapon('rhand', weapon as any);
+    host.creatureAppearance = undefined;
+    service.attachWeapon('lhand', weapon as any);
+    expect(weapon.scale.setScalar.mock.calls).toEqual([[1.5], [1]]);
+    expect(attachToHook.mock.calls).toEqual([['rhand', weapon], ['lhand', weapon]]);
+  });
+
   it('GetItemInSlot returns equipped items and undefined for empty slots', () => {
     const helmet = { tag: 'g_a_helmet01' };
     const host = {
