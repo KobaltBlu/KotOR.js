@@ -42,7 +42,7 @@ beforeEach(() => {
   (GameState as any).module = { area };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id, position: at }) as any,
-    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, giveCredits: () => {}, known: () => new Map(),
+    resend: () => {}, talk: () => {}, pazaak: () => {}, playerAction: () => {}, trade: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, giveCredits: () => {}, known: () => new Map(),
     bagOf: (id) => ({ items: bags[id], credits: 0 }),
     share: (guest, kind, data) => {
       const body = decodeShared(SharedEvent.Container, data);

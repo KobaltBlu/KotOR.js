@@ -42,6 +42,11 @@ import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import { AwayReason, encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import { ConversationSeat, listNames, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
+import { HostPlayerActions } from "@engine/multiplayer/player-actions/HostPlayerActions";
+import { actionsOn } from "@engine/multiplayer/player-actions/playerAction";
+import { HostTrade } from "@engine/multiplayer/trade/HostTrade";
+import { TRADE_EVENT } from "@engine/multiplayer/trade/tradeNews";
+import { TradeScreen } from "@engine/multiplayer/trade/TradeScreen";
 import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
@@ -136,13 +141,15 @@ export class HostGame {
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
-    give: (from, item, to) => this.#give(from, item, to),
+    give: (from, item, to, count) => this.#give(from, item, to, count),
     giveCredits: (from, amount, to) => this.#giveCredits(from, amount, to),
     askToSave: (guest) => this.#askToSave(guest),
     pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
     play: (playerId, creature) => this.#play(playerId, creature),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
     pazaak: (playerId, order) => this.#pazaak.take(playerId, order),
+    playerAction: (playerId, creature, action) => this.#playerActions.take(playerId, creature, action),
+    trade: (playerId, order) => this.#trade.take(playerId, order),
   });
   #pazaak = new HostPazaak({
     self: HOST_PLAYER_ID,
@@ -153,6 +160,35 @@ export class HostGame {
       if(guest) this.session.sendEvent(guest, kind, data);
     },
   });
+  #trade = new HostTrade({
+    // The name over their head, which is where the other player clicked.
+    nameOf: (playerId) => this.#heroOf(playerId)?.getName() || (this.session.players().find((p) => p.id === playerId)?.name ?? ''),
+    bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    charactersOf: (playerId) => this.#charactersOf(playerId),
+    isPlayingPazaak: () => this.#pazaak.isOn(),
+    tell: (playerId, news) => {
+      const guest = this.session.playing().find((g) => g.id === playerId);
+      if(playerId === HOST_PLAYER_ID) this.#tradeScreen.tell(news);
+      else if(guest) this.session.sendEvent(guest, SharedEvent.TradeNews, encodeShared(SharedEvent.TradeNews, { ...news, words: clipText(news.words, 256) }));
+    },
+  }, () => this.now());
+  /** The host's own view of a trade they are in. */
+  #tradeScreen = new TradeScreen((order) => this.#hand(() => this.#trade.take(HOST_PLAYER_ID, order)));
+  #tradeMark = '';
+  #playerActions = new HostPlayerActions([
+    {
+      id: 'trade', name: 'Trade', icon: 'mp_act_trade', event: TRADE_EVENT,
+      // While someone plays Pazaak the others can only watch.
+      obstacle: (from, to) => this.#pazaak.isOn() ? undefined : this.#trade.obstacle(from, to),
+      act: (from, to) => this.#trade.ask(from, to),
+      actForScript: (from, to) => this.#trade.askLater(from, to),
+    },
+    {
+      id: 'watch', name: 'Watch Pazaak', icon: 'mp_act_pazaak',
+      obstacle: (from, to) => this.#pazaak.canWatch(from, to) ? '' : undefined,
+      act: (from) => this.#pazaak.watch(from),
+    },
+  ], () => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)].map((player) => ({ player, characters: this.#charactersOf(player).map((c) => c.id) })));
   /** Rooms guests' characters are in or can see. */
   #watched = new Set<AreaRoom>();
   #movie = new HostMovie({
@@ -190,8 +226,8 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); this.#chose(guest.id); },
-      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); this.#chose(guest.id); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); this.#chose(guest.id); },
+      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#trade.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); this.#chose(guest.id); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
@@ -250,8 +286,11 @@ export class HostGame {
       storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
       credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
       others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
-      give: (item, player) => this.#hand(() => this.#give(HOST_PLAYER_ID, item, player)),
+      give: (item, player, count) => this.#hand(() => this.#give(HOST_PLAYER_ID, item, player, count)),
       giveCredits: (amount, player) => this.#hand(() => this.#giveCredits(HOST_PLAYER_ID, amount, player)),
+      playerActions: (creature) => actionsOn(this.#playerActions.listFor(HOST_PLAYER_ID), creature),
+      actOnPlayer: (creature, action) => this.#hand(() => this.#playerActions.take(HOST_PLAYER_ID, creature.id, action)),
+      signalled: (from, to, event) => this.#playerActions.signalled(from.id, to.id, event),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -701,6 +740,7 @@ export class HostGame {
   /** Call once a frame, after the game has moved. */
   update(): void {
     this.session.update();
+    this.#showTrade();
     const module = GameState.module;
     if(GameState.CharGenManager.isOpen()) this.#askForNewGame();
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
@@ -743,7 +783,7 @@ export class HostGame {
       const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);
       const own = this.creatureOf(guest.id);
-      const topics = [...shared, this.#pazaak.topicFor(guest.id)];
+      const topics = [...shared, this.#pazaak.topicFor(guest.id), this.#playerActions.topicFor(guest.id), this.#trade.topicFor(guest.id)];
       this.#seats.get(guest.id)?.shared?.update(
         own ? [stockTopic(carriedBy(own), creditsOf(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
@@ -794,9 +834,33 @@ export class HostGame {
     }
   }
 
-  #give(from: number, item: Item | undefined, to: number): void {
-    giveItem(item, this.#receiverBag(from, to));
-    this.#announceGift(from, item?.getName() ?? '', to);
+  /** The character this player made, even while they play a companion. */
+  #heroOf(playerId: number): Creature | undefined {
+    return playerId === HOST_PLAYER_ID ? GameState.PartyManager.Player : this.#seats.get(playerId)?.hero?.live ?? this.creatureOf(playerId);
+  }
+
+  /** Everyone this player plays, whether they do so now or not. */
+  #charactersOf(playerId: number): Creature[] {
+    const { party, Player } = GameState.PartyManager;
+    if(playerId === HOST_PLAYER_ID) return [...new Set([party[0], Player])].filter((c): c is Creature => !!c && party.includes(c));
+    const guest = this.session.playing().find((g) => g.id === playerId);
+    return guest ? party.filter((c) => c && (c.id === this.creatureOf(playerId)?.id || guest.characters.includes(c.id))) : [];
+  }
+
+  #showTrade(): void {
+    this.#trade.update();
+    const { mark } = this.#trade.topicFor(HOST_PLAYER_ID);
+    if(mark !== this.#tradeMark){
+      this.#tradeMark = mark;
+      this.#tradeScreen.show(this.#trade.lookFor(HOST_PLAYER_ID));
+    }
+    this.#tradeScreen.update();
+  }
+
+  #give(from: number, item: Item | undefined, to: number, count: number): void {
+    giveItem(item, this.#receiverBag(from, to), count);
+    const name = item?.getName() ?? '';
+    this.#announceGift(from, count > 1 ? `${name} (${count})` : name, to);
   }
 
   #giveCredits(from: number, amount: number, to: number): void {

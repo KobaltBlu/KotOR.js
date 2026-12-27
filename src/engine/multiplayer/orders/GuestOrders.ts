@@ -55,8 +55,10 @@ interface Desk {
   askToSave(guest: Guest): void;
   pickCompanion(playerId: number, npcId: number): void;
   play(playerId: number, creature: number): void;
+  playerAction(playerId: number, creature: number, action: string): void;
+  trade(playerId: number, order: Order): void;
   /** Hands something from the bag in use to another player. */
-  give(from: number, item: Item | undefined, to: number): void;
+  give(from: number, item: Item | undefined, to: number, count: number): void;
   /** Hands credits of the player whose bag is in use to another. */
   giveCredits(from: number, amount: number, to: number): void;
 }
@@ -153,9 +155,11 @@ export class GuestOrders {
       case OrderKind.SkipLine: this.desk.talk(guest.id, TalkMove.Skip, -1); return;
       case OrderKind.AbortTalk: this.desk.talk(guest.id, TalkMove.Leave, -1); return;
       case OrderKind.Give:
-        this.desk.give(guest.id, GameState.InventoryManager.inventory.find((i: Item) => i.id === order.item), order.value);
+        this.desk.give(guest.id, GameState.InventoryManager.inventory.find((i: Item) => i.id === order.item), order.value, order.extra);
         return;
       case OrderKind.GiveCredits: this.desk.giveCredits(guest.id, order.extra, order.value); return;
+      case OrderKind.PlayerAction: this.desk.playerAction(guest.id, order.target, new TextDecoder().decode(order.data)); return;
+      case OrderKind.Trade: this.desk.trade(guest.id, order); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.PickCompanion: this.desk.pickCompanion(guest.id, order.value); return;

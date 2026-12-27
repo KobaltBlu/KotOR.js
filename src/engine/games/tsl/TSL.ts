@@ -56,6 +56,7 @@ export { MenuPazaakGame } from "@engine/games/tsl/menu/MenuPazaakGame";
 export { MenuPazaakSetup } from "@engine/games/tsl/menu/MenuPazaakSetup";
 export { MenuPazaakWager } from "@engine/games/tsl/menu/MenuPazaakWager";
 export { MenuAmount } from "@engine/games/tsl/menu/MenuAmount";
+export { MenuTrade } from "@engine/games/tsl/menu/MenuTrade";
 export { MenuTradeItems } from "@engine/games/tsl/menu/MenuTradeItems";
 export { MenuPowerLevelUp } from "@engine/games/tsl/menu/MenuPowerLevelUp";
 export { MenuResolutions } from "@engine/games/tsl/menu/MenuResolutions";

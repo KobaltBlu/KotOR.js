@@ -27,6 +27,9 @@ import { conversationTable } from "@engine/multiplayer/shared/conversationTable"
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
 import { dropSnapshotFolders, loadSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
+import { actionsOn } from "@engine/multiplayer/player-actions/playerAction";
+import type { PlayerActions } from "@engine/multiplayer/player-actions/playerAction";
+import { TradeScreen } from "@engine/multiplayer/trade/TradeScreen";
 import { WorldApplier } from "@engine/multiplayer/world/WorldApplier";
 import { GameState } from "@engine/runtime/GameState";
 
@@ -62,6 +65,8 @@ export class GuestGame {
     answer: (serial, skip) => this.session.answerMovie(serial, skip),
   });
   #pazaak = new GuestPazaak((order) => this.#send(order));
+  #trade = new TradeScreen((order) => this.#send(order));
+  #playerActions?: PlayerActions;
   #busy = false;
   /** What this player's own character is called, once it was made. */
   heroName = '';
@@ -106,8 +111,10 @@ export class GuestGame {
       picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
-      give: (item, player) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player })),
+      give: (item, player, count) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player, extra: count })),
       giveCredits: (amount, player) => this.#send(makeOrder(OrderKind.GiveCredits, { value: player, extra: amount })),
+      playerActions: (creature) => actionsOn(this.#playerActions, creature),
+      actOnPlayer: (creature, action) => this.#send(makeOrder(OrderKind.PlayerAction, { target: creature.id, data: new TextEncoder().encode(action) })),
     });
     this.session = new GuestSession(transport, identity, name, {
       ...events,
@@ -125,6 +132,12 @@ export class GuestGame {
         }
         else if(!this.#shared) return;
         else if(type === SharedEvent.Pazaak) this.#pazaak.show(decodeShared(SharedEvent.Pazaak, body));
+        else if(type === SharedEvent.PlayerActions) this.#playerActions = decodeShared(SharedEvent.PlayerActions, body);
+        else if(type === SharedEvent.Trade){
+          const look = decodeShared(SharedEvent.Trade, body);
+          this.#trade.show({ ...look, theirs: this.#shared.show(look.theirs) });
+        }
+        else if(type === SharedEvent.TradeNews) this.#trade.tell(decodeShared(SharedEvent.TradeNews, body));
         else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
         else{
           this.#shared.apply(type, body);
@@ -222,6 +235,7 @@ export class GuestGame {
         this.#loading = undefined;
         this.#isOver = false;
         this.#pazaak.end();
+        this.#leaveTrade();
         this.#shared?.end();
         this.#shared = undefined;
         this.#applier = new WorldApplier();
@@ -312,6 +326,7 @@ export class GuestGame {
       this.#showPause();
       this.session.requestPause(paused);
     }
+    this.#trade.update();
     this.#announceCharacter();
     this.#applier.leaveScene();
     this.#continueTraining();
@@ -417,9 +432,15 @@ export class GuestGame {
     this.session.close(reason);
   }
 
+  #leaveTrade(): void {
+    this.#trade.end();
+    this.#playerActions = undefined;
+  }
+
   #end(): void {
     this.#movie.close();
     this.#pazaak.end();
+    this.#leaveTrade();
     this.#shared?.end();
     this.#shared = undefined;
     setMultiplayerRole('single');

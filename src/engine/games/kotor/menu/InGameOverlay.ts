@@ -34,6 +34,7 @@ import {
   type TargetMenuGutters,
   type TargetMenuPoint,
 } from "@engine/games/ingameOverlay";
+import type { ActionMenuItem } from "@engine/menu/ActionMenuItem";
 import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { addPartyPortraits, dockPartyPortraits, PARTY_PORTRAITS, portraitOf } from "@engine/games/partyPortraits";
@@ -823,6 +824,20 @@ export class InGameOverlay extends GameMenu {
     });
   }
 
+  /** What the slot under the mouse, or lit by the pad, would do with another player. */
+  private getHoveredPlayerAction(): ActionMenuItem | undefined {
+    if(GameState.Mode !== EngineMode.INGAME) return undefined;
+    for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
+      const isHovered = ['LBL_TARGET', 'BTN_TARGET', 'BTN_TARGETUP', 'BTN_TARGETDOWN'].some((prefix) => {
+        const control = this.getControlByName(prefix + i);
+        return !!control?.hover && control.isVisible?.() !== false;
+      });
+      const action = isHovered ? GameState.ActionMenuManager.ActionPanels.targetPanels[i].getSelectedAction() : undefined;
+      if(action?.playerAction) return action;
+    }
+    return undefined;
+  }
+
   /**
    * The line above the personal bar: a pending feedback message first,
    * otherwise the selected entry of the
@@ -849,6 +864,8 @@ export class InGameOverlay extends GameMenu {
         if(selected?.name){
           desc = selected.stackSize > 1 ? `${selected.name} (${selected.stackSize})` : selected.name;
         }
+      }else{
+        desc = this.getHoveredPlayerAction()?.name ?? '';
       }
     }
 
@@ -1116,6 +1133,14 @@ export class InGameOverlay extends GameMenu {
         }
 
         this.UpdateTargetUIIcon(i);
+        const action = GameState.ActionMenuManager.ActionPanels.targetPanels[i].getSelectedAction() as ActionMenuItem | undefined;
+        const isPlayerRow = !!GameState.ActionMenuManager.ActionPanels.targetPanels[0].actions[0]?.playerAction;
+        // What can be done with another player glows, and slots without anything are left out.
+        btn?.setPulsingAlpha(!!action?.playerAction && action.enabled, true, false);
+        if(isPlayerRow && !action){
+          for(const control of [btn, lbl, up, down]) control?.hide();
+          continue;
+        }
         btn?.show();
         lbl?.show();
 

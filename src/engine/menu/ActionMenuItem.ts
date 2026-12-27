@@ -74,6 +74,8 @@ export class ActionMenuItem {
   formId?: number;
   /** TSL swappable implant number (1–4). */
   implant?: number;
+  /** Something to do with the player whose character is the target. */
+  playerAction?: string;
 
   constructor( props: any = {} ){
     props = Object.assign({
@@ -93,6 +95,7 @@ export class ActionMenuItem {
       aiState: undefined,
       formId: undefined,
       implant: undefined,
+      playerAction: undefined,
     }, props);
     this.action = props.action;
     this.talent = props.talent;
@@ -108,6 +111,7 @@ export class ActionMenuItem {
     this.aiState = props.aiState;
     this.formId = props.formId;
     this.implant = props.implant;
+    this.playerAction = props.playerAction;
   }
 
 }

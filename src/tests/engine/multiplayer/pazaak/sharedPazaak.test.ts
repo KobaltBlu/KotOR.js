@@ -171,6 +171,15 @@ describe('a guest playing one of the game\'s characters', () => {
     expect(table.isShown()).toBe(true);
     expect(table.clicked(niklos)).toBe(false);
   });
+
+  it('is offered for watching over its player, only while it can be', () => {
+    expect([table.isOn(), table.canWatch(HOST, GUEST)]).toEqual([false, false]);
+    start(anna, niklos);
+    pick();
+    expect([table.isOn(), table.canWatch(HOST, GUEST), table.canWatch(GUEST, HOST)]).toEqual([true, true, false]);
+    table.watch(HOST);
+    expect([GameState.MenuManager.MenuPazaakGame.isVisible(), table.canWatch(HOST, GUEST)]).toEqual([true, false]);
+  });
 });
 
 describe('the host\'s own game', () => {

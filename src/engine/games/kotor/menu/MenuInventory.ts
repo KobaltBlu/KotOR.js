@@ -127,7 +127,23 @@ export class MenuInventory extends GameMenu {
       return;
     }
     const item = unwrapInventoryListNode(this.selected);
-    if(item && this.canGiveSelectedItem()) giveTo(choice.player, item);
+    if(item && this.canGiveSelectedItem()) this.giveSome(choice.player, item);
+  }
+
+  /** Asks how many when there are several. */
+  private giveSome(player: number, item: Item): void {
+    if(item.getStackSize() <= 1){
+      giveTo(player, item);
+      return;
+    }
+    void this.manager.askAmount({
+      title: item.getName(),
+      have: 'You have',
+      most: () => item.getStackSize(),
+      first: 1,
+      confirm: 'Give',
+      onPicked: (count) => giveTo(player, item, count),
+    });
   }
 
   private askCredits(player: number): void {

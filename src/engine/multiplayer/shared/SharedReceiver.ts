@@ -148,6 +148,11 @@ export class SharedReceiver {
     this.#stock = stock;
   }
 
+  /** Things of another player that this one may see. */
+  show(items: readonly SharedItem[]): Item[] {
+    return items.map((item) => this.#item(item)).filter((item): item is Item => !!item);
+  }
+
   /** The item with the host's number, made from its data if it is new or has changed. */
   #item({ id, stack, data }: SharedItem): Item | undefined {
     let item = this.#items.get(id);

@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
+import { actOnPlayer, isMultiplayerGuest, playerActionsOn, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
@@ -898,7 +898,15 @@ export class ActionMenuManager {
     const restricted = ActionMenuManager.areaIsRestricted();
     const isTSL = GameState.GameKey === GameEngineType.TSL;
 
-    if(ActionMenuManager.oTarget instanceof GameState.Module.Area.GameObject){
+    const playerActions = ActionMenuManager.oTarget instanceof GameState.Module.Area.Creature ? playerActionsOn(ActionMenuManager.oTarget) : undefined;
+    if(playerActions){
+      // One to a slot, then behind the arrows of the first again.
+      playerActions.forEach(({ id, name, icon, obstacle }, i) => {
+        ActionMenuManager.ActionPanels.targetPanels[i % ActionMenuManager.TARGET_MENU_COUNT].addAction(new GameState.ActionMenuManager.ActionMenuItem({
+          target: ActionMenuManager.oTarget, icon, name: obstacle ? `${name}: ${obstacle}` : name, enabled: !obstacle, playerAction: id,
+        }));
+      });
+    }else if(ActionMenuManager.oTarget instanceof GameState.Module.Area.GameObject){
 
       if(ActionMenuManager.oTarget instanceof GameState.Module.Area.Placeable){
         const placeable = ActionMenuManager.oTarget;
@@ -1156,6 +1164,10 @@ export class ActionMenuManager {
    */
   static activateMenuItem(menuItem: ActionMenuItem, defaultTarget?: GameObject){
     if(!ActionMenuManager.oPC || !menuItem) return;
+    if(menuItem.playerAction !== undefined){
+      actOnPlayer(menuItem.target, menuItem.playerAction);
+      return;
+    }
     if(menuItem.enabled === false) return;
 
     const target = menuItem.target || defaultTarget || ActionMenuManager.oTarget;

@@ -14,6 +14,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { runMineEvent } from "@engine/actions/minedObject";
 
+import { isPlayerRequest } from "@engine/multiplayer/multiplayerRole";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
 import { isDoor } from "@engine/module/guards/isDoor";
@@ -108,6 +109,7 @@ export class EventSignalEvent extends GameEvent {
         }
       }
       if(isGameObject(obj)){
+        if(this.event.type === NWScriptEventType.EventUserDefined && isPlayerRequest(this.getCaller(), obj, this.event.getInt(0) | 0)) return;
         obj.scriptEventHandler(this.event);
       }
       return;

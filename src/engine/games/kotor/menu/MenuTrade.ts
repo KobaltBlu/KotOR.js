@@ -1,9 +1,9 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
-import { TradeOffer } from "@engine/games/tradeOffer";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUIControl, GUILabel, GUIListBox } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import type { Item } from "@engine/module/Item";
+import type { TradeDeal } from "@engine/multiplayer/trade/TradeScreen";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -31,16 +31,13 @@ export class MenuTrade extends GameMenu {
   BTN_Accept: GUIButton;
   BTN_Cancel: GUIButton;
 
-  private partner = '';
-  private accepted = false;
-  private offer = this.newOffer();
+  private deal?: TradeDeal;
 
   constructor(){
     super();
     this.gui_resref = 'mp_trade';
-    this.background = '';
-    this.voidFill = false;
-    this.isOverlayGUI = true;
+    this.background = '1600x1200back';
+    this.voidFill = true;
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -50,18 +47,17 @@ export class MenuTrade extends GameMenu {
       e.stopPropagation();
       act();
     });
-    onClick(this.BTN_AddItems, () => void this.manager.openTradeItems(this.offer, (item) => this.move(item, 1)));
-    onClick(this.BTN_Accept, () => {
-      this.accepted = true;
-      this.refresh();
+    onClick(this.BTN_AddItems, () => {
+      if(this.deal) void this.manager.openTradeItems(this.deal.offer, (item) => this.move(item, 1));
     });
+    onClick(this.BTN_Accept, () => this.deal?.accept());
     onClick(this.BTN_Cancel, () => this.close());
     onClick(this.BTN_LESS, () => {
-      this.offer.fewerCredits();
+      this.deal?.offer.fewerCredits();
       this.changed();
     });
     onClick(this.BTN_MORE, () => {
-      this.offer.moreCredits();
+      this.deal?.offer.moreCredits();
       this.changed();
     });
     for(const list of [this.LB_OFFER, this.LB_THEIRS]){
@@ -74,16 +70,12 @@ export class MenuTrade extends GameMenu {
     this._button_x = this.BTN_AddItems;
   }
 
-  private newOffer(): TradeOffer {
-    return new TradeOffer(() => GameState.InventoryManager.getNonQuestInventory(), () => GameState.PartyManager.Gold);
-  }
-
   /** Into the offer, or out of it when `way` is -1. Asks how many when there are several. */
   private move(item: Item, way: 1 | -1): void {
-    const { offer } = this;
+    const offer = this.deal?.offer;
     const most = item.getStackSize();
     const act = (count: number) => {
-      if(!this.isVisible() || offer !== this.offer) return;
+      if(!this.isVisible() || !offer || offer !== this.deal?.offer) return;
       offer.add(item.id, way * count);
       this.changed();
     };
@@ -101,19 +93,14 @@ export class MenuTrade extends GameMenu {
     });
   }
 
-  openFor(partner: string): void {
-    this.partner = partner;
-    this.accepted = false;
-    this.offer = this.newOffer();
+  openFor(deal: TradeDeal): void {
+    this.deal = deal;
     this.open();
   }
 
   show(): void {
     super.show();
-    this.LBL_TITLE.setText(`Trade with ${this.partner}`);
-    this.LB_THEIRS.setItems([]);
-    this.LBL_THEIRVAL.setText('0 credits');
-    this.LBL_THEMSTATE.setText('');
+    this.LBL_TITLE.setText(`Trade with ${this.deal?.partner ?? ''}`);
     this.LB_DESCRIPTION.setItems([]);
     this.refresh();
   }
@@ -127,22 +114,27 @@ export class MenuTrade extends GameMenu {
 
   /** Clicks belong to the window on top. */
   getActiveControls(): GUIControl[] {
-    const { MenuAmount, MenuTradeItems } = this.manager;
-    return MenuAmount?.isVisible() || MenuTradeItems?.isVisible() ? [] : super.getActiveControls();
+    const { MenuAmount, MenuTradeItems, InGameConfirm } = this.manager;
+    return [MenuAmount, MenuTradeItems, InGameConfirm].some((menu) => menu?.isVisible()) ? [] : super.getActiveControls();
   }
 
-  /** Nobody is held to an offer that has changed since. */
   private changed(): void {
-    this.accepted = false;
+    this.deal?.changed();
     this.refresh();
     const { MenuTradeItems } = this.manager;
     if(MenuTradeItems?.isVisible()) MenuTradeItems.refreshItemList(true);
   }
 
-  private refresh(): void {
-    this.LB_OFFER.setItems(this.offer.offered);
-    this.LBL_OFFERVAL.setText(`${this.offer.credits} of ${GameState.PartyManager.Gold} credits`);
-    this.LBL_YOUSTATE.setText(this.accepted ? 'Accepted' : '');
+  /** Shows both offers as they are now. */
+  refresh(): void {
+    const { deal } = this;
+    if(!deal) return;
+    this.LB_OFFER.setItems(deal.offer.offered);
+    this.LB_THEIRS.setItems([...deal.theirs]);
+    this.LBL_OFFERVAL.setText(`${deal.offer.credits} of ${GameState.PartyManager.Gold} credits`);
+    this.LBL_THEIRVAL.setText(`${deal.theirCredits} credits`);
+    this.LBL_YOUSTATE.setText(deal.accepted ? 'Accepted' : '');
+    this.LBL_THEMSTATE.setText(deal.theyAccepted ? 'Accepted' : '');
   }
 
   triggerControllerDLeftPress() {

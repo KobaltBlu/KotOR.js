@@ -58,7 +58,7 @@ export enum OrderKind {
   AskToSave = 40,
   /** Take one entry, whole, from the container this player has open. */
   TakeItem = 41,
-  /** Hand one of an item to player `value`. */
+  /** Hand `extra` of an item to player `value`. */
   Give = 42,
   /** Become a Jedi of class `value`, once the story has trained the player. */
   Train = 43,
@@ -70,6 +70,10 @@ export enum OrderKind {
   Play = 46,
   /** Hand `extra` credits to player `value`. */
   GiveCredits = 47,
+  /** Do something with the player whose character is `target`; `data` names it. */
+  PlayerAction = 48,
+  /** Trading: `value` is the move, `item` the number of the trade and `extra` the revision agreed to; `data` holds the offer. */
+  Trade = 49,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

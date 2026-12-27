@@ -1,6 +1,6 @@
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
 import { MenuContainer } from "@engine/games/kotor/menu/MenuContainer";
-import type { TradeOffer } from "@engine/games/tradeOffer";
+import type { TradeOffer } from "@engine/games/TradeOffer";
 import type { GUIControl } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
 

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from '@jest/globals';
-import { TradeOffer } from '@engine/games/tradeOffer';
+import { TradeOffer } from '@engine/games/TradeOffer';
 
 let bag: any[];
 let gold: number;

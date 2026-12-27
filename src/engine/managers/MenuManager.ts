@@ -7,7 +7,8 @@ import type { GUIControl, GameMenu } from "@engine/gui";
 import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
-import type { TradeOffer } from "@engine/games/tradeOffer";
+import type { TradeDeal } from "@engine/multiplayer/trade/TradeScreen";
+import type { TradeOffer } from "@engine/games/TradeOffer";
 import type { Item } from "@engine/module/Item";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
@@ -609,13 +610,15 @@ export class MenuManager {
   }
 
   /** Opens the trade window. False without the multiplayer mod, which has its layout. */
-  static async openTrade(partner: string): Promise<boolean> {
+  static async openTrade(deal: TradeDeal): Promise<boolean> {
     if(!MenuManager.MenuTrade){
-      const menu = await MenuManager.GameMenuLoader(KOTOR.MenuTrade) as KOTOR.MenuTrade;
+      const menu = await MenuManager.GameMenuLoader(
+        GameState.GameKey == GameEngineType.TSL ? TSL.MenuTrade : KOTOR.MenuTrade
+      ) as KOTOR.MenuTrade;
       if(!menu.tGuiPanel) return false;
       MenuManager.MenuTrade = menu;
     }
-    MenuManager.MenuTrade.openFor(partner);
+    MenuManager.MenuTrade.openFor(deal);
     return true;
   }
 

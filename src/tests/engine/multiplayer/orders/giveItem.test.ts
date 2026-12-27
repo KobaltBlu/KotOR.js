@@ -43,6 +43,14 @@ describe('giving something to another player', () => {
     expect(list(mainBag())).toEqual(['medpac 3', 'datapad 1']);
   });
 
+  it('hands over several at once, and no more than there are', () => {
+    giveItem(mainBag()[0], anna, 2);
+    expect([list(mainBag())[0], list(anna)[0]]).toEqual(['medpac 1', 'medpac 3']);
+    for(const count of [0, -1, 2]) expect(() => giveItem(mainBag()[0], anna, count)).toThrow('You don\'t have that many');
+    giveItem(mainBag()[0], anna, 1);
+    expect(list(mainBag())).toEqual(['saber 1', 'datapad 1']);
+  });
+
   it('goes from guest to host and from guest to guest', () => {
     withBag(anna, () => giveItem(anna.items[0], undefined));
     withBag(anna, () => giveItem(anna.items[0], ben));

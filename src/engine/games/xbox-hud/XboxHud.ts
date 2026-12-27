@@ -441,7 +441,9 @@ export class XboxHud extends GameMenu {
     const target = manager.oTarget;
     const kind = this.targetKind;
     const tlk = (id: number) => GameState.TLKManager.GetStringById(id)?.Value || '';
-    if(kind === 3 && isCreature(target) && !target.isDead()){
+    // Another player has no conversation, only what players can do with each other.
+    const isPlayer = !!manager.ActionPanels.targetPanels[0]?.actions[0]?.playerAction;
+    if(kind === 3 && isCreature(target) && !target.isDead() && !isPlayer){
       head.addAction({ id: CONSOLE_DIALOG, name: tlk(TLK_DIALOG), icon: 'i_dialog', consoleAction: 'dialog' } as any);
     }
     // KotOR offers Open on any closed door; TSL only when nothing else can

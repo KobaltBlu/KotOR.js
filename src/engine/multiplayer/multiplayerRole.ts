@@ -12,6 +12,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
+import type { PlayerAction } from "@engine/multiplayer/player-actions/playerAction";
 import type { PazaakHooks } from "@engine/multiplayer/pazaak/PazaakHooks";
 import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { heroWhoSpokeTo } from "@engine/multiplayer/hero/heroTalk";
@@ -81,8 +82,13 @@ export interface MultiplayerHooks {
   picksPath?(creature: Creature): boolean;
   /** The other players this one can hand things to. */
   others?(): Fellow[];
-  give?(item: Item, player: number): void;
+  give?(item: Item, player: number, count: number): void;
   giveCredits?(amount: number, player: number): void;
+  /** What this player can do with another one, whose character this is. Undefined for anyone else. */
+  playerActions?(creature: Creature): PlayerAction[] | undefined;
+  actOnPlayer?(creature: Creature, action: string): void;
+  /** Host: a script signalled a user-defined event. True when it asks for something between two players. */
+  signalled?(from: { id: number }, to: { id: number }, event: number): boolean;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
@@ -246,9 +252,9 @@ export function tellPartyPicked(goOn?: () => void): boolean {
   return hooks.partyPicked?.(goOn) ?? false;
 }
 
-/** Hands one of an item to another player. */
-export function giveTo(player: number, item: Item): void {
-  hooks.give?.(item, player);
+/** Hands some of an item to another player. */
+export function giveTo(player: number, item: Item, count = 1): void {
+  hooks.give?.(item, player, count);
 }
 
 /** Hands credits to another player. */
@@ -256,11 +262,34 @@ export function giveCreditsTo(player: number, amount: number): void {
   hooks.giveCredits?.(amount, player);
 }
 
+/** A line at the edge of the screen that needs no answer. */
+export function showNotice(words: string): void {
+  // Behind an open menu it would not be seen, but would take that menu's clicks.
+  if(GameState.Mode === EngineMode.INGAME) GameState.MenuManager.InGameBark?.barkFromString(words);
+}
+
 /** Tells this player what they were handed. */
 export function showGift(from: string, item: string): void {
   GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
-  // Behind an open menu it would not be seen, but would take that menu's clicks.
-  if(GameState.Mode === EngineMode.INGAME) GameState.MenuManager.InGameBark?.barkFromString(`${from} gave you: ${item}`);
+  showNotice(`${from} gave you: ${item}`);
+}
+
+/** What this player can do with the player whose character this is. Undefined for anyone else, and always in a single-player game. */
+export function playerActionsOn(creature: Creature): PlayerAction[] | undefined {
+  return hooks.playerActions?.(creature);
+}
+
+/** Asks the host for it, who decides. When it can't be done now, this player is told why. */
+export function actOnPlayer(creature: Creature, id: string): void {
+  const action = playerActionsOn(creature)?.find((a) => a.id === id);
+  if(!action) return;
+  if(action.obstacle) showNotice(`${action.obstacle}.`);
+  else hooks.actOnPlayer?.(creature, id);
+}
+
+/** True when a script's user-defined event asks for something between two players. */
+export function isPlayerRequest(from: { id: number } | undefined, to: { id: number } | undefined, event: number): boolean {
+  return !!from && !!to && (hooks.signalled?.(from, to, event) ?? false);
 }
 
 export function sharedMovies(): MovieHooks | undefined {

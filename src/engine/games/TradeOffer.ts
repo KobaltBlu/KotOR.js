@@ -1,8 +1,7 @@
 import { fewerCredits, moreCredits } from "@engine/games/amountSteps";
 import type { Item } from "@engine/module/Item";
-
-/** The same item, shown as a stack of this many. */
-const stackOf = (item: Item, stackSize: number): Item => Object.create(item, { stackSize: { value: stackSize, writable: true } });
+import { stackOf } from "@engine/multiplayer/trade/tradeTypes";
+import type { Offer } from "@engine/multiplayer/trade/tradeTypes";
 
 /**
  * What a player puts up for trade. Nothing leaves their bag for it: this only
@@ -26,6 +25,16 @@ export class TradeOffer {
 
   get offered(): Item[] {
     return this.items().filter((item) => this.#offered(item) > 0).map((item) => stackOf(item, this.#offered(item)));
+  }
+
+  get entries(): Offer['items'] {
+    return this.items().filter((item) => this.#offered(item) > 0).map((item) => ({ id: item.id, count: this.#offered(item) }));
+  }
+
+  /** Takes over an offer as it is somewhere else. */
+  load(entries: Offer['items'], credits: number): void {
+    this.#counts = new Map(entries.map(({ id, count }) => [id, count]));
+    this.#credits = credits;
   }
 
   get credits(): number {

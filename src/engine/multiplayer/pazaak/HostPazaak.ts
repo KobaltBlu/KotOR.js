@@ -260,6 +260,21 @@ export class HostPazaak implements PazaakHooks {
     return true;
   }
 
+  /** Someone plays, at a match or against the game. */
+  isOn(): boolean {
+    return !!this.#match || this.#isOwn;
+  }
+
+  canWatch(viewer: number, player: number): boolean {
+    if(viewer === player || this.#watchers.has(viewer) || this.#sideOf(viewer) >= 0) return false;
+    return this.#match ? this.#match.isOpen && this.#sideOf(player) >= 0 : this.#isOwn && player === this.desk.self;
+  }
+
+  watch(viewer: number): void {
+    this.#watchers.add(viewer);
+    if(viewer === this.desk.self && this.#match?.isPlaying) GameState.MenuManager.MenuPazaakGame.open();
+  }
+
   clicked(creature: Creature): boolean {
     const { self, playerOf } = this.desk;
     const player = playerOf(creature);
@@ -267,9 +282,7 @@ export class HostPazaak implements PazaakHooks {
     if(!match?.isOpen || this.#isHostAtBoard() || player === undefined || this.#sideOf(player) < 0) return false;
     const [left, right] = match.sides;
     GameState.MenuManager.InGameConfirm.showConfirmString(watchQuestion(left.name, right.name), () => {
-      if(this.#match !== match) return;
-      this.#watchers.add(self);
-      if(match.isPlaying) GameState.MenuManager.MenuPazaakGame.open();
+      if(this.#match === match) this.watch(self);
     });
     return true;
   }
