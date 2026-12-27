@@ -1,7 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import { allowedVideoEffect, videoEffectStages } from '@engine/render/gpu/GpuVideoEffects';
+import { OverlayCycle, allowedVideoEffect, videoEffectStages } from '@engine/render/gpu/GpuVideoEffects';
 
-const all = { noise: true, fury: true, distortion: true };
+const all = { noise: true, dream: true, fury: true };
 
 describe('videoEffectStages', () => {
   it('runs nothing without an effect', () => {
@@ -15,11 +15,10 @@ describe('videoEffectStages', () => {
     expect(videoEffectStages({ enableScanNoise: true }, all)).toMatchObject({ film: true, noise: true, grade: false });
   });
 
-  it('full clairvoyance implies the dream warp', () => {
-    expect(videoEffectStages({ enableClairVoyanceFull: true }, all)).toMatchObject({ dream: true, dreamFull: true });
-    expect(videoEffectStages({ enableClairVoyance: true }, { ...all, distortion: false }).dream).toBe(false);
-    // Force Sight's desaturated scene skips the warp.
-    expect(videoEffectStages({ enableClairVoyance: true }, { ...all, desaturated: true }).dream).toBe(false);
+  it('clairvoyance and full clairvoyance draw the same overlay, once its pattern is loaded', () => {
+    expect(videoEffectStages({ enableClairVoyance: true }, all)).toEqual(videoEffectStages({ enableClairVoyanceFull: true }, all));
+    expect(videoEffectStages({ enableClairVoyanceFull: true }, all).dream).toBe(true);
+    expect(videoEffectStages({ enableClairVoyance: true }, { ...all, dream: false }).dream).toBe(false);
   });
 
   it('fury needs its overlay texture', () => {
@@ -41,8 +40,34 @@ describe('allowedVideoEffect', () => {
     expect(grainless.enableScanNoise).toBe(false);
     expect(grainless.enableSaturation).toBe(true);
     expect(grainless.saturation).toBe(0.5);
-    const stages = videoEffectStages(allowedVideoEffect(effect, { filmGrain: false, colorTint: false, visionWarp: false, furyOverlay: false }), { noise: true, fury: true, distortion: true });
-    expect(stages).toEqual({ film: false, noise: false, grade: false, dream: false, dreamFull: false, fury: false });
+    const stages = videoEffectStages(allowedVideoEffect(effect, { filmGrain: false, colorTint: false, visionWarp: false, furyOverlay: false }), { noise: true, dream: true, fury: true });
+    expect(stages).toEqual({ film: false, noise: false, grade: false, dream: false, fury: false });
     expect(effect.enableScanNoise).toBe(true);
+  });
+});
+
+describe('OverlayCycle', () => {
+  it('moves on once 1/fps has gone by, counts again from zero, and wraps round', () => {
+    const cycle = new OverlayCycle();
+    cycle.advance(0.25, 4, 3);
+    expect(cycle.index).toBe(0);
+    cycle.advance(0.125, 4, 3);
+    expect(cycle.index).toBe(1);
+    // Nothing of the last step is carried over, and a long frame is one picture.
+    cycle.advance(0.25, 4, 3);
+    expect(cycle.index).toBe(1);
+    cycle.advance(5, 4, 3);
+    expect(cycle.index).toBe(2);
+    cycle.advance(5, 4, 3);
+    expect(cycle.index).toBe(0);
+  });
+
+  it('stands still while the game does, and starts over when asked', () => {
+    const cycle = new OverlayCycle();
+    cycle.advance(1, 16, 16);
+    cycle.advance(0, 16, 16);
+    expect(cycle.index).toBe(1);
+    cycle.restart();
+    expect(cycle.index).toBe(0);
   });
 });
