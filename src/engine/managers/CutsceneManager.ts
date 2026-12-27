@@ -1109,6 +1109,14 @@ export class CutsceneManager {
       this.pendingEntry = entry;
       return;
     }
+    if(GameState.VideoManager?.isBusy?.()){
+      // The reply's script plays a movie: the next line comes after it.
+      this.state = ConversationState.LISTENING_TO_SPEAKER;
+      this.currentReplies = [];
+      this.pendingAdvance = true;
+      this.pendingEntry = entry;
+      return;
+    }
     // SendDialogEntryNode — wait for required AnimList objects.
     if(!this.tryBeginEntryParticipants(entry, forceParticipantReady)){
       return;
@@ -1179,12 +1187,23 @@ export class CutsceneManager {
     }
 
     //vo
-    entry.playVoiceOver(this.audioEmitter);
+    if(GameState.VideoManager?.isBusy?.()){
+      void this.playVoiceAfterMovies(entry);
+    }else{
+      entry.playVoiceOver(this.audioEmitter);
+    }
 
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
       GameState.MenuManager.InGameComputer.setReplies([]);
     }
     pushDialogSnapshotToDebugger();
+  }
+
+  /** A line whose own script plays a movie is spoken once that is over. */
+  static async playVoiceAfterMovies(entry: DLGNode){
+    await GameState.VideoManager.whenIdle();
+    if(!this.active || this.currentEntry !== entry || GameState.loadingModule) return;
+    entry.playVoiceOver(this.audioEmitter);
   }
 
   /**
@@ -2485,6 +2504,9 @@ export class CutsceneManager {
     if(this.replySelectLocked && !Mouse.leftDown){
       this.replySelectLocked = false;
     }
+
+    // A line held back by a movie.
+    this.flushPendingDialog();
 
     // SendDialogEntryNode retry — before current-entry WaitFlags tick.
     this.tickParticipantRetry(delta);

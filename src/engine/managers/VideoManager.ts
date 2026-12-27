@@ -284,9 +284,14 @@ export class VideoManager {
     return !!this.batch?.movies.length || this.batches.some((batch) => batch.movies.length > 0);
   }
 
+  /** Is a movie playing or about to. */
+  static isBusy(): boolean {
+    return this.isPlaying || !!this.batch || this.batches.length > 0;
+  }
+
   /** Resolves once no movie is playing or about to. */
   static whenIdle(): Promise<void> {
-    if (!this.isPlaying && !this.batch && !this.batches.length) return Promise.resolve();
+    if (!this.isBusy()) return Promise.resolve();
     return new Promise((resolve) => this.idleWaiters.push(resolve));
   }
 
