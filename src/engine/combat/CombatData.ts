@@ -3,6 +3,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { TalentSpell } from "@engine/talents";
 import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 import { AttackResult } from "@core/enums/combat/AttackResult";
+import { ActionType } from "@core/enums/actions/ActionType";
 import { WeaponType } from "@core/enums/combat/WeaponType";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -85,15 +86,38 @@ export class CombatData {
 
   /**
    * Explicit combat-target teardown (SetCombatState(0) / cancelCombat).
-   * Not used by ClearAllActions — attack/spell targets are kept so
-   * OnEndRound AI (GN_EquipAppropriateWeapon) can still read GetAttackTarget.
    */
   reset(){
     this.initialize();
+    this.forgetAttackTargets();
+    this.forgetSpellTargets();
+  }
+
+  forgetAttackTargets(){
     this.lastAttemptedAttackTarget = undefined;
     this.lastAttackTarget = undefined;
+  }
+
+  forgetSpellTargets(){
     this.lastSpellTarget = undefined;
     this.lastAttemptedSpellTarget = undefined;
+  }
+
+  /**
+   * An order was thrown away before it finished. Dropping an attack or a power
+   * forgets who it was meant for; an attack still waiting in the round's
+   * schedule is not an order yet and leaves the targets alone.
+   */
+  onOrderCleared(type: ActionType){
+    switch(type){
+      case ActionType.ActionPhysicalAttacks:
+        this.forgetAttackTargets();
+      break;
+      case ActionType.ActionCastSpell:
+      case ActionType.ActionItemCastSpell:
+        this.forgetSpellTargets();
+      break;
+    }
   }
 
   /** Leaving combat forgets the last round. */

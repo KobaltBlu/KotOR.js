@@ -94,6 +94,7 @@ import type { MiniGameGunBank } from "@engine/module/minigame/MiniGameGunBank";
 
 import { isArea } from "@engine/module/guards/isArea";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
+import { equipMostEffectiveArmour, refusesArmourChange } from "@engine/module/creature/bestArmour";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { adjustReputationForScript } from "@engine/nwscript/adjustReputation";
 import { cancelCombatForScript } from "@engine/nwscript/cancelCombat";
@@ -693,6 +694,7 @@ NWScriptDefK1.Actions = {
           slot = ModuleCreatureArmorSlot.HIDE;
           break;
       }
+      if(slot === ModuleCreatureArmorSlot.ARMOR && refusesArmourChange(obj)) return;
       const action = new GameState.ActionFactory.ActionEquipItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
       action.setParameter(1, ActionParameterType.INT, slot);
@@ -721,6 +723,7 @@ NWScriptDefK1.Actions = {
       }
 
       const obj = this.caller as Creature;
+      if(args[0] && args[0] === obj.equipment.ARMOR && refusesArmourChange(obj)) return;
 
       const action = new GameState.ActionFactory.ActionUnequipItem();
       action.setParameter(0, ActionParameterType.DWORD, args[0]);
@@ -6148,40 +6151,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      console.log('ActionEquipMostEffectiveArmor', args);
-      if(!isCreature(this.caller)){
-        return;
-      }
-
-      const creature = this.caller as Creature;
-      if(GameState.PartyManager.party.indexOf(creature) >= 0){
-        return;
-      }
-      if(creature.isSimpleCreature()){
-        return;
-      }
-
-      const inventory = creature.getInventory();
-      const equipped = creature.equipment.ARMOR;
-      let armor: Item = equipped;
-
-      for(let i = 0, len = inventory.length; i < len; i++){
-        const item = inventory[i];
-        if(!item?.baseItem){ continue; }
-        if(!armor || item.getACBonus() > armor.getACBonus()){
-          armor = item;
-        }
-      }
-
-      if(!armor || armor == equipped){
-        return;
-      }
-
-      const action = new GameState.ActionFactory.ActionEquipItem();
-      action.setParameter(0, ActionParameterType.DWORD, armor);
-      action.setParameter(1, ActionParameterType.INT, ModuleCreatureArmorSlot.ARMOR);
-      action.setParameter(2, ActionParameterType.INT, NW_FALSE);
-      creature.actionQueue.add(action);
+      if(isCreature(this.caller)) equipMostEffectiveArmour(this.caller);
     }
   },
   405:{
