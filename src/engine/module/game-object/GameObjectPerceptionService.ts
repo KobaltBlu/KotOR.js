@@ -260,6 +260,8 @@ export class GameObjectPerceptionService {
       skipRoomWalkmesh?: boolean;
       /** Placeables in between do not block the view. */
       seePastPlaceables?: boolean;
+      /** Glass and other see-through walls block too. */
+      everySurface?: boolean;
     }
   ){
     if(!this.host.spawned || !this.runtime.isReadyToProcessEvents())
@@ -329,6 +331,7 @@ export class GameObjectPerceptionService {
       ignoreSource: this.host,
       ignoreObject,
       seePastPlaceables: opts?.seePastPlaceables,
+      everySurface: opts?.everySurface,
     });
   }
 }

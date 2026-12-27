@@ -1261,6 +1261,7 @@ export class GameObjectManager {
       ignorePerceptionRange: true,
       eyeHeight: isPlaceable(obj) ? obj.getAppearance()?.canseeheight ?? 1.5 : 1.5,
       seePastPlaceables: true,
+      everySurface: true,
     });
   }
 

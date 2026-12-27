@@ -41,8 +41,9 @@ function isInsideEdge(start: Vector3, end: Vector3): boolean {
 /**
  * Where the line first meets a wall or floor of the rooms that hides things.
  * Both games look through these from behind: only the front of one is in the way.
+ * With `everySurface`, glass and the like count as well.
  */
-export function findWallInSight(rooms: any[] | undefined, from: Vector3, to: Vector3, hitPoint: Vector3): boolean {
+export function findWallInSight(rooms: any[] | undefined, from: Vector3, to: Vector3, hitPoint: Vector3, everySurface = false): boolean {
   let nearest = Infinity;
   _lineBox.setFromPoints([from, to]).expandByScalar(0.05);
   for(const room of rooms ?? []){
@@ -55,7 +56,7 @@ export function findWallInSight(rooms: any[] | undefined, from: Vector3, to: Vec
     _localFrom.copy(from).applyMatrix4(_toWalkmesh);
     _localTo.copy(to).applyMatrix4(_toWalkmesh);
     for(const face of faces){
-      if(!isLineOfSightBlockingFace(face)) continue;
+      if(!everySurface && !isLineOfSightBlockingFace(face)) continue;
       const a = wok.vertices[face.a], b = wok.vertices[face.b], c = wok.vertices[face.c];
       if(!a || !b || !c) continue;
       const along = crossFace(_localFrom, _localTo, a, b, c);

@@ -152,7 +152,7 @@ describe('GameObjectManager.canSeeObject', () => {
     expect(playerLos).toHaveBeenCalledWith(
       enemy,
       30,
-      { ignorePerceptionRange: true, eyeHeight: 1.5, seePastPlaceables: true },
+      { ignorePerceptionRange: true, eyeHeight: 1.5, seePastPlaceables: true, everySurface: true },
     );
     expect(enemyLos).not.toHaveBeenCalled();
   });

@@ -2349,6 +2349,8 @@ export class GameObject {
       skipRoomWalkmesh?: boolean;
       /** Placeables in between do not block the view. */
       seePastPlaceables?: boolean;
+      /** Glass and other see-through walls block too. */
+      everySurface?: boolean;
     }
   ){
     return this.perceptionService.hasLineOfSight(oTarget, max_distance, opts);

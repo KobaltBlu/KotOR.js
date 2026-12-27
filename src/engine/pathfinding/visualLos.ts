@@ -41,6 +41,8 @@ export function hasVisualLos(
     hitPoint?: Vector3;
     /** Leave placeables out: a crate or a console does not hide what stands behind it. */
     seePastPlaceables?: boolean;
+    /** Glass and other see-through walls block too. */
+    everySurface?: boolean;
     /** Let a wall block from behind too. Both games only count its front when one creature looks for another. */
     bothSides?: boolean;
   } = {}
@@ -57,7 +59,7 @@ export function hasVisualLos(
   const ignoreB = options.ignoreObject?.id ?? '';
   const cacheKey = canMemoize
     ? `${millimetres(a.x)}|${millimetres(a.y)}|${millimetres(a.z)}|${millimetres(b.x)}|${millimetres(b.y)}|${millimetres(b.z)}|${millimetres(eye)}`
-      + `|${ignoreA}|${ignoreB}|${options.seePastPlaceables ? 'p' : ''}|${options.bothSides ? 'b' : ''}`
+      + `|${ignoreA}|${ignoreB}|${options.seePastPlaceables ? 'p' : ''}|${options.bothSides ? 'b' : ''}|${options.everySurface ? 's' : ''}`
     : '';
   const losCache = canMemoize ? area.frameLosCache : undefined;
   const known = losCache?.get(cacheKey);
@@ -100,7 +102,7 @@ export function hasVisualLos(
   const rooms = area.rooms;
   if(!rooms?.length) return finish(true);
   if(!options.bothSides){
-    if(!findWallInSight(rooms, a, b, _hitPoint)) return finish(true);
+    if(!findWallInSight(rooms, a, b, _hitPoint, options.everySurface)) return finish(true);
     if(options.hitPoint) options.hitPoint.copy(_hitPoint);
     return finish(false);
   }
