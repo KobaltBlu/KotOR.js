@@ -12,8 +12,9 @@
 // perturb the normal reflections use. A normal map leans along the directions
 // the model stores (USE_BUMP_FRAME) or ones from screen-space derivatives.
 // BUMPED also shades and shines the scene's bump light through it.
-// USE_WATER mixes the envmap in instead of adding it and premultiplies the
-// fogged result by the water alpha (blended over the scene). With
+// USE_WATER draws only the reflection, as strong as the water alpha, or (at a
+// water alpha of 1) the texture with the reflection added; the result is
+// premultiplied and blended over the scene, with the fog over both. With
 // USE_WATER_ENHANCED (the Enhanced Water option) the same water shades with
 // moving waves, Fresnel reflection, sun glints and depth-based clarity and
 // shore foam instead (odysseyWater.wgsl; reads the frame's scene depth).
@@ -594,7 +595,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #ifdef USE_ENVMAP
 #ifdef USE_WATER
 #ifndef USE_WATER_ENHANCED
-  rgb = mix(rgb, env, 1.0 - textureAlpha);
+  rgb = select(rgb + env * (1.0 - textureAlpha), env, material.params3.y < 1.0);
 #endif
 #else
   rgb = rgb + env * (1.0 - textureAlpha);
@@ -619,13 +620,28 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   // Models whose MDL header clears the fogged flag (skyboxes) ignore fog.
 #ifndef IGNORE_FOG
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
+#ifdef USE_PLAIN_WATER
+  // Distance fog lies over the finished water, however faint the water is.
+  if (frame.volumetric.x > 0.5) {
+    rgb = apply_fog(rgb, input.position.xy, distance) * color.a;
+  } else {
+    let waterFog = fog_factor(frame, distance);
+    rgb = mix(rgb * color.a, frame.fogColor.rgb, waterFog);
+    color.a = mix(color.a, 1.0, waterFog);
+  }
+#else
   rgb = apply_fog(rgb, input.position.xy, distance);
+#endif
+#else
+#ifdef USE_PLAIN_WATER
+  rgb = rgb * color.a;
+#endif
 #endif
 #ifdef USE_SHADOWS
   // Shadows are laid over the finished surface, its glow and fog included.
   rgb = rgb * shadow_factor(input.worldPosition, frame.cameraPosition.xyz, dpdx(input.worldPosition), dpdy(input.worldPosition), frame.viewport.xy);
 #endif
-#ifdef USE_WATER
+#ifdef USE_WATER_ENHANCED
   // Premultiplied after fog, so faint water fades into the fog as faintly.
   rgb = rgb * color.a;
 #ifdef USE_WATER_REFRACTION
