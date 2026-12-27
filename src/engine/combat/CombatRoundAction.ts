@@ -15,7 +15,10 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isUnarmedDuelist } from "@engine/combat/combatDueling";
+import { pickMeleeAttackClip } from "@engine/combat/meleeAttackClip";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
@@ -123,79 +126,58 @@ export class CombatRoundAction {
     this.spellInstance = spellInstance;
   }
 
-  calculateAttackAnimation(){
+  /**
+   * Clip name for this attack.
+   * @param dueling - the two fighters trade duel blows this round
+   */
+  pickAttackAnimationName(owner: Creature, dueling: boolean): string {
+    const attackKey = owner.getCombatAnimationAttackType();
+    const weaponWield = owner.getCombatAnimationWeaponType();
+    const featId = this.feat?.id ?? (this.featId > 0 ? this.featId : 0);
+    const tsl = GameState.GameKey == GameEngineType.TSL;
+
+    if(attackKey == 'b'){
+      let attackType = 1;
+      switch(featId){
+        case CombatFeatType.RAPID_SHOT:
+        case CombatFeatType.IMPROVED_RAPID_SHOT:
+        case CombatFeatType.MASTER_RAPID_SHOT:
+          attackType = 2;
+        break;
+        case CombatFeatType.SNIPER_SHOT:
+        case CombatFeatType.IMPROVED_SNIPER_SHOT:
+        case CombatFeatType.MASTER_SNIPER_SHOT:
+          attackType = 3;
+        break;
+        case CombatFeatType.POWER_BLAST:
+        case CombatFeatType.IMPROVED_POWER_BLAST:
+        case CombatFeatType.MASTER_POWER_BLAST:
+          attackType = 4;
+        break;
+      }
+      return rangedAttackClipName(attackKey, weaponWield, attackType);
+    }
+
+    const clip = pickMeleeAttackClip({
+      tsl,
+      weaponDigit: weaponWield,
+      featId,
+      dueling,
+      trainedUnarmed: isUnarmedDuelist(owner),
+      level: owner.getTotalClassLevel?.() ?? 1,
+      lastSwing: owner.combatRound?.lastSwing,
+    });
+    if(!clip) return attackKey+weaponWield+'a1';
+    if(owner.combatRound) owner.combatRound.lastSwing = clip.swing;
+    return clip.name;
+  }
+
+  calculateAttackAnimation(dueling?: boolean){
     if(!isCreature(this.owner)) return;
 
     const owner: Creature = this.owner as any;
-    let attackKey = owner.getCombatAnimationAttackType();
-    let weaponWield = owner.getCombatAnimationWeaponType();
-    let attackType = 1;
-    let isMelee = true;
-    let isRanged = false;
-
-    if(attackKey == 'b'){
-      isMelee = false;
-      isRanged = true;
-    }
-
-    const featId = this.feat?.id ?? (this.featId > 0 ? this.featId : 0);
-    if(featId && isForceJumpFeat(featId)){
-      // Leap-strike rows exist for lightsaber wields 2-4 only (f2a4 / f3a4 / f4a4).
-      if(attackKey == 'm' && weaponWield >= 2 && weaponWield <= 4){
-        attackKey = 'f';
-        attackType = 4;
-      }
-    }else if(featId){
-      if(attackKey == 'm'){
-        attackKey = 'f';
-        switch(featId){
-          case CombatFeatType.CRITICAL_STRIKE:
-          case CombatFeatType.IMPROVED_CRITICAL_STRIKE:
-          case CombatFeatType.MASTER_CRITICAL_STRIKE:
-            attackType = 1;
-          break;
-          case CombatFeatType.FLURRY:
-          case CombatFeatType.IMPROVED_FLURRY:
-          case CombatFeatType.MASTER_FLURRY:
-            attackType = 2;
-          break;
-          case CombatFeatType.POWER_ATTACK:
-          case CombatFeatType.IMPROVED_POWER_ATTACK:
-          case CombatFeatType.MASTER_POWER_ATTACK:
-            attackType = 3;
-          break;
-        }
-      }else if(attackKey == 'b'){
-        switch(featId){
-          case CombatFeatType.RAPID_SHOT:
-          case CombatFeatType.IMPROVED_RAPID_SHOT:
-          case CombatFeatType.MASTER_RAPID_SHOT:
-            attackType = 2;
-          break;
-          case CombatFeatType.SNIPER_SHOT:
-          case CombatFeatType.IMPROVED_SNIPER_SHOT:
-          case CombatFeatType.MASTER_SNIPER_SHOT:
-            attackType = 3;
-          break;
-          case CombatFeatType.POWER_BLAST:
-          case CombatFeatType.IMPROVED_POWER_BLAST:
-          case CombatFeatType.MASTER_POWER_BLAST:
-            attackType = 4;
-          break;
-        }
-      }
-    }
-
-    //Get random basic melee attack in combat with another melee creature that is targeting you
-    if(attackKey == 'm' && isCreature(this.target)){
-      const target: Creature = this.target as any;
-      if(owner.isDuelingObject(target)){
-        attackKey = 'c';
-        attackType = Math.floor(Math.random()*5)+1;
-      }
-    }
-    
-    let animationName = attackKey+weaponWield+'a'+attackType;
+    const inDuel = dueling ?? (isCreature(this.target) && !!owner.isDuelingObject(this.target));
+    let animationName = this.pickAttackAnimationName(owner, inDuel);
     // GetClientMeleeAnimation — resultsCalculated returns nAnimation row
     if(this.resultsCalculated && this.attackAnimation){
       const animFromId = GameState.SWRuleSet.animationIdMap.get(this.attackAnimation);
@@ -283,8 +265,8 @@ export function resolveAnimations2DARow(animationRow: number): SWAnimation | und
   return GameState.SWRuleSet.animations[animationRow];
 }
 
-function isForceJumpFeat(featId: number): boolean {
-  return featId === CombatFeatType.FORCE_JUMP ||
-    featId === CombatFeatType.FORCE_JUMP_ADVANCED ||
-    featId === CombatFeatType.FORCE_JUMP_MASTERY;
+/** K1's table names a heavy weapon's Sniper Shot clip g9a3; every other one follows the pattern. */
+export function rangedAttackClipName(attackKey: string, weaponDigit: number, attackType: number): string {
+  if(weaponDigit === 9 && attackType === 3 && GameState.GameKey == GameEngineType.KOTOR) return 'g9a3';
+  return `${attackKey}${weaponDigit}a${attackType}`;
 }

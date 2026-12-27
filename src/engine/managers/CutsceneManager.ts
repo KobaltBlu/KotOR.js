@@ -33,6 +33,7 @@ import {
   ANIMATED_CAMERA_NEAR,
   ANIMATED_CAMERA_FAR,
   getCameraAnimationName,
+  getCutsceneClipName,
   isLoopingDialogStuntAnimation,
   createDialogPseudoRandomState,
   resolveEntryCameraAngle,
@@ -1787,11 +1788,9 @@ export class CutsceneManager {
     }
   }
 
-  /**
-   * Get the CUT animation name — GetCameraAnimationName.
-   */
+  /** The cutscene clip an actor plays for an animation id. */
   static getCUTAnimationName(index = 0) {
-    return getCameraAnimationName(index);
+    return getCutsceneClipName(index);
   }
 
   /**
@@ -1802,7 +1801,7 @@ export class CutsceneManager {
   static getDialogAnimation(index = 0): any {
     console.log('GetDialogAnimation', index);
     if (index >= 1000 && index < 10000) {
-      const name = getCameraAnimationName(index);
+      const name = getCutsceneClipName(index);
       if(name === 'none') return undefined;
       // IsFireForgetDialogAnimation / IsLoopingDialogStuntAnimation:
       // 1000–0x52F (cut / cut*w) → fire-forget dialog CUT

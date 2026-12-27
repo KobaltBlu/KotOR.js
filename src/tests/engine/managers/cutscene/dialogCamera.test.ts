@@ -5,12 +5,23 @@
 import { describe, expect, it } from '@jest/globals';
 import { Quaternion, Vector3 } from "@math";
 import {
+  getCameraAnimationName,
+  getCutsceneClipName,
   isAspyrCarthDialogCameraHack,
   applyAspyrPlaceableCameraHack,
   computeDialogCameraShot,
   resolveAspyrAppearanceCameraOverrides,
   isLoopingDialogStuntAnimation,
 } from '@engine/managers/cutscene/dialogCamera';
+
+describe('cutscene clip names', () => {
+  it('actors play cut029; only the camera of that number is another one', () => {
+    expect([1028, 1228, 1428, 1628].map(getCutsceneClipName)).toEqual(['cut029', 'cut029w', 'cut029l', 'cut029wl']);
+    expect([1028, 1228, 1428, 1628].map(getCameraAnimationName)).toEqual(['cut039', 'cut039w', 'cut039l', 'cut039wl']);
+    expect([1000, 1127, 1429].map(getCameraAnimationName)).toEqual(['cut001', 'cut128', 'cut030l']);
+    expect([999, 1128, 10002].map(getCutsceneClipName)).toEqual(['none', 'none', 'none']);
+  });
+});
 
 describe('isLoopingDialogStuntAnimation', () => {
   it('is false for base and w CUT bands', () => {

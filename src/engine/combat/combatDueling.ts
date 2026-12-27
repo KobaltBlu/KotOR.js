@@ -243,7 +243,7 @@ export function resolveDuelRoundFlags(
  *   when its model has m0a1. Feats never change it.
  * - Anyone fighting it in an engaged round, without a feat, plays the
  *   creature-fight set for their weapon: g1aN (stun baton), m2aN / m3aN /
- *   m4aN (one-handed, two-handed, dual) or g8aN (unarmed).
+ *   m4aN (one-handed, two-handed, dual) or g8aN (unarmed; m10aN for TSL's trained unarmed fighters).
  *
  * Returns undefined when this rule does not pick the clip.
  * `random` stands in for the 50/50 choice between the two variants.
@@ -278,7 +278,7 @@ export function resolveCreatureCombatMeleeAnimation(
     case 2: return `m2a${variant}`;
     case 3: return `m3a${variant}`;
     case 4: return `m4a${variant}`;
-    case 8: return `g8a${variant}`;
+    case 8: return isUnarmedDuelist(attacker) ? `m10a${variant}` : `g8a${variant}`;
     default: return undefined;
   }
 }

@@ -188,14 +188,19 @@ export function isLoopingDialogStuntAnimation(animationId: number): boolean {
  * Note: cut029 is missing — offs 28 and 38 map to cut039.
  */
 export function getCameraAnimationName(animationId: number): string {
-  const id = animationId | 0;
-  if(id === 0x2772) return 'none';
+  // The cameras have no cut029: that one uses the cut039 camera.
+  return getCutsceneClipName(animationId === 1028 || animationId === 1228 || animationId === 1428 || animationId === 1628
+    ? animationId + 10
+    : animationId);
+}
 
+/** The clip an actor plays for a cutscene animation id, numbered straight through. */
+export function getCutsceneClipName(animationId: number): string {
+  const id = animationId | 0;
   let base = 0;
   let suffix = '';
   if(id >= 1000 && id <= 0x467){
     base = 1000;
-    suffix = '';
   }else if(id >= 0x4b0 && id <= 0x52f){
     base = 0x4b0;
     suffix = 'w';
@@ -208,19 +213,7 @@ export function getCameraAnimationName(animationId: number): string {
   }else{
     return 'none';
   }
-
-  const off = id - base;
-  // 0..27 → cut001..028; 28 → cut039; 29..37 → cut030..038; 38 → cut039; 39..127 → cut040..128
-  let num: number;
-  if(off <= 27){
-    num = off + 1;
-  }else if(off === 28 || off === 38){
-    num = 39;
-  }else{
-    num = off + 1;
-  }
-
-  return 'cut' + ('000' + num).slice(-3) + suffix;
+  return 'cut' + String(id - base + 1).padStart(3, '0') + suffix;
 }
 
 /** Whether a shot's two participants are in the same place, so there is no line between them to frame. */

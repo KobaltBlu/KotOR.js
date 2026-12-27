@@ -12,6 +12,7 @@ import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from '@core/enums
 import { LIPObject } from '@core/resource/LIPObject';
 import { Utility } from '@core/utility/Utility';
 import { LipSyncPlayer } from '@engine/audio/LipSyncPlayer';
+import { isUnarmedDuelist } from '@engine/combat/combatDueling';
 import { spawnWorldImpactVfx } from '@engine/combat/rangedImpactVfx';
 import { animForSetState, getActiveSetStateType } from '@engine/effects/setStateEffect';
 import {
@@ -916,6 +917,12 @@ export class CreatureAnimationService {
     return this.host.model.odysseyAnimationMap.get(name.toLowerCase().trim());
   }
 
+  /** Weapon digit for parrying, dodging and being hit: trained unarmed fighters (TSL) have their own set, 10. */
+  private reactionWeaponDigit(): number {
+    const digit = this.host.getCombatAnimationWeaponType();
+    return digit === 8 && isUnarmedDuelist(this.host as unknown as Creature) ? 10 : digit;
+  }
+
   getDamageAnimation( attackAnimName: string ): SWAnimation {
 
     const attackAnimNamel = attackAnimName.toLowerCase().trim();
@@ -923,7 +930,7 @@ export class CreatureAnimationService {
     let attackAnimIndex = -1;
 
     let modeltype = this.host.creatureAppearance.modeltype;
-    let weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     // Heavy (9) shares g7* clips / combatanimations *7 columns with rifle.
     const clipDigit = combatReactionClipDigit(weaponWield);
     
@@ -975,7 +982,7 @@ export class CreatureAnimationService {
 
     const modeltype = this.host.creatureAppearance.modeltype;
     const attackKey = this.host.getCombatAnimationAttackType();
-    const weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     const clipDigit = combatReactionClipDigit(weaponWield);
     
     const attackAnim = this.runtime.getSWRuleSet?.().animationNameMap.get(attackAnimNamel);
@@ -1028,7 +1035,7 @@ export class CreatureAnimationService {
 
     const modeltype = this.host.creatureAppearance.modeltype;
     const attackKey = this.host.getCombatAnimationAttackType();
-    const weaponWield = this.host.getCombatAnimationWeaponType();
+    const weaponWield = this.reactionWeaponDigit();
     const clipDigit = combatReactionClipDigit(weaponWield);
     
     const attackAnim = this.runtime.getSWRuleSet?.().animationNameMap.get(attackAnimNamel);

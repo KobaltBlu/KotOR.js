@@ -62,7 +62,7 @@ jest.mock('@engine/managers/cutscene/dialogCamera', () => ({
   DIALOG_CAMERA_FOV: 55,
   ANIMATED_CAMERA_NEAR: 0.1,
   ANIMATED_CAMERA_FAR: 10000,
-  getCameraAnimationName: jest.fn((id: number) => `cut${String(id - 1200 + 1).padStart(3, "0")}`),
+  getCutsceneClipName: jest.fn((id: number) => `cut${String(id - 1200 + 1).padStart(3, "0")}`),
   isLoopingDialogStuntAnimation: jest.fn((id: number) => (id | 0) > 0x577 && (id | 0) < 0x6c0),
   createDialogPseudoRandomState: jest.fn(),
   resolveEntryCameraAngle: jest.fn((a: number) => a),

@@ -25,7 +25,7 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import type { LastRound } from "@engine/combat/CombatData";
-import { CombatRoundAction as CombatRoundActionClass } from "@engine/combat/CombatRoundAction";
+import { CombatRoundAction as CombatRoundActionClass, rangedAttackClipName } from "@engine/combat/CombatRoundAction";
 import { queueAttackActions } from "@engine/combat/attackActionQueue";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
 import { resolveChoreographedState, resolveCreatureCombatMeleeAnimation } from "@engine/combat/combatDueling";
@@ -677,6 +677,8 @@ export class CombatRound {
   disengaged: boolean = false;
   /** Saved NewAttackTarget DWORD for deferred resolve. */
   newAttackTargetObjectId: number = 0;
+  /** Swing used for the last melee attack, so a duel doesn't repeat it. */
+  lastSwing: number = -1;
   engaged: boolean = false; // ResolveEngagedState / StartCombatRound
   master: boolean = false; // ResolveMasterState — drives duel pair
   masterID: GameObject; // creature that owns this duel group
@@ -2010,7 +2012,7 @@ export class CombatRound {
           attackType = 4;
         }
       }
-      animName = `${attackKey}${weaponWield}a${attackType}`;
+      animName = rangedAttackClipName(attackKey, weaponWield, attackType);
       combatAction.animationName = animName;
     }
 
@@ -3117,9 +3119,8 @@ export class CombatRound {
   calculateRoundAnimations(creature: Creature, combatAction: CombatRoundAction){
     if(!combatAction) return;
 
-    let attackKey = creature.getCombatAnimationAttackType();
-    let weaponWield = creature.getCombatAnimationWeaponType();
-    let attackType = 1;
+    const attackKey = creature.getCombatAnimationAttackType();
+    const weaponWield = creature.getCombatAnimationWeaponType();
 
     // Engaged melee choreography uses c*aN attack set (duel anims).
     // Do NOT gate on predicted killingBlow — only checks actual death
@@ -3137,28 +3138,23 @@ export class CombatRound {
     // An engaged round only swaps to the duel set when both sides wield
     // choreographed melee weapons (no stun baton, no blaster); otherwise the
     // reactions still sync but each side swings its normal attack.
-    if(!creatureCombatAnim && attackKey == 'm' && this.engaged && resolveChoreographedState(creature, combatAction.target)){
-      attackKey = 'c';
-      attackType = Math.floor(Math.random()*5)+1;
-    }
+    const dueling = this.engaged && resolveChoreographedState(creature, combatAction.target);
 
     // Prefer anim name already chosen by resolveRangedAttack (feat-aware + discharge
     // row), or GetClientMeleeAnimation via calculateAttackAnimation for cutscene
-    // rows / live melee feats (Power Attack → f*a3, Flurry → f*a2, Crit → f*a1).
-    // Basic engaged choreography (c*aN) stays below when no feat stamped a name.
-    // Force Jump picks the f*a4 leap-strike.
+    // rows / live melee feats. A plain swing is picked anew each time.
     if(
       combatAction.resultsCalculated ||
       (!creatureCombatAnim && (combatAction.feat || combatAction.featId > 0) && !combatAction.animationName)
     ){
-      combatAction.calculateAttackAnimation();
+      combatAction.calculateAttackAnimation(dueling);
     }
     if(creatureCombatAnim){
       this.action.animationName = creatureCombatAnim;
     }else if(combatAction.animationName){
       this.action.animationName = combatAction.animationName;
     }else{
-      this.action.animationName = attackKey+weaponWield+'a'+attackType;
+      this.action.animationName = combatAction.pickAttackAnimationName(creature, dueling);
     }
     this.action.swAnimation = OdysseyModelAnimation.GetAnimation2DA(this.action.animationName);
     if(combatAction.resultsCalculated && combatAction.swAnimation){
