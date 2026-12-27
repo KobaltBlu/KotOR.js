@@ -17,7 +17,7 @@ export const MOVEMENT_OWNERSHIP_INVENTORY = [
   { path: "partyFollowStateMachine direct step", dest: "FollowLeader → MovementCommitter" },
   { path: "tickForcePushLoco", dest: "ForcePush/Jump source → tickCreatureDrive → commit" },
   { path: "forceJumpLoco install", dest: "Jump path install → ForcePush loco tick" },
-  { path: "friendlyNudge", dest: "FriendNudge teleportObject (K1) / ActionMoveToPoint (TSL)" },
+  { path: "friendlyNudge", dest: "ActionMoveToPoint / FriendNudge teleportObject" },
   { path: "ActionJumpToPoint.applyLocalJump", dest: "applyLocalTeleport" },
   { path: "GameObject.setPosition", dest: "teleportObject (no slide/OnBlocked)" },
   { path: "tickExternalForceStep", dest: "ExternalForcePolicy → MovementCommitter" },

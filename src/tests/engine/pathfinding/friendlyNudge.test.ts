@@ -1,5 +1,5 @@
 /**
- * Pushing friends out of the way.
+ * TSL's leader pushing its companions out of the way.
  * @jest-environment node
  */
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
@@ -42,25 +42,16 @@ const AHEAD = new Vector3(0, 4, 0);
 
 beforeEach(() => {
   mockParty.length = 0;
-  mockGameState.GameKey = GameEngineType.KOTOR;
+  mockGameState.GameKey = GameEngineType.TSL;
   mockGameState.PartyManager.FindFollowPath.mockClear();
 });
 
 describe("nudgeFriendlyCreatures", () => {
-  it("puts an idle friend beside the line of travel in K1", () => {
+  it("has the companion run beside the line of travel", () => {
     const area = makeArea();
     const mover = makeCreature(area, 1, 0, 0);
     const other = makeCreature(area, 2, 0.1, 2);
-    expect(nudgeFriendlyCreatures(mover, other, AHEAD, mover.position)).toBe(true);
-    expect(other.position.x).toBeCloseTo(0.9);
-    expect(other.position.y).toBeCloseTo(2);
-  });
-
-  it("has it run there in TSL", () => {
-    mockGameState.GameKey = GameEngineType.TSL;
-    const area = makeArea();
-    const mover = makeCreature(area, 1, 0, 0);
-    const other = makeCreature(area, 2, 0.1, 2);
+    mockParty.push(mover, other);
     expect(nudgeFriendlyCreatures(mover, other, AHEAD, mover.position)).toBe(true);
     expect(other.position.x).toBeCloseTo(0.1);
     const [move] = other.actionQueue as unknown as any[];
@@ -74,9 +65,11 @@ describe("nudgeFriendlyCreatures", () => {
     const area = makeArea();
     const mover = makeCreature(area, 1, 0, 0);
     const other = makeCreature(area, 2, 0.1, 0.8);
+    mockParty.push(mover, other);
     expect(nudgeFriendlyCreatures(mover, other, new Vector3(0, 0.1, 0), mover.position)).toBe(true);
-    expect(other.position.x).toBeCloseTo(0.9);
-    expect(other.position.y).toBeCloseTo(0.8);
+    const [move] = other.actionQueue as unknown as any[];
+    expect(move.params[0]).toBeCloseTo(0.9);
+    expect(move.params[1]).toBeCloseTo(0.8);
     expect(mover.position.toArray()).toEqual([0, 0, 0]);
   });
 
@@ -86,6 +79,7 @@ describe("nudgeFriendlyCreatures", () => {
     const companion = makeCreature(area, 2, 0.1, 2);
     companion.actionQueue.push({ type: ActionType.ActionFollowLeader } as any);
     mockParty.push(leader, companion);
+    mockGameState.GameKey = GameEngineType.KOTOR;
     expect(nudgeFriendlyCreatures(leader, companion, AHEAD, leader.position)).toBe(false);
 
     mockGameState.GameKey = GameEngineType.TSL;
@@ -106,6 +100,7 @@ describe("nudgeFriendlyCreatures", () => {
     ]);
     const mover = makeCreature(area, 1, 0, 1.5);
     const other = makeCreature(area, 2, 0, 2.4);
+    mockParty.push(mover, other);
     expect(nudgeFriendlyCreatures(mover, other, new Vector3(0, 2.4, 0), mover.position)).toBe(true);
     expect(other.position.y).toBeLessThan(1.5);
     expect(mockGameState.PartyManager.FindFollowPath).toHaveBeenCalledWith(other);
@@ -115,6 +110,7 @@ describe("nudgeFriendlyCreatures", () => {
     const area = makeArea([{ minX: -99, maxX: 99, minY: -99, maxY: 99 }]);
     const mover = makeCreature(area, 1, 0, 0);
     const other = makeCreature(area, 2, 0.1, 2);
+    mockParty.push(mover, other);
     expect(nudgeFriendlyCreatures(mover, other, AHEAD, mover.position)).toBe(false);
     expect(other.position.y).toBe(2);
   });
