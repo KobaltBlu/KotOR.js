@@ -55,7 +55,7 @@ function makeCreature(x: number, stealth: number, awareness: number): any {
   }
   creature.service = service;
   creature.look = (delta = 0) => {
-    creature.perceptionTimer = 3;
+    service.requestLook();
     service.updatePerceptionList(delta);
     return creature.perceptionList[0]?.data ?? 0;
   };
@@ -89,6 +89,13 @@ describe('stealth detection', () => {
     expect(needed('doListenDetection', guard)).toBe(22); // 5 m away costs hearing 1
   });
 
+  it('cannot hear someone under a silence effect', () => {
+    guard.getSkillLevel = () => 80;
+    expect(guard.doListenDetection(player)).toBe(true);
+    player.effects.push({ type: GameEffectType.EffectSilence });
+    expect(guard.doListenDetection(player)).toBe(false);
+  });
+
   it('counts combat and standing still', () => {
     guard.combatData.combatState = true;
     expect(needed('doSpotDetection', guard)).toBe(31);
@@ -119,7 +126,7 @@ describe('stealth detection', () => {
   });
 
   it('makes a running TSL guard less watchful', () => {
-    guard.animationState.index = ModuleCreatureAnimState.RUNNING;
+    guard.lastMoveRan = true;
     expect(needed('doSpotDetection', guard)).toBe(21);
     gameKey = 'k2';
     expect(needed('doSpotDetection', guard)).toBe(26);
