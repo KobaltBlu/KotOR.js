@@ -92,6 +92,21 @@ describe('stealth visuals', () => {
     expect(host.setAnimationState).toHaveBeenCalledWith(ModuleCreatureAnimState.ACTIVATE_ITEM2);
   });
 
+  it('changes to the other look when the option changes, without another sound or flash', () => {
+    const host = creature();
+    const visuals = new CreatureStealthVisuals(host as any);
+    visuals.refreshField();
+    expect(applied).toEqual([]);
+
+    visuals.setState(true);
+    const [worn] = applied;
+    const other = worn.row === VFX_DUR_DISTORTION ? VFX_DUR_STEALTH_FIELD : VFX_DUR_DISTORTION;
+    ini['Graphics Options.Frame Buffer'] = other === VFX_DUR_DISTORTION ? 1 : 0;
+    visuals.refreshField();
+    expect(applied).toEqual([{ row: worn.row, removed: true }, { row: other, removed: false }]);
+    expect(host.playSoundSet).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps walking instead of playing the animation', () => {
     const walker = creature();
     walker.animationState.index = ModuleCreatureAnimState.WALKING;

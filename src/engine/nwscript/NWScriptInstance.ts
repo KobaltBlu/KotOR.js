@@ -20,6 +20,7 @@ import { NWScriptStack } from "@engine/nwscript/NWScriptStack";
 import type { NWScriptStackVariable } from "@engine/nwscript/NWScriptStackVariable";
 import type { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { BitWise } from "@core/utility/BitWise";
+import { noteScriptRun } from "@engine/controls/scriptInputHold";
 import { getInstructionHandler } from "@engine/nwscript/instructionHandlers";
 import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
 
@@ -553,6 +554,7 @@ export class NWScriptInstance {
   }
 
   run(caller: any = null, scriptVar = 0){
+    noteScriptRun(this.name, GameState.GameKey);
     this.resetForRun();
     this.setCaller(caller, this.scriptKey || undefined, true);
     this.scriptVar = scriptVar;

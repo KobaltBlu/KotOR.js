@@ -79,6 +79,7 @@ import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
 import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/gpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
+import { startsWithRoom } from "@engine/module/area/roomLoopClips";
 import { animatedRoomLights, animatedRoomNodes, playRoomScriptClips, roomObjectNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
@@ -1435,7 +1436,7 @@ export class GpuAreaView {
       if (node.odysseyModelNode && !roomObjects.has(node.odysseyModelNode)) own.push(emitter.mesh);
     }
     if (roomObjects.size) this.roomParts.set(model, { meshes: own, shown: true });
-    model.animLoops = model.animations.filter((clip) => (clip.name ?? '').toLowerCase().includes('animloop'));
+    model.animLoops = model.animations.filter((clip) => startsWithRoom(clip.name));
     model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
     model.swaysWhilePaused = true;
     model.name = name;

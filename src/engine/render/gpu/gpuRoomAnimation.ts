@@ -1,13 +1,13 @@
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { AnimRun } from "@engine/odyssey/AnimRun";
 import { isOverlayRun } from "@engine/odyssey/AnimRun";
+import { startsWithRoom } from "@engine/module/area/roomLoopClips";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 
-/** Room clips that play on their own (animloopNN) or from PlayRoomAnimation (scriptloopNN). */
+/** Whether a room clip plays on its own (see startsWithRoom) or from PlayRoomAnimation (scriptloopNN). */
 export function isRoomLoopClip(name: string | undefined): boolean {
-  const n = (name ?? '').toLowerCase();
-  return n.includes('animloop') || n.includes('scriptloop');
+  return startsWithRoom(name) || (name ?? '').toLowerCase().includes('scriptloop');
 }
 
 interface ClipNode {

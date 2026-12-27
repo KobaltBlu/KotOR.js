@@ -103,6 +103,11 @@ const TUTORIAL_ENEMY_SIGHTED = 0x15;
 type NearestValid = { ok: boolean; hostile: boolean };
 type NearestLists = { around: GameObject[]; front: GameObject[] };
 
+/** Whether placeables.2da marks a placeable's looks as an enemy's. */
+function isHostilePlaceable(placeable: Placeable): boolean {
+  return !!placeable.getAppearance?.()?.hostile;
+}
+
 /**
  * GameObjectManager class.
  *
@@ -1137,10 +1142,7 @@ export class GameObjectManager {
       if(!plc.isUseable()){
         return { ok: false, hostile: false };
       }
-      // ValidNearest placeable: hostile only when
-      // != 0 && reputation < 11. That field is not GFF-loaded
-      // and stays 0 for normal containers, so nearest-hostile is never set.
-      return { ok: true, hostile: false };
+      return { ok: true, hostile: isHostilePlaceable(plc) && plc.getReputation(player) <= 10 };
     }
 
     if(isDoor(obj)){
@@ -1216,7 +1218,9 @@ export class GameObjectManager {
         if(distSq > range * range) continue;
 
         const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
-        const hostile = isTrigger(obj) ? !(obj as Trigger).isFriendlyMine(player) : valid.hostile;
+        const hostile = isTrigger(obj)
+          ? !(obj as Trigger).isFriendlyMine(player)
+          : isPlaceable(obj) ? isHostilePlaceable(obj as Placeable) : valid.hostile;
         aroundEntries.push({ obj, yaw, hostile });
         this.#nearestHostileFlags.set(obj, hostile);
 
@@ -1463,13 +1467,12 @@ export class GameObjectManager {
           continue;
         }
 
-        // Enemy first-sight force-pick: creatures only (not placeables/doors).
+        // Enemy first-sight force-pick: creatures and hostile placeables.
         // Rising edge always updates selection; auto-pause only when not
         // already in client combat mode.
         if(
           enemyRising &&
-          !isMine &&
-          isCreature(obj)
+          !isMine
         ){
           if(!combat){
             GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.EnemySighted);

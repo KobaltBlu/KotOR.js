@@ -42,13 +42,16 @@ export class AreaResourceBootstrap {
 
   static async loadVis(area: Area): Promise<void> {
     console.log('Area.loadVis');
+    area.missingVis = false;
     try{
       const buffer = await ResourceLoader.loadResource(ResourceTypes.vis, area.name);
       area.visObject = new VISObject(buffer);
       area.visObject.area = area;
       area.visObject.read();
     }catch(e){
+      // Nothing says what can be seen from where, so every room is drawn.
       area.visObject = new VISObject();
+      area.missingVis = true;
       console.error(e);
     }
     area.visObject.attachArea(area);

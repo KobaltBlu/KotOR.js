@@ -60,6 +60,13 @@ export class CreatureStealthVisuals {
     }
   }
 
+  /** The Frame Buffer Effects option changed: wear the other visual, without the sound or animation. */
+  refreshField(){
+    if(!this.field) return;
+    this.stop(this.field);
+    this.field = this.play(stealthFieldVisual(frameBufferEffectsEnabled(GameState.iniConfig)), GameEffectDurationType.PERMANENT);
+  }
+
   /** The puppet at this creature's side (Bao-Dur's remote) hides along with it. */
   private puppet(): Creature | undefined {
     const id = this.host.assignedPuppetId ?? -1;

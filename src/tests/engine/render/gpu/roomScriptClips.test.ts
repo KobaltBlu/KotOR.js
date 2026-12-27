@@ -19,7 +19,7 @@ const clip = (name: string) => Object.assign(Object.create(OdysseyModelAnimation
 });
 
 function scene(){
-  const model: any = { animLoops: ['animloop01'], played: [] as string[] };
+  const model: any = { animLoops: ['animloop1'], played: [] as string[] };
   model.animationManager = new OdysseyModelAnimationManager(model);
   model.playOverlay = (name: string) => { model.played.push(name); model.animationManager.playOverlayAnimation(clip(name), undefined, { loop: true, elapsed: 0 }); return true; };
   model.stopOverlay = () => model.animationManager.stopOverlayAnimation();
@@ -42,7 +42,7 @@ describe('scripted room animations', () => {
     expect(play(2)).toEqual(['scriptloop01', 'scriptloop02']);
     expect(play(1)).toEqual(['scriptloop02', 'scriptloop01']);
     expect(model.played).toEqual(['scriptloop01', 'scriptloop02']);
-    expect(model.animLoops).toEqual(['animloop01']);
+    expect(model.animLoops).toEqual(['animloop1']);
   });
 
   it('run alone in TSL', () => {

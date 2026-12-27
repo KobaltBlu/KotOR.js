@@ -81,8 +81,12 @@ const BATTLE_CRY_RANGE = 30;
 const PARTY_ALERT_RANGE = 30;
 /** The number TSL scripts keep on a creature about the fight it is in. */
 const TSL_COMBAT_LOCAL_NUMBER = 8;
-/** Seconds before a script can make the same creature flourish again. */
-const SCRIPT_FLOURISH_DELAY = 1;
+/** Seconds before the same creature can flourish again, from a script or (TSL) the player. */
+const FLOURISH_DELAY = 1;
+/** Weapon classes the flourish key works with in K1: one-handed, two-handed and paired melee weapons. */
+const K1_FLOURISH_CLASSES: readonly number[] = [2, 3, 4];
+/** Weapon classes it does nothing with in TSL. */
+const TSL_NO_FLOURISH_CLASSES: readonly number[] = [1, 8];
 
 /** Scripts set this flag on Darth Nihilus while the player may not attack him (TSL). */
 const NIHILUS_OFF_LIMITS_FLAG = 52;
@@ -892,13 +896,25 @@ export class CreatureCombatService {
   flourishForScript(){
     if(this.flourishDelay > 0 || this.host.getHP() <= 0) return;
     this.flourish();
-    this.flourishDelay = SCRIPT_FLOURISH_DELAY;
+    this.flourishDelay = FLOURISH_DELAY;
+  }
+
+  /** The flourish key. Not every weapon answers it, and TSL also refuses it where weapons are put away. */
+  flourishForPlayer(){
+    const weaponClass = this.host.getCombatAnimationWeaponType();
+    if(GameState.GameKey !== GameEngineType.TSL){
+      if(K1_FLOURISH_CLASSES.includes(weaponClass)) this.flourish();
+      return;
+    }
+    if(this.flourishDelay > 0 || this.host.area?.restrictMode || TSL_NO_FLOURISH_CLASSES.includes(weaponClass)) return;
+    this.flourish();
+    this.flourishDelay = FLOURISH_DELAY;
   }
 
   /** The same second holds back another weapon swap by the player. False while it runs. */
   startSwapDelay(): boolean {
     if(this.flourishDelay > 0) return false;
-    this.flourishDelay = SCRIPT_FLOURISH_DELAY;
+    this.flourishDelay = FLOURISH_DELAY;
     return true;
   }
 

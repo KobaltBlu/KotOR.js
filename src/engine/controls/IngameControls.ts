@@ -18,6 +18,7 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIDrag } from "@engine/gui/GUIDrag";
 import { TooltipGate } from "@engine/gui/tooltipGate";
+import { tickScriptInputHold } from "@engine/controls/scriptInputHold";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
@@ -1416,7 +1417,7 @@ export class IngameControls {
 
     KeyMapper.Actions[KeyMapAction.Flourish].setProcessor( (keymap) => {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
-      GameState.PartyManager.getCurrentPlayer().flourish();
+      GameState.PartyManager.getCurrentPlayer().flourishForPlayer();
     });
 
     // Clear-all (BTN_CLEARALL): keyboard clears all; gamepad B deselects the
@@ -2016,7 +2017,7 @@ export class IngameControls {
     this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
 
-    if(GameState.areaTransitionPending){
+    if(tickScriptInputHold(delta) || GameState.areaTransitionPending){
       this.holdInput(delta);
       return;
     }
@@ -2228,12 +2229,7 @@ export class IngameControls {
       const rx = this.gamePad.stick_r_x.value;
       const ry = this.gamePad.stick_r_y.value;
       if(rx || ry){
-        // TSL's own rates are already as fast as a stick wants.
-        const speed = GameState.GameKey === GameEngineType.TSL ? 1 : FollowerCamera.FREELOOK_PAD_SPEED;
-        FollowerCamera.setFreeLookAxes(
-          rx ? -rx * speed : 0,
-          ry ? -ry * speed : 0
-        );
+        FollowerCamera.setFreeLookAxes(rx ? -rx : 0, ry ? -ry : 0);
       }
       GameState.scene_cursor_holder.visible = false;
     }

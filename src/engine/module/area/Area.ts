@@ -1381,6 +1381,8 @@ export class Area extends GameObject {
    * culls. Room sounds keep following the player's VIS.
    */
   showAllRooms = false;
+  /** An area without a .vis file: with nothing to say what is in sight, every room shows. */
+  missingVis = false;
   private allRoomsShown = false;
 
   /** How far above or below the point the floor may be. */
@@ -1421,7 +1423,7 @@ export class Area extends GameObject {
     // The fly camera leaves the player behind: show every room and let the
     // frustum cull keep what the camera sees, as a machinima shot does.
     const flying = (GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE;
-    const showAll = (this.showAllRooms || flying) && free;
+    const showAll = this.missingVis || ((this.showAllRooms || flying) && free);
     if(this.allRoomsShown && !showAll){
       // Back to the player's VIS set.
       this.allRoomsShown = false;

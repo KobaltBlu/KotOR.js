@@ -3,7 +3,7 @@
  * tables the games ship.
  * @jest-environment node
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import '@engine/module';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { TwoDAObject } from '@core/resource/TwoDAObject';
@@ -91,6 +91,34 @@ describe('KotOR hints', () => {
     load.hide();
     expect(DialogMessageManager.Entries).toEqual([new DialogMessageEntry('', '48412')]);
   });
+});
+
+describe('a load that takes long', () => {
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it.each([[GameEngineType.KOTOR, K1LoadScreen, 80, '38103'], [GameEngineType.TSL, TSLLoadScreen, 95, '48360']] as const)(
+    'moves on to a story hint every ten seconds, until the bar is nearly full (%s)', async (game, Type, limit, next) => {
+      let now = 1000;
+      jest.spyOn(performance, 'now').mockImplementation(() => now);
+      (GameState as any).GameKey = game;
+      GameState.TwoDAManager.datatables.set('loadstoryhints', table(['storyhint', 'areanumber'], [['48360', '1'], ['48361', '1']]));
+      const load: any = screen(Type);
+      delete load.setProgress;
+      load.hintUntilProgress = (new Type() as any).hintUntilProgress;
+      load.bVisible = true;
+      await load.showLoadingMessage('101per');
+      expect(shown).toBe('48412');
+      now += 9999;
+      load.setProgress(20);
+      expect(shown).toBe('48412');
+      now += 1;
+      load.setProgress(limit);
+      expect(shown).toBe('48412');
+      load.setProgress(limit - 1);
+      expect(shown).toBe(next);
+      load.setProgress(limit - 1);
+      expect(shown).toBe(next);
+    });
 });
 
 it('the message log keeps the newest 64 lines', () => {

@@ -4,6 +4,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
+import { startsWithRoom } from "@engine/module/area/roomLoopClips";
 
 const _one = new Vector3(1, 1, 1);
 const _vertex = new Vector3();
@@ -14,7 +15,7 @@ const _vertex = new Vector3();
  * live model for its moving parts), so nothing here is GPU-side.
  */
 export class AreaRoomModel extends Node {
-  /** Every animloop clip, which plays forever while the room is drawn. */
+  /** The clips that play forever while the room is drawn. */
   readonly animLoops: OdysseyModelAnimation[];
   /** The room's walkmesh (also on its collision context). */
   wok?: OdysseyWalkMesh;
@@ -26,7 +27,7 @@ export class AreaRoomModel extends Node {
   constructor(readonly sourceModel: OdysseyModel, readonly box: Box3) {
     super();
     this.name = sourceModel.geometryHeader?.modelName ?? '';
-    this.animLoops = sourceModel.animations.filter((clip) => (clip.name ?? '').indexOf('animloop') >= 0);
+    this.animLoops = sourceModel.animations.filter((clip) => startsWithRoom(clip.name));
   }
 
   get odysseyAnimations(): OdysseyModelAnimation[] {

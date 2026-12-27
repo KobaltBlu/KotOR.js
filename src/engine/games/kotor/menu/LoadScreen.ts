@@ -11,6 +11,8 @@ import { stopLoadMusic } from "@engine/audio/coverMusic";
 
 /** loading label TLK (LoadScreen show). */
 const TLK_LOADING = 42493;
+/** How long a hint stays up during a long load. */
+const HINT_TIME_MS = 10000;
 /** saving title TLK. */
 const TLK_SAVING = 42528;
 
@@ -38,6 +40,9 @@ export class LoadScreen extends GameMenu {
 
   /** The hint on screen, until it is in the message log. */
   private unloggedHint: string = '';
+  /** When the hint came up, and the module it was chosen for. */
+  private hintShownAt = 0;
+  private hintModule = '';
 
   constructor(){
     super();
@@ -56,8 +61,14 @@ export class LoadScreen extends GameMenu {
     });
   }
 
+  /** While the bar is under this, the hint changes every HINT_TIME_MS. */
+  protected hintUntilProgress = 80;
+
   setProgress(val = 0) {
     this.PB_PROGRESS?.setProgress(val);
+    if(!this.bVisible || !this.unloggedHint || val >= this.hintUntilProgress) return;
+    if(performance.now() - this.hintShownAt < HINT_TIME_MS) return;
+    this.setHintStrRef(this.nextLongLoadHint(this.hintModule));
   }
 
   /**
@@ -79,7 +90,7 @@ export class LoadScreen extends GameMenu {
           resolve(true);
           return;
         } else {
-          const default_texture = await this.loadTexture('load_default');
+          const default_texture = await this.loadTexture(ModuleSaveTable.getDefaultLoadScreen().toLowerCase() || 'load_default');
           if(default_texture){
             this.tGuiPanel.setFillTexture(this.defaultTex = default_texture);
             resolve(true);
@@ -138,6 +149,11 @@ export class LoadScreen extends GameMenu {
     return strRef;
   }
 
+  /** The hint that takes over during a long load. */
+  protected nextLongLoadHint(moduleName: string): number {
+    return this.nextStoryHint(moduleName);
+  }
+
   /**
    * Show the next hint for a module: a story hint when the game in progress
    * holds the module from an earlier visit, or always on loading a save, and a
@@ -149,6 +165,12 @@ export class LoadScreen extends GameMenu {
       !!moduleName && ModuleSaveTable.includeInSave(moduleName) && !!(await CurrentGame.IsModuleSaved(moduleName))
     );
     const strRef = story ? this.nextStoryHint(moduleName) : this.nextGameplayHint();
+    this.hintModule = moduleName;
+    this.setHintStrRef(strRef);
+  }
+
+  private setHintStrRef(strRef: number){
+    this.hintShownAt = performance.now();
     this.setHintMessage(strRef ? GameState.TLKManager.GetStringById(strRef)?.Value || '' : '');
   }
 

@@ -22,6 +22,8 @@ export class LoadScreen extends K1_LoadScreen {
   declare LBL_LOGO: GUILabel;
   declare LBL_LOADING: GUILabel;
 
+  protected hintUntilProgress = 95;
+
   constructor(){
     super();
     this.gui_resref = 'loadscreen_p';
@@ -38,6 +40,10 @@ export class LoadScreen extends K1_LoadScreen {
       this.defaultTex = this.tGuiPanel.getFillTexture();
       resolve();
     });
+  }
+
+  protected nextLongLoadHint(moduleName: string): number {
+    return moduleName ? this.nextStoryHint(moduleName) : this.nextGameplayHint();
   }
 
   /**

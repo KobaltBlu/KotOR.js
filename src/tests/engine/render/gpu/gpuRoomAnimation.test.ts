@@ -15,14 +15,14 @@ describe('GpuRoomAnimation', () => {
   ]);
 
   it('recognises loop clips', () => {
-    expect(isRoomLoopClip('animloop01')).toBe(true);
+    expect(isRoomLoopClip('animloop1')).toBe(true);
     expect(isRoomLoopClip('scriptloop03')).toBe(true);
     expect(isRoomLoopClip('default')).toBe(false);
   });
 
   it("marks the room object's keyframed nodes, their children and dangly meshes", () => {
     const clip = {
-      name: 'animloop01',
+      name: 'animloop1',
       rootNode: { name: 'room', controllers: keys(1), children: [
         { name: 'Fan', controllers: keys(12), children: [] as any[] },
         { name: 'still', controllers: keys(1), children: [] },

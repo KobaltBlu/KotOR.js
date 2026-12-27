@@ -5,6 +5,7 @@ import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameLoop } from '@engine/runtime/GameLoop';
+import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { ANTI_ALIAS_MODES, DEFAULT_ANTI_ALIAS, INI_ANTI_ALIASING, normalizeAntiAliasMode } from "@engine/render/gpu/antiAliasOption";
 import type { GFFObject } from "@core/resource/GFFObject";
@@ -305,7 +306,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
   /** Default: put the settings back to their defaults. They are stored at once, so Cancel keeps them. */
   resetToDefaults(){
     const defaults = this.getDefaults();
-    GameState.iniConfig.setProperty(INI_FRAME_BUFFER, defaults.frameBuffer);
+    this.setFrameBuffer(defaults.frameBuffer);
     GameState.iniConfig.setProperty(INI_ANISOTROPY, defaults.anisotropy);
     GameState.iniConfig.setProperty(INI_TEXTURE_QUALITY, defaults.textureQuality);
     GameState.iniConfig.setProperty(INI_VSYNC, defaults.vSync);
@@ -314,11 +315,19 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.setupOptions();
   }
 
+  /** Store Frame Buffer Effects; party members in stealth change their looks with it. */
+  private setFrameBuffer(value: number | boolean){
+    const before = frameBufferEffectsEnabled(GameState.iniConfig);
+    GameState.iniConfig.setProperty(INI_FRAME_BUFFER, value);
+    if(frameBufferEffectsEnabled(GameState.iniConfig) === before) return;
+    for(const member of GameState.PartyManager.party) member.stealthVisuals.refreshField();
+  }
+
   /** SetNewOptions + INI persistence on accept. */
   applyNewOptions(){
     GameState.iniConfig.setProperty(INI_ANTI_ALIASING, this.draftAntiAlias);
     GameState.iniConfig.setProperty(INI_TEXTURE_QUALITY, this.draftTextureQuality);
-    GameState.iniConfig.setProperty(INI_FRAME_BUFFER, this.draftFrameBuffer);
+    this.setFrameBuffer(this.draftFrameBuffer);
     GameState.iniConfig.setProperty(INI_ANISOTROPY, this.draftAnisotropy);
     GameState.iniConfig.setProperty(INI_VSYNC, this.draftVSync);
     GameState.iniConfig.setProperty(INI_SOFT_SHADOWS, this.draftSoftShadows);

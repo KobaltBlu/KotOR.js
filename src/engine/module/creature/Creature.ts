@@ -1487,6 +1487,8 @@ export class Creature extends GameObject {
       !inputIgnored &&
       (!!this.playerControl?.active || playerControlMoving);
 
+    if(mayPlayerControl && !usePlayerControl) this.faceSelectedOpponent(delta);
+
     let playerControlCommitted = false;
     if(usePlayerControl){
       this.applyPlayerCamRelativeControl(delta);
@@ -2373,6 +2375,10 @@ export class Creature extends GameObject {
    */
   isFlourishMoving(): boolean {
     return this.animationService.isFlourishMoving();
+  }
+
+  flourishForPlayer(){
+    return this.combatService.flourishForPlayer();
   }
 
   flourish(){
@@ -3910,6 +3916,20 @@ export class Creature extends GameObject {
   /**
    * Control — RK4 accel/drag + turn + DriveAnimationUpdate gate.
    */
+  /** With the fighting camera, a leader who stands idle turns to the enemy the player has selected. */
+  private faceSelectedOpponent(delta: number){
+    if((GameState.clientCameraMode | 0) !== ClientCameraMode.COMBAT) return;
+    if(this !== GameState.PartyManager.getCurrentPlayer() || this.isDead() || !this.canMove()) return;
+    if(this.facingLock || this.action || this.actionQueue.length || this.isDriveAnimationBlocked()) return;
+    const target = GameState.CursorManager.selectedObject;
+    if(!(target instanceof Creature) || target === this || target.destroyed) return;
+    if(this.getReputation(target) > 10) return;
+    const dx = target.position.x - this.position.x;
+    const dy = target.position.y - this.position.y;
+    if(dx * dx + dy * dy <= 1e-8) return;
+    this.setFacing(playerCombatFaceStep(this.rotation.z, Math.atan2(dy, dx) - Math.PI / 2, delta), true);
+  }
+
   applyPlayerCamRelativeControl(delta: number = 0){
     const ctrl = this.playerControl;
     if(!ctrl) return;
@@ -3950,6 +3970,8 @@ export class Creature extends GameObject {
 
     // SetSWAnimationSpeed(mag, 0): total |v|; 0 when |v| <= 1
     let animMoveSpeed = playerSetSWAnimationSpeedMag(step.speed);
+    // The first and last moments of a move build or lose speed without a step.
+    const movedOn = animMoveSpeed > 0;
     // DriveAnimationUpdate: stealth clamps to drive_anim_walk before gate
     if(animMoveSpeed > 0 && this.isSlowedByStealth()){
       const walkCap = coalesceDriveAnimWalk(appearance?.driveanimwalk ?? 0);
@@ -3981,33 +4003,12 @@ export class Creature extends GameObject {
         // Do not route through facingAnim — its turn rate would override Min/MaxTurnRate.
         this.setFacing(nextFacing, true);
       }
-    }else if(
-      stickZero &&
-      step.speed <= 1e-4 &&
-      (GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT
-    ){
-      // Control camera_mode 6 idle face toward last hostile target @ 900°/s
-      const target = FollowerCamera.getCombatLookTarget(this);
-      if(
-        target &&
-        target !== this &&
-        !target.destroyed &&
-        this.getReputation(target) <= 10
-      ){
-        const dx = target.position.x - this.position.x;
-        const dy = target.position.y - this.position.y;
-        if(dx * dx + dy * dy > 1e-8){
-          const targetYaw = Math.atan2(dy, dx) - Math.PI / 2;
-          this.setFacing(
-            playerCombatFaceStep(this.rotation.z, targetYaw, delta),
-            true
-          );
-        }
-      }
+    }else if(stickZero && !movedOn){
+      this.faceSelectedOpponent(delta);
     }
 
     // : pos += normalize(orientation) * |RK4 delta| (facing-aligned; no slide).
-    const stepMag = Math.hypot(step.dx, step.dy);
+    const stepMag = movedOn ? Math.hypot(step.dx, step.dy) : 0;
     const aligned = playerStepAlongFacing(stepMag, this.rotation.z);
     this.forceVector.set(aligned.dx, aligned.dy, 0);
 
