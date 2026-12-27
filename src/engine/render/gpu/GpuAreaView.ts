@@ -1583,7 +1583,8 @@ export class GpuAreaView {
     if (enhanced === this.grownEnhanced) return;
     this.grownEnhanced = enhanced;
     for (const room of area.rooms ?? []) {
-      if (!room.roomName || !(room.model instanceof GpuOdysseyModel)) continue;
+      // One still being built grows its grass once it is.
+      if (!room.roomName || !room.model || !this.rooms.has(room.roomName)) continue;
       this.dropGrass(room.roomName);
       void this.buildGrass(room, room.roomName).catch((error) => console.warn('GpuAreaView: grass', error));
     }

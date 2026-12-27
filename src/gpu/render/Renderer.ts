@@ -1208,6 +1208,9 @@ export class Renderer {
       const motionGroup = this.bundleMotion ? this.ensureMotionGroup() : null;
       if (motionGroup) pass.setBindGroup(3, motionGroup);
       for (const item of this.opaque) {
+        // Hidden since the last frame, and its buffers may be gone with it
+        // (a room's grass, when it is grown again).
+        if (!item.mesh.visible) continue;
         // Items are as the last frame prepared them: one whose textures have
         // changed since may need another pipeline, so it waits for the next.
         if (item.mesh.material.textureVersion !== item.textureVersion) continue;
