@@ -11,6 +11,7 @@ import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { Mouse } from "@engine/controls/Mouse";
 import { ingameMouseLookY } from "@engine/controls/gameplayOptions";
@@ -1025,12 +1026,9 @@ export class FollowerCamera {
     return head;
   }
 
-  static getCameraPersonalSpace(followee: GameObject): number {
-    const appearance = (followee as any).creatureAppearance;
-    if(appearance && typeof appearance.cameraspace === 'number' && appearance.cameraspace > 0){
-      return appearance.cameraspace;
-    }
-    return FollowerCamera.DEFAULT_CAMERA_PERSONAL_SPACE;
+  /** How near the camera may come to a creature. */
+  static getCameraPersonalSpace(creature: GameObject): number {
+    return (creature as any).creatureAppearance?.cameraspace ?? 0.6;
   }
 
   /** Camera yaw that places the chase cam behind the creature (Area spawn). */
@@ -1523,8 +1521,9 @@ export class FollowerCamera {
   }
 
   /**
-   * ShrinkLineByCreatures — pull camera end in if it sits
-   * inside another creature's personal-space circle (2D).
+   * Pull the camera in front of any creature whose camera space it would sit
+   * in, party members included. A creature standing over the line's start is
+   * left out.
    */
   static shrinkDistanceByCreatures(
     area: Area,
@@ -1532,7 +1531,8 @@ export class FollowerCamera {
     origin: Vector3,
     maxDist: number
   ): number {
-    if(!area?.creatures?.length || maxDist <= 0) return maxDist;
+    const creatures: any[] = [...(area?.creatures ?? []), ...(GameState.PartyManager?.party ?? [])];
+    if(!creatures.length || maxDist <= 0) return maxDist;
 
     const dirX = Math.cos(FollowerCamera.facing);
     const dirY = Math.sin(FollowerCamera.facing);
@@ -1544,15 +1544,13 @@ export class FollowerCamera {
 
     while(changed && guard++ < 16){
       changed = false;
-      for(let i = 0, n = area.creatures.length; i < n; i++){
-        const c = area.creatures[i];
+      for(let i = 0, n = creatures.length; i < n; i++){
+        const c = creatures[i];
         if(!c || c === followee || c.destroyed || c.willDestroy) continue;
-        const radius = typeof (c as any).getPathPersonalSpace === 'function'
-          ? (c as any).getPathPersonalSpace()
-          : (typeof (c as any).getPersonalSpace === 'function'
-            ? (c as any).getPersonalSpace()
-            : 0.5);
+        const radius = FollowerCamera.getCameraPersonalSpace(c);
         if(!(radius > 0)) continue;
+        const near = getPathPersonalSpace(c);
+        if((c.position.x - origin.x) ** 2 + (c.position.y - origin.y) ** 2 <= near * near) continue;
 
         const dx = camX - c.position.x;
         const dy = camY - c.position.y;
@@ -1584,13 +1582,13 @@ export class FollowerCamera {
         else if(t1 >= 0 && t1 <= 1) t = t1;
         if(t < 0) continue;
 
-        // Nudge slightly toward origin (0.001 along ray)
-        t = Math.max(0, t - 0.001);
+        // Stop 1 mm short of the circle.
+        t = Math.max(0, t - 0.001 / Math.sqrt(len2));
         camX = ox + vx * t;
         camY = oy + vy * t;
         const newDist = Math.hypot(camX - ox, camY - oy);
         if(newDist < distance){
-          distance = Math.max(0.35, newDist);
+          distance = newDist;
           changed = true;
         }
       }
@@ -1620,7 +1618,7 @@ export class FollowerCamera {
     if(maxDist < 1e-6) return out;
 
     let distance = FollowerCamera.shrinkDistanceByCreatures(area, followee, origin, maxDist);
-    const personalSpace = FollowerCamera.getCameraPersonalSpace(followee);
+    const personalSpace = FollowerCamera.DEFAULT_CAMERA_PERSONAL_SPACE;
     const pad = personalSpace + FollowerCamera.CAMERA_HIT_PAD;
 
     const dirX = Math.cos(FollowerCamera.facing);

@@ -22,7 +22,7 @@ const _tmp = new Vector3();
 const _hit = new Vector3();
 
 /** Extra radius padding — `buildPathAroundCreatureAdditionalSpace`. */
-const HEX_EXTRA_SPACE = 0.35;
+const HEX_EXTRA_SPACE = 0.2;
 
 export type PathAroundCreatureResult = {
   /** True when a hex segment was spliced into the path. */

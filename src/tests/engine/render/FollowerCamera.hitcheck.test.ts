@@ -10,6 +10,7 @@ jest.mock('@engine/managers/ResolutionManager', () => ({ ResolutionManager: { ge
 jest.mock('@engine/controls/Mouse', () => ({ Mouse: {} }));
 
 import { FollowerCamera } from '@engine/render/FollowerCamera';
+import { GameState } from '@engine/runtime/GameState';
 
 /** A wall in the plane x = wallX, spanning z [0, top], facing the origin. */
 function wallRoom(wallX: number, top: number){
@@ -60,5 +61,27 @@ describe('FollowerCamera.hitCheckCamera', () => {
     const own = openRoom();
     const next = wallRoom(1.5, 4);
     expect(cameraDistance(own, [own, next], 1.5)).toBeLessThan(1.5);
+  });
+});
+
+describe('FollowerCamera.shrinkDistanceByCreatures', () => {
+  const at = (x: number) => ({
+    position: new Vector3(x, 0, 0),
+    creatureAppearance: { cameraspace: 0.5, perspace: 0.3 },
+    getAppearance(){ return this.creatureAppearance; },
+  }) as any;
+  const shrink = (creatures: any[], party: any[]) => {
+    (GameState as any).PartyManager = { party };
+    FollowerCamera.facing = 0;
+    return FollowerCamera.shrinkDistanceByCreatures({ creatures } as any, {} as any, new Vector3(), 3);
+  };
+
+  it('stops just in front of a party member the camera would sit in', () => {
+    expect(shrink([], [at(3.2)])).toBeCloseTo(2.699, 4);
+  });
+
+  it('uses the camera space of other creatures and leaves far ones alone', () => {
+    expect(shrink([at(2.8)], [])).toBeCloseTo(2.299, 4);
+    expect(shrink([at(3.6)], [])).toBe(3);
   });
 });

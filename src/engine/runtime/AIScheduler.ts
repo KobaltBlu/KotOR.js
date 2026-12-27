@@ -1,5 +1,6 @@
 import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -134,14 +135,13 @@ export class AIScheduler {
     }
   }
 
-  /** Creatures, AoEs, triggers, transition doors, non-static placeables. */
+  /** Creatures, AoEs, triggers, non-static placeables, and non-static doors with a heartbeat script. */
   shouldPromoteOnAreaEntry(obj: GameObject): boolean {
     if(isCreature(obj)) return true;
     if(isAreaOfEffect(obj)) return true;
     if(isTrigger(obj)) return true;
     if(isDoor(obj)){
-      const door = obj as any;
-      return !!(door.getLinkedToModule?.() || door.linkedToModule);
+      return !obj.static && !!obj.scripts?.[ScriptHook.DoorOnHeartbeat];
     }
     if(isPlaceable(obj)){
       return !(obj as any).static;

@@ -188,6 +188,11 @@ export function probeDriveStepClear(
     softClearStartOverlap: softStart,
     skipMesh: false,
     candidateFaces,
+    // Doors and placeables on another floor do not stop the step.
+    zBand: {
+      min: Math.min(from.z, to.z) - 0.1,
+      max: Math.max(from.z, to.z) + (options.owner?.getAppearance?.()?.height || 1) + 0.1,
+    },
   });
 
   if(staticResult.clear){

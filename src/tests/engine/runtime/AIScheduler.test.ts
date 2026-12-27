@@ -23,12 +23,14 @@ jest.mock("@engine/runtime/GameState", () => ({
 
 jest.mock("@core/utility/BitWise", () => ({
   BitWise: {
-    InstanceOfObject: () => false,
+    InstanceOfObject: (o: any, type: number) => o?.objectType === type,
     InstanceOf: () => false,
   },
 }));
 
 import { AILevel } from "@core/enums/module/AILevel";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { AIScheduler } from "@engine/runtime/AIScheduler";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
@@ -227,5 +229,17 @@ describe("AIScheduler.drainDueEvents", () => {
     expect(log).toEqual(["still here"]);
     expect(gone.execute).not.toHaveBeenCalled();
     expect(GameState.module.eventQueue).toEqual([]);
+  });
+});
+
+describe("doors woken when the party enters", () => {
+  const door = (over: any) => ({ objectType: GameObjectType.Door, scripts: {}, static: false, ...over }) as any;
+
+  it("takes only doors with a heartbeat script that are not static", () => {
+    const scheduler = new AIScheduler();
+    const scripts = { [ScriptHook.DoorOnHeartbeat]: {} };
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ scripts }))).toBe(true);
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ scripts, static: true }))).toBe(false);
+    expect(scheduler.shouldPromoteOnAreaEntry(door({ linkedToModule: "tar_m02aa" }))).toBe(false);
   });
 });

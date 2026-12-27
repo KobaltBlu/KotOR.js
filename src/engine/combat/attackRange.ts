@@ -35,7 +35,7 @@ export function getHitRadius(obj: GameObject | undefined): number {
 export function getCreaturePersonalSpace(obj: GameObject | undefined): number {
   const creature = asCreature(obj);
   if(creature){
-    return creature.getAppearance()?.creperspace ?? 0.4;
+    return creature.getAppearance()?.creperspace ?? 0.6;
   }
   return 0.4;
 }
@@ -51,7 +51,7 @@ export function getPathPersonalSpace(obj: GameObject | undefined): number {
     ){
       return creature.pathFindDrivePersonalSpace;
     }
-    return creature.getAppearance()?.perspace ?? 0.35;
+    return creature.getAppearance()?.perspace ?? 0.6;
   }
   return 0.35;
 }

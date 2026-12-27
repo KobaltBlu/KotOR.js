@@ -117,9 +117,9 @@ export class SWCreatureAppearance {
   /** GetMaxSpeed null-creature fallback — 6. */
   drivemaxspeed: number = 6;
   hitradius: number = 0.25;
-  perspace: number = 0.35;
-  creperspace: number = 0.4;
-  cameraspace: number = 0;
+  perspace: number = 0.6;
+  creperspace: number = 0.6;
+  cameraspace: number = 0.6;
   height: number = 0;
   targetheight: 'l' = 'l';
   abortonparry: boolean = false;
@@ -461,11 +461,11 @@ export class SWCreatureAppearance {
     if(row.hasOwnProperty('hitradius'))
       appearance.hitradius = TwoDAObject.normalizeValue(row.hitradius, 'number', 0.25);
     if(row.hasOwnProperty('perspace'))
-      appearance.perspace = TwoDAObject.normalizeValue(row.perspace, 'number', 0.35);
+      appearance.perspace = TwoDAObject.normalizeValue(row.perspace, 'number', 0.6);
     if(row.hasOwnProperty('creperspace'))
-      appearance.creperspace = TwoDAObject.normalizeValue(row.creperspace, 'number', 0.4);
+      appearance.creperspace = TwoDAObject.normalizeValue(row.creperspace, 'number', appearance.perspace);
     if(row.hasOwnProperty('cameraspace'))
-      appearance.cameraspace = TwoDAObject.normalizeValue(row.cameraspace, 'number', 0);
+      appearance.cameraspace = TwoDAObject.normalizeValue(row.cameraspace, 'number', appearance.creperspace);
     if(row.hasOwnProperty('height'))
       appearance.height = TwoDAObject.normalizeValue(row.height, 'number', 0);
     if(row.hasOwnProperty('targetheight'))
