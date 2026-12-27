@@ -75,7 +75,7 @@ function walkTo(area: any, walker: any, x: number, y: number, lateBudget = false
   const move: any = new ActionMoveToPoint();
   move.owner = walker;
   // The leader, whom nobody steps aside for.
-  (GameState as any).PartyManager = { party: [walker] };
+  (GameState as any).PartyManager = { party: [walker], getCurrentPlayer: () => walker };
   [x, y, 0].forEach((v, i) => move.setParameter(i, ActionParameterType.FLOAT, v));
   move.setParameter(3, ActionParameterType.DWORD, area.id);
   move.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
