@@ -653,7 +653,8 @@ export class FollowerCamera {
     // The fighting camera turns with the mouse but never tilts.
     if((GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT) return;
 
-    if(isTSL()) FollowerCamera.widenMouseLookTilt();
+    // Holding the left button too levels the view, so it leaves the tilt alone.
+    if(isTSL() && !Mouse.leftDown) FollowerCamera.widenMouseLookTilt();
     const pitchMin = FollowerCamera.stylePitch
       - MathUtils.degToRad(Math.max(0, FollowerCamera.tiltDown, FollowerCamera.mouseTiltDown));
     const pitchMax = FollowerCamera.stylePitch
@@ -679,10 +680,10 @@ export class FollowerCamera {
     FollowerCamera.mouseTiltUp = FollowerCamera.parseStyleFloat(row?.fl_lookdown, 20) + levelDeg;
   }
 
-  /** The view settles back within the style's own limits once the mouse lets go. */
+  /** The view settles back within the style's own limits once the mouse lets go, or while both buttons are held. */
   private static narrowMouseLookTilt(delta: number){
     if(!FollowerCamera.mouseTiltUp && !FollowerCamera.mouseTiltDown) return;
-    if(Mouse.isCameraHoldDesired?.()) return;
+    if(Mouse.isCameraHoldDesired?.() && !Mouse.leftDown) return;
     const step = MOUSE_TILT_RETURN_DEG * delta;
     FollowerCamera.mouseTiltUp = Math.max(0, FollowerCamera.mouseTiltUp - step);
     FollowerCamera.mouseTiltDown = Math.max(0, FollowerCamera.mouseTiltDown - step);

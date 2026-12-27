@@ -3,12 +3,13 @@
  * @jest-environment node
  */
 import '@engine/module';
-import { beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { MathUtils, Vector3 } from '@math';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { ClientCameraMode } from '@engine/enums/engine/ClientCameraMode';
 import { FollowerCamera } from '@engine/render/FollowerCamera';
 import { GameState } from '@engine/runtime/GameState';
+import { Mouse } from '@engine/controls/Mouse';
 
 const gs = GameState as any;
 const TSL_DEFAULT = { distance: '3.2', pitch: '83', height: '0.45', tiltup: '10', tiltdown: '-10', tiltspeed: '30',
@@ -32,6 +33,10 @@ function use(game: GameEngineType, style: object){
 
 describe('the view\'s tilt', () => {
   beforeEach(() => { gs.iniConfig = undefined; });
+  afterEach(() => {
+    Mouse.leftDown = false;
+    jest.restoreAllMocks();
+  });
 
   it('is the style\'s own angle in the first game, and the mouse leaves it', () => {
     use(GameEngineType.KOTOR, K1_DEFAULT);
@@ -49,6 +54,22 @@ describe('the view\'s tilt', () => {
     expect(pitch()).toBeCloseTo(75, 4);
     wait(1);
     expect(pitch()).toBeCloseTo(80, 4);
+  });
+
+  it('levels in the second game while both mouse buttons are held', () => {
+    use(GameEngineType.TSL, TSL_DEFAULT);
+    jest.spyOn(Mouse, 'isCameraHoldDesired').mockReturnValue(true);
+    look(-50);
+    wait(1);
+    expect(pitch()).toBeCloseTo(110, 4);
+    Mouse.leftDown = true;
+    wait(1);
+    expect(pitch()).toBeCloseTo(80, 4);
+    look(-50);
+    expect(pitch()).toBeCloseTo(80, 4);
+    Mouse.leftDown = false;
+    look(-50);
+    expect(pitch()).toBeCloseTo(110, 4);
   });
 
   it('is level in the second game for a style without tilt', () => {
