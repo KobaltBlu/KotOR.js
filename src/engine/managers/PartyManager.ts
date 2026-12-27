@@ -1164,20 +1164,20 @@ export class PartyManager {
       partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_LAST_GUI_PNL')).setValue(GameState.PartyManager.LastGuiPanel | 0);
       let ptMembersList = partytable.RootNode.addField(new GFFField(GFFDataType.LIST, 'PT_MEMBERS'));
 
-      let numMembers = 0;
-      for(let i = 0; i < GameState.PartyManager.party.length; i++){
-        let member = GameState.PartyManager.party[i];
+      const members: CurrentMember[] = PartyManager.party.length
         // GetNPCObject: unavailable CNPCs are not active party members
-        if(member != GameState.PartyManager.Player && PartyManager.IsAvailable(member.npcId)){
-          let memberStruct = new GFFStruct();
-          memberStruct.addField( new GFFField(GFFDataType.BYTE, 'PT_IS_LEADER') ).setValue( PartyManager.getCurrentPlayer() == member ? 1 : 0 );
-          memberStruct.addField( new GFFField(GFFDataType.INT, 'PT_MEMBER_ID') ).setValue( member.npcId );
-          ptMembersList.addChildStruct( memberStruct );
-          numMembers++;
-        }
+        ? PartyManager.party
+          .filter((member) => member != PartyManager.Player && PartyManager.IsAvailable(member.npcId))
+          .map((member) => ({ isLeader: PartyManager.getCurrentPlayer() == member, memberID: member.npcId }))
+        : PartyManager.#membersWaiting().filter((member) => member.memberID !== PartyManager.SwitchedPlayerNPC);
+      for(const member of members){
+        const memberStruct = new GFFStruct();
+        memberStruct.addField( new GFFField(GFFDataType.BYTE, 'PT_IS_LEADER') ).setValue( member.isLeader ? 1 : 0 );
+        memberStruct.addField( new GFFField(GFFDataType.INT, 'PT_MEMBER_ID') ).setValue( member.memberID );
+        ptMembersList.addChildStruct( memberStruct );
       }
 
-      partytable.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PT_NUM_MEMBERS')).setValue(numMembers);
+      partytable.RootNode.addField(new GFFField(GFFDataType.BYTE, 'PT_NUM_MEMBERS')).setValue(members.length);
 
       // TSL SaveTableInfo — puppets + components/chemicals + influence + swoops
       if(GameState.GameKey == GameEngineType.TSL){
@@ -2486,6 +2486,14 @@ export class PartyManager {
   }
 
   /**
+   * The companions along while nobody of the party stands in the area, as in a
+   * swoop race or a turret fight. They are there again in the next one.
+   */
+  static #membersWaiting(): CurrentMember[] {
+    return PartyManager.CurrentMembers.filter((member) => PartyManager.IsAvailable(member.memberID));
+  }
+
+  /**
    * Save the templates of the companions in the area, in the party or not.
    * GetNPCObject requires availability — unavailable CNPCs (e.g. prologue
    * 3CFD after RemoveAvailableNPC(NPC_MIRA)) must not remain in PT_MEMBERS
@@ -2493,6 +2501,11 @@ export class PartyManager {
    * @returns void
    */
   static Save(){
+    if(!PartyManager.party.length){
+      PartyManager.CurrentMembers = PartyManager.#membersWaiting();
+      void PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
+      return;
+    }
     const npcs = PartyManager.party.filter(
       (pm) => pm.npcId >= 0 && PartyManager.IsAvailable(pm.npcId)
     );
