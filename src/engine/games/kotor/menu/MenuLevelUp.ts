@@ -8,14 +8,13 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpAbilityIndex, LevelUpStep, clearLevelUpStep } from "@engine/rules/levelUp";
 import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import { setButtonText } from "@engine/games/kotor/menu/charGenSteps";
+import { newlyGrantedPowers, showGrantedPowers } from "@engine/games/kotor/menu/skillFlowScreen";
 
 /** "Your character has gained enough experience to advance a level." */
 const FEEDBACK_LEVEL_GAINED = 0x0b;
 
 /** "You have been granted the following feats:" */
 const TLK_GRANTED_FEATS = 42258;
-/** "You have been granted the following Force powers:" */
-const TLK_GRANTED_POWERS = 111635;
 
 /** The accept step, after abilities / skills / feats / powers. */
 const STEP_ACCEPT = 4;
@@ -418,14 +417,7 @@ export class MenuLevelUp extends GameMenu {
       }
     }
     if(GameState.GameKey === GameEngineType.TSL && !d.hasPowersStep && LevelUpManager.draft === d){
-      const powers = (d.grantedSpells || [])
-        .filter((id) => !creature.getHasSpell?.(id))
-        .map((id) => GameState.SWRuleSet.spells[id])
-        .filter((s) => !!s)
-        .map((s) => ({ getName: () => tlk(s.name), getIcon: () => s.iconresref }));
-      if(powers.length){
-        await new Promise<void>((resolve) => info.openWithContent(tlk(TLK_GRANTED_POWERS), powers, resolve));
-      }
+      await showGrantedPowers(newlyGrantedPowers(d, creature));
     }
   }
 }

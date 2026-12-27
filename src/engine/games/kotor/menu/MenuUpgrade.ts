@@ -1,3 +1,4 @@
+import { TERMINAL_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { isSameItem } from "@engine/items/itemStacking";
 import { isAwayFromParty, storeCompanionGear } from "@engine/games/companionGear";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
@@ -805,6 +806,7 @@ export class MenuUpgrade extends GameMenu {
 
     // A component above the item's upgrade level only explains why it cannot go in.
     if(choice.locked){
+      GameState.MenuManager.InGameConfirm.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm.fromStringRef(TLK_UPGRADE_LEVEL_TOO_LOW);
       return;
     }

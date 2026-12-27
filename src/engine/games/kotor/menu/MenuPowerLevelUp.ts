@@ -17,7 +17,7 @@ import {
 } from "@engine/rules/forcePowerChart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
-import { TLK_POWER, showSkillInfo, styleSelectButton } from "@engine/games/kotor/menu/skillFlowScreen";
+import { TLK_POWER, newlyGrantedPowers, showGrantedPowers, showSkillInfo, styleSelectButton } from "@engine/games/kotor/menu/skillFlowScreen";
 
 /** "Only the main character can select this feat." */
 const TLK_MAIN_CHARACTER_ONLY = 42470;
@@ -31,6 +31,12 @@ const TLK_POWER_LOCKED = 42186;
 const TLK_POWERS_ALL_PICKED = 42529;
 /** "The following power(s) have been recommended." */
 const TLK_POWERS_RECOMMENDED = 42257;
+/** Accept with powers still to choose. */
+const TLK_POWERS_LEFT = 48210;
+const TLK_POWERS_LEFT_TSL = 125861;
+
+/** The tutorial about choosing Force powers. */
+const TUTORIAL_POWERS = 0x13;
 
 /**
  * MenuPowerLevelUp — (pwrlvlup) the level-up force power chart: each row a
@@ -79,7 +85,13 @@ export class MenuPowerLevelUp extends GameMenu {
       this.ACCEPT_BTN?.addEventListener('click', (e) => {
         e.stopPropagation();
         const draft = LevelUpManager.draft;
-        if(!draft || draft.powerPicksRemaining > 0) return;
+        if(!draft) return;
+        if(draft.powerPicksRemaining > 0 && this.hasPowerToChoose()){
+          const isTSL = GameState.GameKey == GameEngineType.TSL;
+          this.manager.InGameConfirm?.fromStringRef(isTSL ? TLK_POWERS_LEFT_TSL : TLK_POWERS_LEFT);
+          return;
+        }
+        draft.powerPicksRemaining = 0;
         this.openedWith = null;
         this.close();
         GameState.MenuManager.MenuLevelUp?.powersStepDone?.();
@@ -104,6 +116,26 @@ export class MenuPowerLevelUp extends GameMenu {
     this.openedWith = draft ? { spells: draft.spellsAdded.slice(), remaining: draft.powerPicksRemaining } : null;
     this.selectedFeat = null;
     this.open();
+    this.explainPowers();
+  }
+
+  /** The tutorial; in TSL it comes only with granted powers, which are listed after it. */
+  private explainPowers() {
+    const tutorials = GameState.TutorialManager;
+    if(GameState.GameKey !== GameEngineType.TSL){
+      tutorials?.showWindow?.(TUTORIAL_POWERS);
+      return;
+    }
+    const { draft, creature } = LevelUpManager;
+    const granted = draft && creature ? newlyGrantedPowers(draft, creature) : [];
+    if(!granted.length) return;
+    const list = () => { void showGrantedPowers(granted); };
+    if(!tutorials?.showWindow?.(TUTORIAL_POWERS, list)) list();
+  }
+
+  private hasPowerToChoose(): boolean {
+    const chooser = this.chooser();
+    return !!chooser && this.spells.some((spell) => !!spell && canChooseForcePower(spell, chooser));
   }
 
   show() {

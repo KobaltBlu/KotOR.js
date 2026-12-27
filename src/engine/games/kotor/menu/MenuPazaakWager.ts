@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { Mouse } from "@engine/controls/Mouse";
 import { GameState } from "@engine/runtime/GameState";
@@ -117,6 +118,7 @@ export class MenuPazaakWager extends GameMenu {
    */
   private handleQuitClicked(){
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmDialog(
       TLK_QUIT_PAZAAK_CONFIRM,
       () => {

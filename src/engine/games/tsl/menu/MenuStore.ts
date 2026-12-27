@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
@@ -130,9 +131,11 @@ export class MenuStore extends K1_MenuStore {
     if(!slot) return;
     const locked = leader.creatureAppearance?.equipslotslocked ?? 0;
     if(locked !== -1 && (locked & slot)){
+      GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_SELL_WORN);
       return;
     }
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_SELL_WORN, () => {
       leader.unequipSlot(slot);
       // Taken off, it may have joined a stack already in the bag.

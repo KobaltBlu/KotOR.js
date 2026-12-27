@@ -1,3 +1,4 @@
+import { TERMINAL_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -462,17 +463,20 @@ export class MenuChemicals extends GameMenu {
     if(!choice) return;
     const confirm = GameState.MenuManager.InGameConfirm;
     if(!choice.usable){
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.fromStringRef?.(TLK_SKILL_TOO_LOW);
       return;
     }
     const cost = this.getSellValue(choice.item);
     if(cost > (GameState.PartyManager.ChemicalCount | 0)){
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.fromStringRef?.(TLK_NOT_ENOUGH_CHEMICALS);
       return;
     }
     const limit = craftCreateConfirmLimit(this.getCharacterLevel());
     if(cost > limit){
       const message = tlk(TLK_CREATE_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.showConfirmString?.(message, () => this.createItem(choice));
       return;
     }
@@ -500,6 +504,7 @@ export class MenuChemicals extends GameMenu {
     const limit = craftBreakdownConfirmLimit(this.getCharacterLevel());
     if(this.getSellValue(item) * this.skillFactor > limit){
       const message = tlk(TLK_BREAKDOWN_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      GameState.MenuManager.InGameConfirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm?.showConfirmString?.(message, () => this.breakdownItem(item));
       return;
     }

@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
@@ -225,6 +226,7 @@ export class MenuPazaakGame extends GameMenu {
    */
   confirmForfeit(){
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmDialog(
       TLK_FORFEIT_PAZAAK_CONFIRM,
       () => { GameState.PazaakManager.AddForfeitAction(); },

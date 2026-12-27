@@ -496,6 +496,7 @@ export class GameOverManager {
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.MenuGameOver?.close();
     GameState.MenuManager.MenuSaveLoad.mode = MenuSaveLoadMode.LOADGAME;
+    GameState.MenuManager.MenuSaveLoad.afterDeath = true;
     GameState.MenuManager.MenuSaveLoad.open();
   }
 

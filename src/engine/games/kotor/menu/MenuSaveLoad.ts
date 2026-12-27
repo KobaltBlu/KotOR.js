@@ -82,15 +82,24 @@ export class MenuSaveLoad extends GameMenu {
     const save = this.selected;
     if (!this.canDeleteSelected()) return;
 
+    const row = this.LB_GAMES.selectionIndex;
     await SaveGame.DeleteSave(save);
-    this.reloadSaves();
+    this.reloadSaves(row);
+  }
+
+  /** Opened from the game over screen: the game is already lost, so loading does not ask. */
+  afterDeath: boolean = false;
+
+  close(){
+    this.afterDeath = false;
+    super.close();
   }
 
   /** In a game, loading asks first, since the current game is lost; from the main menu it just loads. */
   protected verifyLoadSelected(){
     const savegame = this.selected;
     if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
-    if(!(GameState.module instanceof Module)){
+    if(this.afterDeath || !(GameState.module instanceof Module)){
       void this.loadSelectedSave();
       return;
     }
@@ -266,10 +275,12 @@ export class MenuSaveLoad extends GameMenu {
     this.reloadSaves();
   }
 
-  reloadSaves(){
+  /** List the saves with one row picked, or the last when there are fewer. */
+  reloadSaves(row = 0){
     const saves = this.getSaveGames();
-    this.LB_GAMES.setItems(saves, { selectIndex: 0 } as any);
-    this.selected = saves[0];
+    const index = Math.min(row, saves.length - 1);
+    this.LB_GAMES.setItems(saves, { selectIndex: index } as any);
+    this.selected = saves[index];
     this.UpdateSelected();
   }
 

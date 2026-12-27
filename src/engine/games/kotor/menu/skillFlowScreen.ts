@@ -3,12 +3,17 @@ import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
 import { DISABLED_BORDER, guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { LevelUpDraft } from "@engine/rules/levelUp";
+import type { TalentSpell } from "@engine/talents/TalentSpell";
 
 /** "Add" and "Remove", followed on the button by TLK_FEAT or TLK_POWER. */
 const TLK_ADD = 38455;
 const TLK_REMOVE = 38456;
 export const TLK_FEAT = 42487;
 export const TLK_POWER = 42488;
+/** "You have been granted the following Force powers:" */
+const TLK_GRANTED_POWERS = 111635;
 
 const tlk = (strRef: number): string => GameState.TLKManager.GetStringById?.(strRef)?.Value ?? '';
 
@@ -27,9 +32,7 @@ export function styleSelectButton(btn: GUIButton | undefined, status: SkillFlowS
     btn.setTextColor?.(...rgbArgs(palette.standard));
     return;
   }
-  // TSL keeps the text of entries already owned in the normal colour.
-  const tsl = GameState.GameKey === GameEngineType.TSL;
-  const text = !tsl ? palette.disabled : (status === SkillFlowStatus.Locked ? palette.selectBorder : palette.standard);
+  const text = GameState.GameKey === GameEngineType.TSL ? palette.selectBorder : palette.disabled;
   btn.setBorderColor?.(...rgbArgs(DISABLED_BORDER));
   btn.setTextColor?.(...rgbArgs(text));
 }
@@ -42,4 +45,20 @@ export async function showSkillInfo(messageRef: number, items: { getName: () => 
   await new Promise<void>((resolve) => {
     skillInfo.openWithContent(tlk(messageRef), items, () => resolve());
   });
+}
+
+/** The powers the level being taken grants that the character doesn't know yet. */
+export function newlyGrantedPowers(draft: LevelUpDraft, creature: Creature): TalentSpell[] {
+  return (draft.grantedSpells || [])
+    .filter((id) => !creature.getHasSpell?.(id))
+    .map((id) => GameState.SWRuleSet.spells[id])
+    .filter((spell) => !!spell);
+}
+
+/** TSL's box of the powers a level grants; nothing when there are none. */
+export async function showGrantedPowers(powers: TalentSpell[]): Promise<void> {
+  if(!powers.length) return;
+  await showSkillInfo(TLK_GRANTED_POWERS, powers.map((spell) => ({
+    getName: () => tlk(spell.name), getIcon: () => spell.iconresref,
+  })));
 }

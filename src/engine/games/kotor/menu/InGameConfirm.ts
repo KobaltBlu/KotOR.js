@@ -10,6 +10,7 @@ import { getGuiControlsField, getMaxGuiControlId } from "@engine/gui/guiLayoutEd
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import type { GFFObject } from "@core/resource/GFFObject";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
+import type { GUIRGB } from "@engine/gui/guiTextPalette";
 
 const TLK_OK = 1580;
 const TLK_CONTINUE = 38623;
@@ -146,6 +147,9 @@ export class InGameConfirm extends GameMenu {
       resolve();
     });
   }
+
+  /** Give the next box the colours of the screen it opens over. Only TSL's boxes change colour. */
+  setMessageColors(_border: GUIRGB){}
 
   /** A tutorial turns its page first; what it interrupted runs once the box is gone. */
   protected pressOk(){

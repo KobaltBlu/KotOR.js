@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
@@ -830,6 +831,7 @@ export class PazaakManager {
       }else{
         this.AddAction(this.TurnMode, PazaakActionType.BEGIN_ROUND);
       }
+      GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm.fromStringRef(pazaakSetResultMessage(result, winCountAfter, this.TargetWins));
       actionStatus = ActionStatus.COMPLETE;
     }

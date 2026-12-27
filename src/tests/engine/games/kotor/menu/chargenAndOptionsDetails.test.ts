@@ -277,7 +277,7 @@ it('the select button names what it would do and dims when it can not', () => {
   expect(styled(SkillFlowStatus.Owned)).toEqual(['#38456 #42487', [0, 0.33, 0.49], grey]);
   expect(styled(SkillFlowStatus.Locked)).toEqual(['#38455 #42487', [0, 0.33, 0.49], grey]);
   G.GameKey = GameEngineType.TSL;
-  expect(styled(SkillFlowStatus.Owned)).toEqual(['#38456 #42487', [0.1, 0.7, 0.55], grey]);
+  expect(styled(SkillFlowStatus.Owned)).toEqual(['#38456 #42487', [0.05, 0.35, 0.27], grey]);
   expect(styled(SkillFlowStatus.Locked)).toEqual(['#38455 #42487', [0.05, 0.35, 0.27], grey]);
 });
 

@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
@@ -130,6 +131,7 @@ export class MenuPazaakSetup extends GameMenu {
           return;
         }
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+        GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
         GameState.MenuManager.InGameConfirm.showConfirmDialog(
           MSG_CONFIRM_SIDE_DECK,
           () => {
@@ -431,6 +433,7 @@ export class MenuPazaakSetup extends GameMenu {
   /** B and Back ask to quit Pazaak. */
   triggerControllerBPress() {
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmDialog(
       TLK_QUIT_PAZAAK_CONFIRM,
       () => { GameState.PazaakManager.CancelPazaak(); },

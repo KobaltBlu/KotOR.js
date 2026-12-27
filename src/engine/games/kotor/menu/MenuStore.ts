@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
@@ -385,6 +386,7 @@ export class MenuStore extends GameMenu {
 
   protected askExpensive(strRef: number, threshold: number, onOk: () => void){
     const text = GameState.TLKManager.GetStringById(strRef).Value.replace(/<CUSTOM0>/g, String(threshold));
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmString(text, onOk);
   }
 
@@ -399,6 +401,7 @@ export class MenuStore extends GameMenu {
       const item = selected as Item;
       const price = this.getItemBuyPrice(item);
       if(GameState.PartyManager.Gold < price){
+        GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
         GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_AFFORD, GameState.GameKey == GameEngineType.TSL ? undefined : TLK_CLOSE);
         return;
       }
