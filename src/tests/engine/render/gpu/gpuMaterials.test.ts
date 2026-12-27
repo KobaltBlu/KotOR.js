@@ -57,6 +57,21 @@ describe("environment maps", () => {
     expect(material.params[6]).toBe(0.5);
   });
 
+  it("stops a texture at the edges its settings clamp and repeats it past the others", async () => {
+    const modes = async (settings: string) => {
+      const textures = { defaultEnvMap: "", load: async (name: string) => entry(name, "2d", new TXI(settings)), animate: (): void => undefined } as unknown as GpuTextureCache;
+      const material = new Material();
+      await applyOdysseyTextures(material, "head", "", textures);
+      const sampler = material.textures.get("map")?.sampler;
+      return sampler && [sampler.addressModeU, sampler.addressModeV];
+    };
+    expect(await modes("clamp 3")).toEqual(["clamp-to-edge", "clamp-to-edge"]);
+    expect(await modes("clamp 1")).toEqual(["clamp-to-edge", "repeat"]);
+    expect(await modes("clamp 2")).toEqual(["repeat", "clamp-to-edge"]);
+    // The renderer's own sampler repeats.
+    expect(await modes("")).toBeUndefined();
+  });
+
   it("ignores a 2D texture named as an envmap", async () => {
     const txi = new TXI("");
     txi.envMapTexture = "flat";

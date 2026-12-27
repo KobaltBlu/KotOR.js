@@ -16,7 +16,7 @@ import { GLASS_REFLECTION_PLANES, GpuPlanarReflections } from "@engine/render/gp
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_GRASS_SHADING, INI_DIRT, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_ENHANCED_GRASS, INI_DIRT, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -28,6 +28,7 @@ import { GpuLightPool, type PoolLight } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { GpuGrassLean } from "@engine/render/gpu/GpuGrassLean";
 import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { GpuParticleSystem, registerParticleShader, type ParticleChunkModel } from "@engine/render/gpu/GpuParticles";
 import type { WindSample } from "@engine/odyssey/emitter/emitterMotion";
@@ -241,8 +242,9 @@ export class GpuAreaView {
   private readonly grass = new Map<string, GpuGrass>();
   private trample: GpuGrassTrample | null = null;
   private grassGusts: GpuGrassGusts | null = null;
+  private grassLean: GpuGrassLean | null = null;
   /** The menu's grass detail, rebuilt only when its levels change. */
-  private grassDetail: { quality: number; distance: number; shading: boolean; detail: GrassDetail } | null = null;
+  private grassDetail: { quality: number; distance: number; detail: GrassDetail } | null = null;
   /** Culls each room's grass on the GPU (a renderer compute job). */
   private readonly grassCuller: GpuGrassCuller;
   private staged: StagedLight[] = [];
@@ -900,6 +902,7 @@ export class GpuAreaView {
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
+    this.grassLean?.dispose();
     this.depthOfField.dispose();
     this.speedBlur.dispose();
     this.overbrighten.dispose();
@@ -1479,30 +1482,67 @@ export class GpuAreaView {
     const area = room.area;
     const look = area?.grass;
     if (!look) return;
-    const layout = layoutRoomGrass(room, look, findAabbNode(room.model.sourceModel.rootNode));
+    const layout = layoutRoomGrass(room, look, findAabbNode(room.model.sourceModel.rootNode), this.grownEnhanced);
     if (!layout) return;
     const field = GameState.grassManager?.trample;
     if (field && !this.trample) this.trample = new GpuGrassTrample(this.gpu.device, field.size);
     this.grassGusts ??= new GpuGrassGusts(this.gpu.device);
-    const grass = await GpuGrass.create(layout, look, this.textures, this.grassCuller, this.trample, this.grassGusts);
+    this.grassLean ??= new GpuGrassLean(this.gpu.device);
+    const grass = await GpuGrass.create(layout, look, this.textures, this.grassCuller, this.trample, this.grassGusts, this.grassLean);
     if (!grass) return;
     if (this.disposed || this.area !== GameState.module?.area) {
       grass.dispose();
       return;
     }
+    // The option changed while this grew: the later build stands.
+    if (grass.plain === this.grownEnhanced) {
+      grass.dispose();
+      return;
+    }
+    this.dropGrass(name);
     grass.group.name = `grass_${name}`;
     this.scene.add(grass.group);
     grass.group.updateMatrixWorld(true);
     this.grass.set(name, grass);
   }
 
+  /** The Enhanced Grass option, as it is now; off grows the originals' grass. */
+  private enhancedGrass(): boolean {
+    return enhancedGraphicsValue(GameState.iniConfig, INI_ENHANCED_GRASS) > 0;
+  }
+
+  private dropGrass(name: string): void {
+    const grass = this.grass.get(name);
+    if (!grass) return;
+    this.scene.remove(grass.group);
+    grass.dispose();
+    this.grass.delete(name);
+  }
+
+  /** The option the rooms' grass was grown with. */
+  private grownEnhanced = false;
+
+  /** Grow every room's grass again when the Enhanced Grass option changed. */
+  private regrowGrass(area: Area): void {
+    const enhanced = this.enhancedGrass();
+    if (enhanced === this.grownEnhanced) return;
+    this.grownEnhanced = enhanced;
+    for (const room of area.rooms ?? []) {
+      if (!room.roomName || !(room.model instanceof GpuOdysseyModel)) continue;
+      this.dropGrass(room.roomName);
+      void this.buildGrass(room, room.roomName).catch((error) => console.warn('GpuAreaView: grass', error));
+    }
+  }
+
   /** Grass LOD, wind and trample for the rooms VIS shows. */
   private updateGrass(area: Area, view: GPUCamera): void {
     // Rooms schedule their culling again as they update.
     this.grassCuller.begin();
+    this.regrowGrass(area);
     if (!this.grass.size) return;
     const field = GameState.grassManager?.trample;
     if (field && this.trample) this.trample.sync(field.pixels, field.version);
+    if (!this.enhancedGrass()) this.grassLean?.update(GameState.windManager, view.position, area.grass?.quadSize ?? 1, this.worldDelta);
     this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], view.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
     const camera = view.position;
@@ -1517,14 +1557,13 @@ export class GpuAreaView {
     }
   }
 
-  /** The Enhanced Graphics menu's Grass Quality, Draw Distance and Shading, as they are now. */
+  /** The Enhanced Graphics menu's Grass Quality and Draw Distance, as they are now. */
   private currentGrassDetail(): GrassDetail {
     const quality = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_QUALITY);
     const distance = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_DISTANCE);
-    const shading = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_SHADING) > 0;
     let cached = this.grassDetail;
-    if (!cached || cached.quality !== quality || cached.distance !== distance || cached.shading !== shading) {
-      cached = this.grassDetail = { quality, distance, shading, detail: grassDetail(quality, distance, shading) };
+    if (!cached || cached.quality !== quality || cached.distance !== distance) {
+      cached = this.grassDetail = { quality, distance, detail: grassDetail(quality, distance) };
     }
     return cached.detail;
   }

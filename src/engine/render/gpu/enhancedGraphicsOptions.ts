@@ -110,7 +110,7 @@ export const INI_GRASS = 'Graphics Options.Grass';
 /** Grass detail levels for weaker GPUs (see grassDetail.ts). */
 export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
 export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
-export const INI_GRASS_SHADING = 'Graphics Options.Grass Shading';
+export const INI_ENHANCED_GRASS = 'Graphics Options.Enhanced Grass';
 /**
  * TSL areas and models name dirt overlays, but the game never draws them.
  * Set this to 1 in the INI to see them from the next area on; no menu shows it.
@@ -345,7 +345,17 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     cost: 'High',
   },
   {
+    key: INI_ENHANCED_GRASS,
+    label: 'Enhanced Grass',
+    description: 'Thick clumps of grass that reach far into the distance, darker at the roots, with taller, shorter and drier patches, that never quite stand still and part around whoever walks through. Off grows the grass of the original game.',
+    category: CATEGORY_WORLD,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Medium',
+  },
+  {
     key: INI_GRASS_QUALITY,
+    needs: INI_ENHANCED_GRASS,
     label: 'Grass Quality',
     description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
     category: CATEGORY_WORLD,
@@ -355,6 +365,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   },
   {
     key: INI_GRASS_DISTANCE,
+    needs: INI_ENHANCED_GRASS,
     label: 'Grass Range',
     name: 'Grass Draw Distance',
     description: 'How far away grass is drawn. Lower settings thin grass out and end it closer to you, for smoother play on weaker graphics cards in open areas.',
@@ -362,15 +373,6 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
     cost: 'Medium',
-  },
-  {
-    key: INI_GRASS_SHADING,
-    label: 'Grass Shading',
-    description: 'Darkens grass toward its roots, varies the brightness of each clump and dries out patches of it, for fields that look less even.',
-    category: CATEGORY_WORLD,
-    values: OFF_ON,
-    defaultValue: 0,
-    cost: 'Low',
   },
   {
     key: INI_BLOOM,
@@ -647,7 +649,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
       [INI_TEMPORAL_AA]: 1,
       [INI_GRASS_QUALITY]: 2,
       [INI_GRASS_DISTANCE]: 2,
-      [INI_GRASS_SHADING]: 1,
+      [INI_ENHANCED_GRASS]: 1,
     },
   },
   {

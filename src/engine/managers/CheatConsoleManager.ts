@@ -530,6 +530,25 @@ export class CheatConsoleManager {
     return CheatConsoleManager.interpreter.names;
   }
 
+  /**
+   * Run the console commands in config.txt and then startup.txt, where a
+   * player or mod has added them. They need no cheats switch.
+   */
+  static async runStartupFiles(){
+    for(const name of ['config', 'startup']){
+      const data = await ResourceLoader.loadResource(ResourceTypes.txt, name).catch((): undefined => undefined);
+      if(data?.length) CheatConsoleManager.runCommandFile(new TextDecoder().decode(data));
+    }
+  }
+
+  /** Run each line of a command file; empty lines and lines starting with # are left out. */
+  static runCommandFile(text: string){
+    for(const line of text.split('\n')){
+      const command = line.trim();
+      if(command && !command.startsWith('#')) CheatConsoleManager.interpreter.run(command);
+    }
+  }
+
   /** Run a line as if typed at the console; its result is posted where the game shows it. */
   static processCommand(command: string){
     const result = CheatConsoleManager.interpreter.submit(command);

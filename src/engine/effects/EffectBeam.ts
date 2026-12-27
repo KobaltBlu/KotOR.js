@@ -1,3 +1,4 @@
+import { Matrix4, Quaternion, Vector3 } from "@math";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -8,6 +9,10 @@ import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+
+const _from = new Vector3();
+const _to = new Vector3();
+const _turn = new Quaternion();
 
 /**
  * EffectBeam class.
@@ -23,6 +28,9 @@ export class EffectBeam extends GameEffect {
   modelName?: string;
   model: GpuOdysseyModel;
   visualEffect: any;
+  /** How the beam is turned in the world: toward the target, as it was when the beam was hung. */
+  private readonly aim = new Quaternion();
+  private aimed = false;
   private loopSound: EffectLoopSound | undefined;
 
   constructor(){
@@ -153,6 +161,30 @@ export class EffectBeam extends GameEffect {
     // Lightning and point-to-point emitters end on the target's impact node.
     const target = this.object?.model;
     this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode('impact') ?? target) : null;
+    this.aimed = this.takeAim();
+    this.holdAim();
+  }
+
+  /** Turn the beam so that its Z axis runs from the caster's hand to the target's node. */
+  private takeAim(): boolean {
+    const target = this.model.emitterTarget as { updateWorldMatrix?: (parents: boolean, children: boolean) => void; matrixWorld: Matrix4 } | null;
+    if(!target) return false;
+    this.model.updateWorldMatrix(true, false);
+    target.updateWorldMatrix?.(true, false);
+    _from.setFromMatrixPosition(this.model.matrixWorld);
+    _to.setFromMatrixPosition(target.matrixWorld).sub(_from);
+    if(_to.lengthSq() < 1e-8) return false;
+    this.aim.setFromUnitVectors(_from.set(0, 0, 1), _to.normalize());
+    return true;
+  }
+
+  /** The beam moves with the caster's hand but does not turn with it. */
+  private holdAim(){
+    const parent = this.model?.parent;
+    if(!this.aimed || !parent) return;
+    parent.updateWorldMatrix(true, false);
+    parent.matrixWorld.decompose(_from, _turn, _to);
+    this.model.quaternion.copy(_turn.invert().multiply(this.aim));
   }
 
   /**
@@ -199,6 +231,7 @@ export class EffectBeam extends GameEffect {
 
   update(delta = 0){
     super.update(delta);
+    this.holdAim();
 
     if(this.durationEnded && this.getDurationType() == GameEffectDurationType.TEMPORARY){
       return;

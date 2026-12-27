@@ -1,5 +1,9 @@
+import { Quaternion, Vector3 } from "@math";
 import { LIPObject } from "@core/resource/LIPObject";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+
+const _restPosition = new Vector3();
+const _restQuaternion = new Quaternion();
 
 /**
  * Minimal host surface for lip-sync playback against a loaded Odyssey model:
@@ -15,6 +19,9 @@ export interface LipSyncModelHost {
   /** When present, posed nodes are marked dirty here instead of updating their matrix directly. */
   animationManager?: { markNodeTransformDirty?: (node?: any) => void };
 }
+
+/** Seconds the last mouth shape takes to ease away once a line is over. */
+export const LIP_FADE_OUT = 0.5;
 
 /**
  * Applies LIP keyframe shapes to a talking head model over time.
@@ -46,12 +53,12 @@ export class LipSyncPlayer {
 
   /**
    * Advance the LIP clock only (the model poses it itself, e.g.
-   * GpuOdysseyModel.lip). Once it has played out, the owner's lipObject is
-   * cleared.
+   * GpuOdysseyModel.lip). Once it has played out and its last shape has eased
+   * away, the owner's lipObject is cleared.
    */
   static advance(lip: LIPObject, delta: number, owner?: { lipObject?: LIPObject | undefined } | null): void {
     if (!lip) return;
-    if (lip.elapsed >= lip.duration) {
+    if (lip.elapsed >= lip.duration + LIP_FADE_OUT) {
       if (owner && owner.lipObject === lip) owner.lipObject = undefined;
     } else {
       lip.elapsed += delta;
@@ -61,24 +68,29 @@ export class LipSyncPlayer {
 
   /**
    * Pose a model's talk nodes for the LIP's current time, blending between
-   * the surrounding keyframes' mouth shapes. Returns whether any node moved.
+   * the surrounding keyframes' mouth shapes. Past the end the last shape
+   * is held and eases into the pose the nodes already have. Returns whether any node moved.
    */
   static pose(lip: LIPObject, model: LipSyncModelHost): boolean {
     if (!lip?.keyframes.length) return false;
     const anim = lip.anim ?? LipSyncPlayer.talkClip(model);
     if (!anim) return false;
 
+    const weight = Math.min(1, Math.max(0, 1 - (lip.elapsed - lip.duration) / LIP_FADE_OUT));
+    if (weight <= 0) return false;
+    const elapsed = Math.min(lip.elapsed, lip.duration);
+
     let lastFrame = 0;
     const framesLen = lip.keyframes.length;
     for (let f = 0; f < framesLen; f++) {
-      if (lip.keyframes[f].time <= lip.elapsed) {
+      if (lip.keyframes[f].time <= elapsed) {
         lastFrame = f;
       }
     }
 
     let last = lip.keyframes[lastFrame];
     let next = lip.keyframes[lastFrame + 1];
-    if (lastFrame + 1 >= lip.keyframes.length || last.time >= lip.elapsed) {
+    if (lastFrame + 1 >= lip.keyframes.length || last.time >= elapsed) {
       next = lip.keyframes[0];
     }
 
@@ -90,7 +102,7 @@ export class LipSyncPlayer {
       };
     }
 
-    let fl = Math.abs((lip.elapsed - last.time) / (next.time - last.time));
+    let fl = Math.abs((elapsed - last.time) / (next.time - last.time));
     if (fl == Infinity) fl = 1;
     if (isNaN(fl)) fl = 0;
     if (fl > 1) fl = 1;
@@ -118,16 +130,20 @@ export class LipSyncPlayer {
         if (!last_frame) return;
         switch (controller.type) {
           case OdysseyModelControllerType.Position:
+            if (weight < 1) _restPosition.copy(modelNode.position);
             if (modelNode.controllers?.get(OdysseyModelControllerType.Position)) {
               anim._position.copy(modelNode.controllers.get(OdysseyModelControllerType.Position).data[0] as any);
             }
             modelNode.position.copy(last_frame);
             modelNode.position.add(anim._position);
             modelNode.position.lerp(anim._position.add(next_frame), fl);
+            if (weight < 1) modelNode.position.lerp(_restPosition, 1 - weight);
             break;
           case OdysseyModelControllerType.Orientation:
+            if (weight < 1) _restQuaternion.copy(modelNode.quaternion);
             modelNode.quaternion.copy(last_frame);
             modelNode.quaternion.slerp(anim._quaternion.copy(next_frame), fl);
+            if (weight < 1) modelNode.quaternion.slerp(_restQuaternion, 1 - weight);
             break;
         }
         if (typeof model.animationManager?.markNodeTransformDirty === 'function') {

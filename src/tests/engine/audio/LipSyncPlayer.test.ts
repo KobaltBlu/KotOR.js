@@ -81,8 +81,25 @@ describe("LipSyncPlayer", () => {
     expect(l.anim).toBeFalsy();
     LipSyncPlayer.advance(l, 0.6, owner);
     expect(owner.lipObject).toBe(l);
+    // The line is over, but its last shape still has half a second to ease away.
     LipSyncPlayer.advance(l, 0.6, owner);
+    expect(owner.lipObject).toBe(l);
+    LipSyncPlayer.advance(l, 0.1, owner);
     expect(owner.lipObject).toBeUndefined();
+  });
+
+  it("eases the last mouth shape into the face's own pose over half a second", () => {
+    const l = lip();
+    const model = host();
+    const at = (time: number) => {
+      l.elapsed = time;
+      model.jaw.quaternion.copy(open);
+      LipSyncPlayer.pose(l, model);
+      return model.jaw.quaternion.angleTo(shut);
+    };
+    expect(at(1)).toBeLessThan(1e-5);
+    expect(at(1.25)).toBeCloseTo(0.2, 4);
+    expect(at(1.5)).toBeCloseTo(0.4, 4);
   });
 
   it("does nothing without keyframes or a talk clip", () => {

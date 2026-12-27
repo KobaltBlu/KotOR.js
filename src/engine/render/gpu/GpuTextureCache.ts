@@ -397,8 +397,9 @@ export class GpuTextureCache {
           console.warn(`GpuTextureCache: failed to upscale ${name}`, error);
         }
       }
-      // A font atlas keeps its shipped level alone: no levels built below it.
-      const levels = isFontAtlas(found.txi)
+      // A font atlas, or a texture whose settings say so, keeps its full-size
+      // level alone: no levels built below it.
+      const levels = isFontAtlas(found.txi) || !found.txi.mipMap
         ? { ...source, generateMipmaps: false, layers: source.layers.map((layer) => layer.slice(0, 1)) }
         : source;
       return createTextureFromSource(this.device, levels, options);

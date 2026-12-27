@@ -9,6 +9,7 @@ jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/loaders', () => ({ MDLLoader: { loader: { load: jest.fn() } } }));
 jest.mock('@engine/render/odyssey', () => ({ OdysseyModel3D: class {} }));
 
+import { Box3, Vector3 } from '@math';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameObjectPresentationService } from '@engine/module/game-object/GameObjectPresentationService';
 
@@ -30,6 +31,23 @@ describe('updateModelVisibility (in game)', () => {
     const { host, isOnScreen } = setup(false, true);
     expect(host.model.visible).toBe(false);
     expect(isOnScreen).not.toHaveBeenCalled();
+  });
+
+  it('shows an object whose own room is hidden while it stands in the box of a room that shows', () => {
+    const room = (visActive: boolean, min: number, max: number) => ({ model: { userData: { visActive } }, box: new Box3(new Vector3(min, 0, 0), new Vector3(max, 10, 1)) });
+    const hidden = room(false, 0, 10);
+    const shown = room(true, 8, 20);
+    const host: any = { model: { visible: false }, room: hidden, area: { rooms: [hidden, shown] }, position: new Vector3(9, 5, 50), isOnScreen: () => true };
+    const service = new GameObjectPresentationService(host, { getMode: () => EngineMode.INGAME } as any);
+    const visible = () => { service.updateModelVisibility(); return host.model.visible; };
+    expect(visible()).toBe(true);
+    host.position.x = 5;
+    expect(visible()).toBe(false);
+    // In no room's box: it belongs to every room.
+    host.position.x = 40;
+    expect(visible()).toBe(true);
+    shown.model.userData.visActive = false;
+    expect(visible()).toBe(false);
   });
 
   it('follows the frustum test in a visible room', () => {

@@ -188,6 +188,20 @@ describe("createTextureFromSource", () => {
     expect(canUploadCompressed({ format: "bc1", width: 8, height: 4, layers: [] }, false)).toBe(false);
   });
 
+  it("keeps a texture marked mipmap 0 at full size only", () => {
+    const { device, raw } = fakeDevice();
+    Object.assign(device, { createShaderModule: () => ({}), createBindGroupLayout: () => ({}), createSampler: () => ({}) });
+    const cache = new GpuTextureCache(device, true) as unknown as { mipmaps: object; upload(name: string, found: object): unknown };
+    cache.mipmaps = { generate: (): void => undefined };
+    const source = { format: "rgba8", width: 16, height: 16, layers: [[level(16, 16, 16 * 16 * 4)]] };
+    const levels = (settings: string) => {
+      cache.upload("panel", { source, txi: new TXI(settings), hasAlpha: true, kind: "tga" });
+      return (raw.createTexture.mock.calls.at(-1)![0] as { mipLevelCount: number }).mipLevelCount;
+    };
+    expect(levels("")).toBe(fullMipCount(16, 16));
+    expect(levels("mipmap 0")).toBe(1);
+  });
+
   it("generates a full mip chain for single-level uncompressed sources and binds 6 layers as a cube", () => {
     const { device, raw } = fakeDevice();
     const mipmaps = { generate: jest.fn() };

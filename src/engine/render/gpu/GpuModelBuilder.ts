@@ -567,6 +567,20 @@ export function resolveObjectEnvMap(name: string | undefined, defaultEnvMap: str
   return value ? areaMap : '';
 }
 
+/** The sampler of a texture that stops at its edges instead of repeating (TXI clamp); none for one that repeats. */
+export function clampSampler(clamp: number): { sampler?: GPUSamplerDescriptor } {
+  if (!(clamp & 3)) return {};
+  return {
+    sampler: {
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressModeU: clamp & 1 ? 'clamp-to-edge' : 'repeat',
+      addressModeV: clamp & 2 ? 'clamp-to-edge' : 'repeat',
+    },
+  };
+}
+
 const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',
   minFilter: 'linear',
@@ -694,7 +708,7 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
   if (material.textures.has('bumpMap')) material.setTexture('bumpMap', null);
   for (const define of ['USE_BUMPMAP', 'USE_NORMALMAP', 'USE_BUMP_FRAME', 'BUMP_HEIGHT', 'WATER_HEIGHT', 'BUMPED']) delete material.defines[define];
   if (diffuse) {
-    material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
+    material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d', ...clampSampler(diffuse.txi.clamp) });
     textures.animate(material, diffuse);
     const a = diffuse.alpha;
     // An object envmap turns the texture alpha into its reflection mask. One

@@ -17,6 +17,9 @@ export const GRASS_LOD_MID_FRACTION = 0.3;
 /** Rank band over which a blade shrinks away (keeps LOD changes smooth). */
 export const GRASS_LOD_TRANSITION = 0.12;
 
+/** The originals' grass ends here; it starts to fade at half of it. */
+export const GRASS_PLAIN_FAR_DIST = 30;
+
 /** Instances per retail density unit — each instance is a 3-card clump. */
 export const GRASS_DENSITY_SCALE = 2.5;
 

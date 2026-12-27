@@ -413,6 +413,7 @@ export class GameState implements EngineContext {
       await GameRuntimeBootstrap.initCursor();
       await GameRuntimeBootstrap.initMenus();
       GameRuntimeBootstrap.queuePreloadTextures();
+      await GameState.CheatConsoleManager?.runStartupFiles?.();
       BootTimeline.mark('menus');
     };
 

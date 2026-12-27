@@ -50,7 +50,7 @@ const AMBIENCE_GROUPS: ReadonlySet<number> = new Set([
   AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS, AudioPriorityGroup.LOOPING_POSITIONAL_AMBIENTS, AudioPriorityGroup.ROOM_SOUNDS,
 ]);
 
-class AudioChannel {
+export class AudioChannel {
 
   audioCtx: BaseAudioContext;
 
@@ -70,6 +70,9 @@ class AudioChannel {
   #gainNode: GainNode;
 
   muted: boolean = false;
+
+  /** The game's sound is switched off altogether (the INI's Disable Sound). */
+  static disabled: boolean = false;
 
   constructor(channel: AudioEngineChannel, audioCtx: BaseAudioContext){
     this.audioCtx = audioCtx;
@@ -108,7 +111,13 @@ class AudioChannel {
     glideGain(this.#gainNode, this.level(), this.audioCtx);
   }
 
+  /** Take up a change of `disabled`. */
+  refresh(){
+    this.applyGain();
+  }
+
   private level(){
+    if(AudioChannel.disabled && this.#channel !== AudioEngineChannel.ADDED) return 0;
     return this.#gain * this.#busScale * this.#sceneLevel;
   }
 
@@ -596,6 +605,12 @@ export class AudioEngine {
   /** True while sound is going to a frame-stepped capture context. */
   get capturing(): boolean {
     return !!this.capture;
+  }
+
+  /** Switch all of the game's sound off (or back on), whatever its volumes are. */
+  static setSoundDisabled(disabled: boolean){
+    AudioChannel.disabled = disabled;
+    for(const channel of AudioEngine.channels()) channel?.refresh();
   }
 
   private static channels(): AudioChannel[] {

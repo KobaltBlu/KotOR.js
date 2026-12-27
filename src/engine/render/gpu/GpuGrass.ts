@@ -1,4 +1,6 @@
 import { Box3, Sphere, Vector3, type Frustum } from "@math";
+import { toHalf } from "@engine/render/gpu/halfFloat";
+import type { GpuGrassLean } from "@engine/render/gpu/GpuGrassLean";
 import { Buffer, BufferUsage, Geometry, Group, Instances, Material, Mesh, ShaderStage, Texture, TextureUsage, type ComputeJob, type ShaderLibrary } from "@gpu";
 import {
   GRASS_ALPHA_TEST_DEFAULT,
@@ -17,7 +19,7 @@ import {
   type GrassCullBin,
   type GrassCullRanges,
 } from "@engine/render/gpu/grassCulling";
-import { GRASS_DETAIL_HIGH, GRASS_TRIM_CELLS, GRASS_TRIM_ROWS, computeGrassTrim, type GrassDetail } from "@engine/render/gpu/grassDetail";
+import { GRASS_DETAIL_HIGH, GRASS_DETAIL_PLAIN, GRASS_TRIM_CELLS, GRASS_TRIM_ROWS, computeGrassTrim, type GrassDetail } from "@engine/render/gpu/grassDetail";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import odysseyGrassSource from "@engine/render/gpu/shaders/odysseyGrass.wgsl";
 import odysseyGrassCullSource from "@engine/render/gpu/shaders/odysseyGrassCull.wgsl";
@@ -45,10 +47,11 @@ export interface GrassLook {
  * One clump in the clump's own basis: crossed cards 60 degrees apart, each
  * split into vertical segments so the shader can curve it. x/z across, y up
  * (0..quadSize); uv.y is the height along the blade; quadIdx the card.
+ * Plain grass is a single flat card.
  */
-export function createGrassClumpGeometry(quadSize: number): Geometry {
-  const cards = GRASS_CLUMP_CARDS;
-  const segs = GRASS_BLADE_SEGMENTS;
+export function createGrassClumpGeometry(quadSize: number, plain = false): Geometry {
+  const cards = plain ? 1 : GRASS_CLUMP_CARDS;
+  const segs = plain ? 1 : GRASS_BLADE_SEGMENTS;
   const rows = segs + 1;
   const vertsPerCard = rows * 2;
   const half = quadSize * 0.5;
@@ -61,13 +64,14 @@ export function createGrassClumpGeometry(quadSize: number): Geometry {
     const dx = Math.cos(angle);
     const dz = Math.sin(angle);
     // Nudge each card off-centre so clumps don't read as perfect stars.
-    const ox = Math.cos(angle + 1.9) * quadSize * 0.08;
-    const oz = Math.sin(angle + 1.9) * quadSize * 0.08;
+    const nudge = plain ? 0 : quadSize * 0.08;
+    const ox = Math.cos(angle + 1.9) * nudge;
+    const oz = Math.sin(angle + 1.9) * nudge;
     const base = c * vertsPerCard;
     for (let r = 0; r < rows; r++) {
       const t = r / segs;
       // Cards taper slightly toward the tip.
-      const w = half * (1 - 0.12 * t);
+      const w = plain ? half : half * (1 - 0.12 * t);
       for (let side = 0; side < 2; side++) {
         const v = base + r * 2 + side;
         const sgn = side === 0 ? -1 : 1;
@@ -219,24 +223,6 @@ export class GpuGrassGusts {
   }
 }
 
-const _f32 = new Float32Array(1);
-const _u32 = new Uint32Array(_f32.buffer);
-/** IEEE half-float bits (round to nearest, overflow to infinity). */
-export function toHalf(value: number): number {
-  _f32[0] = value;
-  const x = _u32[0];
-  const sign = (x >>> 16) & 0x8000;
-  const exp = ((x >>> 23) & 0xff) - 127 + 15;
-  const mantissa = x & 0x7fffff;
-  if (exp <= 0) {
-    if (exp < -10) return sign;
-    const m = (mantissa | 0x800000) >>> (1 - exp);
-    return sign | ((m + 0x1000) >>> 13);
-  }
-  if (exp >= 31) return sign | 0x7c00;
-  return (sign | (exp << 10) | (mantissa >>> 13)) + ((mantissa >>> 12) & 1);
-}
-
 /** Bytes of a GrassInstance record. */
 const GRASS_INSTANCE_BYTES = GRASS_INSTANCE_FLOATS * 4;
 /** Floats in the cull pass's CullParams uniform (see odysseyGrassCull.wgsl). */
@@ -330,8 +316,11 @@ export class GpuGrass {
   private trimTexture: Texture | null = null;
   private ranges: GrassCullRanges = { ranges: 0, candidates: 0, widest: 0 };
   private disposed = false;
+  /** The originals' grass (see plainGrassBlades). */
+  readonly plain: boolean;
 
   private constructor(geometry: Geometry, layout: GrassRoomLayout, private readonly culler: GpuGrassCuller) {
+    this.plain = !!layout.plain;
     this.group.name = 'grass';
     this.group.position.copy(layout.offset);
     const material = this.material;
@@ -392,7 +381,7 @@ export class GpuGrass {
   }
 
   /** Grass for a room layout: the atlas, the AABB lightmap (when the clumps have UVs) and the trample field. */
-  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, culler: GpuGrassCuller, trample: GpuGrassTrample | null, gusts: GpuGrassGusts | null = null): Promise<GpuGrass | null> {
+  static async create(layout: GrassRoomLayout, look: GrassLook, textures: GpuTextureCache, culler: GpuGrassCuller, trample: GpuGrassTrample | null, gusts: GpuGrassGusts | null = null, lean: GpuGrassLean | null = null): Promise<GpuGrass | null> {
     const quadSize = look.quadSize ?? 0;
     if (!(quadSize > 0) || !layout.bins.length) return null;
     const name = (look.textureName || '').trim().toLowerCase() || 'grass';
@@ -403,7 +392,7 @@ export class GpuGrass {
       typeof textures.alpha === 'function' ? textures.alpha(name) : Promise.resolve(null),
     ]);
     if (!atlas || atlas.uploaded.dimension === 'cube') return null;
-    const grass = new GpuGrass(createGrassClumpGeometry(quadSize), layout, culler);
+    const grass = new GpuGrass(createGrassClumpGeometry(quadSize, layout.plain), layout, culler);
     grass.quadSize = quadSize;
     const material = grass.material;
     const { color, inAmbient } = grassLight(look);
@@ -415,7 +404,8 @@ export class GpuGrass {
     material.params[15] = 1;
     material.params[16] = 1;
     material.params[18] = inAmbient ? 1 : 0;
-    if (alpha) {
+    if (grass.plain) material.defines.PLAIN_GRASS = true;
+    if (alpha && !grass.plain) {
       const trim = computeGrassTrim(alpha.alpha, alpha.width, alpha.height, GRASS_ALPHA_TEST_DEFAULT);
       const texture = grass.trimTexture = new Texture(culler.device, {
         label: 'grass-trim',
@@ -432,15 +422,19 @@ export class GpuGrass {
       material.setTexture('lightmap', { texture: lightmap.uploaded.texture, dimension: '2d', sampler: { magFilter: 'linear', minFilter: 'linear' } });
       material.defines.USE_LIGHTMAP = true;
     }
-    if (trample) {
+    if (trample && !grass.plain) {
       material.setTexture('trampleMap', { texture: trample.texture, dimension: '2d', sampler: TRAMPLE_SAMPLER });
       material.defines.USE_TRAMPLE = true;
     }
-    if (gusts) {
+    if (grass.plain && lean) {
+      material.setTexture('leanMap', { texture: lean.texture, dimension: '2d' });
+      material.defines.USE_LEAN = true;
+    }
+    if (gusts && !grass.plain) {
       material.setTexture('gustMap', { texture: gusts.texture, dimension: '2d' });
       material.defines.USE_GUSTS = true;
     }
-    grass.gusts = gusts;
+    grass.gusts = grass.plain ? null : gusts;
     material.visible = true;
     material.markStateChanged();
     material.markDataChanged();
@@ -469,6 +463,7 @@ export class GpuGrass {
    * Without a frustum every bin the LOD keeps is a candidate.
    */
   update(camera: Vector3, frustum: Frustum | null, wind: { x: number; y: number; z: number }, trampleWindow: { x: number; y: number; z: number; w: number } | null, detail: GrassDetail = GRASS_DETAIL_HIGH): void {
+    if (this.plain) detail = GRASS_DETAIL_PLAIN;
     this.detail = detail;
     const ranges = this.ranges = collectGrassCullRanges(this.bins, camera, frustum, this.rangeData, detail);
     this.mesh.visible = ranges.ranges > 0;
@@ -485,7 +480,6 @@ export class GpuGrass {
     params[2] = detail.trim && this.trimTexture ? 1 : 0;
     params[15] = detail.density;
     params[16] = 1 / detail.distanceScale;
-    params[17] = detail.shading ? 1 : 0;
     params[3] = wind.x; params[4] = wind.y; params[5] = wind.z;
     if (trampleWindow) {
       params[7] = trampleWindow.x; params[8] = trampleWindow.y; params[9] = trampleWindow.z; params[10] = trampleWindow.w;
@@ -511,7 +505,7 @@ export class GpuGrass {
       else { p[o] = 0; p[o + 1] = 0; p[o + 2] = 0; p[o + 3] = 1; }
     }
     p[36] = GRASS_CULL_REACH; p[37] = GRASS_CULL_JITTER_SLACK; p[38] = GRASS_CULL_KEEP_SLACK; p[39] = 0;
-    p[40] = this.detail.density; p[41] = 1 / this.detail.distanceScale; p[42] = 0; p[43] = 0;
+    p[40] = this.detail.density; p[41] = 1 / this.detail.distanceScale; p[42] = this.plain ? 1 : 0; p[43] = 0;
     this.params.write(p);
   }
 

@@ -68,6 +68,33 @@ export class GameObjectPresentationService {
     if(this.host.spawned) this.host.updateModelVisibility();
   }
 
+  /**
+   * Whether a room that shows holds the object: its own, or any other whose
+   * box its middle is in (looking down). One in no room's box is in them all.
+   */
+  private inActiveRoom(): boolean {
+    const own = this.host.room;
+    if(own?.model?.userData?.visActive) return true;
+    const rooms = this.host.area?.rooms;
+    if(!rooms?.length) return false;
+    const box = this.host.box;
+    const settled = !!box && !box.isEmpty() && !this.host.collisionBoundsDirty;
+    const x = settled ? (box.min.x + box.max.x) / 2 : this.host.position.x;
+    const y = settled ? (box.min.y + box.max.y) / 2 : this.host.position.y;
+    let held = false;
+    let active = false;
+    for(const room of rooms){
+      const shows = !!room?.model?.userData?.visActive;
+      active ||= shows;
+      const bounds = room?.box;
+      if(!bounds || bounds.isEmpty()) continue;
+      if(x < bounds.min.x || x > bounds.max.x || y < bounds.min.y || y > bounds.max.y) continue;
+      if(shows) return true;
+      held = true;
+    }
+    return !held && active;
+  }
+
   updateModelVisibility(){
     const model = this.host.model;
     if(!model) return;
@@ -87,7 +114,7 @@ export class GameObjectPresentationService {
     if(mode == EngineMode.INGAME){
       // A room the VIS pass hid hides its objects outright: no bounds refresh
       // or frustum test (moving creatures would otherwise rebuild bounds every tick).
-      if(this.host.room && !this.host.room.model?.userData?.visActive){
+      if(this.host.room && !this.inActiveRoom()){
         // Unless a reflection draws the room (one the window's room sees).
         if(!ReflectionViews.drawsRoom(this.host.room.roomName)){
           model.visible = false;
@@ -110,7 +137,7 @@ export class GameObjectPresentationService {
         isPartyMember: this.host.isPartyMember(),
         objectCutsceneMode: !!this.host.cutsceneMode,
         hasRoom: !!this.host.room,
-        roomModelVisible: this.host.room?.model?.userData?.visActive,
+        roomModelVisible: !!this.host.room && this.inActiveRoom(),
       });
     }
   }
