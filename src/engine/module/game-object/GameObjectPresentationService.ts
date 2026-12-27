@@ -72,6 +72,10 @@ export class GameObjectPresentationService {
     const model = this.host.model;
     if(!model) return;
     model.wasOffscreen = !model.visible;
+    if(this.host.enableRendering === false){
+      model.visible = false;
+      return;
+    }
     const mode = this.runtime.getMode();
     if(mode == EngineMode.FREELOOK){
       const player = this.runtime.getCurrentPlayer?.();

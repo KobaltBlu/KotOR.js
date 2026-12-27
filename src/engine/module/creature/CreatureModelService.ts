@@ -53,7 +53,7 @@ export class CreatureModelService {
     this.host.update(0.0000000000000000000001);
     // updateModelVisibility is Mode-gated (INGAME); force visible after prime so a
     // stale room from the prior module cannot leave the mesh hidden under LOADING.
-    if(this.host.model instanceof GpuOdysseyModel){
+    if(this.host.model instanceof GpuOdysseyModel && this.host.enableRendering){
       this.host.model.visible = true;
     }
     return this.host.model;

@@ -170,6 +170,8 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
       if (base >= 0) target.baseGoodEvil = Math.min(100, base);
     }
     if (root.hasField('Hologram')) target.isHologram = readBoolByte(root, 'Hologram');
+    if (root.hasField('WillNotRender')) target.enableRendering = !readBoolByte(root, 'WillNotRender');
+    if (root.hasField('IgnoreCrePath')) target.ignoresCreatures = readBoolByte(root, 'IgnoreCrePath');
     if (root.hasField('Interruptable')) target.interruptable = readByte(root, 'Interruptable');
     if (root.hasField('IsPC')) target.isPC = readByte(root, 'IsPC');
     if (root.hasField('JoiningXP')) target.joiningXP = readInt(root, 'JoiningXP');
@@ -478,6 +480,9 @@ export class CreatureSerializer implements GameObjectSerializer<Creature, GFFObj
     addByte(gff.RootNode, 'MovementRate', source.getMovementRate());
     addByte(gff.RootNode, 'NaturalAC', source.naturalAC);
     if (context?.gameKey === 'k2') {
+      addByte(gff.RootNode, 'Hologram', source.isHologram ? 1 : 0);
+      addByte(gff.RootNode, 'WillNotRender', source.enableRendering === false ? 1 : 0);
+      addByte(gff.RootNode, 'IgnoreCrePath', source.ignoresCreatures ? 1 : 0);
       addByte(gff.RootNode, 'Confused', source.changedSides ? 1 : 0);
       addInt(gff.RootNode, 'BonusForcePoints', source.bonusForcePoints | 0);
       addInt(gff.RootNode, 'AssignedPup', source.assignedPuppetId ?? -1);

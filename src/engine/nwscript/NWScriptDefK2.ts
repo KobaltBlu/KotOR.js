@@ -7261,11 +7261,8 @@ NWScriptDefK2.Actions = {
       if(!isGameObject(args[0])){
         return;
       }
-      const enable = !!args[1];
-      args[0].enableRendering = enable;
-      if(args[0].model){
-        args[0].model.visible = enable;
-      }
+      args[0].enableRendering = !!args[1];
+      args[0].updateModelVisibility();
     }
   },
   872: {
