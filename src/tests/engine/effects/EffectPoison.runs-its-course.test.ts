@@ -22,10 +22,12 @@ jest.mock('@engine/runtime/GameState', () => {
     const { GameEffect } = jest.requireActual('@engine/effects/GameEffect') as any;
     const { EffectAbilityDecrease } = jest.requireActual('@engine/effects/EffectAbilityDecrease') as any;
     class FakeVisual extends GameEffect { constructor(){ super(); this.type = 0x1e; } }
+    class FakeResisted extends GameEffect { constructor(){ super(); this.type = 0x2c; } }
     class FakeDamage extends GameEffect { constructor(){ super(); this.type = 0x26; } }
     factory = {
       EffectVisualEffect: FakeVisual,
       EffectAbilityDecrease,
+      EffectForceResisted: FakeResisted,
       EffectDamage: FakeDamage,
       EffectDamageForcePoints: FakeDamage,
     };
@@ -100,6 +102,29 @@ const at = (seconds: number) => { clock.pauseTime = seconds * 1000; };
 
 describe('EffectPoison', () => {
   beforeEach(() => { talk.active = false; clock.pauseDay = 1; clock.pauseTime = 0; nextId = 1; });
+
+  it('in TSL, shaking off a poisoning power shows as resisting it', () => {
+    const { GameState } = jest.requireMock('@engine/runtime/GameState') as any;
+    const { GameEngineType } = jest.requireActual('@core/enums/engine/GameEngineType') as any;
+    const resisted = (game: string, spell: number) => {
+      GameState.GameKey = game;
+      const host = makeCreature(true);
+      const given: number[] = [];
+      const add = host.addEffect;
+      host.addEffect = (e: GameEffect, t?: number, d?: number) => { given.push(e.type); return add(e, t, d); };
+      const poison = new EffectPoison();
+      poison.setSpellId(spell);
+      poison.setInt(0, 2);
+      host.addEffect(poison, GameEffectDurationType.PERMANENT, 0);
+      return given.includes(0x2c);
+    };
+    try{
+      expect([7, 38, 50].map((spell) => resisted(GameEngineType.TSL, spell))).toEqual([true, true, false]);
+      expect(resisted(GameEngineType.KOTOR, 38)).toBe(false);
+    }finally{
+      delete GameState.GameKey;
+    }
+  });
 
   it('gives linked effects the link\'s id', () => {
     const host = makeCreature(false);

@@ -36,15 +36,17 @@ export class EffectForceResisted extends GameEffect {
 
     try{
       const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
-      vfx.setCreator(this.getCreator() || this.creator);
+      vfx.setCreator(this.object);
       vfx.setInt(0, 0xFC5);
+      // The flash faces whoever used the power.
+      vfx.setObject(0, this.getObject(0));
       this.object.addEffect(vfx, GameEffectDurationType.INSTANT);
     }catch(_e){
       // VFX table may not have 0xFC5 in all contexts
     }
 
     // The resisting creature throws up a Force block.
-    if(isCreature(this.object) && !this.object.isDead() && !(this.object as any).isDebilitated?.()){
+    if(isCreature(this.object) && !this.object.isDead()){
       (this.object as any).setAnimationState?.(ModuleCreatureAnimState.FBLOCK);
     }
 

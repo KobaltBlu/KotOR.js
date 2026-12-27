@@ -137,6 +137,7 @@ describe('the last attacker and the weapon used', () => {
     effect.setCreator(mine);
     effect.setObject?.(target);
     effect.object = target;
+    target.playOverlayAnimation = jest.fn();
     effect.setInt(0, 3);
     effect.initialize();
     effect.onApply();

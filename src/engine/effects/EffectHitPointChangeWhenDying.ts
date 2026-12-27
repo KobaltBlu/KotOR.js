@@ -10,7 +10,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 /**
  * EffectHitPointChangeWhenDying — OnApply / OnRemove.
  *
- * Instant + |float0| ≥ 0.1 → temporary lasting |6 / float0| seconds.
+ * Instant + float0 ≥ 0.1 → temporary lasting 6 / float0 seconds; an instant loss does nothing.
  * On expiry: ±1 HP; negative also applies blood VFX (BLOODCOLR).
  * K1 `GetPlayerIsDying` is stubbed to always-false, so the engine does **not**
  * re-chain this effect (scripts may re-apply via OnPlayerDying).
@@ -42,12 +42,12 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       return;
     }
 
-    // Instant apply with |rate| ≥ 0.1: become temporary |6/rate|
+    // Instant apply with rate ≥ 0.1: become temporary 6/rate
     if(this.getDurationType() === GameEffectDurationType.INSTANT){
-      if(Math.abs(rate) < 0.1){
+      if(rate < 0.1){
         return;
       }
-      const period = Math.abs(6.0 / rate);
+      const period = 6.0 / rate;
       this.setDurationType(GameEffectDurationType.TEMPORARY);
       this.setDuration(period);
       const future = GameState.module.timeManager.getFutureTimeFromSeconds(period);

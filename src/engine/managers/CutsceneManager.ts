@@ -309,6 +309,7 @@ export class CutsceneManager {
       GameState.PartyManager.PlaceJoinedMemberNearLeader(member);
     }
     if(player?.isDead?.()){
+      player.isRaisable = true;
       player.addEffect(new GameState.GameEffectFactory.EffectResurrection());
     }
     return true;

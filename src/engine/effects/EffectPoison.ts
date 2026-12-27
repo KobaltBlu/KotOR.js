@@ -2,6 +2,7 @@ import { logPoisoned } from "@engine/combat/combatLog";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
@@ -18,6 +19,9 @@ const SAVE_TYPE_POISON = 0x0c;
 const POISON_VFX = 1003;
 /** Damage flag poison hit point damage is dealt as. */
 const POISON_DAMAGE_FLAG = 0x2000;
+
+/** Force powers that poison: Affliction and Plague. */
+const POISON_POWERS = [7, 38];
 
 /** poison.2da ability columns, in ABILITY_* order. */
 const ABILITY_COLUMNS = ['dam_str', 'dam_dex', 'dam_con', 'dam_int', 'dam_wis', 'dam_chr'];
@@ -115,6 +119,7 @@ export class EffectPoison extends GameEffect {
 
     const dc = Number(poison.dc_save) || 0;
     if(creature.fortitudeSave(dc, SAVE_TYPE_POISON, versus)){
+      if(GameState.GameKey === GameEngineType.TSL && POISON_POWERS.includes(this.getSpellId())) this.showResisted(creature);
       this.pendingRemoval = true;
       return;
     }
@@ -251,6 +256,15 @@ export class EffectPoison extends GameEffect {
       decrease.initialize();
       creature.addEffect(decrease);
     }
+  }
+
+  /** TSL: shaking off a poisoning power looks like resisting it. */
+  private showResisted(creature: Creature){
+    const resisted = new GameState.GameEffectFactory.EffectForceResisted();
+    resisted.setCreator(this.getCreator());
+    resisted.setSpellId(this.getSpellId());
+    resisted.setObject(0, this.getCreator());
+    creature.addEffect(resisted, GameEffectDurationType.INSTANT);
   }
 
   private playVisual(){

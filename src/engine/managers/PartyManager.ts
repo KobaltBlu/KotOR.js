@@ -1395,6 +1395,7 @@ export class PartyManager {
   static #revive(creature: Creature){
     const effect = new GameState.GameEffectFactory.EffectResurrection();
     effect.setDurationType(GameEffectDurationType.INSTANT);
+    creature.isRaisable = true;
     creature.addEffect(effect, GameEffectDurationType.INSTANT);
   }
 
@@ -2715,8 +2716,8 @@ export class PartyManager {
     if(player.isDead()){
       const effect = new GameState.GameEffectFactory.EffectResurrection();
       effect.setDurationType(GameEffectDurationType.INSTANT);
-      player.addEffect(effect, GameEffectDurationType.INSTANT);
       player.isRaisable = true;
+      player.addEffect(effect, GameEffectDurationType.INSTANT);
     }
     if(index > 0) PartyManager.SwitchLeaderAtIndex(index);
   }

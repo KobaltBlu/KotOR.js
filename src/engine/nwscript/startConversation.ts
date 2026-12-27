@@ -71,6 +71,7 @@ export function readyPartyForConversation(caller: GameObject, party: Creature[])
     effect.setCreator(caller);
     effect.setInt(0, CONVERSATION_REVIVE_PERCENT);
     effect.setDurationType(GameEffectDurationType.INSTANT);
+    member.isRaisable = true;
     member.addEffect(effect, GameEffectDurationType.INSTANT);
   }
   if(caller.aiLevel >= AILevel.VERY_LOW && caller.aiLevel < AILevel.HIGH){

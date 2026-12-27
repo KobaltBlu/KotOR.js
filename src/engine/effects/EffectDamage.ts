@@ -16,6 +16,8 @@ import { applyPartyDifficultyDamage } from "@engine/combat/difficultySettings";
 import { GameState } from "@engine/runtime/GameState";
 import { BitWise } from "@core/utility/BitWise";
 import { DamageType } from "@core/enums/combat/DamageType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /** Bludgeoning, piercing, slashing and untyped weapon damage. */
@@ -131,6 +133,7 @@ export class EffectDamage extends GameEffect {
     }
     if(amount > 0){
       this.object.subtractHP(amount);
+      if(!alreadyMitigated) this.showPain(channels);
     }
     this.object.combatData.lastDamager = this.creator;
     this.object.assignHostileActor(this.creator);
@@ -139,6 +142,29 @@ export class EffectDamage extends GameEffect {
     // Script damage counts as a blow even when protections stopped all of it;
     // a weapon hit that came to nothing doesn't.
     if(amount > 0 || scriptedHit) this.object.onDamaged?.(amount > 0);
+  }
+
+  /**
+   * A creature hurt by anything but a weapon flinches. Electricity and the dark
+   * side make one that is standing by convulse instead, which holds up its round.
+   */
+  private showPain(channels: number[]){
+    if(!isCreature(this.object)) return;
+    const creature = this.object as Creature;
+    if(creature.isDead?.() || creature.isDebilitated?.()) return;
+    if(channels[DamageType.ELECTRICAL] < 1 && channels[DamageType.DARK_SIDE] < 1){
+      creature.playOverlayAnimation?.(ModuleCreatureAnimState.DAMAGED);
+      return;
+    }
+    const stance = creature.animationState?.index;
+    if(stance !== ModuleCreatureAnimState.PAUSE && stance !== ModuleCreatureAnimState.READY) return;
+    const round = creature.combatRound;
+    const length = this.getInt(16);
+    if(round && !round.roundPaused){
+      round.pauseRound?.(this.creator, length);
+      round.decrementRoundLength?.(length);
+    }
+    creature.setAnimationState?.(ModuleCreatureAnimState.SPASM);
   }
 
   /** GetLastDamageAmountByFlags / GetTotalDamageDealt state */

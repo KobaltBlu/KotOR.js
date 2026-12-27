@@ -29,18 +29,26 @@ export class EffectTimeStop extends GameEffect {
     }
     const creature = this.object as Creature;
 
-    // Pause already in TimeStop: extend existing Timestop on this object only
+    // Time already stands still: the creature's own Time Stop starts its length
+    // over with the new one's, which is then dropped. Without one of its own it
+    // keeps the new one, and who is held stays as it was.
     if(GameState.timeStopActive){
       const existing = (creature.effects || []).find(
         e => e?.applied && e.type === GameEffectType.EffectTimeStop && e !== this
       );
-      if(existing && this.duration > 0){
-        existing.setDuration((existing.duration || 0) + this.duration);
-        if(this.expireDay || this.expireTime){
-          existing.setExpireDay(this.expireDay);
-          existing.setExpireTime(this.expireTime);
+      if(!existing){
+        super.onApply();
+        return;
+      }
+      if(this.duration > 0){
+        existing.setDuration(this.duration);
+        const end = GameState.module?.timeManager?.getFutureTimeFromSeconds(this.duration);
+        if(end){
+          existing.setExpireDay(end.pauseDay);
+          existing.setExpireTime(end.pauseTime);
         }
       }
+      this.refuse();
       return;
     }
 

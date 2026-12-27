@@ -564,11 +564,11 @@ export class EffectVisualEffect extends GameEffect {
 
   /** A resisted power flashes on the side it came from. */
   private faceResistedPower(){
-    const creator = this.getCreator();
+    const source = this.getObject(0) || this.getCreator();
     const parent = this.progfx_model?.parent;
-    if(Number(this.visualEffect.progfx_impact) !== PROGFX_RESISTED || !creator?.position || !parent) return;
-    const x = creator.position.x - this.object.position.x;
-    const y = creator.position.y - this.object.position.y;
+    if(Number(this.visualEffect.progfx_impact) !== PROGFX_RESISTED || !source?.position || !parent) return;
+    const x = source.position.x - this.object.position.x;
+    const y = source.position.y - this.object.position.y;
     if(!x && !y) return;
     _facing.setFromAxisAngle(_up, Math.atan2(-x, y));
     this.progfx_model!.quaternion.copy(parent.getWorldQuaternion(_hostFacing).invert().multiply(_facing));

@@ -21,6 +21,7 @@ jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({
 
 import { GameEffect } from '@engine/effects/GameEffect';
 import { EffectLink } from '@engine/effects/EffectLink';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { EffectBeam } from '@engine/effects/EffectBeam';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
@@ -119,14 +120,14 @@ describe('ApplyEffectToObject / ApplyEffectAtLocation', () => {
 
 describe('EffectBeam body nodes', () => {
   const resolve = (nodes: string[], bodyNode: number) =>
-    (new EffectBeam() as any).resolveBodyNode({ model: new (GpuOdysseyModel as any)(nodes) }, bodyNode);
+    (new EffectBeam() as any).bodyNode({ objectType: GameObjectType.Creature, model: new (GpuOdysseyModel as any)(nodes) }, bodyNode);
 
   it('BODY_NODE_HEAD leaves from headconjure, the raised hand of the casting loops', () => {
     expect(resolve(['headhook', 'headconjure', 'handconjure'], 2)).toBe('headconjure');
   });
 
-  it('falls back to headhook without a conjure node', () => {
-    expect(resolve(['headhook'], 2)).toBe('headhook');
+  it('never leaves from headhook, down at the neck', () => {
+    expect(resolve(['headhook'], 2)).toBe('headconjure');
   });
 
   it('BODY_NODE_HAND leaves from handconjure', () => {

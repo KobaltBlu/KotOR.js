@@ -52,4 +52,38 @@ describe('a disguise', () => {
     expect(creature.walkRate).toBe(0);
     expect(mockMove).not.toHaveBeenCalled();
   });
+
+  it('replaces the one already worn, keeping the wearer\'s own look', () => {
+    const { creature, effect } = disguise({ effects: [] });
+    creature.removeEffect = (e: any) => { creature.effects = creature.effects.filter((o: any) => o !== e); e.onRemove(); };
+    effect.onApply();
+    creature.effects.push(effect);
+    const second = new EffectDisguise();
+    second.setInt(0, 43);
+    second.object = creature;
+    second.onApply();
+    expect(creature.effects).toEqual([]);
+    expect([creature.appearance, creature.pm_Appearance]).toEqual([43, 1]);
+    second.onRemove();
+    expect(creature.appearance).toBe(1);
+  });
+
+  it('is not put on the dead', () => {
+    const { creature, effect } = disguise({ isDead: () => true });
+    effect.onApply();
+    expect([creature.appearance, effect.refused]).toEqual([1, true]);
+  });
+
+  it('stays on a body that will go away, and comes off any other', () => {
+    const afterDeath = (over: any) => {
+      const { creature, effect } = disguise({ isDestroyable: true });
+      effect.onApply();
+      Object.assign(creature, { isDead: () => true, ...over });
+      effect.onRemove();
+      return creature.appearance;
+    };
+    expect(afterDeath({})).toBe(42);
+    expect(afterDeath({ isPC: 1 })).toBe(1);
+    expect(afterDeath({ isDestroyable: false })).toBe(1);
+  });
 });

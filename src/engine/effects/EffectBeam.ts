@@ -3,12 +3,20 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
+import { BitWise } from "@core/utility/BitWise";
 import { EffectLoopSound } from "@engine/effects/EffectLoopSound";
 import { MDLLoader } from "@engine/loaders";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+
+const BODY_NODE_CHEST = 1;
+const BODY_NODE_HEAD = 2;
+/** By BODY_NODE_*: hand, chest, head, left hand, right hand. The first and third are where casting raises the hands to. */
+const CREATURE_NODES = ['handconjure', 'impact', 'headconjure', 'lhand', 'rhand'];
+const PLACEABLE_NODES = ['_hand', '_impact', '_head'];
 
 const _from = new Vector3();
 const _to = new Vector3();
@@ -110,7 +118,7 @@ export class EffectBeam extends GameEffect {
   }
 
   loadModel(): Promise<void> {
-    if(!this.modelName) return Promise.resolve();
+    if(!this.modelName || this.missed()) return Promise.resolve();
     return new Promise<void>( ( resolve ) => {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {
@@ -135,10 +143,19 @@ export class EffectBeam extends GameEffect {
       return;
 
     super.onApply();
+    if(this.missed()){
+      this.discardAfterApply = true;
+      return;
+    }
     this.attachBeam();
     this.loopSound = EffectLoopSound.fromCell(this.visualEffect?.soundduration);
     const impactSound = this.visualEffect?.soundimpact;
     if(impactSound && !impactSound.startsWith('***')) this.object?.audioEmitter?.playSoundFireAndForget?.(impactSound);
+  }
+
+  /** A beam that misses goes off out of sight, as any visual effect that misses does. */
+  private missed(): boolean {
+    return this.getInt(2) === 1;
   }
 
   /** Hang the beam on the caster's body node, aimed at the target (once applied and loaded). */
@@ -150,9 +167,8 @@ export class EffectBeam extends GameEffect {
     if(!(caster?.model instanceof GpuOdysseyModel))
       return;
 
-    // nwscript: nBodyPart is the origin on oEffector (BODY_NODE_HAND → handconjure).
     // The caster animates the beam with its own model.
-    const origin = this.resolveBodyNode(caster, this.getInt(1));
+    const origin = this.bodyNode(caster, this.getInt(1));
     if(!origin || !caster.model.attachToHook(origin, this.model)){
       caster.model.add(this.model);
       caster.model.attachments.push(this.model);
@@ -160,9 +176,10 @@ export class EffectBeam extends GameEffect {
     }
     // Lightning and point-to-point emitters end on the target's impact node.
     const target = this.object?.model;
-    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode('impact') ?? target) : null;
+    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode(this.bodyNode(this.object, BODY_NODE_CHEST)) ?? target) : null;
     this.aimed = this.takeAim();
     this.holdAim();
+    this.model.playAnimation('cast01', true);
   }
 
   /** Turn the beam so that its Z axis runs from the caster's hand to the target's node. */
@@ -188,35 +205,16 @@ export class EffectBeam extends GameEffect {
   }
 
   /**
-   * Map BODY_NODE_* (nwscript.nss) → named hooks on the effector model.
-   * BODY_NODE_HAND (0) → handconjure per Bioware note on the constant, and
-   * BODY_NODE_HEAD (2) → headconjure: the point above the head that the casting
-   * loops raise a hand to (Force Storm, Death Field). headhook is the mount for
-   * head gear down at the neck, so it only stands in when there's no conjure node.
+   * The node on a creature, door or placeable that a beam starts from or ends
+   * at. Doors and placeables name theirs after their own model, without its
+   * "dor_" or "plc_" start. Without such a node the beam uses the model's root.
    */
-  private resolveBodyNode(
-    obj: GameObject,
-    bodyNode: number
-  ): string | undefined {
-    const model = obj?.model;
-    if(!(model instanceof GpuOdysseyModel)) return undefined;
-
-    const byName = (name: string) => model.hasNode(name) ? name : undefined;
-
-    switch(bodyNode | 0){
-      case 0: // BODY_NODE_HAND
-        return byName('handconjure') || byName('rhand');
-      case 1: // BODY_NODE_CHEST
-        return byName('impact') || byName('lookathook') || byName('rootdummy');
-      case 2: // BODY_NODE_HEAD
-        return byName('headconjure') || byName('headhook');
-      case 3: // BODY_NODE_HAND_LEFT
-        return byName('lhand');
-      case 4: // BODY_NODE_HAND_RIGHT
-        return byName('rhand');
-      default:
-        return undefined;
-    }
+  private bodyNode(obj: GameObject, bodyNode: number): string {
+    const type = obj.objectType;
+    const own = (obj.model?.names?.[0] ?? '').slice(4);
+    if(BitWise.InstanceOf(type, GameObjectType.Door)) return own + (bodyNode >= 0 && bodyNode <= BODY_NODE_HEAD ? 'impc' : 'grnd');
+    if(BitWise.InstanceOf(type, GameObjectType.Placeable)) return own + (PLACEABLE_NODES[bodyNode] ?? '_ground');
+    return CREATURE_NODES[bodyNode] ?? '';
   }
 
   onRemove(){

@@ -236,6 +236,7 @@ export class GameOverManager {
 
       const effect = new GameState.GameEffectFactory.EffectResurrection();
       effect.setDurationType(GameEffectDurationType.INSTANT);
+      member.isRaisable = true;
       member.addEffect(effect, GameEffectDurationType.INSTANT);
     }
 
