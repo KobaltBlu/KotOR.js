@@ -1,4 +1,6 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -123,9 +125,9 @@ export class ActionHeal extends Action {
       }
     } else {
       // Feedback 0x37 before full-HP gate
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0x37);
+      sendFeedbackTo(this.owner, 0x37);
       if (this.target.getHP() >= this.target.getMaxHP()) {
-        GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0x38);
+        sendFeedbackTo(this.owner, 0x38);
         this.animQueued = false;
         return ActionStatus.ERROR;
       }
@@ -140,6 +142,7 @@ export class ActionHeal extends Action {
     }
 
     GameState.FeedbackMessageManager?.BroadcastSkillData?.({
+      creature: this.owner,
       skillBroadcastId: HEAL_SKILL_BROADCAST_ID,
       roll,
       rank: skillRank,
@@ -157,6 +160,7 @@ export class ActionHeal extends Action {
           inventory.splice(idx, 1);
         }
         item.destroy();
+        notifyModuleItemLost(item, this.owner);
       } else {
         item.setStackSize(stack - 1);
       }

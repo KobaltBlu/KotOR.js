@@ -46,6 +46,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isWaypoint } from "@engine/module/guards/isWaypoint";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { teleportObject } from "@engine/movement/teleport";
 
 const _safeDest = new Vector3();
@@ -196,6 +197,12 @@ export class ActionMoveToPoint extends Action {
   update(delta: number = 0): ActionStatus {
     if(!isCreature(this.owner))
       return ActionStatus.FAILED;
+
+    if(!canMoveByAIState(this.owner)){
+      this.owner.force = 0;
+      this.owner.speed = 0;
+      return ActionStatus.FAILED;
+    }
 
     if(this.jamRepathCooldown > 0){
       this.jamRepathCooldown = Math.max(0, this.jamRepathCooldown - delta);
@@ -550,6 +557,7 @@ export class ActionMoveToPoint extends Action {
     const dy = goal.y - owner.position.y;
     const lenSq = dx * dx + dy * dy;
     let allowWalkBack = false;
+    owner.lastMoveRan = !!run;
     if(!run && shortPath && lenSq < 4.0 && lenSq > 1e-8){
       const len = Math.sqrt(lenSq);
       const gx = dx / len;

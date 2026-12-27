@@ -1,3 +1,5 @@
+import { logPowerUsed, sendFeedbackTo } from "@engine/combat/combatLog";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Action } from "@engine/actions/Action";
 import { SpellCastInstance } from "@engine/combat";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -249,6 +251,7 @@ export class ActionItemCastSpell extends Action {
   private startSpellInstance(castTarget: GameObject | undefined, oItem?: Item){
     // Location-only casts (grenades after non-hostile clear) must not bind the
     // caster as target — that would overwrite the throw point and hide the explosion.
+    logPowerUsed(this.owner, this.spell, { itemName: oItem?.getName?.() });
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, this.spell);
     const x = this.getParameter<number>(2) || 0;
     const y = this.getParameter<number>(3) || 0;
@@ -376,6 +379,10 @@ export class ActionItemCastSpell extends Action {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(isCreature(this.owner)){
+      this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+    }
+
     // Self-stamped casts: prefer this.owner when DWORD id matches this.owner.id so a
     // colliding ObjectList entry (companion on PLAYER_ID) cannot become MoveTo.
     const targetParam = this.parameters[0];
@@ -624,7 +631,7 @@ export class ActionItemCastSpell extends Action {
           costValue: prop?.costValue,
         });
         this.owner.setAnimationState(ModuleCreatureAnimState.READY);
-        GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_ITEM_NO_USES);
+        sendFeedbackTo(this.owner, FEEDBACK_ITEM_NO_USES);
         if(this.spellCastInstance && !this.spellCastInstance.completed){
           this.spellCastInstance.interrupt();
         }
