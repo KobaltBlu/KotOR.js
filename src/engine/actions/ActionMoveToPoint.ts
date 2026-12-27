@@ -55,6 +55,7 @@ import { canMoveByAIState } from "@engine/module/creature/aiState";
 import { teleportObject } from "@engine/movement/teleport";
 
 const _safeDest = new Vector3();
+const _rangeEdge = new Vector3();
 
 /** Min seconds between jam repath+detour attempts on one ActionMoveToPoint. */
 const JAM_REPATH_COOLDOWN_S = 0.5;
@@ -186,6 +187,13 @@ export class ActionMoveToPoint extends Action {
   /** The target ends the move once in its use range (not a waypoint). */
   private useRangeTarget = false;
 
+  /** A clear straight line leads to where the waypoint comes within range. */
+  private aimsAtRangeEdge = false;
+  /** No such line: the walk goes right up to the waypoint. */
+  private goesUpToWaypoint = false;
+  /** One of the two is settled when the walk sets off. */
+  private waypointStopChosen = false;
+
   /** Seconds before a body-blocked creature may replot again (see BLOCKED_REPLOT_INTERVAL_S). */
   blockedReplotCooldown = 0;
 
@@ -316,7 +324,7 @@ export class ActionMoveToPoint extends Action {
       this.setComputedPath(undefined);
       return ActionStatus.COMPLETE;
     }
-    const range = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
+    const askedRange = behindWall ? 0.1 : (this.getParameter<number>(6) || 0.1);
     const moveFlags = this.getParameter<number>(5) || 0;
     // Stealth or a speed limit turns an ordered run into a walk.
     const run = (moveFlags & 0x01) !== 0 && !this.owner.limitMovementSpeed;
@@ -362,7 +370,7 @@ export class ActionMoveToPoint extends Action {
       // end_m01aa k_pend_traskdl40 Pause→Move→Resume stuck forever, and the same
       // gap blocked door/placeable UseObject after walking into range.
       // Dead corpses / KeepCorpse shells are static use targets (not live chase).
-      if(isInUseRange(this.owner, this.target) || Utility.Distance2D(this.owner.position, this.real_target_position) <= range){
+      if(isInUseRange(this.owner, this.target) || Utility.Distance2D(this.owner.position, this.real_target_position) <= askedRange){
         this.stopMoving(this.owner, false);
         this.setComputedPath(undefined);
         reachTransition(this.owner, this.target);
@@ -416,23 +424,27 @@ export class ActionMoveToPoint extends Action {
         this.blockedReplotCooldown = BLOCKED_REPLOT_INTERVAL_S;
       }
       const area = this.owner.area;
+      const toWaypoint = isWaypoint(this.target);
+      if(toWaypoint && !behindWall && Utility.Distance2D(this.owner.position, this.target_position) <= askedRange){
+        this.stopMoving(this.owner);
+        this.setComputedPath(undefined);
+        return ActionStatus.COMPLETE;
+      }
       // Fresh plot only — Incomplete resume must not re-snap endpoints every
       // frame (jitters dest and forces traverseToPoint to restart).
       if(this.pathFindInfo?.lastCode === WalkPathCode.Incomplete){
         this.keepPlannedGoal();
-      }else if(!this.reuseResolvedGoal(this.owner, chaseLive)){
-        if(area && typeof area.isPointWalkable === 'function' && !area.isPointWalkable(this.target_position)){
-          // A goal off the walkmesh plans to the closest point that can be
-          // reached (the game's grid search returns its closest result).
-          this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
-        }else if(area && typeof area.getNearestWalkablePoint === 'function' && typeof area.isPointWalkable !== 'function'){
-          this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
-        }
-        snapCapsuleSafeDest(this.owner, this.target_position);
-        if(!chaseLive) this.rememberResolvedGoal(this.owner);
+      }else{
+        if(toWaypoint) this.chooseWaypointStop(this.owner, askedRange, behindWall);
+        if(!this.aimsAtRangeEdge) this.resolveGoal(this.owner, chaseLive);
       }
       this.calculatePath();
+      // How near the walker is counts from the waypoint itself.
+      if(this.aimsAtRangeEdge) this.target_position.copy(this.real_target_position);
     }
+    const range = this.goesUpToWaypoint
+      ? Math.min(askedRange, Math.max(WAYPOINT_ARRIVE_EXACT, getPathPersonalSpace(this.owner)))
+      : askedRange;
 
     // Incomplete mid-plot (budget / smooth resume): keep trying next tick.
     // Empty-but-truthy computedPath must not skip replot (walk-in-place bug).
@@ -530,7 +542,7 @@ export class ActionMoveToPoint extends Action {
         // null = keep walking; COMPLETE / FAILED (undefined) = terminal
         const blockedStatus = this.handleWalkmeshBlocked(
           this.owner,
-          range,
+          askedRange,
           useRangeTarget
         );
         if(blockedStatus !== null){
@@ -589,6 +601,58 @@ export class ActionMoveToPoint extends Action {
   private keepPlannedGoal(): void {
     const planned = this.pathFindInfo?.dest;
     if(planned) this.target_position.copy(planned);
+  }
+
+  /**
+   * A walk to a waypoint ends where the waypoint comes within range, if the
+   * walker can go straight there. One that has to go round something goes
+   * right up to the waypoint, unless nobody can stand there. Somebody met on
+   * the way doesn't change a straight walk into one that goes right up.
+   */
+  private chooseWaypointStop(owner: Creature, range: number, behindWall: boolean): void {
+    const setsOff = !this.waypointStopChosen;
+    if(!setsOff && !this.aimsAtRangeEdge) return;
+    this.waypointStopChosen = true;
+    this.aimsAtRangeEdge = false;
+    const area = owner.area;
+    if(!area) return;
+    const distance = Utility.Distance2D(owner.position, this.target_position);
+    if(!behindWall && distance > range){
+      // A little inside, so that the walk ends within range.
+      _rangeEdge.lerpVectors(this.target_position, owner.position, Math.max(0, range - 2 * ON_WAYPOINT) / distance);
+      if(hasClearWalkLine(area, owner.position, _rangeEdge, owner)){
+        this.aimsAtRangeEdge = isSafeWalkPoint(area, _rangeEdge, owner);
+        if(this.aimsAtRangeEdge) this.target_position.copy(_rangeEdge);
+        return;
+      }
+    }
+    this.goesUpToWaypoint = setsOff && isSafeWalkPoint(area, this.target_position, owner);
+  }
+
+  /** The way is blocked: a plan round it leads to the goal itself. */
+  private keepGoalPastBlock(owner: Creature): void {
+    if(!this.aimsAtRangeEdge){
+      this.keepPlannedGoal();
+      return;
+    }
+    this.aimsAtRangeEdge = false;
+    this.resolveGoal(owner, false);
+    this.pathFindInfo?.dest.copy(this.target_position);
+  }
+
+  /** Move the goal to the closest spot that can be reached and stood on. */
+  private resolveGoal(owner: Creature, chaseLive: boolean): void {
+    if(this.reuseResolvedGoal(owner, chaseLive)) return;
+    const area = owner.area;
+    if(area && typeof area.isPointWalkable === 'function' && !area.isPointWalkable(this.target_position)){
+      // A goal off the walkmesh plans to the closest point that can be
+      // reached (the game's grid search returns its closest result).
+      this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
+    }else if(area && typeof area.getNearestWalkablePoint === 'function' && typeof area.isPointWalkable !== 'function'){
+      this.target_position.copy(area.getNearestWalkablePoint(this.target_position, 0.05));
+    }
+    snapCapsuleSafeDest(owner, this.target_position);
+    if(!chaseLive) this.rememberResolvedGoal(owner);
   }
 
   /** Use where this creature's last move resolved the same raw goal, if recent. */
@@ -802,7 +866,7 @@ export class ActionMoveToPoint extends Action {
     const points = this.computedPath?.points;
     if(!points?.length) return false;
     if(points.length === 1){
-      return pointDistance <= WAYPOINT_ARRIVE_EXACT ||
+      return pointDistance <= (this.aimsAtRangeEdge ? ON_WAYPOINT : WAYPOINT_ARRIVE_EXACT) ||
         Utility.Distance2D(owner.position, this.target_position) <= range;
     }
     if(pointDistance <= ON_WAYPOINT) return true;
@@ -932,7 +996,7 @@ export class ActionMoveToPoint extends Action {
     }
     this.jamRepathCooldown = JAM_REPATH_COOLDOWN_S;
 
-    this.keepPlannedGoal();
+    this.keepGoalPastBlock(owner);
     this.repathFromCurrentPosition();
 
     const area = owner.area;
@@ -964,7 +1028,7 @@ export class ActionMoveToPoint extends Action {
     const area = owner.area;
     if(!area) return false;
 
-    this.keepPlannedGoal();
+    this.keepGoalPastBlock(owner);
     const realDest = this.target_position.clone();
     const detour = findWalkClearDetour(
       area,
