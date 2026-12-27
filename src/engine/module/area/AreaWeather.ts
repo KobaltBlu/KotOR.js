@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { Area } from "@engine/module/area/Area";
 import { WeatherCondition } from "@core/enums/module/WeatherCondition";
 import { Vector3 } from "@math";
@@ -588,6 +589,8 @@ export class AreaWeather {
   }
 
   private playThunder(close: boolean){
+    // TSL's thunder is part of the area's background sound.
+    if(GameState.GameKey === GameEngineType.TSL && !this.area.isAmbientSoundOn()) return;
     const list = close ? THUNDER_CLOSE : THUNDER_ROLLING;
     const resRef = list[Math.floor(Math.random() * list.length)];
     try{

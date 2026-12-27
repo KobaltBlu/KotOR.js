@@ -106,8 +106,9 @@ export class Trigger extends GameObject {
 
   }
 
+  /** A mine is marked on its model, else over the middle of its outline. */
   getReticleNode(){
-    return this.reticleNode;
+    return this.trapModel?.lookathook ?? this.reticleNode;
   }
 
   getName(){
@@ -208,6 +209,10 @@ export class Trigger extends GameObject {
   /** Blow the mine up: explosion sound and animation, then it is gone. */
   detonate(){
     if(this.detonating || this.destroyed) return;
+    if(this.isDestroyable === false){
+      this.trapTriggered = false;
+      return;
+    }
     this.detonating = true;
     this.trapTriggered = true;
     this.audioEmitter?.playSound(this.trapExplosionSound);
@@ -230,6 +235,7 @@ export class Trigger extends GameObject {
     this.box.setFromPoints(this.vertices);
     this.worldVertices = [];
     if(!this.box.isEmpty()){
+      this.box.getCenter(this.reticleNode.position);
       this.container.updateMatrixWorld();
       const world = this.container.matrixWorld as unknown as Matrix4;
       this.box.applyMatrix4(world);
@@ -247,9 +253,15 @@ export class Trigger extends GameObject {
   /**
    * The point on the polygon's edges closest to `from`, as the game picks a
    * trigger's use point. An edge whose closest point falls before its start
-   * uses the start vertex; past its end, the end vertex.
+   * uses the start vertex; past its end, the end vertex. A mine is worked on
+   * from the edge of the circle that sets it off.
    */
   getNearestPoint(from: Vector3, out: Vector3 = new Vector3()): Vector3 {
+    if(this.type == ModuleTriggerType.TRAP){
+      out.copy(from).sub(this.position);
+      if(out.lengthSq() <= 0.0001) return out.copy(from);
+      return out.setLength(getTrapTriggerRadius()).add(this.position);
+    }
     const verts = this.worldVertices;
     if(!verts.length){
       return out.copy(this.position);
@@ -551,8 +563,9 @@ export class Trigger extends GameObject {
     if(!object || this.detonating){ return; }
     console.log('Trigger.onEnter', this.type,  this.getTag());
     const runtime = getDefaultRuntimeContext();
-    if(this.type == ModuleTriggerType.TRAP && !this.trapTriggered){
-      if(object.isHostile(this)){
+    // A mine only runs its scripts when it goes off.
+    if(this.type == ModuleTriggerType.TRAP){
+      if(!this.trapTriggered && object.isHostile(this)){
         this.trapTriggered = true;
         console.log('Trigger.onEnter', 'Trap Triggered')
         const event = runtime.createSignalEvent();
@@ -564,8 +577,10 @@ export class Trigger extends GameObject {
         event.eventType = SignalEventType.OnTrapTriggered;
         runtime.addEvent(event);
       }
-    }else if(this.linkedToModule && (runtime.getMode() != EngineMode.DIALOG)){
-      if(object == runtime.getCurrentPlayer?.()){
+      return;
+    }
+    if(this.type == ModuleTriggerType.TRANSITION){
+      if(this.linkedToModule && runtime.getMode() != EngineMode.DIALOG && object == runtime.getCurrentPlayer?.()){
         enterModuleTransition(object, this.linkedToModule, this.linkedTo);
       }
       return;

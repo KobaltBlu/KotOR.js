@@ -14,6 +14,11 @@ import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
+import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
+import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { FEEDBACK_MINE_TRIGGERED, fadeDestroyTrap } from "@engine/actions/minedObject";
+import type { Trigger } from "@engine/module/Trigger";
+
 export { fadeDestroyTrap, signalTrapTriggered } from "@engine/actions/minedObject";
 
 export enum MineSkillResult {
@@ -253,6 +258,34 @@ export function runTriggerOnDisarmScript(target: GameObject){
   if(instance){
     instance.run(target);
   }
+}
+
+/**
+ * A mine on the ground goes off for `creature`. Whoever carries the mine's key
+ * disarms it instead. One that is not one-shot stays and can go off again.
+ */
+export function setOffGroundMine(mine: Trigger, creature: GameObject | undefined){
+  const key = findKeyForLock(creature, mine.keyName);
+  if(creature && key){
+    if(mine.autoRemoveKey) removeUsedKey(creature, key);
+    mine.lastDisarmedBy = creature;
+    runTriggerOnDisarmScript(mine);
+    if(mine.isDestroyable === false) mine.trapTriggered = false;
+    else fadeDestroyTrap(mine);
+    return;
+  }
+  mine.lastEnteringObject = creature as GameObject;
+  if(creature && creature === GameState.PartyManager.party[0]){
+    FeedbackMessageManager.SendFeedbackMessage(FEEDBACK_MINE_TRIGGERED);
+  }
+  for(const hook of [ScriptHook.TriggerOnTrapTriggered, ScriptHook.TriggerOnEnter]){
+    const instance = mine.getScriptInstance(hook);
+    if(!instance) continue;
+    instance.enteringObject = creature as GameObject;
+    instance.run(mine);
+  }
+  if(mine.trapOneShot === false) mine.trapTriggered = false;
+  else mine.detonate();
 }
 
 export function markTrapDetected(target: GameObject, detector?: GameObject){

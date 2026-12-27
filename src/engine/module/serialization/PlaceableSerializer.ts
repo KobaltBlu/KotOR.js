@@ -85,11 +85,12 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
       }
     }
 
-    if (root.hasField('Animation')) {
+    const savedOpen = root.hasField('Open') && readBoolByte(root, 'Open');
+    if (savedOpen) {
+      target.setAnimationState(ModulePlaceableAnimState.OPEN);
+    } else if (root.hasField('Animation')) {
       target.setAnimationState(readInt(root, 'Animation'));
-    }
-
-    if (root.hasField('AnimationState')) {
+    } else if (root.hasField('AnimationState')) {
       const animState = readByte(root, 'AnimationState');
       switch (animState) {
         case 1:
@@ -195,7 +196,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
     NamedVarTableSerializer.deserialize(target, root);
 
-    if (target.animState === ModulePlaceableAnimState.DEFAULT && !target.isOpen()) {
+    if (target.animState === ModulePlaceableAnimState.DEFAULT && !target.isOpen() && !root.hasField('Animation')) {
       target.setAnimationState(ModulePlaceableAnimState.CLOSE);
     }
 

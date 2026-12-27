@@ -12,9 +12,8 @@ import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
-import { FeedbackMessageManager } from "@engine/managers/FeedbackMessageManager";
-import { FEEDBACK_MINE_TRIGGERED, disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
-import { runTriggerOnDisarmScript } from "@engine/actions/mineSkill";
+import { disarmMinedObject, isSafeFromGroundMines, runMineEvent } from "@engine/actions/minedObject";
+import { runTriggerOnDisarmScript, setOffGroundMine } from "@engine/actions/mineSkill";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isAreaEffect } from "@engine/module/guards/isAreaEffect";
@@ -24,6 +23,7 @@ import { isMGObstacle } from "@engine/module/guards/isMGObstacle";
 import { isMGPlayer } from "@engine/module/guards/isMGPlayer";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 
 /**
@@ -148,6 +148,13 @@ export class EventSignalEvent extends GameEvent {
         }
       }
       if(isGameObject(obj)){
+        if(GameState.GameKey === GameEngineType.KOTOR && isTrigger(obj) && this.event.type === NWScriptEventType.EventUserDefined){
+          // In KotOR the sender of the event runs a trigger's script; the trigger keeps the number.
+          const sender = this.getCaller();
+          obj.userDefinedEventNumber = this.event.getInt(0) | 0;
+          obj.getScriptInstance(ScriptHook.TriggerOnUserDefined)?.run(isGameObject(sender) ? sender : obj);
+          return;
+        }
         obj.scriptEventHandler(this.event);
       }
       return;
@@ -319,16 +326,7 @@ export class EventSignalEvent extends GameEvent {
             obj.trapTriggered = false;
             break;
           }
-          obj.lastEnteringObject = this.getCaller();
-          if(this.getCaller() === GameState.PartyManager.party[0]){
-            FeedbackMessageManager.SendFeedbackMessage(FEEDBACK_MINE_TRIGGERED);
-          }
-          const instance = obj.getScriptInstance(ScriptHook.TriggerOnTrapTriggered);
-          if(instance){
-            instance.enteringObject = this.getCaller();
-            instance.run(obj);
-          }
-          obj.detonate();
+          setOffGroundMine(obj, this.getCaller());
         }
       break;
     }

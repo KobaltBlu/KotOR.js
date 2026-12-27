@@ -101,7 +101,7 @@ describe('leaving for another module', () => {
     const leader = member(0);
     party(GameEngineType.KOTOR, leader, member(2));
     enter(leader);
-    expect(load).toHaveBeenCalledWith('danm14aa', 'from_13');
+    expect(load).toHaveBeenCalledWith('danm14aa', 'from_13', expect.anything());
     expect(refusal.run).not.toHaveBeenCalled();
   });
 

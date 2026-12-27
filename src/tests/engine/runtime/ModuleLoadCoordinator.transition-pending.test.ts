@@ -39,6 +39,7 @@ jest.mock("@engine/render/gpu/GpuAreaView", () => ({ GpuAreaView: {} }));
 jest.mock("@engine/render/worldMatrix", () => ({ flushWorldMatrices: jest.fn() }));
 jest.mock("@engine/runtime/GameLoop", () => ({ GameLoop: {} }));
 
+import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
 
 describe("LoadModuleWithAreaTransitionFade TransPending", () => {
@@ -64,6 +65,21 @@ describe("LoadModuleWithAreaTransitionFade TransPending", () => {
     ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade('tar_m02ab', 'wp');
     expect(area.transPending).toBe(1);
     expect(loadSpy).not.toHaveBeenCalled();
+  });
+
+  it("stays when whoever is leaving goes down during the fade", () => {
+    const FadeIn = mockGameState.FadeOverlayManager.FadeIn = jest.fn();
+    const leaver: any = { objectType: GameObjectType.Creature, isDead: () => false, down: false, getDeadTemp(){ return this.down; } };
+    ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade('tar_m02ab', 'wp', leaver);
+    leaver.down = true;
+    jest.advanceTimersByTime(500);
+    expect(loadSpy).not.toHaveBeenCalled();
+    expect(area.transPending).toBe(0);
+    expect(FadeIn).toHaveBeenCalledWith(0);
+    leaver.down = false;
+    ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade('tar_m02ab', 'wp', leaver);
+    jest.advanceTimersByTime(500);
+    expect(loadSpy).toHaveBeenCalledWith('tar_m02ab', 'wp');
   });
 
   it("is cleared before the module load starts", () => {

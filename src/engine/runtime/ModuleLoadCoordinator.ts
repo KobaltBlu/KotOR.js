@@ -7,6 +7,8 @@ import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { EngineMode, EngineState } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
@@ -48,8 +50,9 @@ export class ModuleLoadCoordinator {
   /**
    * door/trigger area transition: StartGlobalFade(0, wait=0, length=0.5)
    * then load after the fade. Skips the pre-fade if a load is already in progress.
+   * @param entering whoever is leaving; if they go down during the fade, nobody leaves
    */
-  static LoadModuleWithAreaTransitionFade(name = '', waypoint: string = null){
+  static LoadModuleWithAreaTransitionFade(name = '', waypoint: string = null, entering?: GameObject){
     if(GameState.loadingModule || GameState.areaTransitionPending){
       return;
     }
@@ -71,6 +74,10 @@ export class ModuleLoadCoordinator {
       // the transition panel is removed rather than kept behind the load screen.
       if(GameState.module?.area){
         GameState.module.area.setTransitionPending(false);
+      }
+      if(isCreature(entering) && (entering.isDead() || entering.getDeadTemp())){
+        GameState.FadeOverlayManager.FadeIn(0);
+        return;
       }
       void ModuleLoadCoordinator.LoadModule(name, waypoint);
     }, delayMs);

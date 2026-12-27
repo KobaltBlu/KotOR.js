@@ -2,6 +2,7 @@ import { Vector3 } from "@math";
 import { getCreaturePersonalSpace, getPathPersonalSpace } from "@engine/combat/attackRange";
 import { getNearestActionPoint } from "@engine/combat/nearestActionPoint";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -17,7 +18,7 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
  *
  * Creature targets: cre_personal_space(self) + cre_personal_space(target) + 0.3
  * Door / placeable: personal_space + 0.75 (+5 for corpse placeables) at nearest action point
- * Trigger: personal_space + 0.5 at the nearest point on its polygon
+ * Trigger: personal_space + 0.5 at its nearest point; an exit: personal_space at its position
  * GetIsInUseRange adds +0.1 slack, visual LOS / hasVisualLos to the use point (not object origin),
  * then compares 2D distance² to that point.
  */
@@ -45,8 +46,10 @@ export function getUseRange(
   }
 
   if(isTrigger(target)){
-    // The nearest point on the trigger's polygon, so walking up to a mine to
-    // recover or disarm it stops at its edge instead of stepping onto it.
+    // An exit is walked up to at its own position; a mine is worked on from its edge.
+    if(target.type == ModuleTriggerType.TRANSITION){
+      return { ok: true, point: new Vector3(target.position.x, target.position.y, target.position.z), range };
+    }
     range = range + 0.5;
     const point = typeof target.getNearestPoint === 'function'
       ? target.getNearestPoint(owner.position)

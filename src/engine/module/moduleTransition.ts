@@ -16,7 +16,7 @@ let refusedAt = -Infinity;
 export function enterModuleTransition(entering: GameObject, moduleName: string, waypoint: string): void {
   if(GameState.loadingModule || GameState.areaTransitionPending) return;
   if(GameState.PartyManager.CanPartyTravel()){
-    ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(moduleName.toLowerCase(), waypoint.toLowerCase());
+    ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(moduleName.toLowerCase(), waypoint.toLowerCase(), entering);
     return;
   }
   const now = performance.now();

@@ -80,6 +80,8 @@ import {
   shouldLogAlertzelkOnOpen,
 } from "@engine/module/door/doorOnOpenDiagnostics";
 import { enterModuleTransition } from "@engine/module/moduleTransition";
+import { applyTrapTableScript } from "@engine/module/trapTableScript";
+import { clearDoorway } from "@engine/module/door/clearDoorway";
 import { DoorTransitionProximity } from "@engine/module/occupancy";
 
 interface AnimStateInfo {
@@ -462,7 +464,23 @@ export class Door extends GameObject {
     this.openState = this.alsoOpenState;
     if(prev !== this.openState){
       this.updateCollisionState();
+      if(this.openState !== ModuleDoorOpenState.DESTROYED) clearDoorway(this);
     }
+  }
+
+  /** The other leaf of a door in this area that names one as its link. */
+  private getLinkedDoor(): Door | undefined {
+    const tag = this.isLinked() ? (this.linkedTo || '').trim() : '';
+    const linked = tag ? GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.DOOR) : undefined;
+    return isDoor(linked) && linked !== this ? linked : undefined;
+  }
+
+  /** Give the other leaf the same open state. */
+  private moveLinkedDoor(openState: ModuleDoorOpenState, sound: ModulePlaceableObjectSound){
+    const linked = this.getLinkedDoor();
+    if(!linked || linked.destroyed || linked.alsoOpenState === ModuleDoorOpenState.DESTROYED || linked.alsoOpenState === openState) return;
+    linked.playObjectSound(sound);
+    linked.setOpenState(openState, true);
   }
 
   /**
@@ -572,8 +590,8 @@ export class Door extends GameObject {
     this.lastListenPatternNumber = listenPatternNumber;
 
     let nwscript = this.scripts[ScriptHook.DoorOnDialog];
-    const resRef = nwscript?.name || '';
-    if(!nwscript || resRef.toLowerCase() === 'default'){
+    const resRef = nwscript?.name || this.scriptResRefs[ScriptHook.DoorOnDialog] || '';
+    if(resRef.toLowerCase() === 'default'){
       const fallback = GameState.NWScript.Load('k_hen_dialogue01');
       if(fallback){
         this.scripts[ScriptHook.DoorOnDialog] = fallback;
@@ -693,6 +711,7 @@ export class Door extends GameObject {
         this.setOpenState(ModuleDoorOpenState.OPEN2, true);
       break;
     }
+    this.moveLinkedDoor(this.alsoOpenState, ModulePlaceableObjectSound.OPENED);
 
     //Notice all creatures within range that someone opened this door
     if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
@@ -729,9 +748,8 @@ export class Door extends GameObject {
     this.deathApplied = true;
     this.clearAllActions();
     this.destroyDoor();
-    const tag = this.isLinked() ? this.linkedTo.trim() : '';
-    const linked = tag ? GameState.GameObjectManager.GetObjectByTag(tag, 0, NWModuleObjectType.DOOR) : undefined;
-    if(isDoor(linked) && !linked.deathApplied){
+    const linked = this.getLinkedDoor();
+    if(linked && !linked.deathApplied){
       linked.addEffect(new GameState.GameEffectFactory.EffectDeath(), GameEffectDurationType.INSTANT);
     }
   }
@@ -784,7 +802,9 @@ export class Door extends GameObject {
     this.playObjectSound(ModulePlaceableObjectSound.CLOSED);
 
     this.setOpenState(ModuleDoorOpenState.CLOSED, true);
+    this.moveLinkedDoor(ModuleDoorOpenState.CLOSED, ModulePlaceableObjectSound.CLOSED);
 
+    this.scripts[ScriptHook.DoorOnClosed]?.run(this);
   }
 
   /**
@@ -1322,6 +1342,7 @@ export class Door extends GameObject {
 
     // Absent fields default to "default"; explicit empty resrefs must persist "".
     this.hydrateScriptResRefsFromTemplate(scriptKeys, 'default');
+    applyTrapTableScript(this, ScriptHook.DoorOnTrapTriggered);
     this.bindScriptsFromResRefs(scriptKeys);
   }
 

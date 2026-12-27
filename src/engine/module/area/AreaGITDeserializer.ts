@@ -159,20 +159,22 @@ export class AreaGITDeserializer {
       const areaPropsStruct = areaProps.getChildStructs()[0];
       if(areaPropsStruct){
         const areaPropsField = areaPropsStruct.getFields();
-        area.audio.ambient.day = area.git.getFieldByLabel('AmbientSndDay', areaPropsField).getValue();
-        area.audio.ambient.dayVolume = area.git.getFieldByLabel('AmbientSndDayVol', areaPropsField).getValue();
-        area.audio.ambient.night = area.git.getFieldByLabel('AmbientSndNight', areaPropsField).getValue();
-        area.audio.ambient.nightVolume = area.git.getFieldByLabel('AmbientSndNitVol', areaPropsField).getValue();
+        const sound = (label: string, missing: number): number =>
+          areaPropsStruct.hasField(label) ? areaPropsStruct.getFieldByLabel(label).getValue() : missing;
+        area.audio.ambient.day = sound('AmbientSndDay', 1);
+        area.audio.ambient.dayVolume = sound('AmbientSndDayVol', 0);
+        area.audio.ambient.night = sound('AmbientSndNight', 2);
+        area.audio.ambient.nightVolume = sound('AmbientSndNitVol', 0);
         if(areaPropsStruct.hasField('EnvAudio')){
           area.audio.environmentAudio = area.git.getFieldByLabel('EnvAudio', areaPropsField).getValue();
         }else{
           area.audio.environmentAudio = -1;
         }
 
-        area.audio.music.battle = area.git.getFieldByLabel('MusicBattle', areaPropsField).getValue();
-        area.audio.music.day = area.git.getFieldByLabel('MusicDay', areaPropsField).getValue();
-        area.audio.music.delay = area.git.getFieldByLabel('MusicDelay', areaPropsField).getValue();
-        area.audio.music.night = area.git.getFieldByLabel('MusicNight', areaPropsField).getValue();
+        area.audio.music.battle = sound('MusicBattle', 1);
+        area.audio.music.day = sound('MusicDay', 2);
+        area.audio.music.delay = sound('MusicDelay', 5000);
+        area.audio.music.night = sound('MusicNight', 3);
         context.setAreaAudioProperties(area.audio);
 
         if(areaPropsStruct.hasField('StealthXPMax')){

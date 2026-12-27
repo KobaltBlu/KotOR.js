@@ -40,7 +40,7 @@ describe('Door transition when walked through', () => {
   ])('moves the leader through a %s linked door', (_label, state) => {
     arrange();
     makeDoor(state).transitNPC(leader);
-    expect(load).toHaveBeenCalledWith('lev_m40ad', 'lev40_sw40ad20');
+    expect(load).toHaveBeenCalledWith('lev_m40ad', 'lev40_sw40ad20', expect.anything());
   });
 
   it('does nothing for a closed linked door', () => {

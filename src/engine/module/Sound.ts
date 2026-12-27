@@ -203,6 +203,7 @@ export class Sound extends GameObject {
     this.audioEmitter = new AudioEmitter(this.audioEngine, AudioEngineChannel.SFX);
     this.audioEmitter.name = this.tag;
     this.audioEmitter.isActive = this.active && (this.timeOfDayActive ?? true);
+    this.loopPlayed = this.audioEmitter.isActive;
     this.audioEmitter.isLooping = !!this.looping || repeatsAlone;
     this.audioEmitter.isStreamed = this.looping;
     this.audioEmitter.isContinuous = this.continuous;
@@ -274,10 +275,16 @@ export class Sound extends GameObject {
       if(wasActive && !combined){
         this.audioEmitter.stop(this.audioEmitter.getPriorityFadeTime());
       }else if(!wasActive && combined){
-        this.audioEmitter.start();
+        // A loop that has played stays silent until a script plays it.
+        if(this.audioEmitter.isLooping && this.loopPlayed) this.audioEmitter.isActive = false;
+        else this.audioEmitter.start();
+        this.loopPlayed = true;
       }
     }
   }
+
+  /** Its loop has started since it was placed or last switched on by a script. */
+  private loopPlayed: boolean = false;
 
   /** The height the sound was placed at. */
   private startingHeight: number = 0;
@@ -313,9 +320,12 @@ export class Sound extends GameObject {
   start(): Sound {
     // Play sets Active = 1 before starting the source.
     this.active = true;
+    // One that is playing carries on.
+    if(this.audioEmitter?.isActive && this.audioEmitter.currentSound) return this;
     if(this.audioEmitter){
       const combined = this.active && (this.timeOfDayActive ?? true);
       this.audioEmitter.isActive = combined;
+      this.loopPlayed = combined;
       if(combined){
         this.audioEmitter.start();
       }

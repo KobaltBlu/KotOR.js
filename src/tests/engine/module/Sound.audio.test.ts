@@ -78,6 +78,7 @@ jest.mock('@core/resource/GFFField', () => ({ GFFField: class {} }));
 jest.mock('@core/resource/GFFStruct', () => ({ GFFStruct: class {} }));
 jest.mock('@core/resource/ResourceTypes', () => ({ ResourceTypes: {} }));
 
+import { ModuleDayPhase } from '@core/enums/module/ModuleDayPhase';
 import { Sound } from '@engine/module/Sound';
 
 describe('Sound Continuous + Play active', () => {
@@ -203,5 +204,33 @@ describe('Sound Continuous + Play active', () => {
     sound.setPosition(10, 20, 30);
     expect(lastEmitter.setPosition).toHaveBeenCalledWith(10, 20, 33);
     expect(sound.position).toEqual({ x: 10, y: 20, z: 30 });
+  });
+
+  test('playing a sound that is already heard leaves it alone', () => {
+    const sound = Object.create(Sound.prototype) as any;
+    sound.audioEmitter = { isActive: true, currentSound: {}, start: startFn, stop: stopFn };
+    sound.start();
+    expect(sound.active).toBe(true);
+    expect(startFn).not.toHaveBeenCalled();
+    sound.audioEmitter.currentSound = null;
+    sound.start();
+    expect(startFn).toHaveBeenCalledTimes(1);
+  });
+
+  test('a loop silenced by the hour stays silent until a script plays it', () => {
+    const day = (isLooping: boolean) => {
+      startFn.mockClear();
+      const sound = Object.create(Sound.prototype) as any;
+      Object.assign(sound, { active: true, times: 1, timeOfDayActive: false });
+      sound.audioEmitter = { isActive: false, isLooping, start: startFn, stop: stopFn, getPriorityFadeTime: () => 0 };
+      const heard = () => { sound.updateTimeOfDay(ModuleDayPhase.Day); return startFn.mock.calls.length; };
+      const first = heard();
+      sound.updateTimeOfDay(ModuleDayPhase.Night);
+      const second = heard();
+      sound.start();
+      return [first, second, startFn.mock.calls.length];
+    };
+    expect(day(true)).toEqual([1, 1, 2]);
+    expect(day(false)[1]).toBe(2);
   });
 });

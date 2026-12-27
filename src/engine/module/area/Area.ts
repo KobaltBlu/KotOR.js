@@ -1275,6 +1275,7 @@ export class Area extends GameObject {
   }
 
   musicBackgroundSetDelay(delay: number){
+    this.audio.music.delay = delay;
     this.soundtrack.setMusicDelay(delay);
   }
 
@@ -1333,6 +1334,11 @@ export class Area extends GameObject {
   ambientSoundPlay(){
     this.applyAmbientVolumes();
     this.soundtrack.playAmbient(true);
+  }
+
+  /** The background sound is switched on, whether or not one is playing. */
+  isAmbientSoundOn(): boolean {
+    return this.soundtrack.ambientWanted;
   }
 
   ambientSoundStop(){

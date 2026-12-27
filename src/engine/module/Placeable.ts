@@ -53,6 +53,7 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { SWBodyBag } from "@engine/rules/SWBodyBag";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { applyTrapTableScript } from "@engine/module/trapTableScript";
 import { applyPlaceableDeath } from "@engine/module/placeableDeath";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
@@ -949,6 +950,7 @@ export class Placeable extends GameObject {
     ];
 
     this.hydrateScriptResRefsFromTemplate(scriptKeys);
+    applyTrapTableScript(this, ScriptHook.PlaceableOnTrapTriggered);
     this.bindScriptsFromResRefs(scriptKeys, 'Placeable.loadScripts');
   }
 
