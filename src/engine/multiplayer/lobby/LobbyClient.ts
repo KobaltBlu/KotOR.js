@@ -2,7 +2,8 @@ import { PeerTransport } from "@engine/multiplayer/transport/PeerTransport";
 import type { PeerSignal } from "@engine/multiplayer/transport/PeerTransport";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 
-const PING_INTERVAL_MS = 30000;
+/** Often enough that the service, and the routers on the way, keep the link. */
+const PING_INTERVAL_MS = 4 * 60 * 1000;
 const RETRY_MS = 5000;
 const ANSWER_TIMEOUT_MS = 10000;
 
@@ -20,8 +21,10 @@ const ERRORS: Record<string, string> = {
   tooMany: 'Too many tries. Wait a minute, then try again.',
 };
 
-function openSocket(service: string, path: string, onMessage: (message: FromService) => void): WebSocket {
-  const socket = new WebSocket(`${service.replace(/\/+$/, '')}${path}`);
+/** `greeting` says who is there, which the service needs to hear first. */
+function openSocket(service: string, greeting: () => object, onMessage: (message: FromService) => void): WebSocket {
+  const socket = new WebSocket(service);
+  socket.addEventListener('open', () => socket.send(JSON.stringify(greeting())));
   const ping = setInterval(() => { if(socket.readyState === WebSocket.OPEN) socket.send('ping'); }, PING_INTERVAL_MS);
   socket.addEventListener('close', () => clearInterval(ping));
   socket.addEventListener('message', ({ data }) => {
@@ -58,12 +61,14 @@ export class HostedLobby {
   }
 
   #connect(answered?: (error?: string) => void): void {
-    const socket = this.#socket = openSocket(this.service, this.code ? `/host/${this.code}` : '/host', (message) => {
+    const socket = this.#socket = openSocket(this.service, () => ({ type: 'host', code: this.code, token: this.#token }), (message) => {
       switch(message.type){
         case 'hosting':
           this.#token = message.token;
           if(this.code !== message.code) this.onCodeChanged(this.code = message.code);
           answered?.();
+          // From here on a lost link is made again.
+          answered = undefined;
           return;
         case 'guest': this.#link(message.guest, message.iceServers); return;
         case 'signal': void this.#linking.get(message.guest)?.receive(message.data).catch((e) => console.warn('Multiplayer: bad signal', e)); return;
@@ -77,7 +82,6 @@ export class HostedLobby {
           answered?.(ERRORS[message.reason] ?? 'The lobby service refused.');
       }
     });
-    socket.addEventListener('open', () => socket.send(JSON.stringify({ type: 'host', token: this.#token })));
     socket.addEventListener('close', () => {
       answered?.('The lobby service could not be reached.');
       if(!this.#stopped) this.#retry = setTimeout(() => this.#connect(), RETRY_MS);
@@ -108,7 +112,7 @@ export function joinHostedLobby(service: string, code: string): Promise<Transpor
     let link: ReturnType<typeof PeerTransport.start> | undefined;
     const fail = (why: string) => { clearTimeout(timer); link?.cancel(); socket.close(); reject(new Error(why)); };
     const timer = setTimeout(() => fail('The lobby service did not answer.'), ANSWER_TIMEOUT_MS);
-    const socket = openSocket(service, `/join/${code}`, (message) => {
+    const socket = openSocket(service, () => ({ type: 'join', code }), (message) => {
       if(message.type === 'error') fail(ERRORS[message.reason] ?? 'The lobby service refused.');
       else if(message.type === 'signal') void link?.receive(message.data).catch((e) => console.warn('Multiplayer: bad signal', e));
       else if(message.type === 'joined' && !link){

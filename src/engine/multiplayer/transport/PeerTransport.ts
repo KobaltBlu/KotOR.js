@@ -51,7 +51,7 @@ export class PeerTransport implements Transport {
       cancel = () => {
         clearTimeout(timer);
         peer.close();
-        reject(new Error('No route to the other player was found'));
+        reject(new Error('No direct route to the other player was found. One of your networks may be blocking it.'));
       };
       const use = (channel: RTCDataChannel) => {
         channel.binaryType = 'arraybuffer';
