@@ -12,6 +12,7 @@ import {
   applyProtoSelectVisuals,
   enqueueProtoIconLoad,
 } from "@engine/gui/proto-item/protoItemVisuals";
+import { getPlainRowChrome } from "@engine/gui/proto-item/itemRowChrome";
 import { createGuiSpriteNode, type GUISpriteNode } from "@engine/gui/guiSpriteNode";
 import { GUIGroup } from "@engine/gui/GUINode";
 
@@ -151,6 +152,7 @@ export class GUICreatureSkill extends GUIProtoItem {
           buttonLabel: this.buttonLabel,
           buttonIcon: this.buttonIcon,
           hexSprite: this.hexSprite.sprite,
+          chrome: getPlainRowChrome(),
         });
       };
       this.onSelect.call(this);

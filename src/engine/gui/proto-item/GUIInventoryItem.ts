@@ -104,15 +104,22 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       const _buttonWidget = this.buttonLabel.createControl();
       // Entries that can't be used yet (workbench components, lab recipes) are listed greyed.
-      if(this.node?.__upgradeLocked || this.node?.__unusable){
+      const list = getItemRowList(this.menu.gui_resref);
+      this.rowChrome = getItemRowChrome(this.node, list);
+      if((list === 'upgrade' && this.node?.__upgradeLocked) || this.node?.__unusable){
         // Hover and deselect put the row's default colour back, so grey that
         // too; the selected colour stays the highlight.
-        const olive = this.node.__unusable || (GameState.GameKey == GameEngineType.TSL && getItemRowList(this.menu.gui_resref) === 'upgrade');
+        const olive = this.node.__unusable || GameState.GameKey == GameEngineType.TSL;
         const grey: [number, number, number] = olive ? rgbArgs(TSL_TEXT_PALETTE.disabled) : [0.5, 0.5, 0.5];
         this.defaultColor?.setRGB?.(...grey);
         this.buttonLabel.defaultColor?.setRGB?.(...grey);
         this.buttonLabel.setBorderColor?.(...grey);
         this.buttonLabel.setTextColor(...grey);
+      }else if(this.rowChrome?.text){
+        const { r, g, b } = this.rowChrome.text;
+        this.defaultColor?.setRGB?.(r, g, b);
+        this.buttonLabel.defaultColor?.setRGB?.(r, g, b);
+        this.buttonLabel.setTextColor(r, g, b);
       }
       _buttonWidget.position.x = truncDiv(protoWidth - asExtentInt(this.buttonLabel.extent.width), 2);
       _buttonWidget.position.y = 0;
@@ -144,7 +151,7 @@ export class GUIInventoryItem extends GUIProtoItem {
       this.iconSprite = createGuiSpriteNode();
       this.spriteGroup = new GUIGroup();
       // TSL's store draws the picture as large as its frame.
-      const fillsFrame = GameState.GameKey == GameEngineType.TSL && getItemRowList(this.menu.gui_resref) === 'store';
+      const fillsFrame = GameState.GameKey == GameEngineType.TSL && list === 'store';
       const iconScale = fillsFrame ? 1 : 0.9;
       this.iconSprite.node.scale.x = asExtentInt(iconWidth * iconScale);
       this.iconSprite.node.scale.y = asExtentInt(iconHeight * iconScale);
@@ -162,7 +169,6 @@ export class GUIInventoryItem extends GUIProtoItem {
 
       applyProtoItemHexMap(this.hexSprite, this.node?.getStackSize?.() ?? 1);
 
-      this.rowChrome = getItemRowChrome(this.node, getItemRowList(this.menu.gui_resref));
       this.onSelect = () => {
         applyProtoSelectVisuals(this, !!this.selected, {
           buttonLabel: this.buttonLabel,

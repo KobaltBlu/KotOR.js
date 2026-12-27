@@ -12,7 +12,7 @@ jest.mock("@engine/runtime/GameState", () => ({ GameState: gameState }));
 
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import {
-  getItemRowChrome, getItemRowList, ITEM_ROW_COLOR_PURPLE, ITEM_ROW_COLOR_RED, ITEM_ROW_COLOR_RED_TSL, ITEM_ROW_NEW_BORDER_ALPHA,
+  getItemRowChrome, getItemRowList, getPlainRowChrome, ITEM_ROW_COLOR_PURPLE, ITEM_ROW_COLOR_RED, ITEM_ROW_COLOR_RED_TSL, ITEM_ROW_NEW_BORDER_ALPHA,
 } from "@engine/gui/proto-item/itemRowChrome";
 
 describe("item row chrome", () => {
@@ -23,7 +23,10 @@ describe("item row chrome", () => {
     expect(getItemRowList("equip_p")).toBe("equip");
     expect(getItemRowList("inventory")).toBe("inventory");
     expect(getItemRowList("inventory_p")).toBe("inventory");
-    expect(getItemRowList("container")).toBe("other");
+    expect(["container", "container_p"].map(getItemRowList)).toEqual(["container", "container"]);
+    expect(["upgradeitems", "upgradeitems_p", "upgradesel_p"].map(getItemRowList)).toEqual(["upgrade", "upgrade", "upgrade"]);
+    expect(["chemical_p", "component_p"].map(getItemRowList)).toEqual(["craft", "craft"]);
+    expect(getItemRowList("questitem")).toBe("other");
   });
 
   it("reds equip rows that can't be equipped or conflict", () => {
@@ -65,8 +68,26 @@ describe("item row chrome", () => {
     gameState.GameKey = GameEngineType.TSL;
     expect(getItemRowChrome({ newItem: 1 }, "inventory")).toEqual({ border: orange, highlight: orange, borderAlpha: 0.5 });
     expect(getItemRowChrome({}, "inventory")).toEqual({ border: { r: 0.05, g: 0.35, b: 0.27 }, highlight: khaki, borderAlpha: 1 });
-    expect(getItemRowChrome({}, "upgrade")).toEqual({ border: { r: 0, g: 0.33, b: 0.5 }, highlight: { r: 0, g: 0.66, b: 0.98 }, borderAlpha: 1 });
+    expect(getItemRowChrome({}, "upgrade")).toEqual({ border: { r: 0, g: 0.33, b: 0.5 }, highlight: { r: 0, g: 0.66, b: 0.98 }, borderAlpha: 1, text: { r: 0, g: 0.66, b: 0.98 } });
     expect(getItemRowChrome({ __upgradeLocked: true }, "upgrade")).toEqual({ border: { r: 0.4, g: 0.4, b: 0.3 }, highlight: khaki, borderAlpha: 1 });
+  });
+
+  it("gives TSL's equip and container rows the dark teal border too", () => {
+    const teal = { border: { r: 0.05, g: 0.35, b: 0.27 }, highlight: { r: 0.7, g: 0.7, b: 0.6 }, borderAlpha: 1 };
+    expect(getItemRowChrome({}, "container")).toBeNull();
+    expect(getPlainRowChrome()).toBeNull();
+    gameState.GameKey = GameEngineType.TSL;
+    for (const canUse of [0, 1]) expect(getItemRowChrome({ equipCanUse: canUse }, "equip")).toEqual(teal);
+    expect(getItemRowChrome({}, "container")).toEqual(teal);
+    expect(getPlainRowChrome()).toEqual(teal);
+  });
+
+  it("gives TSL's lab station and workbench recipes blue rows, olive ones without the skill", () => {
+    gameState.GameKey = GameEngineType.TSL;
+    const border = { r: 0, g: 0.33, b: 0.5 }, blue = { r: 0, g: 0.66, b: 0.98 }, khaki = { r: 0.7, g: 0.7, b: 0.6 };
+    expect(getItemRowChrome({ __unusable: false }, "craft")).toEqual({ border, highlight: blue, borderAlpha: 1, text: blue });
+    expect(getItemRowChrome({ __unusable: true }, "craft")).toEqual({ border: { r: 0.4, g: 0.4, b: 0.3 }, highlight: khaki, borderAlpha: 1 });
+    expect(getItemRowChrome({}, "craft")).toEqual({ border, highlight: khaki, borderAlpha: 1, text: blue });
   });
 
   it("does not carry an equip-screen verdict into the inventory", () => {

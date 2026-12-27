@@ -55,4 +55,17 @@ describe('item rows', () => {
     });
     expect(heights).toEqual([height, height, height]);
   });
+
+  it.each([['inventory_p', false], ['upgrade_p', true]])('in %s: an upgrade that did not fit the last item is greyed: %s', (resref, greyed) => {
+    G.GameKey = TSL;
+    const menu: any = { gui_resref: resref, scale: 1, width: 640, height: 480, factory: GUIControlFactory, gameStringParse: (text: string) => text };
+    menu.tGuiPanel = { control: createGuiControlStruct({ width: 640, height: 480 }), widget: new GUIGroup(), extent: { left: 0, top: 0, width: 640, height: 480 } };
+    const list = new GUIListBox(menu, createGuiControlStruct({ type: GUIControlType.Listbox, width: 318, height: 329 }), menu.tGuiPanel, false);
+    list.setProtoBuilder(GUIInventoryItem as any);
+    const item = (locked: boolean) => ({ __upgradeLocked: locked, getName: () => 'Crystal', getStackSize: () => 1, getIcon: () => '' });
+    list.setItems([item(false), item(true)], { selectIndex: 0 } as any);
+    const [plain, locked] = (list.children as any[]).map((row) => row.defaultColor.toArray());
+    expect(locked).not.toEqual(greyed ? plain : [0.4, 0.4, 0.3]);
+    if(!greyed) expect(locked).toEqual(plain);
+  });
 });
