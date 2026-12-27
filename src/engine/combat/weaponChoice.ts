@@ -7,7 +7,7 @@ import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { estimateDamage } from "@engine/combat/damageMitigation";
 import { getWeaponMaxDice } from "@engine/combat/difficultySettings";
 import { getStrengthDamage } from "@engine/combat/tslAttackBonuses";
-import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
+import { getDamageBonusParts, getDamageIncreaseBonusesByChannel, limitDamageBonus } from "@engine/effects/effectBonuses";
 import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -142,11 +142,11 @@ function getMostDamage(
   damage = estimateDamage(target, damage, weapon?.baseItem.damageFlags || 1);
   if((target as any).plot) return damage;
 
-  const elemental = getDamageIncreaseBonusesByChannel(creature, { ...options, tied: true })
-    .map((amount, channel) => channel < FIRST_ELEMENTAL_CHANNEL
-      ? 0
-      : (amount > 0 ? estimateDamage(target, amount, 1 << channel, IGNORES_REDUCTION) : amount));
-  return damage + Math.min(tsl ? 108 : 36, sum(elemental));
+  const { increases, decreases } = getDamageBonusParts(creature, { ...options, tied: true });
+  const elemental = increases.map((amount, channel) => channel < FIRST_ELEMENTAL_CHANNEL
+    ? 0
+    : estimateDamage(target, amount, 1 << channel, IGNORES_REDUCTION));
+  return damage + limitDamageBonus(sum(elemental), sum(decreases.slice(FIRST_ELEMENTAL_CHANNEL)));
 }
 
 /** To-hit bonus against `target` with the weapon now in the main hand. */

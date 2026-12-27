@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
 import { useFeatForScript } from '@engine/combat/scriptedFeat';
-import { isWeaponEffective } from '@engine/combat/weaponChoice';
+import { getMeleeWeaponScore, isWeaponEffective } from '@engine/combat/weaponChoice';
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
@@ -93,5 +93,32 @@ describe('whether a weapon can hurt', () => {
     const fighter = holder({ RIGHTHAND: sword(), LEFTHAND: club });
     expect(isWeaponEffective(fighter, immune, true)).toBe(true);
     expect(isWeaponEffective(fighter, immune, false)).toBe(false);
+  });
+});
+
+describe('comparing melee weapons', () => {
+  // Damage type 8 is an elemental one; codes below 6 are plain amounts.
+  const bonus = (type: GameEffectType, code: number) => ({
+    type, applied: true, getInt: (i: number) => [code, 8, 7, 0, 0, 1][i] ?? 0, getSpellId: () => -1,
+  });
+  const score = (bonuses: number, effects: any[] = []) => {
+    const sword: any = { baseItem: { weaponType: 1, numDice: 1, dieToRoll: 8, damageFlags: 4 }, properties: [] };
+    const fighter = {
+      equipment: { RIGHTHAND: sword }, getSTR: () => 10, getHasFeat: () => false,
+      effects: [...Array.from({ length: bonuses }, () => bonus(GameEffectType.EffectDamageIncrease, 5)), ...effects],
+    } as any;
+    return getMeleeWeaponScore(fighter, sword, false, { effects: [] } as any);
+  };
+
+  it('limits elemental bonuses to 36 in KotOR and 108 in TSL, before penalties', () => {
+    const plain = score(0);
+    const penalty = [bonus(GameEffectType.EffectDamageDecrease, 4)];
+    expect(score(3) - plain).toBe(15);
+    expect(score(10) - plain).toBe(36);
+    expect(score(10, penalty) - plain).toBe(32);
+    state.GameKey = GameEngineType.TSL;
+    const plainTsl = score(0);
+    expect(score(10) - plainTsl).toBe(50);
+    expect(score(30, penalty) - plainTsl).toBe(104);
   });
 });
