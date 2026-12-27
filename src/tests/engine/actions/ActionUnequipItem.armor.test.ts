@@ -8,17 +8,21 @@ import { describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 
+import { CreatureEquipmentService } from '@engine/module/creature/CreatureEquipmentService';
+import { createTestRuntimeContext } from '@engine/runtime/context';
 import { ActionUnequipItem } from '@engine/actions/ActionUnequipItem';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
 
 describe('ActionUnequipItem', () => {
   it('unequips an item worn in the ARMOR slot', () => {
-    const armor = { tag: 'tat17_sandperdis' };
+    const armor: any = { tag: 'tat17_sandperdis' };
     const owner: any = {
       equipment: { ARMOR: armor },
       unequipSlot: jest.fn(),
     };
+    const service = new CreatureEquipmentService(owner, createTestRuntimeContext());
+    owner.unequipItem = (item: any) => service.unequipItem(item);
     const action = new ActionUnequipItem();
     action.owner = owner;
     action.getParameter = (() => armor) as any;

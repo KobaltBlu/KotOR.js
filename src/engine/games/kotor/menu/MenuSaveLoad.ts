@@ -199,6 +199,7 @@ export class MenuSaveLoad extends GameMenu {
         this.selected = save;
         this.UpdateSelected();
       };
+      this.LB_GAMES.onActivated = () => this.onSaveLoadClicked();
 
       resolve();
     });

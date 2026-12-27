@@ -37,6 +37,7 @@ import { MobileHud } from "@engine/games/mobile-hud/MobileHud";
 import { XboxHud } from "@engine/games/xbox-hud/XboxHud";
 import { GUINode } from "@engine/gui/GUINode";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
+import { clearOrdersForClick } from "@engine/controls/clickOrders";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
 
@@ -1129,6 +1130,9 @@ export class InGameOverlay extends GameMenu {
   UpdateSelfUIPanels(delta = 0) {
     const manager = GameState.ActionMenuManager;
     manager.updateFeedback(delta);
+    // Combat can end stealth without the button being pressed.
+    const stealthed = !!GameState.PartyManager.getCurrentPlayer()?.stealthMode;
+    if (this.TB_STEALTH && !!this.TB_STEALTH.value !== stealthed) this.TB_STEALTH.setValue(stealthed);
     for (let i = 0; i < manager.SELF_MENU_COUNT; i++) {
       // Leaving a mode slot (behavior, form, implant) without clicking
       // drops the preview and shows the active mode again.
@@ -1447,10 +1451,7 @@ export class InGameOverlay extends GameMenu {
     if (GameState.CursorManager.selectedObject) {
       if (typeof GameState.CursorManager.selectedObject.onClick === 'function') {
         const pc = GameState.PartyManager.getCurrentPlayer();
-        // AddAttackActions(clear=0) while fighting — do not ClearAllActions.
-        if (!pc.combatData?.combatState) {
-          pc.clearAllActions(true);
-        }
+        clearOrdersForClick(pc, GameState.CursorManager.selectedObject);
         GameState.CursorManager.selectedObject.onClick(pc);
       } else {
         let distance = GameState.PartyManager.getCurrentPlayer().position.distanceTo(GameState.CursorManager.selectedObject.position);

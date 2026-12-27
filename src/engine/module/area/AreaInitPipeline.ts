@@ -22,7 +22,8 @@ export class AreaInitPipeline {
   ): Promise<void> {
     for(let i = 0; i < area.creatures.length; i++){
       if(area.creatures[i] instanceof GameObject){
-        area.creatures[i].onSpawn(runSpawnScripts);
+        // A creature spawns once: the area file remembers that it has.
+        area.creatures[i].onSpawn(!(area.creatures[i].spawnScriptFired ?? !runSpawnScripts));
       }
     }
 

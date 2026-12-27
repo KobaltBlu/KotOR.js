@@ -332,6 +332,7 @@ export class GpuGrass {
     const material = this.material;
     material.name = 'grass';
     material.shader = ODYSSEY_GRASS_SHADER;
+    material.defines.USE_SHADOWS = true;
     material.side = 'double';
     material.visible = false;
 

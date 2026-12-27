@@ -1,3 +1,4 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -36,6 +37,8 @@ export class ActionStanceTotalDefense extends Action {
     if(!isCreature(this.owner)){
       return ActionStatus.ERROR;
     }
+
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
 
     if(this.owner.isDead?.() || this.owner.isDebilitated?.()){
       this.owner.clearCombatMode?.();

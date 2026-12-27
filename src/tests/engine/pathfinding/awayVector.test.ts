@@ -1,58 +1,68 @@
 /**
- * find away vector walk-line clear / hasWalkLineClear clip (G8).
+ * Where a creature running from something heads: straight away if it can,
+ * else the best of eight directions with a clear line.
  * @jest-environment node
  */
-import { describe, expect, it, jest } from "@jest/globals";
+import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 
 jest.mock("@engine/combat/attackRange", () => ({
   getPathPersonalSpace: () => 0.5,
 }));
 
-const hasWalkLineClearMock = jest.fn();
-const farthestClearPointMock = jest.fn<(...args: any[]) => any>();
+let mockClear: (from: Vector3, to: Vector3) => boolean = () => true;
 
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
   WalkLineHitCode: { Ok: 1, NonWalk: 2, Creature: -3 },
-  hasWalkLineClear: (...args: unknown[]) => hasWalkLineClearMock(...args),
-  farthestClearPoint: (...args: unknown[]) => farthestClearPointMock(...args),
+  hasWalkLineClear: (_area: unknown, from: Vector3, to: Vector3) => {
+    const ok = mockClear(from, to);
+    return { ok, code: ok ? 1 : 2 };
+  },
 }));
 
 import { findAwayVector } from "@engine/pathfinding/awayVector";
-import type { Creature } from "@engine/module/creature/Creature";
 
-describe("findAwayVector (G8)", () => {
-  it("clips candidates via walk-line clear / hasWalkLineClear / farthestClearPoint", () => {
-    hasWalkLineClearMock.mockReturnValue({
-      ok: false,
-      code: 2,
-      clearT: 0.4,
-      clearPoint: new Vector3(1, 0, 0),
-    });
-    farthestClearPointMock.mockImplementation(
-      (_a: unknown, origin: Vector3, ideal: Vector3) => {
-        const t = 0.4;
-        return new Vector3(
-          origin.x + (ideal.x - origin.x) * t,
-          origin.y + (ideal.y - origin.y) * t,
-          0
-        );
-      }
-    );
+const creature = (): any => ({
+  position: new Vector3(0, 0, 0),
+  area: { getNearestWalkablePoint: (p: Vector3) => p.clone() },
+});
+const threat = new Vector3(5, 0, 0);
 
-    const creature = {
-      position: new Vector3(0, 0, 0),
-      area: {
-        isPointWalkable: () => true,
-        getNearestWalkablePoint: (p: Vector3) => p.clone(),
-      },
-    } as unknown as Creature;
+beforeEach(() => { mockClear = () => true; });
 
-    const dest = findAwayVector(creature, new Vector3(5, 0, 0), 4);
-    expect(hasWalkLineClearMock).toHaveBeenCalled();
-    expect(farthestClearPointMock).toHaveBeenCalled();
-    // Clipped length should be shorter than unclipped ideal (~4)
-    const len = Math.hypot(dest.x, dest.y);
-    expect(len).toBeLessThan(3.5);
+describe("findAwayVector", () => {
+  it("heads straight away from the threat over open ground", () => {
+    const dest = findAwayVector(creature(), threat, 10);
+    expect(dest.x).toBeCloseTo(-10);
+    expect(dest.y).toBeCloseTo(0);
+  });
+
+  it("shortens the way out by halves until it is clear of the wall", () => {
+    // A wall 3 m behind, open nowhere else: 10 m and 5 m are blocked, 2.5 m is not.
+    mockClear = (_from, to) => to.x > -3 && Math.abs(to.y) < 0.01 && to.x < 0;
+    const dest = findAwayVector(creature(), threat, 10);
+    expect(dest.x).toBeCloseTo(-2.5);
+    expect(dest.y).toBeCloseTo(0);
+  });
+
+  it("turns aside when straight away is blocked at once", () => {
+    // Nothing but the two sideways directions is open.
+    mockClear = (_from, to) => Math.abs(to.x) < 0.01;
+    const dest = findAwayVector(creature(), threat, 10);
+    expect(dest.x).toBeCloseTo(0);
+    expect(Math.abs(dest.y)).toBeCloseTo(10);
+  });
+
+  it("goes twice as far when one stretch still ends within range of the threat", () => {
+    // Only the way past the threat is open: 10 m on ends 5 m beyond it, 20 m on is far enough.
+    mockClear = (_from, to) => to.x > 0 && Math.abs(to.y) < 0.01;
+    const dest = findAwayVector(creature(), threat, 10);
+    expect(dest.x).toBeCloseTo(20);
+  });
+
+  it("stays put when every shorter way leads towards the threat", () => {
+    mockClear = (_from, to) => to.x > 0 && to.x < 4 && Math.abs(to.y) < 0.01;
+    const dest = findAwayVector(creature(), threat, 10);
+    expect(dest.length()).toBeCloseTo(0);
   });
 });

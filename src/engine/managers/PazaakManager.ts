@@ -429,6 +429,25 @@ export class PazaakManager {
   }
 
   /**
+   * The card an item stands for. Card items number their pictures from the
+   * +/- cards on, then +1 to +6 and -1 to -6; TSL adds five special cards.
+   * @param modelVariation - The item's model variation
+   */
+  static CardFromModelVariation(modelVariation: number): PazaakCards {
+    if(GameState.GameKey === GameEngineType.TSL && (modelVariation < 1 || modelVariation > 18)){
+      switch(modelVariation){
+        case 19: return PazaakCards.PLUS_MINUS_1_OR_2;
+        case 20: return PazaakCards.DOUBLE;
+        case 21: return PazaakCards.TIE_BREAKER;
+        case 22: return PazaakCards.FLIP_2_AND_4;
+        case 23: return PazaakCards.FLIP_3_AND_6;
+        default: return PazaakCards.PLUS_1;
+      }
+    }
+    return (modelVariation + 11) % 18;
+  }
+
+  /**
    * Add a card to the main deck
    * @param cardIndex - The index of the card to add
    * @param count - The number of cards to add

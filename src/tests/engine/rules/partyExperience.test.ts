@@ -7,6 +7,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   availableCatchUp,
   experienceMultiplier,
+  joiningExperience,
   mentorBonusRate,
   readPercentXP,
   scaledExperience,
@@ -53,6 +54,14 @@ describe('partyExperience', () => {
     expect(award).toBe(5000);
     expect(4000 + scaledExperience(award, 0.8)).toBe(8000);
     expect(spawnCatchUp(1000, undefined, 200)).toBe(800);
+  });
+
+  it('leaves the joining experience out of the pool share (K1)', () => {
+    expect(joiningExperience(1000, 80, 3)).toBe(2200);
+    expect(joiningExperience(10000, 80, 3)).toBe(0);
+    const award = spawnCatchUp(1000, 80, 0, 2200);
+    expect(scaledExperience(award, 0.8)).toBe(3000);
+    expect(spawnCatchUp(1000, 80, 3000, 2200)).toBe(0);
   });
 
   it('raises the Mentor bonus with the mentor level', () => {

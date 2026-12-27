@@ -104,6 +104,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
     if (root.hasField('OpenLockDiff')) target.openLockDiff = readByte(root, 'OpenLockDiff');
     if (root.hasField('OpenLockDiffMod')) target.openLockDiffMod = readChar(root, 'OpenLockDiffMod');
+    if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
 
     if (root.hasField('OpenState')) {
       target.openState = readByte(root, 'OpenState');
@@ -223,6 +224,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
       addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
       addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
     }
+    if (source.pcLevelAtSpawn) addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn);
     addByte(gff.RootNode, 'OpenState', source.openState);
     addByte(gff.RootNode, 'Plot', source.plot);
 

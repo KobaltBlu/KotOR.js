@@ -20,7 +20,12 @@ import { isInUseRange, getUseRange } from "@engine/actions/useRange";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
-/** Seconds a move-into-radius check waits before retrying a move that found no path. */
+const _followSpot = new Vector3();
+
+/** Seconds a move check waits before its next try. */
+const CHECK_WAIT_S = 0.3;
+/** The same wait for the creature the player controls. */
+const CHECK_WAIT_PLAYER_S = 0.1;
 
 
 /**
@@ -101,11 +106,50 @@ export class ActionCheckPath extends Action {
     action.setParameter(3, ActionParameterType.DWORD, areaId);
     action.setParameter(4, ActionParameterType.DWORD, targetId);
     action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-    action.setParameter(6, ActionParameterType.FLOAT, range > 0 ? range : 1.0);
+    action.setParameter(6, ActionParameterType.FLOAT, Math.max(0, range));
     action.setParameter(7, ActionParameterType.INT, 0);
     action.setParameter(8, ActionParameterType.FLOAT, timeout);
     this.owner.actionQueue.addFront(action);
     return ActionStatus.COMPLETE;
+  }
+
+  /** The object id a parameter holds. Reading it as a parameter gives the object instead. */
+  protected getObjectId(index: number): number | undefined {
+    const value = this.parameters[index]?.value;
+    return typeof value === 'number' ? value : undefined;
+  }
+
+  /** Wait in front of a check's next move: shorter for the player's creature. */
+  protected queueCheckWait(){
+    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
+    const seconds = GameState.PartyManager?.party?.[0] === this.owner ? CHECK_WAIT_PLAYER_S : CHECK_WAIT_S;
+    wait.setParameter(0, ActionParameterType.FLOAT, seconds);
+    this.owner.actionQueue.addFront(wait);
+  }
+
+  /** Queue a move to an open spot further off, after a check's wait. */
+  protected queueMoveAway(away: Vector3, bRun: number){
+    this.queueMoveTo(
+      away.x, away.y, away.z,
+      this.owner.area?.id ?? 0,
+      GameObjectConstant.OBJECT_INVALID,
+      0,
+      0,
+      bRun,
+      false
+    );
+    this.queueCheckWait();
+  }
+
+  /** Put a copy of this check back in the queue, to run after its move. */
+  protected requeueCheck(check: Action){
+    for(let i = 0; i < this.parameters.length; i++){
+      const p = this.parameters[i];
+      if(p){
+        check.setParameter(i, p.type, p.value);
+      }
+    }
+    this.owner.actionQueue.addFront(check);
   }
 
   protected queueMoveToObject(target: GameObject, range: number, bRun: number = 1, timeout: number = 30.0): ActionStatus {
@@ -146,10 +190,32 @@ export class ActionCheckMoveToObject extends ActionCheckPath {
   }
 
   update(delta: number = 0): ActionStatus {
+    if(!this.ownerIsValid()){
+      return ActionStatus.ERROR;
+    }
     const target = this.getParameter<GameObject>(0);
-    const range = this.getParameter<number>(1) || 1.0;
-    const bRun = typeof this.getParameter<number>(2) === 'number' ? (this.getParameter<number>(2) ? 1 : 0) : 1;
-    return this.queueMoveToObject(target, range, bRun);
+    if(!isGameObject(target)){
+      return ActionStatus.ERROR;
+    }
+    if(isInUseRange(this.owner, target)){
+      return ActionStatus.COMPLETE;
+    }
+
+    const use = getUseRange(this.owner, target, false);
+    this.requeueCheck(new GameState.ActionFactory.ActionCheckMoveToObject(undefined, this.groupId));
+    const moved = this.queueMoveTo(
+      use.point.x, use.point.y, use.point.z,
+      target.area?.id ?? this.owner.area?.id ?? 0,
+      target.id,
+      use.range,
+      0,
+      this.getParameter<number>(1) ? 1 : 0,
+      false
+    );
+    if(moved === ActionStatus.COMPLETE){
+      this.queueCheckWait();
+    }
+    return moved;
   }
 }
 
@@ -160,7 +226,7 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
     //PARAMS
     // 0 - dword: object id to flee from
     // 1 - int: run vs walk
-    // 2 - float: flee distance threshold
+    // 2 - float: distance to put between them
     // 3 - int: remaining pathfinding retries
   }
 
@@ -169,16 +235,14 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
       return ActionStatus.ERROR;
     }
     const fleeFrom = this.getParameter<GameObject>(0);
-    const range = this.getParameter<number>(1) || 10.0;
-    const bRun = this.getParameter<number>(2) ? 1 : 0;
-    // retry counter (param often 5–10); default 5
-    let retries = this.getParameter<number>(3);
-    if(typeof retries !== 'number') retries = 5;
+    const bRun = this.getParameter<number>(1) ? 1 : 0;
+    const range = this.getParameter<number>(2) || 0;
+    const retries = this.getParameter<number>(3) || 0;
 
     if(!isGameObject(fleeFrom)){
       return ActionStatus.ERROR;
     }
-    // Same-area gate 
+    this.dropOtherChecks(fleeFrom);
     if(fleeFrom.area && this.owner.area && fleeFrom.area !== this.owner.area){
       return ActionStatus.COMPLETE;
     }
@@ -187,43 +251,42 @@ export class ActionCheckMoveAwayFromObject extends ActionCheckPath {
     const dy = this.owner.position.y - fleeFrom.position.y;
     const dz = this.owner.position.z - fleeFrom.position.z;
     const distSq = dx * dx + dy * dy + dz * dz;
-    if(distSq >= range * range || retries < 1){
+    if(distSq > range * range || retries < 1){
       return ActionStatus.COMPLETE;
     }
 
     const away = findAwayVector(this.owner, fleeFrom.position, range);
-    if(!canPathToPoint(this.owner, away)){
-      return ActionStatus.ERROR;
-    }
 
     // Front-queue order → final queue: Wait, Move, Recheck
     const recheck = new GameState.ActionFactory.ActionCheckMoveAwayFromObject(undefined, this.groupId);
     recheck.setParameter(0, ActionParameterType.DWORD, fleeFrom.id);
-    recheck.setParameter(1, ActionParameterType.FLOAT, range);
-    recheck.setParameter(2, ActionParameterType.INT, bRun);
+    recheck.setParameter(1, ActionParameterType.INT, bRun);
+    recheck.setParameter(2, ActionParameterType.FLOAT, range);
     recheck.setParameter(3, ActionParameterType.INT, retries - 1);
     this.owner.actionQueue.addFront(recheck);
-
-    this.queueMoveTo(
-      away.x, away.y, away.z,
-      this.owner.area?.id ?? 0,
-      GameObjectConstant.OBJECT_INVALID,
-      1.0,
-      30.0,
-      bRun,
-      false
-    );
-
-    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-    wait.setParameter(0, ActionParameterType.FLOAT, 0.75);
-    this.owner.actionQueue.addFront(wait);
+    this.queueMoveAway(away, bRun);
     return ActionStatus.COMPLETE;
+  }
+
+  /** Only the newest order to keep away from the same object counts. */
+  private dropOtherChecks(fleeFrom: GameObject){
+    const queue = this.owner.actionQueue;
+    for(let i = queue.length - 1; i >= 0; i--){
+      const other = queue[i];
+      if(
+        other && other !== this &&
+        other.type === ActionType.ActionCheckMoveAwayFromObject &&
+        other.parameters[0]?.value === fleeFrom.id
+      ){
+        queue.splice(i, 1);
+      }
+    }
   }
 }
 
 /**
  * Inter-area pathfinding check.
- * Advances the inter-area waypoint list; queues move + wait(0.75).
+ * Advances the inter-area waypoint list; queues move + wait.
  * When in use-range of the portal: open door / load module / jump to linked.
  */
 export class ActionCheckInterAreaPathfinding extends ActionCheckPath {
@@ -266,9 +329,7 @@ export class ActionCheckInterAreaPathfinding extends ActionCheckPath {
         if(hop === ActionStatus.ERROR){
           return ActionStatus.ERROR;
         }
-        const waitLocal = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-        waitLocal.setParameter(0, ActionParameterType.FLOAT, 0.75);
-        this.owner.actionQueue.addFront(waitLocal);
+        this.queueCheckWait();
         return ActionStatus.COMPLETE;
       }
       wp = this.owner.interAreaWaypoints[0];
@@ -321,9 +382,7 @@ export class ActionCheckInterAreaPathfinding extends ActionCheckPath {
       return ActionStatus.ERROR;
     }
 
-    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-    wait.setParameter(0, ActionParameterType.FLOAT, 0.75);
-    this.owner.actionQueue.addFront(wait);
+    this.queueCheckWait();
 
     return ActionStatus.COMPLETE;
   }
@@ -352,7 +411,7 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'){
       return ActionStatus.ERROR;
     }
-    const areaId = this.getParameter<number>(3) ?? this.owner.area?.id ?? 0;
+    const areaId = this.getObjectId(3) ?? this.owner.area?.id ?? 0;
     const ownerAreaId = this.owner.area?.id ?? 0;
     // Destination in another area → seed inter-area waypoints + CheckInterArea
     if(areaId !== ownerAreaId){
@@ -366,11 +425,22 @@ export class ActionCheckMoveToPoint extends ActionCheckPath {
       }
       return ActionStatus.ERROR;
     }
-    const range = this.getParameter<number>(6) || 1.0;
-    const timeout = this.getParameter<number>(8) || 30.0;
-    const bRunParam = this.getParameter<number>(5);
-    const bRun = typeof bRunParam === 'number' ? (bRunParam ? 1 : 0) : 1;
-    return this.queueMoveTo(x, y, z, areaId, GameObjectConstant.OBJECT_INVALID, range, timeout, bRun);
+    // Arrived within twice the creature's own space.
+    const arrive = getPathPersonalSpace(this.owner) * 2;
+    if(this.owner.position.distanceToSquared(new Vector3(x, y, z)) < arrive * arrive){
+      return ActionStatus.COMPLETE;
+    }
+
+    this.requeueCheck(new GameState.ActionFactory.ActionCheckMoveToPoint(undefined, this.groupId));
+    this.queueMoveTo(
+      x, y, z, areaId,
+      this.getObjectId(4) ?? GameObjectConstant.OBJECT_INVALID,
+      0, 0,
+      this.getParameter<number>(5) ? 1 : 0,
+      false
+    );
+    this.queueCheckWait();
+    return ActionStatus.COMPLETE;
   }
 }
 
@@ -436,9 +506,7 @@ export class ActionCheckMoveToObjectRadius extends ActionCheckPath {
     action.setParameter(8, ActionParameterType.FLOAT, 0);
     this.owner.actionQueue.addFront(action);
 
-    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-    wait.setParameter(0, ActionParameterType.FLOAT, 0);
-    this.owner.actionQueue.addFront(wait);
+    this.queueCheckWait();
     return ActionStatus.COMPLETE;
   }
 }
@@ -468,7 +536,7 @@ export class ActionCheckMoveToPointRadius extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number' || typeof z !== 'number'){
       return ActionStatus.ERROR;
     }
-    const areaId = this.getParameter<number>(3) ?? this.owner.area?.id ?? 0;
+    const areaId = this.getObjectId(3) ?? this.owner.area?.id ?? 0;
     const ownerAreaId = this.owner.area?.id ?? 0;
     if(areaId !== ownerAreaId){
       if(!this.owner.interAreaWaypoints?.length){
@@ -481,8 +549,21 @@ export class ActionCheckMoveToPointRadius extends ActionCheckPath {
       }
       return ActionStatus.ERROR;
     }
-    const range = this.getParameter<number>(6) || 1.0;
-    return this.queueMoveTo(x, y, z, areaId, GameObjectConstant.OBJECT_INVALID, range);
+    const range = this.getParameter<number>(6) || 0;
+    if(Math.hypot(this.owner.position.x - x, this.owner.position.y - y) <= range + 0.01){
+      return ActionStatus.COMPLETE;
+    }
+
+    this.requeueCheck(new GameState.ActionFactory.ActionCheckMoveToPointRadius(undefined, this.groupId));
+    this.queueMoveTo(
+      x, y, z, areaId,
+      this.getObjectId(4) ?? GameObjectConstant.OBJECT_INVALID,
+      range, 0,
+      this.getParameter<number>(5) ? 1 : 0,
+      false
+    );
+    this.queueCheckWait();
+    return ActionStatus.COMPLETE;
   }
 }
 
@@ -509,8 +590,8 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     if(typeof x !== 'number' || typeof y !== 'number'){
       return ActionStatus.ERROR;
     }
-    const range = this.getParameter<number>(3) || 10.0;
-    const bRun = this.getParameter<number>(4) ? 1 : 0;
+    const bRun = this.getParameter<number>(3) ? 1 : 0;
+    const range = this.getParameter<number>(4) || 0;
     const threatZ = typeof z === 'number' ? z : this.owner.position.z;
     const threat = new Vector3(x, y, threatZ);
 
@@ -518,37 +599,23 @@ export class ActionCheckMoveAwayFromLocation extends ActionCheckPath {
     const dy = this.owner.position.y - y;
     const dz = this.owner.position.z - threatZ;
     const distSq = dx * dx + dy * dy + dz * dz;
-    if(distSq >= range * range){
+    if(distSq > range * range){
       return ActionStatus.COMPLETE;
     }
 
     const away = findAwayVector(this.owner, threat, range);
-    if(!canPathToPoint(this.owner, away)){
-      return ActionStatus.ERROR;
-    }
 
-    // Re-queue check, move, wait → final Wait, Move, Recheck
+    // Front-queued: the wait runs first, then the move, then this check again.
+    // The tries are passed on but never run out for a place.
     const recheck = new GameState.ActionFactory.ActionCheckMoveAwayFromLocation(undefined, this.groupId);
     recheck.setParameter(0, ActionParameterType.FLOAT, x);
     recheck.setParameter(1, ActionParameterType.FLOAT, y);
     recheck.setParameter(2, ActionParameterType.FLOAT, threatZ);
-    recheck.setParameter(3, ActionParameterType.FLOAT, range);
-    recheck.setParameter(4, ActionParameterType.INT, bRun);
+    recheck.setParameter(3, ActionParameterType.INT, bRun);
+    recheck.setParameter(4, ActionParameterType.FLOAT, range);
+    recheck.setParameter(5, ActionParameterType.INT, this.getParameter<number>(5) || 0);
     this.owner.actionQueue.addFront(recheck);
-
-    this.queueMoveTo(
-      away.x, away.y, away.z,
-      this.owner.area?.id ?? 0,
-      GameObjectConstant.OBJECT_INVALID,
-      1.0,
-      30.0,
-      bRun,
-      false
-    );
-
-    const wait = new GameState.ActionFactory.ActionWait(undefined, this.groupId);
-    wait.setParameter(0, ActionParameterType.FLOAT, 0.75);
-    this.owner.actionQueue.addFront(wait);
+    this.queueMoveAway(away, bRun);
     return ActionStatus.COMPLETE;
   }
 }
@@ -598,9 +665,21 @@ export class ActionCheckMoveToFollowRadius extends ActionCheckPath {
     // 6 - float: follow distance radius
   }
 
+  /** A follower that did not get back to the trail starts over; the order itself always ends. */
   update(delta: number = 0): ActionStatus {
-    const target = this.getParameter<GameObject>(0);
-    const range = this.getParameter<number>(1) || 2.0;
-    return this.queueMoveToObject(target, range);
+    const owner = this.owner;
+    if(!isCreature(owner) || owner.isDead()) return ActionStatus.FAILED;
+    const area = this.getParameter<GameObject | number>(3);
+    const areaId = typeof area === 'number' ? area : area?.id;
+    _followSpot.set(
+      this.getParameter<number>(0) || 0,
+      this.getParameter<number>(1) || 0,
+      this.getParameter<number>(2) || 0
+    );
+    const radius = (this.getParameter<number>(6) || 0) + 0.01;
+    if(owner.area?.id !== areaId || owner.position.distanceTo(_followSpot) > radius){
+      GameState.PartyManager.WaitForPath(owner);
+    }
+    return ActionStatus.COMPLETE;
   }
 }

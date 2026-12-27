@@ -1,4 +1,6 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -77,11 +79,8 @@ export class ActionHeal extends Action {
       return ActionStatus.ERROR;
     }
 
-    if (!isInUseRange(this.owner, this.target)) {
-      if (!allowMove) {
-        this.animQueued = false;
-        return ActionStatus.ERROR;
-      }
+    // One walk into range is allowed. A patient who moved off since is healed anyway.
+    if (allowMove && !isInUseRange(this.owner, this.target)) {
       // clears bAllowMove on requeue; keep same instance behind Move.
       this.setParameter(3, ActionParameterType.INT, 0);
       const face = new GameState.ActionFactory.ActionChangeFacingObject(undefined, this.groupId);
@@ -105,9 +104,9 @@ export class ActionHeal extends Action {
 
     // always GetSkillRank(7 /* Treat Injury */, target)
     const skillRank = this.owner.getSkillLevel(SkillType.TREAT_INJURY) | 0;
-    let roll = Dice.roll(1, DiceType.d20);
-    // auto-20 cheat — no JS hook yet; leave natural roll.
-    const autoFlag = 0;
+    // Out of combat there is time to do it right: the best roll.
+    const autoFlag = this.owner.combatData.combatState ? 0 : 1;
+    const roll = autoFlag ? 20 : Dice.roll(1, DiceType.d20);
 
     const poisonOrDisease = this.target.effects.find(
       (e) => e.type === GameEffectType.EffectPoison || e.type === GameEffectType.EffectDisease,
@@ -123,9 +122,9 @@ export class ActionHeal extends Action {
       }
     } else {
       // Feedback 0x37 before full-HP gate
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0x37);
+      sendFeedbackTo(this.owner, 0x37);
       if (this.target.getHP() >= this.target.getMaxHP()) {
-        GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0x38);
+        sendFeedbackTo(this.owner, 0x38);
         this.animQueued = false;
         return ActionStatus.ERROR;
       }
@@ -140,6 +139,7 @@ export class ActionHeal extends Action {
     }
 
     GameState.FeedbackMessageManager?.BroadcastSkillData?.({
+      creature: this.owner,
       skillBroadcastId: HEAL_SKILL_BROADCAST_ID,
       roll,
       rank: skillRank,
@@ -157,6 +157,7 @@ export class ActionHeal extends Action {
           inventory.splice(idx, 1);
         }
         item.destroy();
+        notifyModuleItemLost(item, this.owner);
       } else {
         item.setStackSize(stack - 1);
       }

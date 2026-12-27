@@ -87,22 +87,11 @@ fn phase(cosTheta: f32, g: f32) -> f32 {
   return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * cosTheta, 1e-4), 1.5);
 }
 
-// 1 = lit by the distant (sun-like) shadow lights, lower = in their shadow.
+// 1 = lit by the distant (sun-like) shadow light, lower = in its shadow.
 fn sun_visibility(position: vec3<f32>) -> f32 {
-  var visibility = 1.0;
-  let count = min(u32(shadowData.header.x), 4u);
-  for (var i = 0u; i < count; i++) {
-    let light = shadowData.lights[i];
-    if (light.params.y < 0.5) { continue; }
-    let clip = light.viewProjection * vec4<f32>(position, 1.0);
-    if (clip.w <= 0.0) { continue; }
-    let ndc = clip.xyz / clip.w;
-    let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z < 0.0 || ndc.z > 1.0) { continue; }
-    let lit = textureSampleCompareLevel(shadowMaps, shadowSampler, uv, i, ndc.z - shadowData.bias.x);
-    visibility *= mix(1.0, lit, light.params.x);
-  }
-  return visibility;
+  let light = shadowData.lights[0];
+  if (shadowData.header.x < 0.5 || light.params.y < 0.5) { return 1.0; }
+  return 1.0 - light.params.x * shadow_covered(shadow_clip(position));
 }
 
 @compute @workgroup_size(4, 4, 4)

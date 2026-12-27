@@ -49,6 +49,7 @@ export const PLACEABLE_SCRIPT_KEYS = [
   ScriptHook.PlaceableOnDialog,
   ScriptHook.PlaceableOnDisarm,
   ScriptHook.PlaceableOnEndDialogue,
+  ScriptHook.PlaceableOnFailToOpen,
   ScriptHook.PlaceableOnHeartbeat,
   ScriptHook.PlaceableOnInvDisturbed,
   ScriptHook.PlaceableOnLock,
@@ -150,6 +151,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (root.hasField('OpenLockDC')) target.openLockDC = readByte(root, 'OpenLockDC');
     if (root.hasField('OpenLockDiff')) target.openLockDiff = readByte(root, 'OpenLockDiff');
     if (root.hasField('OpenLockDiffMod')) target.openLockDiffMod = readChar(root, 'OpenLockDiffMod');
+    if (root.hasField('PCLevelAtSpawn')) target.pcLevelAtSpawn = readByte(root, 'PCLevelAtSpawn');
     if (root.hasField('PaletteID')) target.paletteID = readByte(root, 'PaletteID');
 
     if (root.hasField('Invulnerable')) {
@@ -278,6 +280,8 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
       ScriptHook.PlaceableOnDialog,
       ScriptHook.PlaceableOnEndDialogue,
       ScriptHook.PlaceableOnTrapTriggered,
+      // TSL only: K1 placeables have no such script.
+      ...(source.scripts[ScriptHook.PlaceableOnFailToOpen] ? [ScriptHook.PlaceableOnFailToOpen] : []),
     ], { preferLoadedName: true, fallback: '' });
 
     addByte(gff.RootNode, 'Open', source.isOpen() ? 1 : 0);
@@ -286,6 +290,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
       addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
       addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
     }
+    if (source.pcLevelAtSpawn) addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn);
     addByte(gff.RootNode, 'PartyInteract', source.partyInteract);
     addByte(gff.RootNode, 'Plot', source.plot);
 
