@@ -196,9 +196,15 @@ export class CreatureAnimationService {
             this.host.setAnimationState(ModuleCreatureAnimState.READY);
           }
         }else if(getDefaultRuntimeContext().getMode() == EngineMode.DIALOG && this.host.animationState.index != ModuleCreatureAnimState.PAUSE){
-          // SetDialogAnimations owns the pose until the next entry — re-apply
-          // looping talk/listen/READY instead of falling through to idle pause.
-          this.host.animationState.started = false;
+          if(isAnimation2DAFlagSet(this.host.animationState.animation.fireforget)){
+            // A one-shot gesture (greeting, nod, shrug...) plays once per line,
+            // then the creature idles for the rest of it.
+            this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
+          }else{
+            // The line owns the pose until the next entry — re-apply
+            // looping talk/listen/READY instead of falling through to idle pause.
+            this.host.animationState.started = false;
+          }
         }else if(
           (
             this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
@@ -514,7 +520,7 @@ export class CreatureAnimationService {
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
-      stealth: !!this.host.stealthMode,
+      stealth: this.host.isSlowedByStealth(),
       gameKey: getDefaultRuntimeContext().getGameKey() === 'k2'
         ? GameEngineType.TSL
         : GameEngineType.KOTOR,
@@ -628,6 +634,27 @@ export class CreatureAnimationService {
       // Non-overlay NWScript overlay opcode still falls through to base play.
       this.host.playTwoDAAnimation(anim);
     }
+  }
+
+  /**
+   * Swing at a bolt that is being turned back, over whatever the creature is
+   * doing. A one-shot animation that is already playing is left alone.
+   */
+  playBoltDeflection(){
+    if(this.host.isDead() || isAnimation2DAFlagSet(this.host.animationState?.animation?.fireforget)) return;
+    const id = Math.random() < 0.5
+      ? ModuleCreatureAnimState.BLASTER_DEFLECTION_1H
+      : ModuleCreatureAnimState.BLASTER_DEFLECTION_2H;
+    const animation = this.host.animationConstantToAnimation(id);
+    if(!animation?.name) return;
+    this.host.overlayAnimationState = {
+      animationIndex: id,
+      animationName: animation.name.toLowerCase(),
+      animation,
+      started: false,
+      speed: 1,
+      stopFlag: resolveOverlayStopFlags(id),
+    };
   }
 
   applyOverlayToBodyAndHead(name: string, data: SWAnimation){
@@ -1142,6 +1169,7 @@ export class CreatureAnimationService {
   showEquippedItemsAfterAnimation(){
     if(!this.host.animationHideEquippedItemsActive) return;
     this.host.animationHideEquippedItemsActive = false;
+    this.host.thrownLightsaber?.dispose();
     const show = (item: Item | undefined) => {
       if(item?.model instanceof GpuOdysseyModel){
         item.model.visible = true;

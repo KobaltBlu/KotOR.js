@@ -27,6 +27,9 @@ import { CombatAttackData } from '@engine/combat/CombatAttackData';
 import { queueAttackActions } from '@engine/combat/attackActionQueue';
 import { ActionType } from '@core/enums/actions/ActionType';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
+import { AttackResult } from '@core/enums/combat/AttackResult';
+import { createAttackLog } from '@engine/combat/combatLog';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { CombatFeatType } from '@core/enums/combat/CombatFeatType';
 import { DamageType } from '@core/enums/combat/DamageType';
 import { LightsaberForm } from '@core/enums/combat/LightsaberForm';
@@ -181,5 +184,27 @@ describe('gloves', () => {
     const gloved = punch({ getDamageFlags: () => 8, properties: [] });
     expect(gloved.damageList[DamageType.UNIVERSAL].damageValue).toBeGreaterThan(0);
     expect(gloved.damageList[DamageType.BLUDGEONING].damageValue).toBeLessThanOrEqual(0);
+  });
+
+  it('count their dice once when judging whether a punch could ever hurt the target', () => {
+    const ineffective = (absorbs: number) => {
+      const owner = makeFighter({ isPartyMember: () => false, isPC: true });
+      const round = startedRound(owner);
+      owner.combatRound = round;
+      const resistance = {
+        type: GameEffectType.EffectDamageResistance, getInt: (i: number) => [8, absorbs, 0][i] ?? 0, getSpellId: () => -1,
+      };
+      const attack = round.attackList[0];
+      attack.gloves = { getDamageFlags: () => 8, properties: [] } as unknown as Item;
+      attack.log = createAttackLog();
+      attack.attackResult = AttackResult.HIT_SUCCESSFUL;
+      attack.reactObject = makeFighter({ effects: [resistance], getHP: () => 20, getHasFeat: () => false });
+      attack.calculateDamage(owner);
+      (round as any).mitigateAttack(owner, attack);
+      return round.weaponSucks;
+    };
+    // A bare fist does 1 at most.
+    expect(ineffective(1)).toBe(true);
+    expect(ineffective(0)).toBe(false);
   });
 });

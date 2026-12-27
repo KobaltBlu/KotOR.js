@@ -447,7 +447,7 @@ export class ForgeCreature extends ForgeGameObject {
     try{
       model = await loadForgeModel(this.context, bodyModel, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: bodyTexture,
       });
     }catch(e){
@@ -481,7 +481,7 @@ export class ForgeCreature extends ForgeGameObject {
       const headTexture = headDetails.getTextureGoodEvil(this.goodEvil);
       const head = await loadForgeModel(this.context, headDetails.head, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: headTexture,
       });
       if(!head) return;
