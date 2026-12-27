@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { EngineState } from '@engine/enums/engine/EngineState';
 import { InGameConfirm } from '@engine/games/kotor/menu/InGameConfirm';
@@ -27,7 +28,7 @@ beforeEach(() => {
   const button = () => ({ text: '', setText(text: string){ this.text = text; }, getText(){ return this.text; }, show(){}, hide(){} });
   box = Object.create(InGameConfirm.prototype);
   Object.assign(box, {
-    tutorialRow: -1, tutorialPage: 0, tutorialPaused: false,
+    tutorialRow: -1, tutorialPage: 0,
     BTN_OK: button(), BTN_CANCEL: button(),
     LB_MESSAGE: { extent: {}, children: [{ textSize: { y: 40 } }], text: '', setItem(text: string){ this.text = text; }, resizeControl(){}, updateList(){} },
     resizeModal(){}, recalculatePosition(){},
@@ -36,7 +37,7 @@ beforeEach(() => {
   G.GameKey = GameEngineType.KOTOR;
   G.Mode = EngineMode.INGAME;
   G.State = EngineState.RUNNING;
-  G.AutoPauseManager = { SetPausedByCombat: jest.fn((paused: boolean) => { G.State = paused ? EngineState.PAUSED : EngineState.RUNNING; }) };
+  G.AutoPauseManager = { SetPausedByCombat: jest.fn((paused: boolean, reason?: number) => { G.State = paused ? EngineState.PAUSED : EngineState.RUNNING; G.AutoPauseManager.CurrentReason = reason; }) };
   G.TutorialManager = TutorialManager;
   G.TutorialWindowTracker = [];
   G.iniConfig = { getProperty: () => 1 };
@@ -80,6 +81,34 @@ describe('tutorial box', () => {
     G.TutorialWindowTracker[34] = true;
     box.pressOk();
     expect(TutorialManager.showWindow(34, performed as any)).toBe(false);
+  });
+});
+
+describe("a script's message box", () => {
+  it('holds the world until it is closed, and ends only its own pause', () => {
+    box.showScriptMessage(7);
+    expect([box.LB_MESSAGE.text, G.State]).toEqual(['tlk 7', EngineState.PAUSED]);
+    box.pressOk();
+    expect(G.State).toBe(EngineState.RUNNING);
+
+    G.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.Manual);
+    box.showScriptMessage(7);
+    box.pressOk();
+    expect(G.State).toBe(EngineState.PAUSED);
+
+    G.State = EngineState.RUNNING;
+    box.showScriptMessage(7);
+    G.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.EnemySighted);
+    box.pressOk();
+    expect(G.State).toBe(EngineState.PAUSED);
+  });
+
+  it('does not pause a conversation, and other boxes do not pause at all', () => {
+    box.fromStringRef(7);
+    expect(G.State).toBe(EngineState.RUNNING);
+    G.Mode = EngineMode.DIALOG;
+    box.showScriptMessage(7);
+    expect(G.State).toBe(EngineState.RUNNING);
   });
 });
 

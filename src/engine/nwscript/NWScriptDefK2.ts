@@ -7105,8 +7105,8 @@ NWScriptDefK2.Actions = {
     defaults: [null, ''],
     action: function(this: NWScriptInstance, args: [number, string]){
       const confirm = GameState.MenuManager?.InGameConfirm;
-      if(confirm?.fromStringRef){
-        confirm.fromStringRef(args[0] | 0, undefined, args[1] ?? '');
+      if(confirm?.showScriptMessage){
+        confirm.showScriptMessage(args[0] | 0, args[1] ?? '');
         return;
       }
       const text = GameState.TLKManager?.GetStringById?.(args[0] | 0)?.Value;

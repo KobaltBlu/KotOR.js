@@ -87,8 +87,8 @@ export class InGameConfirm extends GameMenu {
   private messageFont?: string;
   /** The button has a text of its own. */
   private ownOkText = false;
-  /** The tutorial stopped the world, so closing it sets it going again. */
-  private tutorialPaused: boolean = false;
+  /** The box stopped the world for this reason, so closing it sets it going again. */
+  private pausedFor?: AutoPauseState;
 
   defaultExtent = {
     top: 0,
@@ -266,10 +266,22 @@ export class InGameConfirm extends GameMenu {
   close(){
     super.close();
     this.endTutorial();
-    if(this.tutorialPaused){
-      this.tutorialPaused = false;
-      if(GameState.State === EngineState.PAUSED) GameState.AutoPauseManager.SetPausedByCombat(false);
-    }
+    this.resumeWorld();
+  }
+
+  /** Hold the world still behind the box. A game already paused, or in a conversation, is left as it is. */
+  private holdWorld(reason: AutoPauseState){
+    if(GameState.Mode !== EngineMode.INGAME || GameState.State !== EngineState.RUNNING) return;
+    GameState.AutoPauseManager?.SetPausedByCombat(true, reason);
+    this.pausedFor = reason;
+  }
+
+  /** End the box's own pause, and no other. */
+  private resumeWorld(){
+    const reason = this.pausedFor;
+    this.pausedFor = undefined;
+    if(reason === undefined || GameState.State !== EngineState.PAUSED) return;
+    if(GameState.AutoPauseManager.CurrentReason === reason) GameState.AutoPauseManager.SetPausedByCombat(false);
   }
 
   private endTutorial(){
@@ -395,10 +407,7 @@ export class InGameConfirm extends GameMenu {
     }
 
     this.open();
-    if(GameState.Mode === EngineMode.INGAME && GameState.State === EngineState.RUNNING){
-      GameState.AutoPauseManager?.SetPausedByCombat(true, AutoPauseState.Tutorial);
-      this.tutorialPaused = true;
-    }
+    this.holdWorld(AutoPauseState.Tutorial);
     return true;
   }
 
@@ -442,6 +451,13 @@ export class InGameConfirm extends GameMenu {
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
     this.fromString(tlkString.Value, okText, icon);
+  }
+
+  /** A script's box: the world waits until it is closed. */
+  showScriptMessage(strRef: number, icon: string = ''){
+    if(!GameState.TLKManager.GetStringById(strRef)) return;
+    this.fromStringRef(strRef, undefined, icon);
+    this.holdWorld(AutoPauseState.ScriptMessage);
   }
 
   fromString(message: string, okText?: number, icon: string = ''){

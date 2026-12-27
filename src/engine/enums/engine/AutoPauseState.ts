@@ -37,4 +37,6 @@ export enum AutoPauseState {
   ActionAddedToQueue = 10,
   /** Mine Sighted auto-pause (hides LBL_PRESS). */
   MineSighted = 11,
+  /** TSL: a script's message box is open: the world stops, without the pause banner. */
+  ScriptMessage = 12,
 }
