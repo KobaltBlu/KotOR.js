@@ -428,6 +428,20 @@ describe('store', () => {
       expect(menu.sellItem).toHaveBeenCalledWith(armor);
     });
 
+    it('is sold from the stack it joined, not from an upgraded one of the same kind', () => {
+      const upgraded = item({ name: 'upgraded', upgrades: 2 });
+      const plain = item({ name: 'plain', upgrades: 0 });
+      Object.assign(armor, { upgrades: 0 });
+      leader.unequipSlot = jest.fn();
+      gs.InventoryManager = { getInventory: () => [upgraded, plain], getItemByTag: () => upgraded };
+      const [menu, box] = store(TSLMenuStore, true, 1, []);
+      menu.sellItem = jest.fn();
+      box.fill([new GUIItemEquipped(armor)]);
+      menu.onAccept();
+      (showConfirmDialog.mock.calls[0][1] as () => void)();
+      expect(menu.sellItem).toHaveBeenCalledWith(plain);
+    });
+
     it('can\'t be sold from a locked slot', () => {
       leader.creatureAppearance.equipslotslocked = Slot.ARMOR;
       const [menu, box] = store(TSLMenuStore, true, 1, []);

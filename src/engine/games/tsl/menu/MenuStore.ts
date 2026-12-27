@@ -4,6 +4,7 @@ import type { GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import type { Item } from "@engine/module/Item";
+import { findInBag } from "@engine/items/itemStacking";
 import { GameState } from "@engine/runtime/GameState";
 import { MenuStore as K1_MenuStore, StoreFilter } from "@engine/games/kotor/menu/MenuStore";
 
@@ -140,7 +141,7 @@ export class MenuStore extends K1_MenuStore {
       leader.unequipSlot(slot);
       // Taken off, it may have joined a stack already in the bag.
       const bag = GameState.InventoryManager.getInventory();
-      const held = bag.includes(item) ? item : GameState.InventoryManager.getItemByTag(item.getTag());
+      const held = findInBag(bag, item);
       if(held) this.sellItem(held);
     });
   }

@@ -44,6 +44,11 @@ export function isSameItem(a: Item, b: Item): boolean {
   return sameProperties(list(a, true), list(b, true)) && sameProperties(list(a, false), list(b, false));
 }
 
+/** An item that was taken off into a bag: itself, or the stack it joined there. */
+export function findInBag(bag: Item[], item: Item): Item | undefined {
+  return bag.includes(item) ? item : bag.find((held) => isSameItem(held, item));
+}
+
 /**
  * Put an item in the party's bag, which is kept in order of base item, then name.
  */
