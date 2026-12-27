@@ -2483,7 +2483,8 @@ export class PartyManager {
     for(const pm of PartyManager.party.slice(1)){
       PartyManager.RemovePartyMemberCreature(pm);
     }
-    PartyManager.RemoveCurrentMemberByNPCId(player.npcId);
+    // The companion played until now was listed too, once the game had been saved or an area left.
+    PartyManager.CurrentMembers = [];
     PartyManager.RebuildPortraitOrder();
   }
 
