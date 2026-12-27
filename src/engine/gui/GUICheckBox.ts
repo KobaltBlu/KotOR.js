@@ -41,6 +41,8 @@ export class GUICheckBox extends GUIControl{
   value: number;
   onValueChanged: Function;
 
+  clickSound: string = 'gui_check';
+
   borderSelected: IGUIControlBorder;
   highlightSelected: IGUIControlBorder;
   hasSelected: boolean;

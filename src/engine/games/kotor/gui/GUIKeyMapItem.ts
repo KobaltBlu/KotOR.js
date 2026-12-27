@@ -6,10 +6,14 @@ import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import type { Keymap } from "@engine/controls";
-import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { DISABLED_BORDER, guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
 
 /** colorPurple (dirty / pending remap border). */
 const COLOR_PURPLE = { r: 0.95, g: 0, b: 0.85 };
+
+/** Width of the key's box, and the space between it and the action's name. */
+const KEY_WIDTH = 195;
+const KEY_GAP = 2;
 
 /**
  * GUIKeyMapItem class.
@@ -36,25 +40,21 @@ export class GUIKeyMapItem extends GUIProtoItem {
   buildChrome(){}
   buildText(){}
 
-  /**
-   * base row extent — CreateOption computes
-   * height = (GetIdealHeight + max(border1Dim, border2Dim)) * 2 (two text rows +
-   * border). PROVISIONAL: we approximate with a fixed 71 until GetIdealHeight is emulated;
-   * the value is font/binding dependent, not a GFF constant.
-   */
-  getProtoBaseExtent(_list: GUIListBox): ProtoRowExtent {
-    return { left: 0, top: 0, width: 0, height: 71 };
+  /** A row is twice as tall as one line of text with its frame. */
+  getProtoBaseExtent(list: GUIListBox): ProtoRowExtent {
+    const { border, highlight } = list.protoItem;
+    const frame = Math.max(border.dimension, highlight.dimension);
+    return { left: 0, top: 0, width: 0, height: (list.getFontHeight() + frame) * 2 };
   }
 
   createControl(){
     try{
       super.createControl();
 
-      const spacing = 2;
       const protoWidth = asExtentInt(this.extent.width);
-      const protoHeight = asExtentInt(this.extent.height) - spacing;
-      const iconWidth = asExtentInt(protoWidth * 0.30) - spacing;
-      const labelWidth = asExtentInt(protoWidth - iconWidth - asExtentInt(this.parent.border.inneroffset));
+      const protoHeight = asExtentInt(this.extent.height);
+      const iconWidth = KEY_WIDTH;
+      const labelWidth = protoWidth - KEY_WIDTH - KEY_GAP;
 
       this.buttonLabel = new GUIButton(this.menu, this.control, this, this.scale);
       this.buttonLabel.setExtentLeft(0);
@@ -96,8 +96,7 @@ export class GUIKeyMapItem extends GUIProtoItem {
 
       const onClick = (e: any) => {
         e?.stopPropagation?.();
-        if(!this.node.remappable) return;
-        (this.menu as any).setCaptureItem?.(this);
+        (this.menu as any).pressRow?.(this);
       };
       this.buttonLabel.addEventListener('click', onClick);
       this.buttonKey.addEventListener('click', onClick);
@@ -134,9 +133,9 @@ export class GUIKeyMapItem extends GUIProtoItem {
     this.buttonLabel.setBorderColor(c.r, c.g, c.b);
     this.buttonKey.setBorderColor(c.r, c.g, c.b);
     if(!this.node.remappable){
-      const locked = this.defaultLockedColor;
-      this.buttonLabel.setBorderColor(locked.r, locked.g, locked.b);
-      this.buttonLabel.setTextColor(0.5, 0.5, 0.5);
+      this.buttonLabel.setBorderColor(...rgbArgs(DISABLED_BORDER));
+      this.buttonLabel.setHighlightColor(...rgbArgs(DISABLED_BORDER));
+      this.buttonLabel.setTextColor(...rgbArgs(guiTextPalette().disabled));
     }
   }
 

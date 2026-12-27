@@ -78,6 +78,7 @@ export class MenuMouse extends GameMenu {
     super.show();
     this.setupOptions();
     this.setDescription(TLK_MOUSE_SENSITIVITY);
+    this.openOnControl(this.SLI_MOUSESEN);
   }
 
   /** Load the saved settings into the controls. */

@@ -335,10 +335,11 @@ describe('GameMenu pad fallback', () => {
     expect(menu.getPadButtonGlyphs().find((g) => g.button === 'y')?.control).toBe(swap);
   });
 
-  it('sliders change value with left / right', () => {
+  it('sliders move one unit with left / right', () => {
     const slider = fakeControl('SLI_VOLUME', 0, 0, {
       objectType: SLIDER,
       value: 0.5,
+      stepValue(steps: number) { this.setValue(this.value + steps / 100); },
       direction: 0,
       iniProperty: 'Sound Options.Volume',
       isClickable: () => false,
@@ -348,10 +349,10 @@ describe('GameMenu pad fallback', () => {
     menu.triggerControllerDRightPress();
     expect(menu.selectedControl).toBe(slider);
     menu.triggerControllerDRightPress();
-    expect(slider.value).toBeCloseTo(0.55);
+    expect(slider.value).toBeCloseTo(0.51);
     menu.triggerControllerDLeftPress();
     menu.triggerControllerDLeftPress();
-    expect(slider.value).toBeCloseTo(0.45);
+    expect(slider.value).toBeCloseTo(0.49);
   });
 
   it('keeps the focus lit until the mouse moves', () => {

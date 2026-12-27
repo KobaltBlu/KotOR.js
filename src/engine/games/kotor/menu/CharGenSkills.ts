@@ -190,11 +190,13 @@ export class CharGenSkills extends GameMenu {
       const skillId = i;
       plusButtons[i]?.addEventListener('click', (e) => {
         e.stopPropagation();
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
         this.selectSkill(skillId);
         this.tryIncreaseSkill(skillId);
       });
       minusButtons[i]?.addEventListener('click', (e) => {
         e.stopPropagation();
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
         this.selectSkill(skillId);
         this.tryDecreaseSkill(skillId);
       });

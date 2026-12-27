@@ -245,7 +245,8 @@ describe('key mapping rows', () => {
       expect(extent.left).toBeGreaterThanOrEqual(0);
       expect(extent.left + extent.width).toBeLessThanOrEqual(607);
     }
-    expect(row.buttonKey.extent.left).toBeGreaterThanOrEqual(row.buttonLabel.extent.width);
+    expect(row.buttonLabel.extent.width).toBe(410);
+    expect(row.buttonKey.extent).toMatchObject({ left: 412, width: 195 });
   });
 });
 

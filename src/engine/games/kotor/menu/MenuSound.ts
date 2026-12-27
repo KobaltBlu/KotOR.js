@@ -116,6 +116,7 @@ export class MenuSound extends GameMenu {
     this.SLI_FX.setValue(AudioEngine.GAIN_SFX);
     this.SLI_MOVIE.setValue(AudioEngine.GAIN_MOVIE);
     this.setDescription(TLK_DESC_MUSIC);
+    this.openOnControl(this.SLI_MUSIC);
   }
   
 }

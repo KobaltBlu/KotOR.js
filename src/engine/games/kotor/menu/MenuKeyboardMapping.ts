@@ -139,6 +139,16 @@ export class MenuKeyboardMapping extends GameMenu {
     this.LST_EventList.setItems(actions);
   }
 
+  /** A click on a row waits for its new key. While another row waits, it only selects this one. */
+  pressRow(item: GUIKeyMapItem){
+    if(this.capturing && this.captureItem !== item){
+      this.clearCapture();
+      this.LST_EventList.select(item);
+      return;
+    }
+    if(item.node.remappable) this.setCaptureItem(item);
+  }
+
   setCaptureItem(item: GUIKeyMapItem | undefined){
     if(this.captureItem && this.captureItem !== item){
       this.captureItem.setCapturing(false);

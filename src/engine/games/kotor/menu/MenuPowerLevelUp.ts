@@ -15,10 +15,20 @@ import {
 } from "@engine/rules/forcePowerChart";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
 import { SkillFlowStatus } from "@engine/gui/proto-item/protoItemVisuals";
-import { guiTextPalette, rgbArgs } from "@engine/gui/guiTextPalette";
+import { TLK_POWER, showSkillInfo, styleSelectButton } from "@engine/games/kotor/menu/skillFlowScreen";
 
 /** "Only the main character can select this feat." */
 const TLK_MAIN_CHARACTER_ONLY = 42470;
+/** "You cannot deselect a power you already have." */
+const TLK_POWER_OWNED = 42185;
+/** "You gain this power automatically at this level. You cannot deselect it." (TSL) */
+const TLK_POWER_GRANTED = 111634;
+/** "You do not yet have the necessary prerequisites to select this power..." */
+const TLK_POWER_LOCKED = 42186;
+/** "You have selected all your available powers for this level." */
+const TLK_POWERS_ALL_PICKED = 42529;
+/** "The following power(s) have been recommended." */
+const TLK_POWERS_RECOMMENDED = 42257;
 
 /**
  * MenuPowerLevelUp — (pwrlvlup) the level-up force power chart: each row a
@@ -137,20 +147,20 @@ export class MenuPowerLevelUp extends GameMenu {
     }
   }
 
-  /** Chosen this level → Chosen; known → Owned; learnable now → Available; else Locked. */
+  /**
+   * How the chart shows a power. One the character qualifies for stays
+   * available after the last pick is spent, and when only the main character
+   * may learn it.
+   */
   getFeatSlotStatus(spell: TalentSpell): SkillFlowStatus {
     const chooser = this.chooser();
     if(!spell || !chooser) return SkillFlowStatus.Locked;
     if(chooser.chosen(spell.id)) return SkillFlowStatus.Chosen;
-    if(chooser.owns(spell.id)) return SkillFlowStatus.Owned;
-    if(canChooseForcePower(spell, chooser)) return SkillFlowStatus.Available;
+    if(chooser.owns(spell.id)){
+      return LevelUpManager.creature?.getHasSpell?.(spell.id) ? SkillFlowStatus.Owned : SkillFlowStatus.Granted;
+    }
+    if(canChooseForcePower(spell, { ...chooser, isPlayer: true, picksRemaining: chooser.picksRemaining + 1 })) return SkillFlowStatus.Available;
     return SkillFlowStatus.Locked;
-  }
-
-  /** A power a companion can't learn; choosing it says why. */
-  private isBarred(spell: TalentSpell | null | undefined): boolean {
-    const chooser = this.chooser();
-    return !!spell && !!chooser && !chooser.isPlayer && isPlayerOnlyPower(spell.id) && !chooser.owns(spell.id);
   }
 
   /** Highlight a power: its name and description, and the Select button's state. */
@@ -175,17 +185,7 @@ export class MenuPowerLevelUp extends GameMenu {
   }
 
   updateSelectButtonState() {
-    const btn = this.SELECT_BTN;
-    if(!btn) return;
-    const status = this.getFeatSlotStatus(this.selectedFeat as TalentSpell);
-    const enabled = status === SkillFlowStatus.Available || status === SkillFlowStatus.Chosen;
-    btn.disableSelection = !enabled && !this.isBarred(this.selectedFeat as TalentSpell);
-    if(enabled){
-      btn.setBorderColor?.(...rgbArgs(guiTextPalette().selectBorder));
-      btn.setTextColor?.(...rgbArgs(guiTextPalette().standard));
-    }else{
-      btn.setTextColor?.(0.5, 0.5, 0.5);
-    }
+    styleSelectButton(this.SELECT_BTN, this.getFeatSlotStatus(this.selectedFeat as TalentSpell), TLK_POWER);
   }
 
   refreshSlotVisuals() {
@@ -196,18 +196,24 @@ export class MenuPowerLevelUp extends GameMenu {
     }
   }
 
-  /** Add the highlighted power, or take back one chosen this level (and the tiers built on it). */
+  /** Add the highlighted power, or take back one chosen this level (and the tiers built on it); otherwise say why not. */
   onSelectButton() {
     const draft = LevelUpManager.draft;
     const spell = this.selectedFeat;
-    if(!draft || !spell) return;
+    const chooser = this.chooser();
+    if(!draft || !spell || !chooser) return;
     const status = this.getFeatSlotStatus(spell);
     if(status === SkillFlowStatus.Chosen){
       this.removeChosen(spell.id);
-    }else if(status === SkillFlowStatus.Available){
+    }else if(status === SkillFlowStatus.Available && canChooseForcePower(spell, chooser)){
       addSpellToDraft(draft, spell.id);
     }else{
-      if(this.isBarred(spell)) this.manager.InGameConfirm?.fromStringRef(TLK_MAIN_CHARACTER_ONLY);
+      let reason = TLK_POWER_LOCKED;
+      if(status === SkillFlowStatus.Available){
+        reason = !chooser.isPlayer && isPlayerOnlyPower(spell.id) ? TLK_MAIN_CHARACTER_ONLY : TLK_POWERS_ALL_PICKED;
+      }else if(status === SkillFlowStatus.Granted) reason = TLK_POWER_GRANTED;
+      else if(status === SkillFlowStatus.Owned) reason = TLK_POWER_OWNED;
+      this.manager.InGameConfirm?.fromStringRef(reason);
       return;
     }
     this.updateRemaining();
@@ -239,17 +245,21 @@ export class MenuPowerLevelUp extends GameMenu {
     }
   }
 
-  /** Take the recommended powers for the creature's alignment with the picks left. */
+  /** Swap the picks for the powers recommended for the creature's alignment, and list them. */
   applyRecommended() {
     const draft = LevelUpManager.draft;
-    const chooser = this.chooser();
     const creature = LevelUpManager.creature as { goodEvil?: number } | null;
-    if(!draft || !chooser) return;
-    for(const spell of recommendedForcePowers(this.spells, chooser, creature?.goodEvil ?? 50)){
-      addSpellToDraft(draft, spell.id);
-    }
+    if(!draft) return;
+    for(const id of draft.spellsAdded.slice()) removeSpellFromDraft(draft, id);
+    const chooser = this.chooser();
+    if(!chooser) return;
+    const recommended = recommendedForcePowers(this.spells, chooser, creature?.goodEvil ?? 50);
+    for(const spell of recommended) addSpellToDraft(draft, spell.id);
     this.updateRemaining();
     this.buildPowerList();
+    void showSkillInfo(TLK_POWERS_RECOMMENDED, recommended.map((spell) => ({
+      getName: () => this.tlk(spell.name), getIcon: () => spell.iconresref,
+    })));
   }
 
   private restoreOpenedPicks() {

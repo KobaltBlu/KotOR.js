@@ -68,9 +68,6 @@ export function styleCharGenBack(btn: GUIButton | undefined, current: number, di
   btn.disableSelection = !enabled;
   const palette = guiTextPalette();
   const tsl = GameState.GameKey === GameEngineType.TSL;
-  const off = !tsl ? K1_DISABLED_TEXT : (dimmedTeal ? palette.selectBorder : TSL_GREY);
+  const off = !tsl ? palette.disabled : (dimmedTeal ? palette.selectBorder : TSL_GREY);
   setButtonText(btn, enabled ? palette.standard : off);
 }
-
-/** KotOR's dark blue for disabled text. */
-const K1_DISABLED_TEXT: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });

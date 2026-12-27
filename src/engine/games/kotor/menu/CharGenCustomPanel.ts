@@ -67,6 +67,7 @@ export class CharGenCustomPanel extends GameMenu {
       this.BTN_STEPNAME1.addEventListener('click', (e) => {
         e.stopPropagation();
         if(GameState.CharGenManager.customStep !== CharGenCustomStep.PORTRAIT) return;
+        GameState.CharGenManager.selectedCreature?.model?.playAnimation?.('pause2', true);
         this.manager.CharGenPortCust.open();
       });
 

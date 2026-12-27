@@ -963,6 +963,12 @@ export class GameMenu {
     return true;
   }
 
+  /** Light the control a screen opens on, without a sound. */
+  protected openOnControl(control: GUIControl | undefined){
+    this.setActiveControl(undefined, false);
+    this.setActiveControl(control, false);
+  }
+
   setPadFocus(control: GUIControl | undefined){
     if(!control) return;
     this.setActiveControl(control);
@@ -995,13 +1001,9 @@ export class GameMenu {
 
     if(this.isPadSlider(current)){
       const horizontal = current.direction !== GUISliderDirection.Vertical;
-      const step = (horizontal ? (dir === 'right' ? 1 : dir === 'left' ? -1 : 0) : (dir === 'up' ? 1 : dir === 'down' ? -1 : 0)) * 0.05;
+      const step = (horizontal ? (dir === 'right' ? 1 : dir === 'left' ? -1 : 0) : (dir === 'up' ? 1 : dir === 'down' ? -1 : 0));
       if(step){
-        const value = Math.max(0, Math.min(1, (Number(current.value) || 0) + step));
-        if(value !== current.value){
-          current.setValue(value);
-          GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
-        }
+        current.stepValue(step);
         return;
       }
     }
@@ -1059,7 +1061,8 @@ export class GameMenu {
       return;
     }
     if(this.isPadSlider(control)) return;
-    this.pressControl(control);
+    const isCheckBox = BitWise.InstanceOfObject(control, GUIControlTypeMask.GUICheckBox);
+    this.pressControl(control, isCheckBox ? control.clickSound : undefined);
   }
 
   /** Back / close button for B when the menu does not name one. */
