@@ -255,6 +255,14 @@ export function disableTrapForScript(target: GameObject, disarmer: GameObject){
   GameState.module.addEvent(event);
 }
 
+/** A mine or trap the module marks as impossible to disarm or take away. */
+export function isFixedMine(target: GameObject): boolean {
+  const mined = isTrigger(target)
+    ? target.type == ModuleTriggerType.TRAP
+    : (isDoor(target) || isPlaceable(target)) && !!target.trapFlag;
+  return mined && !target.trapDisarmable;
+}
+
 export function runTriggerOnDisarmScript(target: GameObject){
   if(!isTrigger(target)){
     return;

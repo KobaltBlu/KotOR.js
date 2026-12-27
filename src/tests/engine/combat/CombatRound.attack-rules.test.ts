@@ -75,6 +75,7 @@ import { DamageType } from '@core/enums/combat/DamageType';
 import { WeaponWield } from '@core/enums/combat/WeaponWield';
 import { WeaponType } from '@core/enums/combat/WeaponType';
 import { ModuleCreatureArmorSlot } from '@core/enums/module/ModuleCreatureArmorSlot';
+import { SSFType } from '@core/enums/resource/SSFType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameState } from '@engine/runtime/GameState';
@@ -460,6 +461,17 @@ describe('combat retail rules', () => {
       expect(log).toMatchObject({ roll: 14, modifier: 2, natural1: false, natural20: false, defenseParts: [[1, 5]] });
       expect(log?.damage).toMatchObject({ strength: 2, bonus: 0, critMultiplier: 0 });
       expect(log?.damage.channels[DamageType.SLASHING]).toBe(5);
+    });
+
+    it('has the attacker call out a critical hit, but not on a plot target', () => {
+      const shouts = (opts: { roll: number; defense?: number; plot?: boolean }) => {
+        const fighter = { ...makeCreature({ right: { ...makeWeapon(), hasKeen: () => false, properties: [] as any[] } }), playSoundSet: jest.fn() };
+        swing({ ...opts, weapon: fighter.equipment.RIGHTHAND, fighter });
+        return fighter.playSoundSet.mock.calls;
+      };
+      expect(shouts({ roll: 20 })).toEqual([[SSFType.CRITICAL_HIT]]);
+      expect(shouts({ roll: 20, plot: true })).toEqual([]);
+      expect(shouts({ roll: 19 })).toEqual([]);
     });
 
     it('marks a natural 1, a natural 20 and its confirmed critical', () => {

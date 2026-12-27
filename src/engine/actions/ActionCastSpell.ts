@@ -439,7 +439,7 @@ export class ActionCastSpell extends Action {
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target?.area?.id ?? 0);
       actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target ? this.target.id : GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange() );
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange(this.owner, this.target) );
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);

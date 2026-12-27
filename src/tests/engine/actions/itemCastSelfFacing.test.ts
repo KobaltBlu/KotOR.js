@@ -53,6 +53,7 @@ function creature(id: number, x: number, y: number): any {
     spellTargetPosition: new Vector3(),
     actionQueue: { addFront: jest.fn() },
     isDead: () => false,
+    getAppearance: () => ({ creperspace: 0.6 }),
     isDebilitated: () => false,
     getDeadTemp: () => false,
     activityManager: jest.fn(),

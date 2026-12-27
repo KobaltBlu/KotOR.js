@@ -33,7 +33,22 @@ export class GameObjectDestructionService {
       ? 0
       : this.getFadeStart() + DESTROY_FADE_LENGTH;
     if(this.host.timeSinceDestroyStarted >= Math.max(this.host.delayUntilDestroy, fadeEnd)){
+      this.tellOthersItIsGone();
       this.host.destroy();
+    }
+  }
+
+  /** Creatures that saw or heard this one notice it vanish, then forget it. */
+  private tellOthersItIsGone(){
+    if(!isCreature(this.host)) return;
+    for(const other of (this.host.area?.creatures ?? []).slice()){
+      if(other === this.host || !other.perceptionList?.some((entry) => entry.object === this.host)) continue;
+      if(!other.isDead()){
+        other.notifyPerceptionHeardObject(this.host, false);
+        other.notifyPerceptionSeenObject(this.host, false);
+      }
+      const index = other.perceptionList.findIndex((entry) => entry.object === this.host);
+      if(index >= 0) other.perceptionList.splice(index, 1);
     }
   }
 

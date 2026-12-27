@@ -22,6 +22,7 @@ import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimSt
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
+import { StandardFaction } from '@core/enums/nwscript/StandardFaction';
 import { SSFType } from '@core/enums/resource/SSFType';
 import { BitWise } from '@core/utility/BitWise';
 import type { Action } from '@engine/actions/Action';
@@ -72,6 +73,10 @@ import {
 const FEEDBACK_NO_STEALTH_IN_COMBAT = 0x3c;
 /** How near the player must be to hear a battle cry, in metres. */
 const BATTLE_CRY_RANGE = 30;
+/** How near a party member in trouble must be for others to join in, in metres. */
+const PARTY_ALERT_RANGE = 30;
+/** The number TSL scripts keep on a creature about the fight it is in. */
+const TSL_COMBAT_LOCAL_NUMBER = 8;
 /** Seconds before a script can make the same creature flourish again. */
 const SCRIPT_FLOURISH_DELAY = 1;
 
@@ -262,13 +267,12 @@ export class CreatureCombatService {
         continue;
       }
 
-      const range = typeof member.getPerceptionRangePrimary === 'function'
-        ? member.getPerceptionRangePrimary()
-        : this.host.getPerceptionRangePrimary();
+      const range = this.host.isPartyMember() ? PARTY_ALERT_RANGE : member.getPerceptionRangePrimary();
       const dx = this.host.position.x - member.position.x;
       const dy = this.host.position.y - member.position.y;
       const dz = this.host.position.z - member.position.z;
-      if(dx * dx + dy * dy + dz * dz > range * range){
+      const heardAnywhere = GameState.GameKey === GameEngineType.TSL && this.host.forceAlwaysUpdate;
+      if(!heardAnywhere && dx * dx + dy * dy + dz * dz > range * range){
         continue;
       }
 
@@ -298,6 +302,11 @@ export class CreatureCombatService {
   }
 
   setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage, fake: boolean = false){
+    // Neutral bystanders never count as fighting.
+    if(this.host.faction?.id === StandardFaction.NEUTRAL) active = false;
+    if(!active && GameState.GameKey === GameEngineType.TSL && this.host.isPartyMember()){
+      this.host.setLocalNumber(TSL_COMBAT_LOCAL_NUMBER, 0);
+    }
     this.host.fakeCombatState = active && fake;
     // A living creature's weapons follow its combat state: lightsabers ignite
     // when combat starts and power down when it ends, however it ends (the

@@ -230,6 +230,7 @@ import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateTy
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isDoor } from "@engine/module/guards/isDoor";
 import type { Door } from "@engine/module/door/Door";
 import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
@@ -2675,12 +2676,14 @@ export class Creature extends GameObject {
   override triggerSpellCastAtEvent(event: NWScriptEvent){
     if(!(event instanceof NWScriptEvent)){ return; }
 
-    const caster = event.getObject(0);
+    const source = event.getObject(0);
     const harmful = !!event.getInt(1);
+    // In TSL whoever made an area effect answers for it. In K1 no one does.
+    const caster = GameState.GameKey === GameEngineType.TSL && isAreaOfEffect(source) ? source.creator : source;
 
+    // EventHandler OnSpellCastAt sets last hostile when harmful
+    if(harmful && isGameObject(caster)) this.assignHostileActor(caster);
     if(harmful && isCreature(caster)){
-      // EventHandler OnSpellCastAt sets last hostile when harmful
-      this.assignHostileActor(caster);
       caster.broadcastCombatStateToParty(this);
       caster.setExcitedState(ExcitedDurationRow.SpellCast);
       caster.removeCombatInvisibilityEffects();
@@ -2688,6 +2691,7 @@ export class Creature extends GameObject {
       this.setExcitedState(ExcitedDurationRow.Damage);
     }
 
+    if(this.isDead() || this.getDeadTemp()) return;
     this.runSpellCastAtScript(event, this.scripts[ScriptHook.CreatureOnSpellAt]);
   }
 
@@ -2929,7 +2933,7 @@ export class Creature extends GameObject {
     );
 
     const nwscript = this.scripts[ScriptHook.CreatureOnAttacked];
-    if(!nwscript){ return; }
+    if(!nwscript || this.isDead() || this.getDeadTemp()){ return; }
     const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2005 : 1005;
     nwscript.run(this, script_num);
   }

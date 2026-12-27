@@ -15,6 +15,7 @@ import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
 import {
   awardMineExperience,
+  isFixedMine,
   MineSkillResult,
   reportMineCheck,
   resolveMineSkillCheck,
@@ -60,6 +61,11 @@ export class ActionDisarmMine extends Action {
     }
 
     if(!isCreature(this.owner)){
+      GameState.GUITimingBarManager?.stopFor?.(this.owner);
+      return ActionStatus.FAILED;
+    }
+
+    if(isFixedMine(this.target)){
       GameState.GUITimingBarManager?.stopFor?.(this.owner);
       return ActionStatus.FAILED;
     }

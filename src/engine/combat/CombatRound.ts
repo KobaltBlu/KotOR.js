@@ -1246,7 +1246,7 @@ export class CombatRound {
         this.flushPendingDamage();
         // UpdateCombatRoundTimer — the expired pause resets the
         // combat animations (both duel partners when master) and the round keeps
-        // running until the timer reaches roundLength. Only a dead/invalid target
+        // running until the timer reaches roundLength. Only a dead target
         // ends the round early.
         const overshoot = Math.max(0, deltaMs - pauseTimerBefore);
         this.resetCombatAnimations(overshoot);
@@ -1254,14 +1254,10 @@ export class CombatRound {
           this.duelPartner.combatRound.resetCombatAnimations(overshoot);
         }
         const target = this.attackTarget || this.dodgeTarget || this.action?.target;
-        // Outside a started round only a target that is still there and dead
-        // ends it.
-        const targetInvalid = this.roundStarted
-          ? shouldEndRoundOnPauseExpiry({
-            hasTarget: !!target,
-            targetDead: !!target?.isDead?.(),
-          })
-          : !!target?.isDead?.();
+        const targetInvalid = shouldEndRoundOnPauseExpiry({
+          hasTarget: !!target,
+          targetDead: !!target?.isDead?.() || (isCreature(target) && !!target.getDeadTemp?.()),
+        });
         duelLog(this.owner, 'round:pause-expired', {
           overshoot,
           target: duelWho(target),

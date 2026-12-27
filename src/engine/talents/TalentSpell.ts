@@ -6,7 +6,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionCombat } from "@engine/actions/ActionCombat";
-import { CombatRoundAction, ExcitedDurationRow, isWithinSpellCastRange, resolveSpellCastRange, resolveSpellCastTarget } from "@engine/combat";
+import { CombatRoundAction, ExcitedDurationRow, getSpellReach, isWithinSpellCastRange, resolveSpellCastTarget } from "@engine/combat";
 import { canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
 import { getSpellCastAnimState, getSpellConjureAnimState } from "@engine/combat/spellCastAnims";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -283,11 +283,11 @@ export class TalentSpell extends TalentObject {
       return true;
     }
     const distance = oCaster.position.distanceTo(oTarget.position);
-    return isWithinSpellCastRange(this.range, distance, false);
+    return isWithinSpellCastRange(this.range, distance, false, oCaster, oTarget);
   }
 
-  getCastRange(){
-    return resolveSpellCastRange(this.range);
+  getCastRange(oCaster?: GameObject, oTarget?: GameObject){
+    return getSpellReach(this.range, oCaster, oTarget);
   }
 
   static From2DA( row: any ){

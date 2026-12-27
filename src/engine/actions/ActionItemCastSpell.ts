@@ -360,7 +360,8 @@ export class ActionItemCastSpell extends Action {
       modeltype,
       distanceSq,
       ActionItemCastSpell.parseSpellCastTimeMs(this.spell),
-      isCreature(this.owner) && hasWristLauncher(this.owner)
+      isCreature(this.owner) && hasWristLauncher(this.owner),
+      GameState.GameKey === GameEngineType.TSL && isCreature(this.target) && this.target !== this.owner
     );
     // Droid utility: gate = animation length minus a short lead-in.
     if(timing.postImpactAnim){
@@ -508,7 +509,8 @@ export class ActionItemCastSpell extends Action {
       : isWithinSpellCastRange(
           this.spell.range,
           this.owner.position.distanceTo(targetPosition),
-          false
+          false,
+          this.owner
         );
     if(!this.castStarted && !inRange){
       const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(-1, this.groupId);
@@ -518,7 +520,7 @@ export class ActionItemCastSpell extends Action {
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target?.area?.id ?? 0);
       actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target ? this.target.id : GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange());
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange(this.owner, this.target));
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);

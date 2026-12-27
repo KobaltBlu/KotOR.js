@@ -3,6 +3,9 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { AppearanceManager } from "@engine/managers/AppearanceManager";
 import type { Creature } from "@engine/module/creature/Creature";
+import { WALK_RATE_DEFAULT } from "@engine/pathfinding/movementRate";
+import { moveToSafeSpotNear } from "@engine/pathfinding/safeStanding";
+import { isSafeWalkPoint } from "@engine/pathfinding/safeWalkPoint";
 import { BitWise } from "@core/utility/BitWise";
 
 /**
@@ -50,12 +53,20 @@ export class EffectDisguise extends GameEffect {
         creature.pm_Appearance = creature.appearance;
         creature.pm_IsDisguised = true;
         creature.setAppearance(this.getInt(0));
+        this.fitNewSize(creature);
         console.log('Disguise applying', creature, this);
         creature.loadModel().then( () => {
           console.log('Disguise applied', creature, this);
         });
       }
     }
+  }
+
+  /** The new body moves at its own pace, and steps aside if it doesn't fit here. */
+  private fitNewSize(creature: Creature){
+    creature.walkRate = WALK_RATE_DEFAULT;
+    if(creature.destroyed || !creature.area || isSafeWalkPoint(creature.area, creature.position, creature)) return;
+    moveToSafeSpotNear(creature, creature.position, 20);
   }
 
   onRemove(){
@@ -65,6 +76,7 @@ export class EffectDisguise extends GameEffect {
         creature.appearance = creature.pm_Appearance;
         creature.pm_IsDisguised = false;
         creature.setAppearance(creature.appearance);
+        this.fitNewSize(creature);
       }
       console.log('Disguise removing', creature, this);
       creature.loadModel().then( () => {

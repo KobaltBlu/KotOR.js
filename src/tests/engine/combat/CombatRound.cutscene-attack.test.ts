@@ -423,9 +423,9 @@ describe('duel post-swing READY remainder', () => {
     expect(shouldEndRoundOnPauseExpiry({ hasTarget: true, targetDead: false })).toBe(false);
   });
 
-  it('ends the round when the target is dead or gone', () => {
+  it('ends the round when the target is dead, not when there is none', () => {
     expect(shouldEndRoundOnPauseExpiry({ hasTarget: true, targetDead: true })).toBe(true);
-    expect(shouldEndRoundOnPauseExpiry({ hasTarget: false, targetDead: false })).toBe(true);
+    expect(shouldEndRoundOnPauseExpiry({ hasTarget: false, targetDead: false })).toBe(false);
   });
 });
 

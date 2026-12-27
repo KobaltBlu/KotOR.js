@@ -168,13 +168,13 @@ describe('mines', () => {
   });
 
   it('one on a door is recovered by disarming the door', () => {
-    const door = thing(GameObjectType.Door, { trapFlag: true, trapType: 0, trapDisarmDC: 15 });
+    const door = thing(GameObjectType.Door, { trapFlag: true, trapType: 0, trapDisarmDC: 15, trapDisarmable: true });
     expect(work(new ActionRecoverMine(), worker(10), door)).toBe(ActionStatus.COMPLETE);
     expect(events.map((event) => event.eventType)).toEqual([SignalEventType.OnDisarm]);
   });
 
   it('one on the ground is taken without running its disarm script', () => {
-    const mine = thing(GameObjectType.Trigger, { type: ModuleTriggerType.TRAP, trapDisarmDC: 15, shutDown: jest.fn() });
+    const mine = thing(GameObjectType.Trigger, { type: ModuleTriggerType.TRAP, trapDisarmDC: 15, trapDisarmable: true, shutDown: jest.fn() });
     expect(work(new ActionRecoverMine(), worker(10), mine)).toBe(ActionStatus.COMPLETE);
     expect(mine.shutDown).toHaveBeenCalled();
     expect(events).toEqual([]);
@@ -182,9 +182,18 @@ describe('mines', () => {
 
   it('a failed disarm gets a remark', () => {
     const owner = worker(0);
-    const mine = thing(GameObjectType.Trigger, { type: ModuleTriggerType.TRAP, trapDisarmDC: 25 });
+    const mine = thing(GameObjectType.Trigger, { type: ModuleTriggerType.TRAP, trapDisarmDC: 25, trapDisarmable: true });
     expect(work(new ActionDisarmMine(), owner, mine)).toBe(ActionStatus.FAILED);
     expect(owner.playSoundSet).toHaveBeenCalledWith(SSFType.UNLOCK_FAIL);
+  });
+
+  it('marked as impossible to disarm are left alone, by recovering too', () => {
+    const mine = { type: ModuleTriggerType.TRAP, trapDisarmDC: 0, trapDisarmable: false, shutDown: jest.fn() };
+    for(const target of [thing(GameObjectType.Trigger, mine), thing(GameObjectType.Door, { trapFlag: true, trapDisarmDC: 0, trapDisarmable: false })]){
+      for(const Order of [ActionDisarmMine, ActionRecoverMine]) expect(work(new Order(), worker(20), target)).toBe(ActionStatus.FAILED);
+    }
+    expect(mine.shutDown).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
   });
 });
 

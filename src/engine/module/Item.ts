@@ -1590,7 +1590,8 @@ export class Item extends GameObject {
       modeltype,
       distanceSq,
       1500,
-      hasWristLauncher(oCaster)
+      hasWristLauncher(oCaster),
+      GameState.GameKey === GameEngineType.TSL && isCreature(oTarget) && oTarget !== oCaster
     );
     combatAction.animation = timing.animation;
     combatAction.animationTime = timing.pauseMs;
