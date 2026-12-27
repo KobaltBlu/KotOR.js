@@ -36,7 +36,12 @@ import {
   returnInventoryUnit,
   tlk,
 } from "@engine/games/itemUpgrade";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
+import type { Creature } from "@engine/module/creature/Creature";
 import { canCreatureEquipItem } from "@engine/menu/actionMenuUsable";
+
+/** How fast an item with no turntable of its own turns in the preview, in radians a second. */
+const PREVIEW_TURN_SPEED = -70 * Math.PI / 180;
 
 /**
  * MenuUpgrade class.
@@ -101,6 +106,8 @@ export class MenuUpgrade extends GameMenu {
   _3dViewRoom: GpuOdysseyModel;
   _3dViewLight: GpuOdysseyModel;
   _3dViewItem: GpuOdysseyModel;
+  /** The item is on no turntable, so the preview turns it itself. */
+  private previewTurns = false;
   /** Counts preview changes, so a model that loads late never joins a newer one. */
   private previewSerial = 0;
 
@@ -147,6 +154,7 @@ export class MenuUpgrade extends GameMenu {
         btn.addEventListener('hover', () => this.onEnterSlot(i));
       }
 
+      this.BTN_ASSEMBLE.clickSound = 'gui_upgrade';
       this.BTN_ASSEMBLE.addEventListener('click', (e) => {
         e.stopPropagation();
         this.assemble();
@@ -360,6 +368,7 @@ export class MenuUpgrade extends GameMenu {
       this._3dViewItem = itemModel;
 
       const rot = findHook(rotHook);
+      this.previewTurns = !rot;
       if(rot){
         rot.node.add(itemModel);
         rot.model.playAnimation?.('rotate', true);
@@ -384,6 +393,7 @@ export class MenuUpgrade extends GameMenu {
 
   update(delta = 0){
     super.update(delta);
+    if(this.previewTurns && this._3dViewItem) this._3dViewItem.rotation.z += PREVIEW_TURN_SPEED * delta;
     this._3dView?.render?.(delta);
   }
 
@@ -407,24 +417,8 @@ export class MenuUpgrade extends GameMenu {
     // Detach one unit of the item for the upgrade session (SplitItem
     // when stacked; otherwise remove from party repository / equipment).
     let working = source.item;
-    if(source.equipped && source.creature && source.equipSlot && isAwayFromParty(source.creature)){
-      // Off the party the item would land in the wearer's own bag: just take it off.
-      working.removingFromPossessor = true;
-      source.creature.unequipSlot(source.equipSlot);
-      working.removingFromPossessor = false;
-    }else if(source.equipped && source.creature && source.equipSlot){
-      source.creature.unequipSlot(source.equipSlot);
-      // unequip returns item to inventory; pull one unit out for editing.
-      if((working.getStackSize?.() || 1) > 1){
-        working = working.split(1);
-        source.item = working;
-      }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
-        GameState.InventoryManager.removeItem(working);
-      }else{
-        // It joined a stack of the same item: take that unit back out of the stack.
-        const stock = GameState.InventoryManager.inventory.find((held) => isSameItem(held, working));
-        if(stock) GameState.InventoryManager.removeItem(stock, 1);
-      }
+    if(source.equipped && source.creature && source.equipSlot){
+      working = source.item = this.takeOff(source.creature, source.equipSlot, working);
     }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
       if((working.getStackSize?.() || 1) > 1){
         working = working.split(1);
@@ -448,6 +442,28 @@ export class MenuUpgrade extends GameMenu {
     this.open();
   }
 
+  /** Take a worn item off its wearer and out of the inventory it lands in. */
+  private takeOff(wearer: Creature, slot: number, item: Item): Item {
+    if(isAwayFromParty(wearer)){
+      // Off the party the item would land in the wearer's own bag: just take it off.
+      item.removingFromPossessor = true;
+      wearer.unequipSlot(slot);
+      item.removingFromPossessor = false;
+      return item;
+    }
+    wearer.unequipSlot(slot);
+    // unequip returns item to inventory; pull one unit out for editing.
+    if((item.getStackSize?.() || 1) > 1) return item.split(1);
+    if(GameState.InventoryManager.inventory.indexOf(item) >= 0){
+      GameState.InventoryManager.removeItem(item);
+    }else{
+      // It joined a stack of the same item: take that unit back out of the stack.
+      const stock = GameState.InventoryManager.inventory.find((held) => isSameItem(held, item));
+      if(stock) GameState.InventoryManager.removeItem(stock, 1);
+    }
+    return item;
+  }
+
   open() {
     super.open();
   }
@@ -458,6 +474,7 @@ export class MenuUpgrade extends GameMenu {
     this.updateSlotIcons();
     this.setDescription(this.workingItem?.getPropertyDescription?.() || '');
     this.BTN_ASSEMBLE.disableSelection = false;
+    this.showSlotInfo(0);
     void this.update3DView();
   }
 
@@ -933,7 +950,17 @@ export class MenuUpgrade extends GameMenu {
         if(GameState.InventoryManager.inventory.indexOf(item) < 0){
           GameState.InventoryManager.addItem(item);
         }
-        storeCompanionGear(source?.creature);
+        const wearer = source?.equipped ? source.creature : undefined;
+        const other = wearer && source.equipSlot === ModuleCreatureArmorSlot.RIGHTHAND
+          ? wearer.GetItemInSlot(ModuleCreatureArmorSlot.LEFTHAND)
+          : undefined;
+        if(wearer && other){
+          // With nothing left in the main hand, the other weapon moves over to it.
+          const moved = this.takeOff(wearer, ModuleCreatureArmorSlot.LEFTHAND, other);
+          void Promise.resolve(wearer.equipItem(ModuleCreatureArmorSlot.RIGHTHAND, moved)).then(() => storeCompanionGear(wearer));
+        }else{
+          storeCompanionGear(source?.creature);
+        }
       }
     }
     this.close();

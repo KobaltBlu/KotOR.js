@@ -94,6 +94,8 @@ export class MenuTop extends K1_MenuTop {
       this.bindTopHighlight(this.BTN_MAP, this.LBLH_MAP, () => this.manager.MenuMap);
       this.bindTopHighlight(this.BTN_OPT, this.LBLH_OPT, () => this.manager.MenuOptions);
 
+      this.setTabHelp();
+
       this.BTN_CHANGE2.addEventListener('click', () => this.changeLeader(1));
       this.BTN_CHANGE3.addEventListener('click', () => this.changeLeader(2));
 
@@ -301,6 +303,8 @@ export class MenuTop extends K1_MenuTop {
   }
 
   CloseAllOtherMenus() {
+    // Messages lies over the journal it was opened from: both go.
+    if(this.manager.GetCurrentMenu() === this.manager.MenuMessages) this.manager.MenuMessages.close();
     let currentMenu = this.manager.GetCurrentMenu();
     if (currentMenu == this.manager.MenuAbilities || currentMenu == this.manager.MenuInventory || currentMenu == this.manager.MenuJournal || currentMenu == this.manager.MenuMap || currentMenu == this.manager.MenuMessages || currentMenu == this.manager.MenuFeedback || currentMenu == this.manager.MenuOptions || currentMenu == this.manager.MenuCharacter || currentMenu == this.manager.MenuPartySelection || currentMenu == this.manager.MenuEquipment) {
       currentMenu.close();

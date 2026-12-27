@@ -594,6 +594,15 @@ export function listCompatibleComponents(
   return choices;
 }
 
+/** The upgrade.2da rows that fit slots of a type. */
+export function getUpgradeRowsOfType(upgradeType: number): number[] {
+  const table = getUpgradeTable();
+  if(!table) return [];
+  return Object.keys(table.rows)
+    .map((key) => TwoDAObject.normalizeValue(table.rows[key].__index, 'number', parseInt(key, 10)) as number)
+    .filter((row) => getUpgradeRowType(row) === upgradeType);
+}
+
 export function applyUpgradeBit(item: Item, rowIndex: number, enabled: boolean): void {
   if(!item || rowIndex < 0 || rowIndex > 31) return;
   const flag = 1 << rowIndex;

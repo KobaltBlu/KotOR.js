@@ -222,6 +222,8 @@ export class MenuManager {
     for(let i = 0, len = modals.length; i < len; i++){
       modals[i].setRenderOrderBias(modalBase + i * stride);
     }
+    // Hover help is in neither list, and goes over them all.
+    MenuManager.MenuToolTip?.setRenderOrderBias(modalBase + modals.length * stride);
   }
 
   /** True if any non-overlay active menu uses EngineMode.GUI (in-game pause GUI). */

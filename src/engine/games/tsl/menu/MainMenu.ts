@@ -81,6 +81,8 @@ export class MainMenu extends K1_MainMenu {
 
       this.BTN_NEWGAME.addEventListener('click', (e) => {
         e.stopPropagation();
+        // A new game shows every tutorial again.
+        GameState.TutorialWindowTracker = [];
         GameState.CharGenManager.Start();
       });
 

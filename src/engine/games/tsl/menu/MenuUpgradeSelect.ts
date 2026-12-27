@@ -218,6 +218,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
     createItemString?: string;
   }) {
     releaseStoredCompanions();
+    this.filterCategory = 'ALL';
     this.forcedItem = args?.forcedItem;
     this.skillCharacter = args?.skillCharacter;
     this.disableItemCreation = !!args?.disableItemCreation;
@@ -266,7 +267,7 @@ export class MenuUpgradeSelect extends K1_MenuUpgradeSelect {
       }
     }
 
-    // The filter starts on ALL and keeps the last pick (it is never reset on reopening).
+    // The last picked filter stays while the workbench is open; opening it starts on ALL.
     this.updateFilterButtons();
     this.populateItemList();
   }

@@ -34,6 +34,7 @@ const control = (over: any = {}): any => ({
   setChromeOpacity(value: number){ this.opacity = value; },
   setKeymapAction(key: any){ this.key = key; return this; },
   setTooltipText(text: string){ this.help = text; return this; },
+  setBorderColor(...c: number[]){ this.frame = c; },
   addEventListener(_: string, fn: any){ this.listeners.push(fn); },
   click(){ this.listeners.forEach((fn: any) => fn({ stopPropagation(){} })); },
   ...over,

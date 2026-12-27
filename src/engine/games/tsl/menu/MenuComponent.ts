@@ -132,6 +132,7 @@ export class MenuComponent extends GameMenu {
   declare BTN_Cancel: GUIButton;
   declare LBL_BAR3: GUILabel;
 
+  /** Whose Repair sets what a broken down item gives. Recipes and warnings go by the leader. */
   skillCharacter: Creature | undefined;
   createGroup: number = COMPONENT_CREATE_GROUPS.MISC;
   breakFilter: number = BREAK_FILTERS.ALL;
@@ -238,7 +239,7 @@ export class MenuComponent extends GameMenu {
       || GameState.PartyManager?.Player;
     this.override2DA = (args?.createItemString || '').trim().toLowerCase();
     this.closesWorkbench = !!args?.closesWorkbench;
-    this.skillFactor = craftSkillFactor(this.getSkillRank(SKILL_REPAIR));
+    this.skillFactor = craftSkillFactor((this.skillCharacter?.getSkillRank?.(SKILL_REPAIR) ?? 0) | 0);
     this.createGroup = COMPONENT_CREATE_GROUPS.MISC;
     this.breakFilter = BREAK_FILTERS.ALL;
     this.buyView = true;
@@ -263,12 +264,17 @@ export class MenuComponent extends GameMenu {
     this.closesWorkbench = false;
   }
 
+  /** The character being played. */
+  private leader(): Creature | undefined {
+    return GameState.PartyManager?.party?.[0] || GameState.PartyManager?.Player;
+  }
+
   getSkillRank(skill: number): number {
-    return (this.skillCharacter?.getSkillRank?.(skill) ?? 0) | 0;
+    return (this.leader()?.getSkillRank?.(skill) ?? 0) | 0;
   }
 
   getCharacterLevel(): number | undefined {
-    const level = this.skillCharacter?.getTotalClassLevel?.();
+    const level = this.leader()?.getTotalClassLevel?.();
     return typeof level === 'number' ? level : undefined;
   }
 
@@ -441,7 +447,8 @@ export class MenuComponent extends GameMenu {
     const recipes = ModuleItemClass ? this.getRecipes() : [];
     const getSkillRank = (skill: number) => this.getSkillRank(skill);
     const level = this.getCharacterLevel() ?? 1;
-    const goodEvil = (this.skillCharacter as any)?.getGoodEvil?.() ?? (this.skillCharacter as any)?.goodEvil ?? 50;
+    const leader = this.leader() as any;
+    const goodEvil = leader?.getGoodEvil?.() ?? leader?.goodEvil ?? 50;
     const alignBucket = itemCreateAlignBucket(goodEvil);
 
     for(const recipe of recipes){
@@ -625,6 +632,7 @@ export class MenuComponent extends GameMenu {
   }
 
   createItem(choice: ComponentShopChoice) {
+    this.playGuiSound('gui_invadd');
     const cost = this.getSellValue(choice.item);
     GameState.PartyManager.ComponentCount = (GameState.PartyManager.ComponentCount | 0) - cost;
     let grant: Item | undefined;
@@ -664,6 +672,7 @@ export class MenuComponent extends GameMenu {
 
   /** One unit is broken down; the list is rebuilt keeping the selected row. */
   breakdownItem(item: Item) {
+    this.playGuiSound('gui_invdrop');
     const refund = craftBreakdownValue(this.getSellValue(item), this.skillFactor);
     GameState.PartyManager.ComponentCount = (GameState.PartyManager.ComponentCount | 0) + refund;
     const index = Math.max(0, this.invItems.indexOf(item));

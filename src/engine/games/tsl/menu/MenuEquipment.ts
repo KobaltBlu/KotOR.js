@@ -15,7 +15,12 @@ import {
   isTwoHandedWeapon,
 } from "@engine/games/equipmentMenu";
 import { leaveInventoryRow } from "@engine/games/inventoryMenu";
-import { rgbArgs } from "@engine/gui/guiTextPalette";
+import { rgbArgs, TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
+
+/** The frame of a slot that can't be used; the others have the dark teal one. */
+const LOCKED_SLOT_BORDER = { r: 0.74, g: 0.11, b: 0 };
+/** Seconds before the weapons can be switched again. */
+const SWAP_WEAPONS_DELAY = 1;
 
 const STR_SLOT_DISABLED = 125554; // You cannot equip or remove an item from this slot.
 
@@ -244,9 +249,20 @@ export class MenuEquipment extends K1_MenuEquipment {
   /**
    * BTN_SWAPWEAPONS: swap weapon sets 1 and 2 without destroying items.
    */
+  private swapDelay = 0;
+
+  update(delta = 0) {
+    super.update(delta);
+    if(this.swapDelay <= 0) return;
+    this.swapDelay -= delta;
+    if(this.swapDelay <= 0) this.BTN_SWAPWEAPONS.disableSelection = false;
+  }
+
   private async swapWeaponConfigs() {
     const currentPC = this.getActiveCreature();
-    if(!currentPC) return;
+    if(!currentPC || this.swapDelay > 0) return;
+    this.swapDelay = SWAP_WEAPONS_DELAY;
+    this.BTN_SWAPWEAPONS.disableSelection = true;
 
     const right1 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND);
     const right2 = currentPC.GetItemInSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
@@ -465,33 +481,22 @@ export class MenuEquipment extends K1_MenuEquipment {
   }
 
   private updateSlotLock() {
-    const slots: [GUIButton, GUILabel, ModuleCreatureArmorSlot][] = [
-      [this.BTN_INV_IMPLANT, this.LBL_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT],
-      [this.BTN_INV_HEAD,    this.LBL_INV_HEAD,    ModuleCreatureArmorSlot.HEAD],
-      [this.BTN_INV_HANDS,   this.LBL_INV_HANDS,   ModuleCreatureArmorSlot.ARMS],
-      [this.BTN_INV_ARM_L,   this.LBL_INV_ARM_L,   ModuleCreatureArmorSlot.LEFTARMBAND],
-      [this.BTN_INV_BODY,    this.LBL_INV_BODY,     ModuleCreatureArmorSlot.ARMOR],
-      [this.BTN_INV_ARM_R,   this.LBL_INV_ARM_R,   ModuleCreatureArmorSlot.RIGHTARMBAND],
-      [this.BTN_INV_WEAP_L,  this.LBL_INV_WEAP_L,  ModuleCreatureArmorSlot.LEFTHAND],
-      [this.BTN_INV_BELT,    this.LBL_INV_BELT,    ModuleCreatureArmorSlot.BELT],
-      [this.BTN_INV_WEAP_R,  this.LBL_INV_WEAP_R,  ModuleCreatureArmorSlot.RIGHTHAND],
-      [this.BTN_INV_WEAP_L2, this.LBL_INV_WEAP_L2, ModuleCreatureArmorSlot.LEFTHAND2],
-      [this.BTN_INV_WEAP_R2, this.LBL_INV_WEAP_R2, ModuleCreatureArmorSlot.RIGHTHAND2],
+    const slots: [GUIButton, ModuleCreatureArmorSlot][] = [
+      [this.BTN_INV_IMPLANT, ModuleCreatureArmorSlot.IMPLANT],
+      [this.BTN_INV_HEAD, ModuleCreatureArmorSlot.HEAD],
+      [this.BTN_INV_HANDS, ModuleCreatureArmorSlot.ARMS],
+      [this.BTN_INV_ARM_L, ModuleCreatureArmorSlot.LEFTARMBAND],
+      [this.BTN_INV_BODY, ModuleCreatureArmorSlot.ARMOR],
+      [this.BTN_INV_ARM_R, ModuleCreatureArmorSlot.RIGHTARMBAND],
+      [this.BTN_INV_WEAP_L, ModuleCreatureArmorSlot.LEFTHAND],
+      [this.BTN_INV_BELT, ModuleCreatureArmorSlot.BELT],
+      [this.BTN_INV_WEAP_R, ModuleCreatureArmorSlot.RIGHTHAND],
+      [this.BTN_INV_WEAP_L2, ModuleCreatureArmorSlot.LEFTHAND2],
+      [this.BTN_INV_WEAP_R2, ModuleCreatureArmorSlot.RIGHTHAND2],
     ];
 
-    for(const [btn, lbl, slot] of slots){
-      if(!btn || !lbl) continue;
-      if(this.isSlotLocked(slot)){
-        btn.setBorderColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        btn.setHighlightColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        lbl.setBorderColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-        lbl.setHighlightColor(btn.defaultLockedColor.r, btn.defaultLockedColor.g, btn.defaultLockedColor.b);
-      }else{
-        btn.setBorderColor(btn.defaultColor.r, btn.defaultColor.g, btn.defaultColor.b);
-        btn.setHighlightColor(btn.defaultHighlightColor.r, btn.defaultHighlightColor.g, btn.defaultHighlightColor.b);
-        lbl.setBorderColor(btn.defaultColor.r, btn.defaultColor.g, btn.defaultColor.b);
-        lbl.setHighlightColor(btn.defaultHighlightColor.r, btn.defaultHighlightColor.g, btn.defaultHighlightColor.b);
-      }
+    for(const [btn, slot] of slots){
+      btn?.setBorderColor(...rgbArgs(this.isSlotLocked(slot) ? LOCKED_SLOT_BORDER : TSL_TEXT_PALETTE.selectBorder));
     }
   }
 

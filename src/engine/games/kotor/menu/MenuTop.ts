@@ -2,12 +2,36 @@ import { GameMenu } from "@engine/gui";
 import type { GUIControl, GUIButton } from "@engine/gui";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
+import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import { pulseInventoryMark, pulseJournalMark } from "@engine/games/journalMark";
 
 /** The Endar Spire's script that moves Trask's lessons on as the player goes through the menus. */
 const SCREEN_CHANGE_SCRIPT = 'k_pend_screenchg';
 /** Works out whether the map can offer the way back to the Ebon Hawk. */
 const MENU_OPEN_SCRIPT = 'k_sup_guiopen';
+
+/** Hover help for each tab, with its hotkey. */
+type TabHelp = readonly [button: string, action: KeyMapAction, strref: number];
+const TAB_HELP: readonly TabHelp[] = [
+  ['BTN_EQU', KeyMapAction.Equip, 48219],
+  ['BTN_INV', KeyMapAction.Inventory, 48220],
+  ['BTN_CHAR', KeyMapAction.Character, 48225],
+  ['BTN_ABI', KeyMapAction.SkillsAndFeats, 48224],
+  ['BTN_MSG', KeyMapAction.Messages, 48223],
+  ['BTN_JOU', KeyMapAction.Quests, 48218],
+  ['BTN_MAP', KeyMapAction.Map, 48221],
+  ['BTN_OPT', KeyMapAction.Options, 48222],
+];
+const TSL_TAB_HELP: readonly TabHelp[] = [
+  ['BTN_EQU', KeyMapAction.Equip, 31387],
+  ['BTN_INV', KeyMapAction.Inventory, 48621],
+  ['BTN_CHAR', KeyMapAction.Character, 48782],
+  ['BTN_ABI', KeyMapAction.SkillsAndFeats, 48623],
+  ['BTN_MSG', KeyMapAction.Messages, 48625],
+  ['BTN_JOU', KeyMapAction.Quests, 48627],
+  ['BTN_MAP', KeyMapAction.Map, 32181],
+  ['BTN_OPT', KeyMapAction.Options, 1584],
+];
 
 /**
  * MenuTop class.
@@ -68,10 +92,23 @@ export class MenuTop extends GameMenu {
       this.bindTopHighlight(this.BTN_MAP, this.LBLH_MAP, () => this.manager.MenuMap);
       this.bindTopHighlight(this.BTN_OPT, this.LBLH_OPT, () => this.manager.MenuOptions);
 
+      this.setTabHelp();
       this.tGuiPanel.offset.y = 198;
       this.recalculatePosition();
       resolve();
     });
+  }
+
+  private tabButtons: GUIButton[] = [];
+
+  protected setTabHelp(){
+    const help = GameState.GameKey === GameEngineType.TSL ? TSL_TAB_HELP : TAB_HELP;
+    this.tabButtons = [];
+    for(const [name, action, strref] of help){
+      const button = this.getControlByName(name) as GUIButton;
+      button?.setKeymapAction(action).setTooltipText(GameState.TLKManager.GetStringById(strref)?.Value ?? '');
+      if(button) this.tabButtons.push(button);
+    }
   }
 
   /** Clicking a tab brings up its screen; the tab already open stays as it is. */
@@ -103,6 +140,10 @@ export class MenuTop extends GameMenu {
     this.LBLH_JOU?.update(delta);
     pulseInventoryMark(this.LBLH_INV);
     this.LBLH_INV?.update(delta);
+    // The tabs count how long the mouse rests on them before their help shows.
+    for(const button of this.tabButtons){
+      if(button.isVisible()) button.update(delta);
+    }
   }
 
   /** The in-game menu is about to come up over the game, on whichever screen. */
@@ -133,6 +174,14 @@ export class MenuTop extends GameMenu {
         lbl.onHoverOut();
       }
     });
+  }
+
+  hide() {
+    super.hide();
+    for(const button of this.tabButtons){
+      button.mouseOver = false;
+      button.setTooltipVisible(false);
+    }
   }
 
   show() {

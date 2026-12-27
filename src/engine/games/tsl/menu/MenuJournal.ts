@@ -74,7 +74,8 @@ export class MenuJournal extends K1_MenuJournal {
 
       this.BTN_MESSAGES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MenuTop.changeTab(this.manager.MenuMessages);
+        // It opens over the journal, which is there again when it closes.
+        this.manager.MenuMessages.open();
       });
 
       this.LB_ITEMS.setProtoBuilder(GUIJournalItem);

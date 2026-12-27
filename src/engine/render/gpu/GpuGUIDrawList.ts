@@ -1,6 +1,6 @@
 import { GUI_CHROME_REGION_CORNER, GUI_CHROME_REGION_EDGE, chromeWorldQuadCorners, type ChromeWorldQuad } from "@engine/gui/chromeGeometry";
 import { GUI_RENDER_TARGET_PREFIX } from "@engine/gui/GUIDrawState";
-import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
+import type { GUIChromeState, GUIRgb, GUISolidQuad, GUISprite, GUISpriteCells, GUITextLayout, GUITextState, GUITextureRef, GUIValue } from "@engine/gui/GUIDrawState";
 
 /** A node of the game's GUI scene tree (menus, controls, their chrome and text meshes). */
 export interface GUISceneNode {
@@ -363,6 +363,10 @@ export class GpuGUIDrawList {
     const texture = sprite.texture ? sprite.texture.toLowerCase() : null;
     const mask = sprite.mask ?? null;
     if (mask && !texture) return;
+    if (sprite.cells) {
+      this.emitCells(node, sprite, sprite.cells, texture, seq);
+      return;
+    }
     const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, mask ? mask.name : null);
     item.pixelated = !!sprite.pixelated;
     const xs = [sprite.minX, sprite.maxX, sprite.minX, sprite.maxX], ys = [sprite.maxY, sprite.maxY, sprite.minY, sprite.minY];
@@ -379,6 +383,31 @@ export class GpuGUIDrawList {
         this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, 1, across, 0, 4, sprite.opacity);
       } else {
         this.vertex(item, xs[v], ys[v], us[v], flip ? 1 - vs[v] : vs[v], sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+      }
+    }
+    this.out.push(item);
+  }
+
+  /** A copy of the sprite centred on each set grid point, leaving out those outside the target. */
+  private emitCells(node: GUISceneNode, sprite: GUISprite, cells: GUISpriteCells, texture: string | null, seq: number): void {
+    const { data, columns, rows, span } = cells;
+    if (columns < 2 || rows < 2) return;
+    const m = this.mvp;
+    const stepX = (sprite.maxX - sprite.minX) / (columns - 1), stepY = (sprite.maxY - sprite.minY) / (rows - 1);
+    const halfX = stepX * span / 2, halfY = stepY * span / 2;
+    const reachX = Math.abs(m[0]) * halfX + Math.abs(m[4]) * halfY, reachY = Math.abs(m[1]) * halfX + Math.abs(m[5]) * halfY;
+    const item = this.item(node.renderOrder ?? 0, node.matrixWorld!.elements[14], seq, texture, null);
+    item.pixelated = !!sprite.pixelated;
+    for (let row = 0; row < rows; row++) {
+      const y = sprite.maxY - row * stepY;
+      for (let column = 0; column < columns; column++) {
+        if (!data[row * columns + column]) continue;
+        const x = sprite.minX + column * stepX;
+        if (Math.abs(m[0] * x + m[4] * y + m[12]) - reachX >= 1 || Math.abs(m[1] * x + m[5] * y + m[13]) - reachY >= 1) continue;
+        for (const v of QUAD_ORDER) {
+          const right = v & 1, top = v < 2 ? 1 : 0;
+          this.vertex(item, right ? x + halfX : x - halfX, top ? y + halfY : y - halfY, right, top, sprite.color, sprite.opacity, sprite.color, 0, 0, 1);
+        }
       }
     }
     this.out.push(item);

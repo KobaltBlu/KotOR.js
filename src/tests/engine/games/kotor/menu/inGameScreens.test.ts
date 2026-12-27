@@ -38,6 +38,9 @@ const control = (extent: any = {}) => ({
   hide(){ this.shown = false; },
   isVisible(){ return this.shown; },
   setText(text: string){ this.text = text; },
+  setKeymapAction(){ return this; },
+  setTooltipText(){ return this; },
+  setTooltipVisible(){ return this; },
   addEventListener(type: string, fn: any){ if(type === 'click') this.clicks.push(fn); return this; },
   click(){ for(const fn of this.clicks) fn({ stopPropagation(){} }); },
 });

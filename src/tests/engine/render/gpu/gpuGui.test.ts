@@ -166,6 +166,26 @@ describe('GpuGUIDrawList sprites', () => {
     expect([d[2], d[3], d[8], d[9], d[12]]).toEqual([0, 4, 0, 0, 3]);
   });
 
+  it('draws a copy at each set grid point, centred on it, and none for those outside the target', () => {
+    const list = new GpuGUIDrawList();
+    // Three by three points over the target: the top left, the middle and the bottom right one.
+    const cells = { data: Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255]), columns: 3, rows: 3, span: 1 };
+    const sprite = { texture: 'blackdot', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, cells };
+    const centres = (x: number) => {
+      list.build({ children: [{ matrixWorld: translate(x, 0), userData: { guiSprite: sprite } as any }] }, identity);
+      const found: number[][] = [];
+      for(let v = 0; v < list.vertexCount; v += 6){
+        const at = [...Array(6).keys()].map((i) => list.vertices.subarray((v + i) * GUI_VERTEX_FLOATS, (v + i) * GUI_VERTEX_FLOATS + 2));
+        const mid = (axis: number) => (Math.min(...at.map((p) => p[axis])) + Math.max(...at.map((p) => p[axis]))) / 2;
+        found.push([mid(0), mid(1)]);
+      }
+      return found;
+    };
+    expect(centres(0)).toEqual([[-1, 1], [0, 0], [1, -1]]);
+    expect(centres(1)).toEqual([[0, 1], [1, 0]]);
+    expect(list.batches).toEqual([{ border: 'blackdot', highlight: null, first: 0, count: 12, clip: null, pixelated: false }]);
+  });
+
   it('keeps a pixelated sprite (the cursor) in a batch of its own', () => {
     const list = new GpuGUIDrawList();
     const quad = (pixelated: boolean): GUISceneNode => ({

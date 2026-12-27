@@ -346,12 +346,9 @@ export class XboxHud extends GameMenu {
     if((control as any).__xboxLit === lit) return;
     (control as any).__xboxLit = lit;
     if(this.tsl){
-      // TSL draws its frames from border art in the layout's colours: the
-      // chosen one takes the highlight colour.
-      const c = lit ? control.highlight?.color : control.border?.color;
-      if(typeof c === 'number'){
-        control.setBorderColor(((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255);
-      }
+      // TSL's frames are dark, and white around the chosen slot.
+      if(lit) control.setBorderColor(1, 1, 1);
+      else control.setBorderColor(0.4, 0.4, 0.3);
       return;
     }
     if(lit){

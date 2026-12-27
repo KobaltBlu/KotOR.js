@@ -10,6 +10,10 @@ import { MenuStore as K1_MenuStore, StoreFilter } from "@engine/games/kotor/menu
 const TLK_CONFIRM_SELL_WORN = 105896;
 const TLK_CANT_SELL_WORN = 125628;
 
+/** Filter text: the one picked, and the rest. */
+const FILTER_COLOR_PICKED = { r: 1, g: 1, b: 0 };
+const FILTER_COLOR_IDLE = { r: 0.64, g: 0.53, b: 0.18 };
+
 const WORN_SLOT_BITS = 20;
 const CREATURE_SLOTS =
   ModuleCreatureArmorSlot.CLAW1 |
@@ -145,10 +149,19 @@ export class MenuStore extends K1_MenuStore {
   }
 
   updateFilterButtons(){
-    if(this.BTN_ALL) this.BTN_ALL.pulsing = this.filter === StoreFilter.ALL;
-    if(this.BTN_WEAPONS) this.BTN_WEAPONS.pulsing = this.filter === StoreFilter.WEAPONS;
-    if(this.BTN_ARMOR) this.BTN_ARMOR.pulsing = this.filter === StoreFilter.ARMOR;
-    if(this.BTN_MISC) this.BTN_MISC.pulsing = this.filter === StoreFilter.MISC;
+    const buttons: [GUIButton, StoreFilter][] = [
+      [this.BTN_ALL, StoreFilter.ALL],
+      [this.BTN_WEAPONS, StoreFilter.WEAPONS],
+      [this.BTN_ARMOR, StoreFilter.ARMOR],
+      [this.BTN_MISC, StoreFilter.MISC],
+    ];
+    for(const [btn, filter] of buttons){
+      if(!btn) continue;
+      btn.pulsing = false;
+      const c = this.filter === filter ? FILTER_COLOR_PICKED : FILTER_COLOR_IDLE;
+      btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
+      btn.setTextColor?.(c.r, c.g, c.b);
+    }
   }
 
   setOnHandValue(value: string){

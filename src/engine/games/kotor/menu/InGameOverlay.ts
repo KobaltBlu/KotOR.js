@@ -72,6 +72,8 @@ const TLK_TOOLTIP_CLEARALL = 48518;
 const TLK_TOOLTIP_CLEARONE = 48456;
 /** tutorial.2da row shown before the first queued action is cleared. */
 const TUTORIAL_CLEAR_ACTION = 32;
+/** tutorial.2da row shown the first time an action slot's arrow is clicked. */
+const TUTORIAL_ACTION_ARROWS = 5;
 
 const TLK_TOOLTIP_QUEST     = 48218;
 const TLK_TOOLTIP_EQUIPMENT = 48219;
@@ -487,13 +489,13 @@ export class InGameOverlay extends GameMenu {
 
         this.getControlByName('BTN_TARGETUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.stepSlot(true, i, -1);
+          this.stepArrow(true, i, -1);
           this.UpdateTargetUIIcon(i);
         });
 
         this.getControlByName('BTN_TARGETDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.stepSlot(true, i, 1);
+          this.stepArrow(true, i, 1);
           this.UpdateTargetUIIcon(i);
         });
 
@@ -509,14 +511,14 @@ export class InGameOverlay extends GameMenu {
 
         this.getControlByName('BTN_ACTIONUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.stepSlot(false, i, -1);
+          this.stepArrow(false, i, -1);
           this.UpdateSelfUIIcon(i);
           this.UpdateActionDescription();
         });
 
         this.getControlByName('BTN_ACTIONDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          GameState.ActionMenuManager.stepSlot(false, i, 1);
+          this.stepArrow(false, i, 1);
           this.UpdateSelfUIIcon(i);
           this.UpdateActionDescription();
         });
@@ -680,6 +682,12 @@ export class InGameOverlay extends GameMenu {
       }
       label.setChromeOpacity(orders[i].opacity);
     });
+  }
+
+  /** An action slot's arrow was clicked. The first click also explains the arrows. */
+  protected stepArrow(isTarget: boolean, index: number, direction: number) {
+    GameState.ActionMenuManager.stepSlot(isTarget, index, direction);
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_ACTION_ARROWS);
   }
 
   /**

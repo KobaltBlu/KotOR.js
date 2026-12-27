@@ -15,6 +15,9 @@ import { GUINode } from "@engine/gui/GUINode";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import { askSoloMode } from "@engine/menu/soloModeQuery";
 
+/** The frames around the action slots. */
+const SLOT_FRAME = { r: 0.4, g: 0.4, b: 0.3 };
+
 const TLK_HELP_EQUIP = 31387;
 const TLK_HELP_INVENTORY = 48621;
 const TLK_HELP_CHARACTER = 48782;
@@ -383,13 +386,13 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('BTN_TARGETUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.stepSlot(true, i, -1);
+          this.stepArrow(true, i, -1);
           this.UpdateTargetUIIcon(i);
         });
 
         this.getControlByName('BTN_TARGETDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.stepSlot(true, i, 1);
+          this.stepArrow(true, i, 1);
           this.UpdateTargetUIIcon(i);
         });
 
@@ -405,17 +408,20 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('BTN_ACTIONUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.stepSlot(false, i, -1);
+          this.stepArrow(false, i, -1);
           this.UpdateSelfUIIcon(i);
         });
 
         this.getControlByName('BTN_ACTIONDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.stepSlot(false, i, 1);
+          this.stepArrow(false, i, 1);
           this.UpdateSelfUIIcon(i);
         });
 
       }
+
+      for(let i = 0; i < ActionMenuManager.TARGET_MENU_COUNT; i++) this.colourSlotFrame('BTN_TARGET'+i);
+      for(let i = 0; i < ActionMenuManager.SELF_MENU_COUNT; i++) this.colourSlotFrame('BTN_ACTION'+i);
 
       //BTN_ACTION buttons alignment fix
       this.BTN_ACTIONUP5.anchor = Anchor.BottomLeft;
@@ -449,6 +455,10 @@ export class InGameOverlay extends K1_InGameOverlay {
     });
   }
 
+
+  private colourSlotFrame(name: string) {
+    this.getControlByName(name)?.setBorderColor(SLOT_FRAME.r, SLOT_FRAME.g, SLOT_FRAME.b);
+  }
 
   show() {
     super.show();

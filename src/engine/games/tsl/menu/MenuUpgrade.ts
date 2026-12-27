@@ -2,7 +2,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { MenuUpgrade as K1_MenuUpgrade } from "@engine/games/kotor/menu/MenuUpgrade";
 import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
-import { UpgradeCategory, UpgradeComponentChoice, getSlotCount, getSlotInfos, listCompatibleComponents, tlk } from "@engine/games/itemUpgrade";
+import { UpgradeCategory, UpgradeComponentChoice, findInventoryItemByTag, getSlotCount, getSlotInfos, getUpgradeRowTemplate, getUpgradeRowsOfType, tlk } from "@engine/games/itemUpgrade";
 
 /**
  * MenuUpgrade class — TSL upgrade_p with six lightsaber slots.
@@ -124,17 +124,17 @@ export class MenuUpgrade extends K1_MenuUpgrade {
 
   /** On opening, the item's name replaces the layout's placeholder; slot name and properties start empty. */
   show() {
+    this.litSlots = this.slotsWithUpgradeOnHand();
     super.show();
     this.LBL_TITLE?.setText(this.workingItem?.getName?.() || '');
     this.LBL_SLOTNAME?.setText('');
     this.LBL_PROPERTY?.setText('');
   }
 
-  /**
-   * Slots draw faded unless filled, or the inventory holds a component the
-   * item is high enough level for (the first empty slot of a type takes it).
-   * The colour crystal slot always draws full.
-   */
+  /** Slots that draw full rather than faded. Once lit, a slot stays so while the screen is open. */
+  private litSlots = new Set<number>();
+
+  /** Slots draw faded unless filled, or lit when the screen opened. */
   updateSlotIcons() {
     super.updateSlotIcons();
     if(!this.workingItem) return;
@@ -144,19 +144,36 @@ export class MenuUpgrade extends K1_MenuUpgrade {
       const lbl = labels[ui];
       const slot = this.slots[slotIndex];
       if(!lbl || !slot) continue;
-      lbl.borderAlpha = this.slotHasUpgradeOnHand(slotIndex) ? 1 : 0.25;
+      if(slot.component) this.litSlots.add(slotIndex);
+      lbl.borderAlpha = this.litSlots.has(slotIndex) ? 1 : 0.25;
     }
   }
 
-  slotHasUpgradeOnHand(slotIndex: number): boolean {
-    const slot = this.slots[slotIndex];
-    if(slot.component || slot.info.isCrystal) return true;
-    for(let i = 0; i < slotIndex; i++){
-      const earlier = this.slots[i];
-      if(!earlier.component && earlier.info.upgradeType === slot.info.upgradeType) return false;
-    }
-    return listCompatibleComponents(this.workingItem, this.category, slotIndex, this.slots)
-      .some((choice) => choice.item && !choice.isRemove && !choice.locked);
+  /**
+   * The colour crystal, and the first empty slot of each kind that something
+   * in the inventory fits, at a level the item can take. A lightsaber's two
+   * power crystal slots light up together.
+   */
+  private slotsWithUpgradeOnHand(): Set<number> {
+    const lit = new Set<number>();
+    const checked = new Set<number>();
+    this.slots.forEach((slot, index) => {
+      if(slot.info.isCrystal){
+        lit.add(index);
+        return;
+      }
+      const type = slot.info.upgradeType;
+      if(slot.component || checked.has(type)) return;
+      checked.add(type);
+      const onHand = getUpgradeRowsOfType(type).some((row) => {
+        const item = findInventoryItemByTag(getUpgradeRowTemplate(row));
+        return !!item && (item.upgradeLevel || 0) <= (this.workingItem?.upgradeLevel || 0);
+      });
+      if(!onHand) return;
+      lit.add(index);
+      if(index === 0 && this.category === UpgradeCategory.LIGHTSABER) lit.add(2);
+    });
+    return lit;
   }
 
   /**
