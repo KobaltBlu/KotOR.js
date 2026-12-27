@@ -5,6 +5,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { Utility } from "@core/utility/Utility";
 import { Action } from "@engine/actions/Action";
@@ -124,7 +125,7 @@ export class ActionSetMine extends Action {
         continue;
       }
 
-      const check = resolveMineSetCheck(this.owner, property.subType | 0);
+      const check = resolveMineSetCheck(this.owner, property.subType | 0, hasTarget);
       if(check.result === MineSkillResult.FAIL){
         stopBar();
         return ActionStatus.FAILED;
@@ -179,12 +180,18 @@ export class ActionSetMine extends Action {
     if(GameState.PartyManager?.party?.includes(owner)){
       return {
         items: GameState.InventoryManager.inventory,
-        remove: (item) => { GameState.InventoryManager.removeItem(item, item.getStackSize() | 0); },
+        remove: (item) => {
+          GameState.InventoryManager.removeItem(item, item.getStackSize() | 0);
+          notifyModuleItemLost(item, owner);
+        },
       };
     }
     return {
       items: owner?.inventory ?? [],
-      remove: (item) => { owner?.removeItem?.(item, item.getStackSize() | 0); },
+      remove: (item) => {
+        owner?.removeItem?.(item, item.getStackSize() | 0);
+        notifyModuleItemLost(item, owner);
+      },
     };
   }
 

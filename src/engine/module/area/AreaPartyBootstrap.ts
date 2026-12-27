@@ -84,6 +84,7 @@ export class AreaPartyBootstrap {
         partyManager.Player.collisionManager.groundFace = undefined;
         partyManager.Player.collisionManager.lastGroundFace = undefined;
         partyManager.Player.load();
+        partyManager.NotePlayerAlignment?.(partyManager.Player);
         try{
           const model = await partyManager.Player.loadModel();
           partyManager.Player.model = model;
@@ -111,6 +112,7 @@ export class AreaPartyBootstrap {
 
         player.load();
         partyManager.Player = player;
+        partyManager.NotePlayerAlignment?.(player);
 
         if(!area.miniGame){
           partyManager.party[ partyManager.GetCreatureStartingPartyIndex(player) ] = player;
@@ -215,6 +217,13 @@ export class AreaPartyBootstrap {
         partyManager.party.push(player);
       }
     }
+    // The saved order can still name a companion who left the party while nobody
+    // was spawned (a turret fight, say). Close the gap so the party has a leader.
+    const present = partyManager.party.filter((pm) => !!pm);
+    if(present.length != partyManager.party.length){
+      partyManager.party.length = 0;
+      partyManager.party.push(...present);
+    }
     // Area transit reuses locomotion state from the prior module (WASD walk into
     // a door, etc.). PositionParty leaves creatures in PAUSE (10000).
     for(let i = 0; i < partyManager.party.length; i++){
@@ -230,6 +239,9 @@ export class AreaPartyBootstrap {
     }
     // PositionParty → ResetAllFollowData after placing the party.
     partyManager.resetFollowPath(partyManager.party[0]);
+    for(const pm of partyManager.party){
+      partyManager.QueueFollowLeader(pm);
+    }
     // Attach every party member to a room (companions skip this in LoadPartyMember;
     // controlled NPC as party[0] must have a room for UpdateRoom VIS).
     for(let i = 0; i < partyManager.party.length; i++){

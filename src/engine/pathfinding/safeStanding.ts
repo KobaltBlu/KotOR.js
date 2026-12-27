@@ -10,12 +10,16 @@ import { teleportObject } from "@engine/movement/teleport";
  * wall buffer (walkable feet, unsafe capsule). Used when AI MoveTo ends on
  * a PreferWalkable lip that WASD cannot leave.
  *
+ * @param prefer Spots to try first; any safe one does if none of these is.
  * @returns true if the creature was teleported to a safe stand.
  */
 
 const _safeStand = new Vector3();
 
-export function ensureSafeStandingPosition(creature: Creature): boolean {
+export function ensureSafeStandingPosition(
+  creature: Creature,
+  prefer?: (point: Vector3) => boolean
+): boolean {
   const area = creature?.area;
   if(!area || !creature.position){
     return false;
@@ -26,13 +30,14 @@ export function ensureSafeStandingPosition(creature: Creature): boolean {
 
   const perspace = getPathPersonalSpace(creature) || 0.5;
   const radius = Math.max(2, perspace * 2);
-  if(
-    !findOpenWalkLocation(area, creature.position, _safeStand, {
+  const find = (accept?: (point: Vector3) => boolean) =>
+    findOpenWalkLocation(area, creature.position, _safeStand, {
       radius,
       personalSpace: perspace,
       owner: creature,
-    })
-  ){
+      accept,
+    });
+  if(!(prefer && find(prefer)) && !find()){
     return false;
   }
 

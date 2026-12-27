@@ -35,7 +35,8 @@ export class CombatRoundAction {
   target: GameObject;
   /** Saved Target DWORD — kept for post-load re-resolve (PerceptionList pattern). */
   targetObjectId: number = 0;
-  retargettable: number = 0;
+  /** 1 when a change of target may move this attack to the new one. */
+  retargettable: number = 1;
   /**
    * Equipment slot for ITEM_EQUIP (InventorySlot dword).
    * ModuleCreatureArmorSlot / INVENTORY_SLOT_* — not an object id.
@@ -137,7 +138,6 @@ export class CombatRoundAction {
       isRanged = true;
     }
 
-    // Force Jump stamps only featId; regular combat feats carry the talent.
     const featId = this.feat?.id ?? (this.featId > 0 ? this.featId : 0);
     if(featId && isForceJumpFeat(featId)){
       // Leap-strike rows exist for lightsaber wields 2-4 only (f2a4 / f3a4 / f4a4).

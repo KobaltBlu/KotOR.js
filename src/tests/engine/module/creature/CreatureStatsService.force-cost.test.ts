@@ -31,6 +31,7 @@ function bandon(fp: number, spells: TalentSpell[], armband: TalentSpell[] = []){
     classes: [{ getSpells: () => spells }],
     equipment: armband.length ? { RIGHTARMBAND: { getSpells: () => armband } } : {},
     getFP: () => fp,
+    isDead: () => false,
     getAdjustedForcePointCost: (s: any) => s.forcepoints,
     getTalents(){ return [...spells]; },
   };

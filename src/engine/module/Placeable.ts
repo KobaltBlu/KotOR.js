@@ -1,3 +1,4 @@
+import { matchNextHeardString } from "@engine/combat/speakStringBroadcast";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
@@ -10,6 +11,7 @@ import type { CreatureAnimationContext } from "@engine/module/animation/Creature
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import { rememberPlayerLevel } from "@engine/actions/lockPicking";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { SSFType } from "@core/enums/resource/SSFType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
@@ -44,7 +46,7 @@ import { Item } from "@engine/module/Item";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
-import { SkillType } from "@core/enums/nwscript/SkillType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModulePlaceableObjectSound } from "@core/enums/module/ModulePlaceableObjectSound";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
@@ -65,6 +67,9 @@ import {
   combineSavingThrow,
   rollSavingThrow,
 } from "@engine/module/saving-throw/savingThrowMath";
+
+/** TSL shows a broken container's contents only to a leader this close (m). */
+const TSL_BREAK_OPEN_RANGE = 3;
 
 interface AnimStateInfo {
   lastAnimState: ModulePlaceableAnimState;
@@ -112,6 +117,8 @@ export class Placeable extends GameObject {
   /** TSL lock preset; {@link openLockDC} applies only to the custom one. */
   openLockDiff: number | undefined;
   openLockDiffMod: number | undefined;
+  /** TSL: the player's level when this lock was first active, 0 before that. */
+  pcLevelAtSpawn: number = 0;
   paletteID: number;
   partyInteract: boolean;
   ref: number;
@@ -265,9 +272,6 @@ export class Placeable extends GameObject {
    * On damaged — effect apply door/placeable BroadcastCombatStateToParty(attacker, INVALID).
    */
   override onDamaged(){
-    if(this.isDead())
-      return true;
-
     const damager = this.combatData.lastDamager ?? this.combatData.lastAttacker;
     if(isCreature(damager)){
       damager.broadcastCombatStateToParty();
@@ -277,6 +281,28 @@ export class Placeable extends GameObject {
     if(onDamaged){
       onDamaged.run(this);
     }
+
+    if(!this.isDead() || this.plot || this.deathApplied) return;
+    if(this.hasInventory){
+      this.breakOpen();
+    }else{
+      const death = new GameState.GameEffectFactory.EffectDeath();
+      death.setCreator(damager);
+      this.addEffect(death, GameEffectDurationType.INSTANT);
+    }
+    if(isCreature(damager) && !damager.destroyed) damager.clearAllActions();
+  }
+
+  /**
+   * A container at 0 vitality stays, unlocked and safe from more damage, and
+   * opens for the player. TSL only opens it for a leader within three meters.
+   */
+  private breakOpen(){
+    this.plot = true;
+    this.locked = false;
+    const leader = GameState.PartyManager.party[0];
+    if(GameState.GameKey === GameEngineType.TSL && !(leader?.position.distanceTo(this.position) < TSL_BREAK_OPEN_RANGE)) return;
+    this.swingOpen();
   }
 
   /** True once the death sequence has run for this placeable. */
@@ -308,6 +334,7 @@ export class Placeable extends GameObject {
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
+    rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.PlaceableOnHeartbeat];
     if(!onHeartbeat){ return; }
     onHeartbeat.run(this);
@@ -367,6 +394,7 @@ export class Placeable extends GameObject {
 
     super.update(delta);
     if(this.destroyed) return;
+    matchNextHeardString(this);
 
     if(this.collisionManager.walkmesh){
       if(this.walkmeshMatrixDirty || (!this.isStatic() && this.movedSinceWalkmeshSync())){
@@ -398,11 +426,6 @@ export class Placeable extends GameObject {
     // this.setAnimationState(ModulePlaceableAnimState.CLOSE);
     // }
     // }
-
-    if(this.locked && this.getHP() <= 0){
-      this.locked = false;
-      this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
-    }
 
     if(!(this.model instanceof GpuOdysseyModel))
       return;
@@ -606,16 +629,13 @@ export class Placeable extends GameObject {
 
   retrieveInventory(){
     const looted = this.inventory.slice();
-    GameState.InventoryManager.acquireItems(this.inventory, this);
+    GameState.InventoryManager.acquireItems(this.inventory);
     const taker = GameState.PartyManager.party[0];
     for(const item of looted){
       this.signalInventoryDisturbed(InventoryDisturbType.REMOVED, item, taker);
     }
     if(this.isCorpse && !this.inventory.length){
       this.useable = false;
-    }
-    if(this.dieWhenEmpty && !this.inventory.length){
-      this.destroy();
     }
   }
 
@@ -663,13 +683,16 @@ export class Placeable extends GameObject {
         this.playObjectSound(ModulePlaceableObjectSound.OPENED);
       break;
       case ModulePlaceableEvent.OPEN_END:
-        // : has_inventory = !corpse, but corpse bags with items remain useable
-        if(this.hasInventory || (this.isCorpse && this.inventory.length > 0)){
+        if(this.isContainer()){
           GameState.MenuManager.MenuContainer.AttachContainer(this);
           GameState.MenuManager.MenuContainer.open();
+          this.scripts[ScriptHook.PlaceableOnOpen]?.run(this);
         }
-
-        this.scripts[ScriptHook.PlaceableOnOpen]?.run(this)
+        if(this.openingFor){
+          const user = this.openingFor;
+          this.openingFor = undefined;
+          this.runUsedScript(user);
+        }
         // Settle pose: deferred static-chart rebake (animated parts stay nearest-lit).
       break;
       case ModulePlaceableEvent.CLOSE_START:
@@ -682,32 +705,69 @@ export class Placeable extends GameObject {
     }
   }
 
-  use(object: GameObject){
+  /** Who set off the opening under way; OnUsed runs for them once it ends. */
+  private openingFor?: GameObject;
 
-    this.lastUsedBy = object;
+  /** Holds things to take. Corpse bags count while something is left in them. */
+  private isContainer(): boolean {
+    return this.hasInventory || (this.isCorpse && this.inventory.length > 0);
+  }
+
+  private isOnShow(): boolean {
+    const menu = GameState.MenuManager?.MenuContainer;
+    return menu?.container === this && !!menu.isVisible?.();
+  }
+
+  private runUsedScript(user: GameObject){
+    this.lastUsedBy = user;
+    this.scripts[ScriptHook.PlaceableOnUsed]?.run(this);
+  }
+
+  /**
+   * Only containers have a lock to beat and a lid to open, and only the
+   * character the player controls gets to see inside. Anything else just runs
+   * its OnUsed script, which does the rest.
+   */
+  use(object: GameObject){
+    if(!this.isContainer()){
+      this.runUsedScript(object);
+      return;
+    }
 
     this.attemptUnlockWithKey(object);
-
     if(this.isLocked()){
       this.playObjectSound(ModulePlaceableObjectSound.LOCKED);
-    }else if(this.isBodyBag){
+      this.runUsedScript(object);
+      return;
+    }
+
+    if(object !== GameState.PartyManager.getCurrentPlayer()){
+      this.playObjectSound(ModulePlaceableObjectSound.OPENED);
+      this.runUsedScript(object);
+      return;
+    }
+
+    if(this.isOnShow()) return;
+    this.openingFor = object;
+    if(this.isBodyBag){
       // Body bags (often hidden under KeepCorpse, or used before EventSpawnBodyBag
       // loads the model) skip open anim — open inventory immediately.
       this.setOpenState(ModulePlaceableState.OPEN);
       this.triggerEvent(ModulePlaceableEvent.OPEN_END);
     }else{
-      if(!this.isOpen() && (this.state == ModulePlaceableState.CLOSED || this.state == ModulePlaceableState.DEFAULT)){
-        this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
-        this.triggerEvent(ModulePlaceableEvent.OPEN_START);
-      }else{
-        this.setAnimationState(ModulePlaceableAnimState.OPEN);
-        this.triggerEvent(ModulePlaceableEvent.OPEN_END);
-      }
+      this.swingOpen();
     }
+  }
 
-    const instance = this.scripts[ScriptHook.PlaceableOnUsed];
-    if(!instance){ return; }
-    instance.run(this);
+  /** Play the opening, then show the contents. */
+  private swingOpen(){
+    if(!this.isOpen() && (this.state == ModulePlaceableState.CLOSED || this.state == ModulePlaceableState.DEFAULT)){
+      this.setAnimationState(ModulePlaceableAnimState.CLOSE_OPEN);
+      this.triggerEvent(ModulePlaceableEvent.OPEN_START);
+    }else{
+      this.setAnimationState(ModulePlaceableAnimState.OPEN);
+      this.triggerEvent(ModulePlaceableEvent.OPEN_END);
+    }
   }
 
   attemptUnlockWithKey(object: GameObject){
@@ -746,33 +806,18 @@ export class Placeable extends GameObject {
     instance.run(this);
   }
 
-  attemptUnlock(object: GameObject){
-    if(!BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-      return false;
-    }
-
-    const nSecuritySkill = object.getSkillLevel(SkillType.SECURITY);
-    if(this.isLocked() && !this.keyRequired && nSecuritySkill >= 1){
-      let d20 = 20;//d20 rolls are auto 20's outside of combat
-      let skillCheck = (((object.getWIS()/2) + nSecuritySkill) + d20) - this.openLockDC;
-      if(skillCheck >= 1 && nSecuritySkill >= 1){
-        this.unlock(object);
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_SUCCESS);
-        }
-      }else{
-        if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-          object.playSoundSet(SSFType.UNLOCK_FAIL);
-        }
-      }
-    }
-
-    this.use(object);
-    return true;
-  }
-
   close(object: GameObject){
+    if(this.destroyed) return;
     this.lastObjectClosed = object;
+    // One that goes away when empty does so on closing, however it was closed;
+    // its OnClosed script still runs first.
+    if(this.dieWhenEmpty && this.hasInventory && this.isOpen() && !this.inventory.length){
+      this.useable = false;
+      this.triggerEvent(ModulePlaceableEvent.CLOSE_START);
+      this.triggerEvent(ModulePlaceableEvent.CLOSE_END);
+      this.destroy();
+      return;
+    }
     if(this.isOpen() && this.state == ModulePlaceableState.OPEN){
       this.setAnimationState(ModulePlaceableAnimState.OPEN_CLOSE);
       this.triggerEvent(ModulePlaceableEvent.CLOSE_START);
@@ -815,6 +860,7 @@ export class Placeable extends GameObject {
         castShadow: true,
         lighting: true,
         useTweakColor: !!this.useTweakColor,
+        envMapOverride: 'DEFAULT',
       });
 
       if(this.model instanceof GpuOdysseyModel){
@@ -853,6 +899,7 @@ export class Placeable extends GameObject {
       ScriptHook.PlaceableOnDialog,
       ScriptHook.PlaceableOnDisarm,
       ScriptHook.PlaceableOnEndDialogue,
+      ScriptHook.PlaceableOnFailToOpen,
       ScriptHook.PlaceableOnHeartbeat,
       ScriptHook.PlaceableOnInvDisturbed,
       ScriptHook.PlaceableOnLock,
@@ -881,17 +928,7 @@ export class Placeable extends GameObject {
   loadItem( template: GFFObject){
     let item = new GameState.Module.Area.Item(template);
     item.initProperties();
-    item.load();
-    let hasItem = this.getItemByTag(item.getTag());
-    if(hasItem){
-      hasItem.setStackSize(hasItem.getStackSize() + 1);
-      hasItem.setPossessor(this);
-      return hasItem;
-    }else{
-      this.inventory.push(item);
-      item.setPossessor(this);
-      return item;
-    }
+    return this.addItem(item);
   }
 
   /**

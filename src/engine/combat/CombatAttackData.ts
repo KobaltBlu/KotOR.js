@@ -14,20 +14,24 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
-import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { Dice } from "@core/utility/Dice";
 import { DiceType } from "@core/enums/combat/DiceType";
 import {
   applyDamageImmunity,
   applyDamageResistance,
   mitigateDamageAmount,
+  reportAbsorptionTo,
   scaleDamageChannels,
 } from "@engine/combat/damageMitigation";
+import { createDamageLog, type AttackLog } from "@engine/combat/combatLog";
+import { getFeatDamageBonus, getStrengthDamage } from "@engine/combat/tslAttackBonuses";
+import { getWeaponSpecializationBonus } from "@engine/combat/weaponTraining";
 import { getDoorCuttingDamage } from "@engine/combat/doorCutting";
-import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
+import { getAttackEffectBonus, getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import type { EffectDamageShield } from "@engine/effects/EffectDamageShield";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { CombatMode } from "@core/enums/combat/CombatMode";
 import {
   damageTypeFlagToChannel,
@@ -37,11 +41,15 @@ import {
   getWeaponMaxDice,
   weightWeaponDiceRoll,
 } from "@engine/combat/difficultySettings";
+import { autoBalanceDamageMultiplier } from '@engine/module/creature/autoBalance';
 import { GameState } from "@engine/runtime/GameState";
 import {
   lookupCombatObjectById,
   normalizeCombatObjectId,
 } from "@engine/combat/combatObjectId";
+
+/** Power Attack and its two better ranks. */
+const POWER_ATTACK_FEATS: readonly number[] = [17, 28, 83];
 
 /**
  * CombatAttackData class.
@@ -53,6 +61,9 @@ import {
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class CombatAttackData {
+  /** Feat the attack was made with, -1 for a plain attack. */
+  private usedFeatId: number = -1;
+
   /**
    * The attack group for the attack
    */
@@ -206,6 +217,9 @@ export class CombatAttackData {
    */
   attackWeapon: Item;
 
+  /** What the attacker wears on their hands when they strike with their fists. */
+  gloves?: Item;
+
   /**
    * Milliseconds remaining before damage/feedback should apply.
    */
@@ -233,6 +247,22 @@ export class CombatAttackData {
   projectileSpawned: boolean = false;
 
   /**
+   * Which of the ammunition's looks and sounds the bolt uses: 1 for the Power Blast feats, else 0.
+   */
+  projectileVariant: number = 0;
+
+  /**
+   * Flight time in ms of a parried or shield-reflected bolt from the defender to where it ends.
+   */
+  deflectedTravelMs: number = 0;
+
+  /** How the attack was rolled, until the player has been told. */
+  log?: AttackLog;
+
+  /** Whether the target's protections have already been taken off the damage. */
+  mitigated: boolean = false;
+
+  /**
    * Constructor for the CombatAttackData class
    */
   constructor(){
@@ -253,67 +283,40 @@ export class CombatAttackData {
       ? creature.combatRound.getCriticalHitMultiplier(this.attackWeapon, feat, creature)
       : 1;
 
+    // TSL multiplies the dice of creatures scaled to the player's level.
+    const diceMultiplier = autoBalanceDamageMultiplier(creature);
+
     // Damage that lowers the total (negative STR, EffectDamageDecrease).
     let penalty = 0;
+    this.mitigated = false;
+    this.usedFeatId = feat?.id ?? -1;
+    const parts = createDamageLog();
+    if(this.log) this.log.damage = parts;
+    if(isCritial) parts.critMultiplier = critMultiplier;
 
-    // Unarmed: roll weapon dice once per critical-hit multiplier
+    this.rangedAttack = !!this.attackWeapon?.isRangedWeapon();
+    const attackType = this.weaponAttackType || (this.attackWeapon ? 1 : 7);
+
+    // Roll weapon dice once per critical-hit multiplier
     if(!this.attackWeapon){
       const die = CombatAttackData.getUnarmedDamageDie(creature);
       for(let i = 0; i < critMultiplier; i++){
-        const unarmedRoll = die == 2 ? Dice.roll(1, DiceType.d2) : 1;
-        const weighted = weightWeaponDiceRoll(
-          unarmedRoll,
-          die,
-          creature,
-          this.reactObject
-        );
-        this.damageList[DamageType.BLUDGEONING].addDamage(weighted);
+        const roll = die > 1 ? Dice.roll(1, `d${die}` as DiceType) : 1;
+        const weighted = weightWeaponDiceRoll(roll * diceMultiplier, die, creature, this.reactObject);
+        const channel = damageTypeFlagToChannel(this.getWeaponDamageFlags());
+        this.damageList[channel].addDamage(weighted);
+        parts.channels[channel] += weighted;
+        parts.dice += weighted;
       }
-      const strMod = CombatAttackData.GetAbilityMod(creature.getSTR());
+    }else{
+      const claws = this.isCreatureWeaponAttack();
+      const maxDice = this.getWeaponMaxDamage(creature) * diceMultiplier;
       for(let i = 0; i < critMultiplier; i++){
-        if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
-        else penalty -= strMod;
-      }
-      const unarmedChannels = getDamageIncreaseBonusesByChannel(creature, {
-        critMultiplier,
-        weaponAttackType: 7,
-        versus: this.reactObject,
-      });
-      for(let ch = 0; ch < unarmedChannels.length && ch < this.damageList.length; ch++){
-        const amount = unarmedChannels[ch];
-        if(amount > 0) this.damageList[ch].addDamage(amount);
-        else if(amount < 0) penalty -= amount;
-      }
-      this.applyDamagePenalty(penalty);
-      this.ensureMinimumDamage();
-      this.updateKillingBlow();
-      return;
-    }
-
-    this.rangedAttack = !!this.attackWeapon.isRangedWeapon();
-
-    // Roll weapon dice once per critical-hit multiplier
-    if(!creature.isSimpleCreature()){
-      const maxDice = getWeaponMaxDice(this.attackWeapon);
-      for(let i = 0; i < critMultiplier; i++){
-        const baseRoll = this.attackWeapon.getBaseDamage();
-        const weighted = weightWeaponDiceRoll(
-          baseRoll,
-          maxDice,
-          creature,
-          this.reactObject
-        );
+        const baseRoll = claws ? this.attackWeapon.getMonsterDamage() : this.attackWeapon.getBaseDamage();
+        const weighted = weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
-      }
-
-      // GetDamageBonus — combat-mode Power Attack (mode 2=+5, 3=+10)
-      // plus ResolveSpecialAttackDamageBonus (feat attack_type).
-      const modeDamage = CombatAttackData.getCombatModeDamageBonus(creature);
-      const specialDamage = (feat?.getDamageBonus?.() || 0) + modeDamage;
-      if(specialDamage > 0){
-        for(let i = 0; i < critMultiplier; i++){
-          this.damageList[DamageType.BASE].addDamage(specialDamage);
-        }
+        parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
+        parts.dice += weighted;
       }
 
       const specBonus = this.calculateWeaponSpecBonus(creature, this.attackWeapon);
@@ -321,6 +324,7 @@ export class CombatAttackData {
         for(let i = 0; i < critMultiplier; i++){
           this.damageList[DamageType.BASE].addDamage(specBonus);
         }
+        parts.specialization = specBonus * critMultiplier;
       }
 
       // GetDamageRoll Massive Criticals (IP 0x31) — once on crit, not × multiplier
@@ -328,17 +332,30 @@ export class CombatAttackData {
         const massive = CombatAttackData.getMassiveCriticalBonus(this.attackWeapon);
         if(massive > 0){
           this.damageList[DamageType.BASE].addDamage(massive);
+          parts.bonus += massive;
         }
-      }
-    }else{
-      for(let i = 0; i < critMultiplier; i++){
-        this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(this.attackWeapon.getMonsterDamage());
       }
     }
 
-    // STR mod for non-ranged attacks (full amount per crit multiplier)
-    if(!this.rangedAttack){
-      const strMod = CombatAttackData.GetAbilityMod(creature.getSTR());
+    // Power attacks, bare hands included, and what feats add to every hit.
+    let bonusDamage = (feat?.getDamageBonus?.() || 0) + CombatAttackData.getCombatModeDamageBonus(creature);
+    bonusDamage += getFeatDamageBonus(
+      creature, attackType, this.rangedAttack, !!creature.combatRound?.isLightsaberEquipped?.(creature)
+    );
+    if(bonusDamage > 0){
+      this.damageList[DamageType.BASE].addDamage(bonusDamage * critMultiplier);
+      parts.bonus += bonusDamage * critMultiplier;
+    }
+
+    // Strength (once per crit multiplier)
+    const strMod = getStrengthDamage(
+      creature,
+      CombatAttackData.GetAbilityMod(creature.getSTR()),
+      this.rangedAttack,
+      !!creature.combatRound?.offHandTaken
+    );
+    if(strMod){
+      parts.strength = strMod * critMultiplier;
       for(let i = 0; i < critMultiplier; i++){
         if(strMod > 0) this.damageList[DamageType.PHYSICAL].addDamage(strMod);
         else penalty -= strMod;
@@ -355,25 +372,48 @@ export class CombatAttackData {
         }
       }
       if(sneakDice > 0){
-        this.damageList[DamageType.BASE].addDamage(Dice.roll(sneakDice, DiceType.d6));
+        parts.sneak = Dice.roll(sneakDice, DiceType.d6);
+        this.damageList[DamageType.BASE].addDamage(parts.sneak);
       }
     }
 
     // EffectDamageIncrease / Decrease via iprp_damagecost (DAMAGE_BONUS_*)
     const effectChannels = getDamageIncreaseBonusesByChannel(creature, {
       critMultiplier,
-      weaponAttackType: this.weaponAttackType || 1,
+      weaponAttackType: attackType,
       versus: this.reactObject,
     });
     for(let ch = 0; ch < effectChannels.length && ch < this.damageList.length; ch++){
       const amount = effectChannels[ch];
       if(amount > 0) this.damageList[ch].addDamage(amount);
       else if(amount < 0) penalty -= amount;
+      CombatAttackData.noteEffectDamage(parts, ch, amount);
     }
 
     this.applyDamagePenalty(penalty);
     this.ensureMinimumDamage();
     this.updateKillingBlow();
+  }
+
+  /**
+   * Claws and bites roll their own damage property instead of the item's dice,
+   * whatever the creature looks like: a turret or beast with a gun uses the gun.
+   */
+  private isCreatureWeaponAttack(): boolean {
+    return this.weaponAttackType >= 3 && this.weaponAttackType <= 5;
+  }
+
+  /** The most the dice of this attack's weapon, or bare hands, can roll. */
+  getWeaponMaxDamage(creature: Creature): number {
+    if(!this.attackWeapon) return CombatAttackData.getUnarmedDamageDie(creature);
+    return this.isCreatureWeaponAttack() ? this.attackWeapon.getMonsterMaxDamage() : getWeaponMaxDice(this.attackWeapon);
+  }
+
+  /** Elemental bonuses count with their own kind of damage, the rest on their own. */
+  private static noteEffectDamage(parts: AttackLog['damage'], channel: number, amount: number){
+    if(!amount) return;
+    if(amount > 0 && channel >= DamageType.UNIVERSAL && channel < DamageType.BASE) parts.channels[channel] += amount;
+    else parts.misc += amount;
   }
 
   /**
@@ -416,61 +456,67 @@ export class CombatAttackData {
    * @returns The weapon specialization bonus
    */
   calculateWeaponSpecBonus(creature: Creature, weapon: Item): number {
-    let bonus = 0;
-    if(!creature){ return 0; }
-    
-    switch(weapon.getWeaponWield()){
-      case WeaponWield.BLASTER_PISTOL:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_BLASTER)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.BLASTER_RIFLE:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_BLASTER_RIFLE)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.BLASTER_HEAVY:
-        if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_HEAVY_WEAPONS)){
-          bonus += 2;
-        }
-      break;
-      case WeaponWield.ONE_HANDED_SWORD:
-      case WeaponWield.TWO_HANDED_SWORD:
-      case WeaponWield.STUN_BATON:
-        if(weapon.baseItemId == 8 || weapon.baseItemId == 9 || weapon.baseItemId == 10){
-          if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_LIGHTSABER)){
-            bonus += 2;
-          }
-        }else if(creature.getHasFeat(CombatFeatType.WEAPON_SPEC_MELEE_WEAPONS)){
-          bonus += 2;
-        }
-      break;
-    }
-    return bonus;
+    return creature ? getWeaponSpecializationBonus(creature, weapon) : 0;
   }
 
   /**
-   * ResolveDamage resultsCalculated path — SetBaseDamage + SetDamage.
-   * SetBaseDamage writes damage_list[0xE] (PHYSICAL); SetDamage writes the
-   * weapon GetDamageFlags channel (flags 1 when unarmed).
+   * The damage a script gave this attack, as the weapon's type of damage. It
+   * is written once: the target loses the sum of all the types.
    */
-  setScriptedCutsceneDamage(amount: number, weapon?: Item){
+  setScriptedCutsceneDamage(amount: number){
     const scripted = amount | 0;
     if(scripted < 0) return;
+    this.damageList[damageTypeFlagToChannel(this.getWeaponDamageFlags())].setDamage(scripted);
+  }
 
-    // SetBaseDamage 
-    const base = this.damageList[DamageType.PHYSICAL];
-    if(base.damageValue > 0){
-      base.addDamage(scripted);
-    }else{
-      base.setDamage(scripted);
+  /**
+   * Take the target's protections off the rolled damage: immunity, then
+   * resistance, then reduction. Happens once per attack, when it is rolled.
+   */
+  mitigateFor(owner: Creature, target: GameObject){
+    if(this.mitigated || !target) return;
+    this.mitigated = true;
+
+    if(target.plot){
+      // The blow counts as nothing of the weapon's own kind; extras never join in.
+      const own = damageTypeFlagToChannel(this.getWeaponDamageFlags());
+      for(let i = 0; i < 15; i++){
+        this.damageList[i].setDamage(i === own || i === DamageType.BASE ? 0 : -1);
+      }
+      return;
     }
+    const channels: number[] = new Array(15);
+    for(let i = 0; i < 15; i++){
+      channels[i] = this.damageList[i].damageValue;
+    }
+    // Immunity / resistance / reduction key off the weapon's damage
+    // type only (bludgeoning when unarmed), not bonus damage channels.
+    const flags = this.getWeaponDamageFlags();
+    let mitigated = mitigateDamageAmount(
+      target, this.getTotalDamage(), flags, this.getDamagePower(owner, target), reportAbsorptionTo?.(target, owner),
+      this.isPowerAttack()
+    );
+    // A door cutting weapon takes a door or placeable's whole HP.
+    const cutting = getDoorCuttingDamage(this.attackWeapon, target);
+    if(cutting !== undefined){
+      mitigated = cutting;
+      if(this.getTotalDamage() <= 0){
+        channels[damageTypeFlagToChannel(flags)] = 1;
+      }
+    }
+    scaleDamageChannels(channels, mitigated);
+    for(let i = 0; i < 15; i++){
+      this.damageList[i].setDamage(channels[i]);
+    }
+  }
 
-    // SetDamage(GetDamageFlags, amount) / GetDamageFlags 
-    const flags = (weapon?.getDamageFlags?.() ?? 0) | 0;
-    const channel = damageTypeFlagToChannel(flags || 1);
-    this.damageList[channel].setDamage(scripted);
+  private isPowerAttack(): boolean {
+    return POWER_ATTACK_FEATS.includes(this.usedFeatId);
+  }
+
+  /** Kind of damage the weapon does, or the gloves worn; bare hands bludgeon. */
+  getWeaponDamageFlags(): number {
+    return ((this.attackWeapon ?? this.gloves)?.getDamageFlags?.() | 0) || 1;
   }
 
   /**
@@ -488,38 +534,10 @@ export class CombatAttackData {
 
     const scripted = !!opts?.scriptedResults;
 
-    // GetDamageRoll: Immunity → Resistance → Reduction before packaging.
-    // SignalMeleeDamage sets int[19]=1 so onApply skips a second pass.
-    // Scripted ResolveDamage stamps raw amount (no mitigate); EffectDamage still
-    // zeroes plot on apply.
-    if(!scripted){
-      if(target.plot){
-        for(let i = 0; i < 15; i++){
-          this.damageList[i].setDamage(0);
-        }
-      }else{
-        const channels: number[] = new Array(15);
-        for(let i = 0; i < 15; i++){
-          channels[i] = this.damageList[i].damageValue;
-        }
-        // Immunity / resistance / reduction key off the weapon's damage
-        // type only (bludgeoning when unarmed), not bonus damage channels.
-        const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
-        let mitigated = mitigateDamageAmount(target, this.getTotalDamage(), flags, 0);
-        // A door cutting weapon takes a door or placeable's whole HP.
-        const cutting = getDoorCuttingDamage(this.attackWeapon, target);
-        if(cutting !== undefined){
-          mitigated = cutting;
-          if(this.getTotalDamage() <= 0){
-            channels[damageTypeFlagToChannel(flags)] = 1;
-          }
-        }
-        scaleDamageChannels(channels, mitigated);
-        for(let i = 0; i < 15; i++){
-          this.damageList[i].setDamage(channels[i]);
-        }
-      }
-    }
+    // int[19]=1 keeps onApply from taking the protections off a second time.
+    // Scripted results carry their raw amount; EffectDamage still zeroes plot
+    // targets on apply.
+    if(!scripted) this.mitigateFor(owner, target);
 
     const damageEffect = new EffectDamage();
     damageEffect.setCreator(owner);
@@ -528,6 +546,7 @@ export class CombatAttackData {
       const damage = this.damageList[i];
       damageEffect.setInt(i, damage.damageValue);
     }
+    damageEffect.setInt(17, this.getWeaponDamageFlags());
     damageEffect.setInt(19, 1);
 
     target.addEffect(damageEffect, GameEffectDurationType.INSTANT);
@@ -548,6 +567,18 @@ export class CombatAttackData {
   }
 
   /**
+   * What a hit has to get past damage reduction: the attack bonuses the
+   * attacker's effects give against this target. The games keep it in an
+   * unsigned byte, so a net penalty counts as a very high power.
+   */
+  getDamagePower(attacker: Creature, target: GameObject): number {
+    return getAttackEffectBonus(attacker, {
+      attackType: this.weaponAttackType || 1,
+      versus: target,
+    }) & 0xff;
+  }
+
+  /**
    * Build the damage a returned bolt does to the creature that fired it. The
    * rolled damage goes through the defender's protections first, then through
    * the shooter's own resistance and immunity.
@@ -556,8 +587,9 @@ export class CombatAttackData {
   createReturnedDamageEffect(shooter: Creature, defender: Creature): EffectDamage | undefined {
     if(!shooter || !defender || defender.plot) return undefined;
 
-    const flags = (this.attackWeapon?.getDamageFlags?.() | 0) || 1;
-    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, 0);
+    const flags = this.getWeaponDamageFlags();
+    const report = reportAbsorptionTo?.(defender, shooter);
+    let amount = mitigateDamageAmount(defender, this.getTotalDamage(), flags, this.getDamagePower(shooter, defender), report, this.isPowerAttack());
     amount = applyDamageResistance(shooter, amount, flags);
     amount = applyDamageImmunity(shooter, amount, flags);
     if(amount <= 0) return undefined;
@@ -595,14 +627,21 @@ export class CombatAttackData {
     this.toHitTotal = 0;
     this.targetDefense = 0;
     this.attackDeflected = 0;
+    this.setStateType = 0;
+    this.setStateApplied = false;
+    this.log = undefined;
+    this.mitigated = false;
     this.reaxnDelay = 0;
     this.reactObject = undefined;
     this.attackWeapon = undefined;
+    this.gloves = undefined;
     this.attackResult = AttackResult.MISS;
     this.rangedAttack = false;
     this.damageApplyDelay = -1;
     this.damageApplied = false;
     this.projectileSpawned = false;
+    this.projectileVariant = 0;
+    this.deflectedTravelMs = 0;
     this.pendingOnHitEffects.length = 0;
     for(let i = 0; i < this.damageList.length; i++){
       this.damageList[i].reset();
@@ -698,6 +737,8 @@ export class CombatAttackData {
     this.ammoItem = lookupCombatObjectById(this.ammoItemObjectId);
 
     if(struct.hasField('DamageList')){
+      // Saved damage is what was left after the target's protections.
+      this.mitigated = true;
       const list = struct.getFieldByLabel('DamageList').getChildStructs();
       for(let i = 0; i < 15; i++){
         if(!this.damageList[i]) this.damageList[i] = new CombatAttackDamage();
@@ -726,7 +767,9 @@ export class CombatAttackData {
   }
 
   /** Unarmed damage die: 1d2 for small creatures, otherwise 1. */
+  /** Sides of the bare-handed damage die: 1 in K1 (2 for small creatures), 4 in TSL. */
   static getUnarmedDamageDie(creature: Creature): number {
+    if(GameState.GameKey === GameEngineType.TSL) return 4;
     const size = creature?.getAppearance?.()?.sizecategory || 3;
     return size < 3 ? 2 : 1;
   }
@@ -737,8 +780,8 @@ export class CombatAttackData {
 
   /** GetDamageBonus combat-mode branch — modes 2/3. */
   static getCombatModeDamageBonus(creature: Creature): number {
-    if(creature.combatMode === CombatMode.MODE_2) return 5;
-    if(creature.combatMode === CombatMode.MODE_3) return 10;
+    if(creature.combatMode === CombatMode.MODE_2) return GameState.GameKey === GameEngineType.TSL ? 3 : 5;
+    if(creature.combatMode === CombatMode.MODE_3) return GameState.GameKey === GameEngineType.TSL ? 7 : 10;
     return 0;
   }
 

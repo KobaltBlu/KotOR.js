@@ -60,6 +60,8 @@ export class ActionSwitchWeapons extends Action {
     // ClearAllActions while current node is already off the list
     this.clearTrailingActions(this.owner);
 
+    right1?.setPowered?.(false);
+    left1?.setPowered?.(false);
     this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND2);
     this.owner.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
     this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);

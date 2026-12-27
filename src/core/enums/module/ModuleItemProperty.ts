@@ -28,6 +28,8 @@ export enum ModuleItemProperty {
   DamageImmunity = 14,
   DamageMelee = 22,
   DamageNone = 31,
+  /** TSL: raises the armour's Dexterity bonus limit. */
+  DexBonusMax = 68,
   DamagePenalty = 15,
   DamageRacialGroup = 13,
   DamageRanged = 23,
@@ -60,11 +62,13 @@ export enum ModuleItemProperty {
   Monster_Damage = 51,
   OnHit = 32,
   OnMonsterHit = 48,
+  RapidShotBonus = 67,
   ReducedSavingThrows = 33,
   ReducedSpecificSavingThrow = 34,
   Regeneration = 35,
   Regeneration_Force_Points = 54,
   Skill = 36,
+  SniperBonus = 66,
   Special_Walk = 52,
   ThievesTools = 37,
   ToHitPenalty = 41,
@@ -74,5 +78,11 @@ export enum ModuleItemProperty {
   UseLimitationAlignmentGroup = 43,
   UseLimitationClass = 44,
   UseLimitationRacial = 45,
+  /** TSL: lowest ability score that can wear the item. */
+  UseLimitationAttribute = 69,
+  /** TSL: only the player or a named companion can use the item. */
+  UseLimitationCharacter = 62,
+  UseLimitationGender = 60,
+  UseLimitationSubrace = 61,
   Use_Limitation_Feat = 57,
 };

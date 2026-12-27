@@ -1,3 +1,4 @@
+import { clearAllConfusion } from "@engine/menu/confusionPowers";
 import { GameState } from "@engine/runtime/GameState";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
@@ -91,7 +92,7 @@ export class ModuleLoadCoordinator {
   static clearPartyActions(){
     const party = GameState.PartyManager?.party || [];
     for(const member of party){
-      try{ member?.clearAllActions?.(true); }catch(e){ console.error(e); }
+      try{ member?.clearAllActions?.(member.getCommadable?.() !== false); }catch(e){ console.error(e); }
     }
   }
 
@@ -148,6 +149,7 @@ export class ModuleLoadCoordinator {
           // before they are stored, so a walk or door use started in the old
           // module does not carry into the new one (or into its saves).
           ModuleLoadCoordinator.clearPartyActions();
+          clearAllConfusion();
           try{ await GameState.module.save(true); }catch(e){
             console.error(e);
           }
@@ -348,7 +350,7 @@ export class ModuleLoadCoordinator {
 
   /**
    * Load every texture again behind the load screen, for a setting that
-   * changes how they load (AI Texture Upscaling): the GPU view is built anew
+   * changes how they load (Texture Quality, AI Texture Upscaling): the GPU view is built anew
    * on a fresh texture cache with every model rebuilt on it, and the load
    * screen stays up, its bar following the texture loads, until the area
    * draws whole. The menus underneath come back as they were.

@@ -1,3 +1,4 @@
+import { checkForfeitOnForcePower } from "@engine/combat/battleCircle";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
@@ -26,19 +27,16 @@ import {
   isUsableItemActive,
 } from "@engine/menu/actionMenuUsable";
 import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
+import { confusionFitsTarget, droidConfusionFor } from "@engine/menu/confusionPowers";
 import { isCreature } from "@engine/module/guards/isCreature";
 
-/** Appearance racialtype 5 (droid) — global. */
-const APPEARANCE_RACIALTYPE_DROID = 5;
-/** Appearance racialtype 6 — global. */
-const APPEARANCE_RACIALTYPE_ALT = 6;
+const RACE_DROID = 5;
+const RACE_HUMAN = 6;
 
 /** Spell exclusion flags passed into GetMenuInfo (GetHostileForcePowers). */
 const ForceMenuExclusion = {
   NONE: 0,
-  /** Target appearance racialtype == 6 */
-  RACIALTYPE_ALT: 1,
-  /** Target appearance racialtype == 5 (droid) */
+  HUMAN: 1,
   DROID: 2,
   /** Target is not a creature */
   NON_CREATURE: 4,
@@ -249,13 +247,8 @@ export class ActionMenuManager {
     if(!ActionMenuManager.#isCreatureLike(target)){
       return ForceMenuExclusion.NON_CREATURE;
     }
-    const racialtype = target.getAppearance()?.racialtype ?? -1;
-    if(racialtype === APPEARANCE_RACIALTYPE_DROID){
-      return ForceMenuExclusion.DROID;
-    }
-    if(racialtype === APPEARANCE_RACIALTYPE_ALT){
-      return ForceMenuExclusion.RACIALTYPE_ALT;
-    }
+    if(target.getRace() === RACE_DROID) return ForceMenuExclusion.DROID;
+    if(target.getRace() === RACE_HUMAN) return ForceMenuExclusion.HUMAN;
     return ForceMenuExclusion.NONE;
   }
 
@@ -299,6 +292,8 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      /** False when Force Body's share is more than the character can lose. */
+      vitality?: boolean;
     }
   ): boolean {
     return ActionMenuManager.getForceMenuDisabledReason(spell, opts) === ActionMenuDisabledReason.NONE;
@@ -316,6 +311,7 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      vitality?: boolean;
     }
   ): number {
     if(((spell.forbiditemmask | 0) & (opts.forceItemMask | 0)) !== 0){
@@ -326,6 +322,9 @@ export class ActionMenuManager {
     }
     if(opts.cost > opts.resource){
       return ActionMenuDisabledReason.FORCE_POINTS;
+    }
+    if(opts.vitality === false){
+      return ActionMenuDisabledReason.VITALITY;
     }
     const require = spell.requireitemmask | 0;
     if((require & ~(opts.forceItemMask | 0)) !== 0){
@@ -374,10 +373,10 @@ export class ActionMenuManager {
     return Array.from(bySort.values()).sort((a, b) => a.sortIndex - b.sortIndex);
   }
 
-  /** caster appearance.racialtype == 5 → GetEquipmentForcePowers for hostile menu. */
+  /** Droids have no Force: their hostile powers come from what they wear. */
   static isDroidForceMenuCaster(creature: Creature | undefined): boolean {
     if(!creature) return false;
-    return creature.getAppearance()?.racialtype === APPEARANCE_RACIALTYPE_DROID;
+    return creature.getRace() === RACE_DROID;
   }
 
   /**
@@ -430,11 +429,12 @@ export class ActionMenuManager {
 
     for(let i = 0; i < entries.length; i++){
       const { spell } = entries[i];
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       // Self powers are checked at a near-zero distance.
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
@@ -490,6 +490,21 @@ export class ActionMenuManager {
     }));
   }
 
+  /** TSL: a droid can be confused through a feat, listed before the powers and never greyed. */
+  static populateDroidConfusion(){
+    const pc = ActionMenuManager.oPC;
+    const choice = droidConfusionFor(pc);
+    if(!choice) return;
+    const feat = pc.getFeat(choice.feat) || new GameState.TalentFeat(choice.feat);
+    ActionMenuManager.ActionPanels.targetPanels[1].addAction(new GameState.ActionMenuManager.ActionMenuItem({
+      talent: new GameState.TalentSpell(choice.spell),
+      target: ActionMenuManager.oTarget,
+      icon: feat.icon || '',
+      name: ActionMenuManager.talentName(feat),
+      id: choice.spell | ENTRY_ID_SPELL,
+    }));
+  }
+
   /** GetHostileForcePowers → target slot 1. */
   static populateHostileForcePowers(){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget) return;
@@ -503,10 +518,16 @@ export class ActionMenuManager {
     const dz = ActionMenuManager.oTarget.position.z - ActionMenuManager.oPC.position.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
 
+    if(exclusionFlags === ForceMenuExclusion.DROID){
+      ActionMenuManager.populateDroidConfusion();
+    }
+
+    const targetCreature = isCreature(ActionMenuManager.oTarget) ? ActionMenuManager.oTarget : undefined;
     const entries = ActionMenuManager.isDroidForceMenuCaster(ActionMenuManager.oPC)
       ? ActionMenuManager.buildEquipmentForceMenuSpellList(ActionMenuManager.oPC, exclusionFlags)
       : ActionMenuManager.buildForceMenuSpellList(
-          ActionMenuManager.oPC.getClassSpells(),
+          ActionMenuManager.oPC.getClassSpells()
+            .filter((spell) => confusionFitsTarget(spell.id, targetCreature)),
           'hostile',
           exclusionFlags
         );
@@ -525,10 +546,11 @@ export class ActionMenuManager {
             forceItemMask,
           });
       }else{
-        const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+        const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
         enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
           resource,
           cost,
+          vitality,
           distanceSq,
           forceItemMask,
         });
@@ -586,13 +608,13 @@ export class ActionMenuManager {
     });
   }
 
-  /** GetHostileItems — grenades on hostile creature/placeable target slot 2. */
+  /** GetHostileItems — grenades and rockets on hostile creature/placeable target slot 2. */
   static populateHostileItems(){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget || ActionMenuManager.areaIsRestricted()) return;
     const inventory = ActionMenuManager.oPC.getInventory() || [];
     for(let i = 0; i < inventory.length; i++){
       const item = inventory[i];
-      if(!isGrenadeHostileItem(item)) continue;
+      if(!isGrenadeHostileItem(item, ActionMenuManager.oPC)) continue;
       ActionMenuManager.ActionPanels.targetPanels[2].addAction(new GameState.ActionMenuManager.ActionMenuItem({
         item,
         target: ActionMenuManager.oTarget,
@@ -738,10 +760,11 @@ export class ActionMenuManager {
     const dy = ActionMenuManager.oTarget.position.y - ActionMenuManager.oPC.position.y;
     const dz = ActionMenuManager.oTarget.position.z - ActionMenuManager.oPC.position.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
-    const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+    const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
     const enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
       resource,
       cost,
+      vitality,
       distanceSq,
       forceItemMask,
     });
@@ -823,10 +846,11 @@ export class ActionMenuManager {
       const id = spell.id | 0;
       if(id < STANCE_FORM_SPELL_MIN || id > STANCE_FORM_SPELL_MAX) continue;
 
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
@@ -1178,6 +1202,11 @@ export class ActionMenuManager {
       return;
     }
 
+    // A leader that can't be commanded only keeps orders to attack.
+    if(pc.getCommadable?.() === false && menuItem.action?.type !== ActionType.ActionPhysicalAttacks && !(menuItem.talent instanceof TalentFeat)){
+      return;
+    }
+
     if(menuItem.action?.type === ActionType.ActionCounterSpell){
       GameState.ActionFactory.AddCounterSpellActions(
         pc as any,
@@ -1187,8 +1216,8 @@ export class ActionMenuManager {
       return;
     }
 
-    // : ActionManager(1) only when combat state is off.
-    if(!pc.combatData?.combatState){
+    // Picking a lock interrupts a fight; attacks, powers and items join the running round.
+    if(!pc.combatData?.combatState || menuItem.action?.type === ActionType.ActionUnlockObject){
       pc.clearAllActions(true);
     }
 
@@ -1218,7 +1247,9 @@ export class ActionMenuManager {
       const castTarget = (defaultTarget === pc || menuItem.target === pc)
         ? pc
         : (target || pc);
+      const payable = pc.canAffordSpell(menuItem.talent);
       menuItem.talent.useTalentOnObject(castTarget, pc, { isUserAction: true });
+      if(payable) checkForfeitOnForcePower(pc);
       return;
     }
 

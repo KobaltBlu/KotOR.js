@@ -131,11 +131,13 @@ describe('applyPartyDifficultyDamage', () => {
     expect(getDifficultyOptMultiplier()).toBe(0.5);
   });
 
-  it('clamps with MinHP1 so party HP cannot drop below 1', () => {
+  it('keeps only the player\'s own character at 1 HP with MinHP1', () => {
     mockState.SWRuleSet.currentDifficulty = 0;
     mockRows[5].normal = '1';
-    const target = { isPartyMember: () => true, getHP: () => 3 } as any;
+    const player = { isPC: 1, isPartyMember: () => true, getHP: () => 3 } as any;
+    const companion = { isPC: 0, isPartyMember: () => true, getHP: () => 3 } as any;
     // 10 * 0.5 = 5, but HP 3 → leave 1 → deal 2
-    expect(applyPartyDifficultyDamage(target, 10)).toBe(2);
+    expect(applyPartyDifficultyDamage(player, 10)).toBe(2);
+    expect(applyPartyDifficultyDamage(companion, 10)).toBe(5);
   });
 });

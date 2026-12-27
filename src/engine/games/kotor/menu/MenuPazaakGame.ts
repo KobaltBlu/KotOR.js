@@ -418,7 +418,7 @@ export class MenuPazaakGame extends GameMenu {
       this.LBL_PLRNAME?.setText(playerName);
     }
     const opponent = GameState.PazaakManager.Opponent;
-    this.LBL_NPCNAME?.setText(opponent ? (opponent.getName() || '') : '');
+    this.LBL_NPCNAME?.setText(opponent?.getFullName() || '');
 
     this.updateTurnButton(this.getEndTurnButton(), GameState.PazaakManager.TurnState == PazaakTurnState.END_TURN);
     this.updateTurnButton(this.getStandButton(), GameState.PazaakManager.TurnState == PazaakTurnState.STAND);

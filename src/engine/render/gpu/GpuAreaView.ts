@@ -15,19 +15,20 @@ import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
 import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
-import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 import { AnimatorPathCulling } from "@engine/render/gpu/AnimatorPathCulling";
 import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
-import { applyShadowTuning, GpuShadowSelector, stageShadows } from "@engine/render/gpu/GpuShadowLights";
-import { collectStaticModelLights, selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
-import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
+import { applyShadowTuning, castsShadowAt, GpuShadowSelector, SHADOW_CASTER_REACH, SHADOW_CASTER_REACH_TSL, stageShadows, type ShadowLightPick } from "@engine/render/gpu/GpuShadowLights";
+import { AreaSunLight, collectStaticModelLights, fadeObjectLights, stageLights, stagePooledLights, type ObjectLightFades, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
+import { GpuLightPool, type PoolLight } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
 import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
+import type { WindSample } from "@engine/odyssey/emitter/emitterMotion";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
 import { grassDetail, type GrassDetail } from "@engine/render/gpu/grassDetail";
@@ -36,7 +37,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { GpuBloom } from "@engine/render/gpu/GpuBloom";
-import { GpuVideoEffects, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
+import { CLAIRVOYANCE_TEXTURE, GpuVideoEffects, OverlayCycle, allowedVideoEffect, type VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
 import { GpuDepthOfField, type DepthOfFieldState } from "@engine/render/gpu/GpuDepthOfField";
 import { CutsceneDepthOfField } from "@engine/render/gpu/cutsceneDepthOfField";
 import { GpuSpeedBlur, SPEED_BLUR_DEFAULT_RATIO } from "@engine/render/gpu/GpuSpeedBlur";
@@ -72,7 +73,7 @@ import { buildShoreMap, type ShoreMap } from "@engine/render/gpu/GpuWaterShore";
 import { enhancedWaterActive, setEnhancedWater, setWaterFoam, setWaterRefraction } from "@engine/render/gpu/gpuWater";
 import { gpuDebugFlag, gpuDebugFlags } from "@engine/render/gpu/gpuDebugFlags";
 import { formatDeviceLossReport, recentPipelineUses, retryWithBackoff, type DeviceLossState } from "@engine/render/gpu/deviceLoss";
-import { animatedRoomNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
+import { animatedRoomLights, animatedRoomNodes, roomObjectNodes, roomHasEmitters, roomHasReferences } from "@engine/render/gpu/gpuRoomAnimation";
 import { GpuDebugLines } from "@engine/render/gpu/GpuDebugLines";
 import { GpuMarkers } from "@engine/render/gpu/GpuMarkers";
 import { debugSolidMarkers, isDebugSolid } from "@engine/render/gpu/gpuDebugSolids";
@@ -82,7 +83,6 @@ import { WalkmeshDebugView } from "@engine/debug/WalkmeshDebugView";
 import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyLightingDebug } from "@engine/render/odysseyLightingDebug";
-import { collectStaticVertexLights, type StaticVertexLight } from "@engine/render/gpu/GpuStaticVertexLighting";
 import { GpuPlaceableLightmaps, staticBakeLights, type BakeLight, type BakePlaceable } from "@engine/render/gpu/GpuPlaceableLightmaps";
 import { GpuWalkmeshes } from "@engine/render/gpu/GpuWalkmeshes";
 import { EngineDebugType, EngineState } from "@engine/enums/engine";
@@ -136,6 +136,29 @@ export interface AreaViewCpuTimes {
   planar: number;
   render: number;
   probes: number;
+}
+
+/** A pattern laid over the whole screen, and the picture of its cycle it is at. */
+interface ScreenOverlay {
+  entry: GpuTextureEntry | null;
+  cycle: OverlayCycle;
+  /** Drawn since the cycle last moved on. */
+  shown: boolean;
+}
+
+/** The parts of a room that are lit together as one object, and the fades of its lights. */
+interface RoomObject {
+  meshes: Mesh[];
+  fades: ObjectLightFades;
+}
+
+/**
+ * Where an object picks its lights from: its own position, or, while a
+ * cutscene pose draws it elsewhere in the area, the place it is drawn at.
+ */
+function objectLightPosition(object: GameObject, model: GpuOdysseyModel, out: Vector3): Vector3 {
+  const placed = object.worldSpaceAnimationPose ? model.getObjectByName('cutscenedummy') : undefined;
+  return placed ? placed.getWorldPosition(out) : out.copy(object.position);
 }
 
 /**
@@ -207,7 +230,6 @@ export class GpuAreaView {
   /** Each built room's MDL lights, fixed in world space. */
   private readonly roomLights = new Map<string, GpuOdysseyLight[]>();
   /** Every room's static lights, for room static vertex lighting (once all room models are in). */
-  private staticVertexLights: StaticVertexLight[] | null = null;
   /** Runtime lightmaps baked into placeables (ambient, sun, static lights). */
   private readonly placeableLightmaps: GpuPlaceableLightmaps;
   /** Models whose textures are bound (a bake must see their final materials). */
@@ -226,9 +248,14 @@ export class GpuAreaView {
   /** The prioritized, faded lights around the light focus (room, lightmap and bump sets). */
   private readonly lightPool = new GpuLightPool();
   /** Lights the pool considers: VIS-active rooms' and visible objects' lights. */
-  private readonly poolLights: GpuOdysseyLight[] = [];
+  private readonly poolLights: PoolLight[] = [];
+  /** The staged lights each room holds this frame, and what an object in a room can take (null: any room). */
+  private readonly stagedRooms = new Map<AreaRoom, StagedLight[]>();
+  private readonly roomReach = new Map<AreaRoom | null, StagedLight[]>();
+  private objectFades = new WeakMap<GpuOdysseyModel, ObjectLightFades>();
+  private readonly sunLights = { ambient: new AreaSunLight(true), direct: new AreaSunLight(false) };
   private readonly lightGizmos = new GpuLightGizmos();
-  private shadowLights: { light: GpuOdysseyLight; fade: number }[] = [];
+  private shadowLights: ShadowLightPick[] = [];
   private readonly focus = new Vector3();
   private readonly lightProbe = new Vector3();
   private readonly building = new Set<string>();
@@ -311,10 +338,14 @@ export class GpuAreaView {
   private readonly screenTextures = new Map<string, Texture | null>();
   /** Screen textures still loading. */
   private readonly screenTextureLoads = new Map<string, Promise<void>>();
-  /** The install's distortiontex (the dream and fury warps skip without it, unlike force distortion's noise stand-in). */
+  /** The install's distortiontex (the clairvoyance and fury overlays don't bend the picture without it, unlike force distortion's noise stand-in). */
   private distortionMap: Texture | null = null;
   /** The game's procedural distortiontex (rings redrawn each frame), when the install has no image for it. */
   private ringDistortion: RingDistortionTexture | null = null;
+  /** The film noise's texture, asked for on first use. */
+  private noise: Promise<void> | null = null;
+  private noiseEntry: GpuTextureEntry | null = null;
+  private readonly overlays = new Map<string, ScreenOverlay>();
   /** Which of the original screen effects the player has on, read each frame. */
   /** The machinima filter this frame shows, if any. */
   private picture: PictureFilterState | null = null;
@@ -322,6 +353,8 @@ export class GpuAreaView {
   private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
+  /** Each room's still parts that are lit as an object in it, by room name. */
+  private readonly roomObjects = new Map<string, RoomObject>();
   /** Each room animator's out-of-view culling, built on its first posed frame. */
   private readonly animatorCulling = new WeakMap<GpuOdysseyModel, AnimatorPathCulling>();
   private readonly animatorsPosed = new WeakSet<GpuOdysseyModel>();
@@ -338,6 +371,8 @@ export class GpuAreaView {
   private frameDelta = 0;
   /** Seconds the world advanced this frame: the frame's time, or 0 while the game is paused. */
   private worldDelta = 0;
+  /** The area once it has been shown with its objects in place. */
+  private shownArea: Area | null = null;
   private worldPaused = false;
   private area: Area | null = null;
   private frameHandle = 0;
@@ -542,12 +577,44 @@ export class GpuAreaView {
     const fx = this.videoEffects;
     fx.effect = effect ?? null;
     fx.amount = chosen ? this.picture!.effectAmount : 1;
-    fx.noiseTexture = effect?.enableScanNoise ? this.screenTexture('filmnoisetex') : null;
+    fx.noiseTexture = effect?.enableScanNoise ? this.filmNoise() : null;
     const level = Math.max(1, Math.min(3, ((chosen ? chosen.furyLevel : manager?.furyLevel || effect?.furyLevel) || 1) | 0));
-    fx.furyTexture = effect?.enableFury ? this.screenTexture(`fx_fury0${level}`) : null;
+    fx.dreamTexture = effect?.enableClairVoyance || effect?.enableClairVoyanceFull ? this.overlayTexture(CLAIRVOYANCE_TEXTURE) : null;
+    // The power turns its view on anew every frame, which starts the pattern over each time: it never moves.
+    fx.furyTexture = effect?.enableFury ? this.overlayTexture(`fx_fury0${level}`, !chosen && !!manager?.furyHeld) : null;
     fx.distortionTexture = this.distortionMap ?? this.ringDistortion?.texture ?? null;
     if (effect?.enableClairVoyance || effect?.enableClairVoyanceFull || effect?.enableFury) this.ringDistortion?.flush();
-    fx.update(this.frameDelta);
+    fx.update();
+  }
+
+  /** The film noise, drawn anew for this frame (null until it has loaded). */
+  private filmNoise(): Texture | null {
+    if (!this.noise) this.noise = this.textures.load('filmnoisetex').then((entry) => { this.noiseEntry = entry; });
+    if (!this.noiseEntry) return null;
+    this.textures.redraw(this.noiseEntry, this.frameDelta);
+    return this.noiseEntry.uploaded.texture;
+  }
+
+  /** The picture a full-screen pattern shows now (null until it has loaded). */
+  private overlayTexture(name: string, still = false): Texture | null {
+    let overlay = this.overlays.get(name);
+    if (!overlay) {
+      const added: ScreenOverlay = overlay = { entry: null, cycle: new OverlayCycle(), shown: false };
+      this.overlays.set(name, added);
+      void this.textures.load(name).then((entry) => { added.entry = entry; }).catch(() => {});
+    }
+    overlay.shown = true;
+    if (still) overlay.cycle.restart();
+    return overlay.entry?.frames[overlay.cycle.index]?.texture ?? null;
+  }
+
+  /** Move the patterns on screen on by one frame; one no longer shown starts over next time. */
+  private updateOverlays(): void {
+    for (const overlay of this.overlays.values()) {
+      if (overlay.shown && overlay.entry) overlay.cycle.advance(this.worldDelta, overlay.entry.fps, overlay.entry.frames.length);
+      else overlay.cycle.restart();
+      overlay.shown = false;
+    }
   }
 
   private screenTexture(name: string): Texture | null {
@@ -826,7 +893,7 @@ export class GpuAreaView {
     this.disposed = true;
     cancelAnimationFrame(this.frameHandle);
     this.particles.collision.dispose();
-    this.particles.pointWind.dispose();
+    this.particles.wind.dispose();
     this.renderer.dispose();
     this.trample?.dispose();
     this.grassGusts?.dispose();
@@ -940,6 +1007,7 @@ export class GpuAreaView {
     mark = next;
     this.textures.updateAnimations(this.worldDelta);
     this.ringDistortion?.update(this.worldDelta);
+    this.updateOverlays();
     this.textures.refreshLightmapBindings();
     next = performance.now();
     cpu.textures = next - mark;
@@ -1211,6 +1279,7 @@ export class GpuAreaView {
       model.releaseMaterials();
     }
     this.roomAnimators.clear();
+    this.roomObjects.clear();
     for (const grass of this.grass.values()) {
       this.scene.remove(grass.group);
       grass.dispose();
@@ -1225,8 +1294,8 @@ export class GpuAreaView {
     this.toneMapping.reset();
     this.temporalAA.reset();
     this.roomLights.clear();
-    this.staticVertexLights = null;
     this.lightPool.clear();
+    this.objectFades = new WeakMap();
     this.lightGizmos.clear();
     this.shadowLights = [];
     this.placeableLightmaps.clear();
@@ -1238,6 +1307,7 @@ export class GpuAreaView {
     this.objectRoots.length = 0;
     this.looseModels.length = 0;
     this.area = area;
+    this.shownArea = null;
   }
 
   /** Put the area's room walkmeshes (floors and walls) on the GPU for bouncing particles. */
@@ -1259,6 +1329,7 @@ export class GpuAreaView {
       const name = room.roomName;
       if (!name) continue;
       if (room.model?.visible) visible.add(name);
+      for (const mesh of this.roomObjects.get(name)?.meshes ?? []) mesh.visible = !!room.model?.visible;
       if (this.rooms.has(name) || this.building.has(name)) continue;
       const source = room.model?.sourceModel;
       if (!source) continue;
@@ -1267,43 +1338,35 @@ export class GpuAreaView {
     }
   }
 
-  /**
-   * The static lights of every room in the area: room meshes without a
-   * lightmap are lit by any of them that reach, not just their own room's.
-   */
-  private areaStaticVertexLights(area: Area): StaticVertexLight[] {
-    if (this.staticVertexLights) return this.staticVertexLights;
-    const lights: StaticVertexLight[] = [];
-    let complete = true;
-    for (const room of area.rooms ?? []) {
-      const source = room.model?.sourceModel;
-      if (!source) { complete = false; continue; }
-      const roomLights = (room.roomName ? this.roomLights.get(room.roomName) : undefined) ?? collectStaticModelLights(source, room.position);
-      collectStaticVertexLights(roomLights, lights);
-    }
-    if (complete) this.staticVertexLights = lights;
-    return lights;
-  }
-
   private async buildRoom(room: AreaRoom, name: string, area: Area): Promise<void> {
     const source = room.model.sourceModel;
     const animated = animatedRoomNodes(source);
     const exclude = (node: OdysseyModelNode): boolean => animated.has((node.name ?? '').toLowerCase());
-    const staticLights = this.areaStaticVertexLights(area);
-    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, staticLights, origin: room.position });
+    const roomObjects = roomObjectNodes(source, name);
+    const group = await buildGpuModel(source, { textures: this.textures, static: true, bundleGroup: name, receiveShadow: true, exclude, roomLighting: true, roomObjects, origin: room.position });
     if (this.disposed || this.area !== GameState.module?.area) return;
     group.name = name;
     group.position.copy(room.position);
     this.scene.add(group);
     group.updateMatrixWorld(true);
     this.rooms.set(name, group);
+    const meshes: Mesh[] = [];
+    group.traverse((node) => { const mesh = node as Mesh; if (mesh.isMesh && !mesh.static) meshes.push(mesh); });
+    if (roomObjects.size) this.roomObjects.set(name, { meshes, fades: new Map() });
     const linked = () => room.linkedRoomsArray.map((linked) => linked.roomName);
     this.probes.addRoom(name, group, linked, () => roomFloor(room));
     this.planar.addRoom(name, group, linked);
     this.waterSurfaces.addRoom(group);
     this.waterUnderlays.addRoom(group);
     this.roomLights.set(name, collectStaticModelLights(room.model.sourceModel, room.position));
-    await this.buildRoomAnimator(room, name, source, animated);
+    await this.buildRoomAnimator(room, name, source, animated, roomObjects);
+    // Lights the room's loops drive shine as they are now, not as at rest.
+    const live = this.roomAnimators.get(name);
+    const driven = animatedRoomLights(source, animated);
+    if (live && driven.size && this.area === GameState.module?.area) {
+      const running = new Map(live.lights.map((light) => [((light.node as { name?: string }).name ?? '').toLowerCase(), light]));
+      this.roomLights.set(name, collectStaticModelLights(source, room.position, (node) => driven.has(node) ? running.get(node) : undefined));
+    }
     await this.buildGrass(room, name);
   }
 
@@ -1328,9 +1391,9 @@ export class GpuAreaView {
    * (and dangly ones), with every emitter. The static bundle has the rest;
    * the live model's copies of those stay hidden.
    */
-  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>): Promise<void> {
+  private async buildRoomAnimator(room: AreaRoom, name: string, source: OdysseyModel, animated: ReadonlySet<string>, roomObjects: ReadonlySet<OdysseyModelNode>): Promise<void> {
     if (!animated.size && !roomHasEmitters(source) && !roomHasReferences(source)) return;
-    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, particles: this.particles });
+    const model = await GpuOdysseyModel.create(source, this.textures, { static: true, receiveShadow: true, roomLighting: true, roomObjects, particles: this.particles });
     if (this.disposed || this.area !== GameState.module?.area) {
       model.disposeEmitters();
       return;
@@ -1348,6 +1411,7 @@ export class GpuAreaView {
     // Animated water (a running stream) is built here, not in the static room.
     model.updateMatrixWorld(true);
     this.waterSurfaces.addRoom(model);
+    model.warmEmitters();
   }
 
   /** Animate rooms VIS shows (hidden rooms pause), with any PlayRoomAnimation loop. */
@@ -1396,11 +1460,14 @@ export class GpuAreaView {
     model.worldVisibleOnly = true;
   }
 
+  private readonly windSample: WindSample = (position, seconds) => GameState.windManager.getGlobalWind(position, seconds);
+
   private syncParticleEnvironment(): void {
     const env = this.particles.environment;
     env.cameraPosition!.copy(this.camera.position);
-    env.windLevel = GameState.windManager?.windLevel ?? 0;
-    this.particles.setPointWinds(GameState.windManager?.pointSourceWinds ?? []);
+    const wind = GameState.windManager;
+    env.wind = wind?.blowing ? this.windSample : null;
+    if (wind) this.particles.wind.update(wind);
   }
 
   /** Grow the area's ARE grass over the room's grass faces. */
@@ -1554,43 +1621,59 @@ export class GpuAreaView {
 
   /**
    * Stage room lights, then object lights, into the frame's light buffer and
-   * give each object the first three that reach it (or as many as the Light
-   * Count option allows); then pick the shadow lights around the party leader.
+   * give each object the best three of those in its room and the rooms seen
+   * from it (or as many as the Light Count option allows), eased in and out;
+   * then pick the shadow lights around the party leader.
    */
   private updateLights(area: Area): void {
     OdysseyLightSettings.maxLightsPerObject = lightCountLimit(GameState.iniConfig);
-    const perObject = OdysseyLightSettings.maxLightsPerObject;
     const buffer = this.renderer.lights;
     buffer.begin();
+    const sun = this.sunLights, lighting = area.renderSettings.lighting;
+    sun.ambient.color.copy(lighting.sunAmbient);
+    sun.direct.color.copy(lighting.sunColor);
+    // The sun's lights come first in every object's pick, and shade it on their own.
+    const perObject = Math.max(0, OdysseyLightSettings.maxLightsPerObject - (sun.ambient.lit ? 1 : 0) - (sun.direct.lit ? 1 : 0));
     const staged = this.staged;
     staged.length = 0;
-    for (const room of area.rooms ?? []) {
+    this.stagedRooms.clear();
+    this.roomReach.clear();
+    const rooms = area.rooms ?? [];
+    for (const room of rooms) {
       const lights = room.roomName ? this.roomLights.get(room.roomName) : undefined;
-      if (lights) stageLights(buffer, lights, staged);
+      if (!lights) continue;
+      const first = staged.length;
+      stageLights(buffer, lights, staged);
+      this.stagedRooms.set(room, staged.slice(first));
     }
-    for (const model of this.objects.values()) {
-      if (!model.visible) continue;
+    // Moving lights belong to every room they stand in, or to all of them.
+    const stageMoving = (model: GpuOdysseyModel) => {
+      const first = staged.length;
       stageLights(buffer, model.lights, staged);
       for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
-    }
+      for (let i = first; i < staged.length; i++) this.placeStagedLight(staged[i], rooms);
+    };
+    for (const model of this.objects.values()) if (model.visible) stageMoving(model);
     // Free-standing models (effects, minigame parts) light from their own pose; the HUD stays unlit.
-    for (const model of this.looseModels) {
-      if (!model.visible) continue;
-      stageLights(buffer, model.lights, staged);
-      for (const attachment of model.attachments) stageLights(buffer, attachment.lights, staged);
-    }
+    for (const model of this.looseModels) if (model.visible) stageMoving(model);
     // Weather lights (the lightning flash) light everything in reach.
-    for (const model of this.weather.litModels()) stageLights(buffer, model.lights, staged);
-    for (const [object, model] of this.objects) {
-      const indices = selectObjectLights(staged, object.position, [], perObject);
-      model.setLights(indices.length ? indices : null);
-    }
+    for (const model of this.weather.litModels()) stageMoving(model);
     const at = this.lightProbe;
+    for (const [object, model] of this.objects) {
+      const room = (object as GameObject & { room?: AreaRoom }).room ?? null;
+      this.lightModel(model, objectLightPosition(object, model, at), room, perObject);
+    }
+    for (const room of rooms) {
+      const object = room.roomName ? this.roomObjects.get(room.roomName) : undefined;
+      if (!object || !room.model?.visible) continue;
+      const indices = fadeObjectLights(buffer, this.lightsReaching(room), at.copy(room.position), object.fades, this.worldDelta, [], perObject);
+      const lights = indices.length ? indices : null;
+      for (const mesh of object.meshes) mesh.lights = lights;
+      for (const mesh of this.roomAnimators.get(room.roomName)?.meshes ?? []) mesh.lights = lights;
+    }
     for (const model of this.looseModels) {
       if (this.overlaid.has(model)) continue;
-      at.setFromMatrixPosition(model.matrixWorld);
-      const indices = selectObjectLights(staged, at, [], perObject);
-      model.setLights(indices.length ? indices : null);
+      this.lightModel(model, at.setFromMatrixPosition(model.matrixWorld), null, perObject);
     }
     this.updateScenePool(area);
     this.updateShadows(area);
@@ -1602,10 +1685,48 @@ export class GpuAreaView {
     });
   }
 
+  private placeStagedLight(light: StagedLight, rooms: readonly AreaRoom[]): void {
+    const { x, y } = light.position;
+    let placed = false;
+    for (const room of rooms) {
+      const { min, max } = room.box;
+      if (x < min.x || y < min.y || x > max.x || y > max.y) continue;
+      placed = true;
+      this.addRoomLight(room, light);
+    }
+    if (!placed) for (const room of rooms) this.addRoomLight(room, light);
+  }
+
+  private addRoomLight(room: AreaRoom, light: StagedLight): void {
+    const lights = this.stagedRooms.get(room);
+    if (lights) lights.push(light);
+    else this.stagedRooms.set(room, [light]);
+  }
+
+  /** The staged lights an object in `room` can take: that room's and those of the rooms seen from it; every light with no room. */
+  private lightsReaching(room: AreaRoom | null): readonly StagedLight[] {
+    if (!room) return this.staged;
+    let reach = this.roomReach.get(room);
+    if (!reach) {
+      const found = new Set<StagedLight>(this.stagedRooms.get(room));
+      for (const linked of room.linkedRoomsArray) for (const light of this.stagedRooms.get(linked) ?? []) found.add(light);
+      this.roomReach.set(room, reach = [...found]);
+    }
+    return reach;
+  }
+
+  private lightModel(model: GpuOdysseyModel, position: Vector3, room: AreaRoom | null, max: number): void {
+    let fades = this.objectFades.get(model);
+    if (!fades) this.objectFades.set(model, fades = new Map());
+    const indices = fadeObjectLights(this.renderer.lights, this.lightsReaching(room), position, fades, this.worldDelta, [], max);
+    model.setLights(indices.length ? indices : null);
+  }
+
   /**
    * Prioritize the lights of VIS-active rooms and visible objects around the
-   * light focus, fade them, and stage the room, lightmap and bump sets the
-   * static geometry shades with.
+   * light focus (effects such as bolts and blasts, and the area sun, among
+   * them), fade them, and stage the room, lightmap and bump sets the static
+   * geometry shades with.
    */
   private updateScenePool(area: Area): void {
     const lights = this.poolLights;
@@ -1622,14 +1743,25 @@ export class GpuAreaView {
       for (const light of model.lights) lights.push(light);
       for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
     }
+    for (const model of this.looseModels) {
+      if (!model.visible || this.overlaid.has(model)) continue;
+      for (const light of model.lights) lights.push(light);
+      for (const attachment of model.attachments) for (const light of attachment.lights) lights.push(light);
+    }
     for (const model of this.weather.litModels()) for (const light of model.lights) lights.push(light);
+    const { ambient, direct } = this.sunLights;
+    if (ambient.lit) lights.push(ambient);
+    if (direct.lit) lights.push(direct);
     const pool = this.lightPool;
+    pool.switchesRoomLights = GameState.GameKey === GameEngineType.TSL;
+    pool.reach = this.camera.far * 2;
     pool.update(lights, GameState.lightFocus, this.worldDelta);
     const buffer = this.renderer.lights;
     const sets = this.renderer.environment.sceneLights;
     stagePooledLights(buffer, pool.room, sets.global);
     stagePooledLights(buffer, pool.lightmap, sets.lightmap);
     stagePooledLights(buffer, pool.bump, sets.bump);
+    this.renderer.environment.sun.bump = pool.bump.some((pooled) => pooled.light === direct);
   }
 
   /** Bake (and keep current) the placeables' runtime lightmaps once their models are placed and textured. */
@@ -1708,20 +1840,21 @@ export class GpuAreaView {
       for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
     }
     this.focus.copy(GameState.lightFocus);
+    // The area's own shadow opacity plays no part: the games never darken by it.
     const enabled = GameState.userShadowsEnabled !== false;
-    const shadowAlpha = enabled ? (area as Area & { shadowAlpha?: number }).shadowAlpha ?? 0 : 0;
     // With no shadows wanted, surfaces draw without the shadow-receiving code at all.
-    this.renderer.shadowReceivers = shadowAlpha > 0;
+    this.renderer.shadowReceivers = enabled;
     // The lighting debug knobs (lightset / the debug panel) and the graphics options.
     const maps = this.renderer.shadows;
-    const strengthScale = applyShadowTuning(maps, this.shadowSelector, {
-      knobs: OdysseyLightingDebug.values,
-      soft: OdysseyLightSettings.softShadows,
-      maxShadowLights: OdysseyLightSettings.maxShadowLights,
-    });
-    const selected = shadowAlpha > 0 ? this.shadowSelector.update(all, this.focus, this.frameDelta) : [];
-    this.shadowLights = selected;
-    stageShadows(maps, selected, this.focus, shadowAlpha, strengthScale);
+    applyShadowTuning(maps, this.shadowSelector, { knobs: OdysseyLightingDebug.values, soft: OdysseyLightSettings.softShadows });
+    const pick = enabled ? this.shadowSelector.update(this.lightPool.shadowLight, this.frameDelta) : null;
+    this.shadowLights = pick ? [pick] : [];
+    stageShadows(maps, pick, this.focus, OdysseyLightingDebug.values.shadowStrength);
+    if (!pick || !maps.count) return;
+    const reach = GameState.GameKey === GameEngineType.TSL ? SHADOW_CASTER_REACH_TSL : SHADOW_CASTER_REACH;
+    for (const [object, model] of this.objects) {
+      if (model.visible) model.setShadowCasting(castsShadowAt(objectLightPosition(object, model, this.lightProbe), this.focus, pick.light, reach));
+    }
   }
 
   /**
@@ -1747,7 +1880,6 @@ export class GpuAreaView {
       fog.setRGB(grey, grey, grey);
     }
     this.lensFlares.desaturate = env.desaturate.factor;
-    this.videoEffects.desaturated = active;
     GpuOdysseyModel.forceSightActive = active;
     if (!active) return;
     for (const [object, model] of this.objects) {
@@ -1759,7 +1891,16 @@ export class GpuAreaView {
     }
   }
 
+  /** Emitters present when the area is first shown start already running. */
+  private warmFirstView(): void {
+    if (this.shownArea === this.area) return;
+    for (const model of this.objects.values()) model.warmEmitters();
+    for (const model of this.looseModels) model.warmEmitters();
+    if (GameState.module?.readyToProcessEvents) this.shownArea = this.area;
+  }
+
   private updateObjects(): void {
+    this.warmFirstView();
     for (const [object, model] of this.objects) {
       if (!model.visible) {
         model.skipFrame();
