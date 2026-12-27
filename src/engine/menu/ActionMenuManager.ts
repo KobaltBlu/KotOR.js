@@ -298,6 +298,8 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      /** False when Force Body's share is more than the character can lose. */
+      vitality?: boolean;
     }
   ): boolean {
     return ActionMenuManager.getForceMenuDisabledReason(spell, opts) === ActionMenuDisabledReason.NONE;
@@ -315,6 +317,7 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      vitality?: boolean;
     }
   ): number {
     if(((spell.forbiditemmask | 0) & (opts.forceItemMask | 0)) !== 0){
@@ -325,6 +328,9 @@ export class ActionMenuManager {
     }
     if(opts.cost > opts.resource){
       return ActionMenuDisabledReason.FORCE_POINTS;
+    }
+    if(opts.vitality === false){
+      return ActionMenuDisabledReason.VITALITY;
     }
     const require = spell.requireitemmask | 0;
     if((require & ~(opts.forceItemMask | 0)) !== 0){
@@ -429,11 +435,12 @@ export class ActionMenuManager {
 
     for(let i = 0; i < entries.length; i++){
       const { spell } = entries[i];
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       // Self powers are checked at a near-zero distance.
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
@@ -524,10 +531,11 @@ export class ActionMenuManager {
             forceItemMask,
           });
       }else{
-        const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+        const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
         enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
           resource,
           cost,
+          vitality,
           distanceSq,
           forceItemMask,
         });
@@ -737,10 +745,11 @@ export class ActionMenuManager {
     const dy = ActionMenuManager.oTarget.position.y - ActionMenuManager.oPC.position.y;
     const dz = ActionMenuManager.oTarget.position.z - ActionMenuManager.oPC.position.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
-    const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+    const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
     const enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
       resource,
       cost,
+      vitality,
       distanceSq,
       forceItemMask,
     });
@@ -822,10 +831,11 @@ export class ActionMenuManager {
       const id = spell.id | 0;
       if(id < STANCE_FORM_SPELL_MIN || id > STANCE_FORM_SPELL_MAX) continue;
 
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
