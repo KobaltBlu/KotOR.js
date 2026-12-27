@@ -20,6 +20,14 @@ export class TXI {
   isCompressed: boolean;
   bumpMapScaling: number;
   isbumpmap: boolean;
+  /** How strongly the bump light shades through this bump map; used only while isDiffuseBumpMap. */
+  diffuseBumpIntensity: number;
+  /** How strongly this bump map shines; used only while isSpecularBumpMap. */
+  specularBumpIntensity: number;
+  /** The colour a bump map's shine starts from, before the light's own colour. */
+  specularColor: {r: number, g: number, b: number};
+  isDiffuseBumpMap: boolean;
+  isSpecularBumpMap: boolean;
   bumpMapTexture: any;
   envMapTexture: any;
   /** TXI envmapalpha — one-pass fragment output alpha (default 1). */
@@ -57,6 +65,11 @@ export class TXI {
 
     this.bumpMapScaling = 1;
     this.isbumpmap = false;
+    this.diffuseBumpIntensity = 1;
+    this.specularBumpIntensity = 1;
+    this.specularColor = {r: 1, g: 1, b: 1};
+    this.isDiffuseBumpMap = true;
+    this.isSpecularBumpMap = true;
     this.bumpMapTexture = null;
     this.envMapTexture = null;
     this.envMapAlpha = 1;
@@ -120,6 +133,21 @@ export class TXI {
         break;*/
         case 'isbumpmap':
           this.isbumpmap = parseInt(args[1]) ? true : false;
+        break;
+        case 'isdiffusebumpmap':
+          this.isDiffuseBumpMap = parseInt(args[1]) ? true : false;
+        break;
+        case 'isspecularbumpmap':
+          this.isSpecularBumpMap = parseInt(args[1]) ? true : false;
+        break;
+        case 'diffusebumpintensity':
+          this.diffuseBumpIntensity = parseFloat(args[1]) || 0;
+        break;
+        case 'specularbumpintensity':
+          this.specularBumpIntensity = parseFloat(args[1]) || 0;
+        break;
+        case 'specularcolor':
+          this.specularColor = {r: parseFloat(args[1]) || 0, g: parseFloat(args[2]) || 0, b: parseFloat(args[3]) || 0};
         break;
         case 'islightmap':
           this.textureType = TXITexType.LIGHTMAP;
