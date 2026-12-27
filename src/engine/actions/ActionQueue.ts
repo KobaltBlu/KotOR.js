@@ -157,6 +157,8 @@ export class ActionQueue extends Array {
       if(index >= 0){
         this.splice(index, 1).map( (a: Action) => a.dispose() );
       }
+      // The order it handed over to starts in the same update.
+      if(this[0] !== action) this.process(delta);
       return;
     }
 

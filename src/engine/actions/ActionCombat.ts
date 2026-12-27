@@ -4,28 +4,30 @@ import { Action } from "@engine/actions/Action";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { GameObjectConstant } from "@core/enums";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import { CombatRound } from "@engine/combat/CombatRound";
-import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
-import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
-import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { resolveSpellCastTarget, parseForceMenuIndex } from "@engine/combat/spellSelfTarget";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isForcePushRecovering } from "@engine/pathfinding/forcePushLoco";
+import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
+import { getActiveSetStateType } from "@engine/effects/setStateEffect";
+import type { Creature } from "@engine/module/creature/Creature";
 
-/** baseitems.2da itemtype of the TSL wrist launcher's rockets. */
-const ROCKET_ITEM_TYPE = 0x31;
+const COMMANDED_ACTIONS: ReadonlySet<number> = new Set([
+  CombatActionType.ATTACK,
+  CombatActionType.ATTACK_USE_FEAT,
+  CombatActionType.CAST_SPELL,
+  CombatActionType.ITEM_CAST_SPELL,
+]);
 
-/**
- * TSL: a friendly item stays on the companion it was used on, and grenades and
- * rockets stay on their target. K1 turns them all into a use on the spot.
- */
-function keepsItemTarget(action: CombatRoundAction): boolean {
+function attacksInConfusion(creature: Creature, type: CombatActionType): boolean {
   if(GameState.GameKey !== GameEngineType.TSL) return false;
-  if(!(action.spell?.hostilesetting | 0)) return true;
-  const itemType = action.item?.baseItem?.itemType;
-  return isGrenadeItemType(itemType) || itemType === ROCKET_ITEM_TYPE;
+  if(type !== CombatActionType.ATTACK && type !== CombatActionType.ATTACK_USE_FEAT) return false;
+  const state = getActiveSetStateType(creature);
+  return state === GameEffectSetStateType.CONFUSED || state === GameEffectSetStateType.DROID_CONFUSED;
 }
 
 /**
@@ -87,6 +89,11 @@ export class ActionCombat extends Action {
     }
 
     combatRound.action = combatAction;
+    // A creature that can't be commanded lets the order go. TSL's confused ones still attack.
+    if(!this.owner.getCommadable() && COMMANDED_ACTIONS.has(combatAction.actionType) && !attacksInConfusion(this.owner, combatAction.actionType)){
+      combatRound.action = undefined;
+      return scheduledActionList.length || combatRound.roundStarted ? ActionStatus.IN_PROGRESS : ActionStatus.COMPLETE;
+    }
     const pauseMs = Math.max(0, combatAction.animationTime || CombatRound.ROUND_LENGTH);
 
     switch(combatAction.actionType){
@@ -111,6 +118,7 @@ export class ActionCombat extends Action {
         attackAction.setParameter(8, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackResult : 4);
         attackAction.setParameter(9, ActionParameterType.INT, combatAction.resultsCalculated ? combatAction.attackDamage : 0);
         attackAction.isUserAction = combatAction.isUserAction;
+        this.owner.combatService?.onAttackStarted();
         this.owner.actionQueue.unshift(attackAction);
         return ActionStatus.WAITING;
       }
@@ -149,8 +157,9 @@ export class ActionCombat extends Action {
       }
 
       case CombatActionType.ITEM_CAST_SPELL: {
-        // Item cast: non-hostile spells clear a non-self object id but keep
-        // the scheduled position (grenade location casts).
+        // Item cast: a spell not marked as hostile loses a target other than
+        // the caster but keeps its position. TSL only does so for hostile
+        // items, and lets grenades and rockets keep their target.
         // Compare by id so a stamped self-target cannot be treated as "other".
         const rawTarget = combatAction.target;
         const ownerId = this.owner?.id;
@@ -160,7 +169,11 @@ export class ActionCombat extends Action {
           (rawTarget === this.owner || (!!ownerId && rawTarget.id === ownerId));
         let itemTargetId = rawTarget?.id || GameObjectConstant.OBJECT_INVALID;
         let posSource = rawTarget;
-        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsItemTarget(combatAction)){
+        const keepsTarget = GameState.GameKey === GameEngineType.TSL && (
+          !(Number(combatAction.spell?.hostilesetting) | 0) ||
+          isThrownOrLaunchedItemType(combatAction.item?.baseItem?.itemType)
+        );
+        if(forceHostile < 1 && rawTarget && !isSelfTarget && !keepsTarget){
           itemTargetId = GameObjectConstant.OBJECT_INVALID;
           combatAction.target = undefined;
           // Keep rawTarget position for approach / grenade impact location.

@@ -11,6 +11,10 @@ class Queued { params: any[] = []; constructor(public kind: string){} setParamet
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     PartyManager: { party },
+    module: { addEvent: (e: unknown) => noticed(e), timeManager: { pauseDay: 0, pauseTime: 0 }, area: {} },
+    GameEventFactory: { EventSignalEvent: class {
+      setCaller(){} setObject(){} setDay(){} setTime(){}
+    } },
     InventoryManager: { acquireItem: (i: unknown) => i },
     ActionFactory: {
       ActionMoveToPoint: class { constructor(){ return new Queued('move'); } },
@@ -18,12 +22,12 @@ jest.mock('@engine/runtime/GameState', () => ({
     },
   },
 }));
-jest.mock('@engine/actions/itemTransfer', () => ({ notifyModuleItemAcquired: (...a: unknown[]) => noticed(...a) }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 jest.mock('@engine/module/guards/isItem', () => ({ isItem: (o: any) => !!o?.item }));
 
 import { ActionPickUpItem } from '@engine/actions/ActionPickUpItem';
 import { ActionStatus } from '@core/enums/actions/ActionStatus';
+import { SignalEventType } from '@core/enums/events/SignalEventType';
 import { ModuleCreatureAnimState } from '@core/enums/module/ModuleCreatureAnimState';
 import { Vector3 } from '@math';
 
@@ -68,7 +72,10 @@ describe('ActionPickUpItem', () => {
     expect(queue[0].params).toEqual([ModuleCreatureAnimState.GET_LOW, 1, 1.5]);
     expect(noticed).not.toHaveBeenCalled();
     expect(action.update(0)).toBe(ActionStatus.COMPLETE);
-    expect(noticed).toHaveBeenCalledWith(item);
+    expect(noticed).toHaveBeenCalledTimes(1);
+    expect(noticed).toHaveBeenCalledWith(expect.objectContaining({
+      signalModule: true, eventType: SignalEventType.OnAcquireItem, objects: [item, owner],
+    }));
   });
 
   it('gives up on an item someone else has taken', () => {

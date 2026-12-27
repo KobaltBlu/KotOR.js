@@ -333,7 +333,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
 
     if(this.draftTextureQuality != prevQuality){
       TextureLoaderState.TextureQuality = this.draftTextureQuality;
-      ModuleLoadCoordinator.ReloadTextureCache();
+      void ModuleLoadCoordinator.ReloadTextures();
     }
 
     OdysseyLightSettings.applyVideoQualityLimits(GameState);
