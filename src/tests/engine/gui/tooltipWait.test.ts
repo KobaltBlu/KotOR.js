@@ -61,6 +61,30 @@ describe('tooltips', () => {
     expect(shown).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['in play', EngineMode.INGAME], ['in a menu', EngineMode.GUI]])('wait the same second on the first control and the next one, %s', (_where, mode) => {
+    gs.Mode = mode;
+    for(const c of [control(), control()]){
+      shown.mockClear();
+      c.onHoverIn();
+      wait(c, 0.8);
+      expect(shown).not.toHaveBeenCalled();
+      wait(c, 0.4);
+      expect(shown).toHaveBeenCalledTimes(1);
+      c.onHoverOut();
+      c.update(0.1);
+    }
+  });
+
+  it('wait a second whatever the INI has for TooltipDelay Sec', () => {
+    const read = jest.fn(() => '5');
+    gs.iniConfig = { getProperty: read };
+    const c = control();
+    c.onHoverIn();
+    wait(c, 1.3);
+    delete gs.iniConfig;
+    expect(shown).toHaveBeenCalledTimes(1);
+  });
+
   it('stay away after a press until the pointer comes back', () => {
     const c = control();
     c.onHoverIn();
