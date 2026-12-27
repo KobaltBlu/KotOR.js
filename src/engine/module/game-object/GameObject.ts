@@ -398,6 +398,8 @@ export class GameObject {
   lastSpeaker: GameObject;
   lastListenPatternNumber: number = -1;
   lastDisturbed: GameObject;
+  /** The last user-defined event this object was sent. */
+  userDefinedEventNumber: number = 0;
   lastSpellCaster: GameObject;
   lastSpellId: number = -1;
   lastSpellHarmful: boolean = false;

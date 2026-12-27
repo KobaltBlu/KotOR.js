@@ -3739,6 +3739,11 @@ export class Creature extends GameObject {
     return getCreatureSpeedRates(this.getWalkRateId(), token, table as any);
   }
 
+  /** creaturespeed.2da row this creature moves by; row 1 can't move. */
+  getMovementType(): number {
+    return this.resolveCreatureSpeed().rowIndex;
+  }
+
   getRunSpeed(){
     return this.resolveCreatureSpeed().run;
   }

@@ -160,6 +160,8 @@ export class GameState implements EngineContext {
   static shipBuild = true;
   /** TSL SetInputClass — current input class id. */
   static inputClass = 0;
+  /** The number last handed to ExecuteScript; every running script reads the same one. */
+  static runScriptVar = 0;
   /** TSL EnableRain. */
   static enableRain = false;
   /** TSL EnableRendering — when false, skip rendering. */

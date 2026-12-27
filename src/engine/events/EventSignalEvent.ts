@@ -123,7 +123,9 @@ export class EventSignalEvent extends GameEvent {
         if(this.event.type === NWScriptEventType.EventUserDefined){
           const onUserDefined = mod.scripts[ScriptHook.ModuleOnUserDefined];
           if(onUserDefined){
-            onUserDefined.run(mod.area ?? obj, parseInt(this.event.getInt(0)));
+            const caller = mod.area ?? obj;
+            if(caller) caller.userDefinedEventNumber = this.event.getInt(0) | 0;
+            onUserDefined.run(caller, 0);
           }
           return;
         }

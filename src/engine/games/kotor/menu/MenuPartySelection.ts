@@ -736,6 +736,7 @@ export class MenuPartySelection extends GameMenu {
       this.onCloseScript = undefined;
       this.close();
       // The script reads FALSE: the player cancelled.
+      GameState.runScriptVar = 0;
       script.run(undefined, 0);
       return;
     }
@@ -787,6 +788,7 @@ export class MenuPartySelection extends GameMenu {
     if(script instanceof NWScriptInstance){
       // A script that opened the screen reads TRUE when the player finished it.
       const scriptVar = (wasRequireAccept && completed) ? 1 : 0;
+      GameState.runScriptVar = scriptVar;
       script.run(undefined, scriptVar);
     }
   }

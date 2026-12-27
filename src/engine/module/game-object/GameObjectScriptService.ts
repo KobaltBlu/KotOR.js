@@ -31,8 +31,9 @@ export class GameObjectScriptService {
    * Sync execution + resetForRun/init keep STORE_STATE / stack residue from polluting the next fire.
    */
   runUserDefinedScript(event: NWScriptEvent, script: NWScriptInstance | undefined): void {
-    if(!(event instanceof NWScriptEvent) || !script){ return; }
-    script.run(this.host, parseInt(event.getInt(0)));
+    if(!(event instanceof NWScriptEvent)){ return; }
+    this.host.userDefinedEventNumber = event.getInt(0) | 0;
+    script?.run(this.host);
   }
 
   /**

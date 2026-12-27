@@ -828,6 +828,7 @@ export class NWScriptInstance {
     instance.talent = parentInstance.talent;
     instance.enteringObject = parentInstance.enteringObject;
     instance.exitingObject = parentInstance.exitingObject;
+    if(args[2] !== undefined) GameState.runScriptVar = args[2];
     return instance.run( args[1], args[2] );
   }
 
