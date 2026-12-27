@@ -11,7 +11,7 @@ import {
   INSTANT_CAST_ANIM,
   INSTANT_CAST_PAUSE_MS,
 } from "@engine/combat/spellCastAnims";
-import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
+import { passesSpellKnownGate, canTargetSpellCastByPerception, endActivitiesForCast } from "@engine/combat/spellCastGates";
 import { shouldBindSpellCastToCaster } from "@engine/combat/spellSelfTarget";
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -129,7 +129,7 @@ export class ActionCastSpell extends Action {
 
   private isCasterBlocked(owner: Creature): boolean {
     // A dazed AI state (e.g. just after Force Push) also locks out Force powers.
-    return !!(owner.isDead() || owner.isDebilitated() || owner.plot || owner.silenced) ||
+    return !!(owner.isDead() || owner.isDebilitated() || owner.silenced) ||
       !canUseForcePowersByAIState(owner);
   }
 
@@ -182,7 +182,7 @@ export class ActionCastSpell extends Action {
     if(!isCreature(this.target)){
       return false;
     }
-    return !!(this.target.isDead?.() || this.target.plot);
+    return !!this.target.isDead?.();
   }
 
   private failCast(owner: Creature, status: ActionStatus): ActionStatus {
@@ -243,12 +243,11 @@ export class ActionCastSpell extends Action {
   }
 
   /**
-   * hostilesetting → ActivityManager(1)+SetCombatState /
-   * ActivityManager(2) for non-hostile (mirrors item-cast action).
+   * Every cast ends stealth; a hostile one also puts the caster in combat.
    */
   private applyHostileActivity(owner: Creature, castSpell: any){
     const hostile = (castSpell?.hostilesetting | 0) === 1;
-    owner.activityManager?.(hostile ? 1 : 2);
+    endActivitiesForCast(owner, castSpell?.id);
     if(hostile){
       owner.setCombatState?.(true, ExcitedDurationRow.SpellCast);
       owner.broadcastCombatStateToParty?.(owner);
@@ -297,7 +296,7 @@ export class ActionCastSpell extends Action {
 
     this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
 
-    // : dead / plot / debilitated → RemoveSpellActionFromRound + ERROR
+    // : dead / debilitated → RemoveSpellActionFromRound + ERROR
     if(this.isCasterBlocked(this.owner)){
       return this.failCast(this.owner, ActionStatus.ERROR);
     }
