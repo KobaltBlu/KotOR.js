@@ -41,7 +41,7 @@ describe('GameObject characterization', () => {
     expect(owner.addItem(incoming)).toBe(incoming);
     expect(existing.getStackSize()).toBe(10);
     expect(incoming.getStackSize()).toBe(3);
-    expect(owner.inventory).toEqual([existing, incoming]);
+    expect(owner.inventory).toEqual([incoming, existing]);
   });
 
   it('removes part of a stack and returns that part', () => {

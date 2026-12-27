@@ -1,4 +1,4 @@
-import { stackOnto } from "@engine/items/itemStacking";
+import { placeInOrder, stackOnto } from "@engine/items/itemStacking";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -206,8 +206,11 @@ export class InventoryManager {
       InventoryManager.addSideDeck();
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
     }else{
+      if(!item.load()){
+        item.destroy();
+        return undefined;
+      }
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.ITEM_RECEIVED);
-      item.load();
       if(limitOne) item.setStackSize(1);
       const stack = stackOnto(InventoryManager.inventory, item);
       if(stack){
@@ -215,7 +218,7 @@ export class InventoryManager {
         stack.setInfinite(0);
         return stack;
       }
-      InventoryManager.inventory.push(item);
+      placeInOrder(InventoryManager.inventory, item);
       item.setPossessor(GameState.PartyManager.Player);
       return item;
     }

@@ -992,6 +992,10 @@ export class Placeable extends GameObject {
   loadItem( template: GFFObject){
     let item = new GameState.Module.Area.Item(template);
     item.initProperties();
+    if(!item.load()){
+      item.destroy();
+      return undefined;
+    }
     return this.addItem(item);
   }
 

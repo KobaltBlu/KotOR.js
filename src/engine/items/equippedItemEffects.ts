@@ -39,6 +39,12 @@ const IMMUNITY_TYPES: number[][] = [
   [30], [29, 19], [1], [2], [3], [4], [28], [6], [31], [32],
 ];
 
+/** IMMUNITY_TYPE_* values freedom of movement grants: paralysis, entangling, slowing and lost speed. */
+const FREE_MOVEMENT_IMMUNITIES = [6, 9, 10, 24];
+
+/** visualeffects row: the glow around whoever carries a light. */
+const VISUAL_LIGHT = 5000;
+
 /**
  * iprp_aligngrp row -> the good/evil code an effect is limited to. The games
  * never compare the neutral row with the target, so it counts against anyone.
@@ -199,6 +205,14 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
     }
     case ModuleItemProperty.Immunity:
       return (IMMUNITY_TYPES[subType] ?? []).flatMap((type) => simple(new factory.EffectImmunity(), type, raceCount));
+    case ModuleItemProperty.Freedom_of_Movement:
+      return FREE_MOVEMENT_IMMUNITIES.flatMap((type) => simple(new factory.EffectImmunity(), type, raceCount));
+    case ModuleItemProperty.True_Seeing:
+      return [new factory.EffectTrueSeeing()];
+    case ModuleItemProperty.Light:
+      return simple(new factory.EffectVisualEffect(), VISUAL_LIGHT);
+    case ModuleItemProperty.Special_Walk:
+      return [new factory.EffectLimitMovementSpeed()];
     case ModuleItemProperty.ImprovedMagicResist: {
       const amount = getCostTableNumber(COST_TABLE_FORCE_RESIST, costValue);
       return amount ? simple(new factory.EffectForceResistanceIncrease(), amount) : [];

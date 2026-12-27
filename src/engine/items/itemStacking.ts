@@ -45,6 +45,20 @@ export function isSameItem(a: Item, b: Item): boolean {
 }
 
 /**
+ * Put an item in the party's bag, which is kept in order of base item, then name.
+ */
+export function placeInOrder(inventory: Item[], item: Item): void {
+  const kind = item.getBaseItemId();
+  const nameOf = (one: Item): string => one.localizedName?.getValue?.() ?? '';
+  const name = nameOf(item);
+  const at = inventory.findIndex((held) => {
+    const heldKind = held.getBaseItemId();
+    return kind < heldKind || (kind === heldKind && name < nameOf(held));
+  });
+  inventory.splice(at < 0 ? inventory.length : at, 0, item);
+}
+
+/**
  * Put as much of `item` as fits onto the stacks in `inventory` that match it.
  * Returns the stack that took the last of it, or undefined when some is left
  * over, still counted by `item`, and needs a place of its own.

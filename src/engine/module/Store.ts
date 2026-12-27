@@ -94,6 +94,10 @@ export class Store extends GameObject {
       }
       for(let i = 0; i < pendingInventory.length; i++){
         const moduleItem = new Item(GFFObject.FromStruct(pendingInventory[i].struct));
+        if(!moduleItem.load()){
+          moduleItem.destroy();
+          continue;
+        }
         const stacked = this.addItem(moduleItem);
         stacked.setPossessor(this);
       }

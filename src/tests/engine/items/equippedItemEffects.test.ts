@@ -173,6 +173,14 @@ describe('createEquippedItemEffects', () => {
     ]);
   });
 
+  it('come with light, true seeing and freedom of movement', () => {
+    expect(list(makeItem([{ name: P.Light }, { name: P.True_Seeing }, { name: P.Freedom_of_Movement }]), Slot.HEAD)).toEqual([
+      [T.EffectVisualEffect, [5000]],
+      [(T as any).EffectTrueSeeing, []],
+      ...[6, 9, 10, 24].map((type) => [T.EffectImmunity, [type, RACES]]),
+    ]);
+  });
+
   it('leaves out an upgrade that is not installed', () => {
     expect(list(makeItem([{ name: P.AttackBonus, cost: 1, on: false }]), Slot.RIGHTHAND)).toEqual([]);
   });

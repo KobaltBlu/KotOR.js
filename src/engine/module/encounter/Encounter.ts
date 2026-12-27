@@ -461,6 +461,12 @@ export class Encounter extends GameObject {
       }
     }
 
+    // Orders wait while the encounter is switched off.
+    if(this.active){
+      this.action = this.actionQueue[0];
+      this.actionQueue.process(delta);
+    }
+
     DebugDraw.setVisible(this.debugDrawId, !!ConfigClient.get('Game.debug.trigger_geometry_show'));
 
   }

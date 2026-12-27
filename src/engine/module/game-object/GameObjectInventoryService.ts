@@ -22,7 +22,8 @@ export class GameObjectInventoryService {
   }
 
   /**
-   * Store an item, merging into matching stacks first. Returns the item that
+   * Store an item, merging into matching stacks first, otherwise ahead of the
+   * others. Returns the item that
    * now holds it (an existing stack after a full merge) and marks this object
    * as its possessor, so a later destroy takes it out of this inventory.
    */
@@ -34,7 +35,7 @@ export class GameObjectInventoryService {
       stack.setPossessor?.(this.host);
       return stack;
     }
-    this.host.inventory.push(item);
+    this.host.inventory.unshift(item);
     item.setPossessor?.(this.host);
     return item;
   }

@@ -91,6 +91,31 @@ describe('party inventory', () => {
     expect(InventoryManager.inventory.map((i) => i.getStackSize())).toEqual([99, 2]);
   });
 
+  it('is kept in order of base item, then name', () => {
+    const named = (baseItemId: number, name: string) =>
+      make({ baseItemId, tag: name, localizedName: { getValue: () => name, getRESREF: () => -1 } });
+    for(const item of [named(20, 'Vibrosword'), named(4, 'Rifle'), named(20, 'Baton'), named(20, 'baton'), named(4, 'Carbine')]){
+      InventoryManager.addItem(item);
+    }
+    expect(InventoryManager.inventory.map((i) => i.tag)).toEqual(['Carbine', 'Rifle', 'Baton', 'Vibrosword', 'baton']);
+  });
+
+  it('lets go of what others could not drop', () => {
+    const item = make({ dropable: 0, pickpocketable: 0 });
+    InventoryManager.addItem(item);
+    expect([item.dropable, item.pickpocketable]).toEqual([1, 1]);
+    const kept = make({ dropable: 0, pickpocketable: 0 });
+    new GameObject().addItem(kept);
+    expect([kept.dropable, kept.pickpocketable]).toEqual([0, 0]);
+  });
+
+  it('takes nothing whose template is missing', () => {
+    const missing = make({ loaded: false, equippedRes: 'g_i_nothere' });
+    jest.spyOn(missing, 'load').mockReturnValue(false);
+    expect(InventoryManager.addItem(missing)).toBeUndefined();
+    expect(InventoryManager.inventory).toEqual([]);
+  });
+
   it('gives back the item itself when none is left, and the split part otherwise', () => {
     const item = make({ stackSize: 5, charges: 2 });
     InventoryManager.addItem(item);
@@ -109,7 +134,7 @@ describe('other inventories', () => {
     const fresh = make();
     owner.addItem(used);
     owner.addItem(fresh);
-    expect(owner.inventory).toEqual([used, fresh]);
+    expect(owner.inventory).toEqual([fresh, used]);
     expect(owner.removeItem(fresh)).toBe(fresh);
     expect(owner.inventory).toEqual([used]);
   });

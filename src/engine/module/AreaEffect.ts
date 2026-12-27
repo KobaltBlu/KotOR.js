@@ -301,7 +301,17 @@ export class AreaEffect extends GameObject {
       if(party[i]) this.updateObjectInside(party[i]);
     }
 
-    // Heartbeat ~6s (AIUpdate > 5999ms); skip first tick
+    this.updateAreaHeartbeat(delta);
+
+    // One that has just run out or lost its creature doesn't get this far.
+    if(this.destroyRequested || this.destroyed) return;
+    this.action = this.actionQueue[0];
+    this.actionQueue.process(delta);
+  }
+
+  /** Heartbeat ~6s (AIUpdate > 5999ms); skip first tick */
+  private updateAreaHeartbeat(delta: number){
+    const runtime = getDefaultRuntimeContext();
     if(this.lastHeartBeatDay === 0 && this.lastHeartbeatTime === 0){
       this.lastHeartBeatDay = runtime.getPauseDay();
       this.lastHeartbeatTime = runtime.getPauseTime();

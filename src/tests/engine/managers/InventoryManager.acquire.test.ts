@@ -14,7 +14,7 @@ class FakeItem {
   initProperties() {}
   setInfinite() {}
   getBaseItemId() { return 1; }
-  load() {}
+  load() { return true; }
   getTag() { return this.tag; }
   getStackSize() { return this.stack; }
   setStackSize(n: number) { this.stack = n; }

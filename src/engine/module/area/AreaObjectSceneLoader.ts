@@ -349,11 +349,14 @@ export class AreaObjectSceneLoader {
   ): Promise<void> {
     console.log('Loading Items');
     const groups = context.getSceneGroups();
-    for(let i = 0; i < area.items.length; i++){
+    for(const item of area.items.slice()){
       try{
-        const item = area.items[i];
         item.placedInWorld = true;
-        item.load();
+        if(!item.load()){
+          area.detachObject(item);
+          item.destroy();
+          continue;
+        }
         await showGroundItem(item, groups.placeables);
       }catch(e){
         console.error(e);

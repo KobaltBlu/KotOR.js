@@ -21,7 +21,7 @@ import { TalentSpell } from "@engine/talents";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { Dice } from "@core/utility/Dice";
-import { ItemProperty } from "@engine/items/ItemProperty";
+import { ItemProperty, isActiveProperty } from "@engine/items/ItemProperty";
 import { PoweredItemSound } from "@engine/items/PoweredItemSound";
 import { getWeaponFocusBonus } from "@engine/combat/weaponTraining";
 import { GameState } from "@engine/runtime/GameState";
@@ -361,11 +361,6 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
   const isTSL = GameState.GameKey === GameEngineType.TSL;
   const heading = `${tlk(STR_DAMAGE)}: `;
 
-  if(hasProperty(item, ModuleItemProperty.DamageNone)){
-    append(out, `${heading}${isTSL ? 1 : 0}\n`);
-    return;
-  }
-
   const base = item.baseItem;
   const numDice = base?.numDice || 0;
   const die = base?.dieToRoll || 0;
@@ -393,7 +388,9 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
     }
   }
 
-  if(!isTSL){
+  if(hasProperty(item, ModuleItemProperty.DamageNone)){
+    append(out, `${heading}${isTSL ? 1 : 0}\n`);
+  }else if(!isTSL){
     append(out, `${heading}${typeStr ? `${typeStr}, ` : ''}${min}-${max}\n\n`);
   }else if(max !== 0){
     // Gauntlets show what they add; anything without damage shows no line.
@@ -403,12 +400,13 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
   }
 
   // Extra damage (Damage / alignment / racial) not folded into base type.
-  addExtraDamageLine(item, out, ModuleItemProperty.DamageAlignmentGroup);
+  addExtraDamageLine(item, out, ModuleItemProperty.DamageAlignmentGroup, isTSL ? '\n' : '\n\n');
   addExtraDamageLine(item, out, ModuleItemProperty.DamageRacialGroup);
+  addDamageReductionLines(item, out);
   addOffTypeDamageBonuses(item, out, flags);
 }
 
-function addExtraDamageLine(item: ItemPropertyDescriptionHost, out: string[], propertyId: number) {
+function addExtraDamageLine(item: ItemPropertyDescriptionHost, out: string[], propertyId: number, end = '\n\n') {
   const props = propsOfType(item, propertyId);
   if(!props.length) return;
   let min = 0;
@@ -427,42 +425,50 @@ function addExtraDamageLine(item: ItemPropertyDescriptionHost, out: string[], pr
     last.param1Value | 0,
   );
   const amount = min === max ? `+${min}` : `+${min}-${max}`;
-  append(out, `${strings.param1 || strings.name}: ${amount} ${tlk(STR_VS)} ${strings.subtype}\n\n`);
+  append(out, `${strings.param1 || strings.name}: ${amount} ${tlk(STR_VS)} ${strings.subtype}${end}`);
 }
 
-function addOffTypeDamageBonuses(item: ItemPropertyDescriptionHost, out: string[], baseFlags: number) {
-  const bySubtype = new Map<number, ItemPropertyDescriptionProperty[]>();
-  for(const prop of propsOfType(item, ModuleItemProperty.Damage)){
-    const bit = 1 << (prop.subType & 31);
-    if((baseFlags & bit) !== 0) continue;
-    const list = bySubtype.get(prop.subType) || [];
-    list.push(prop);
-    bySubtype.set(prop.subType, list);
+/** How strong a blow has to be ("+2") and how much of a weaker one is taken off. */
+function addDamageReductionLines(item: ItemPropertyDescriptionHost, out: string[]) {
+  const present = presentProperties(item);
+  for(const prop of present){
+    if(prop.propertyName !== ModuleItemProperty.DamageReduced || hasHigherValued(present, prop)) continue;
+    const strings = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
+    append(out, `${strings.name}: +${numberIn(strings.subtype)} (${strings.cost})\n\n`);
   }
-  if(!bySubtype.size) return;
+}
 
-  let first = true;
-  for(const [subtype, props] of bySubtype){
+/** Bludgeoning, piercing and slashing are shown together as physical damage. */
+const isPhysical = (subtype: number) => subtype >= 0 && subtype <= 2;
+
+function addOffTypeDamageBonuses(item: ItemPropertyDescriptionHost, out: string[], baseFlags: number) {
+  const bonuses = propsOfType(item, ModuleItemProperty.Damage);
+  const amounts: string[] = [];
+  let name = '';
+  for(const prop of bonuses){
+    const subtype = prop.subType | 0;
+    if((baseFlags & (1 << (subtype & 31))) !== 0) continue;
+    // The first of a kind speaks for all of them, those of the weapon's own type included.
+    const alike = bonuses.filter((other) => {
+      const otherType = other.subType | 0;
+      return otherType === subtype || (isPhysical(otherType) && isPhysical(subtype));
+    });
+    if(alike[0] !== prop) continue;
     let min = 0;
     let max = 0;
-    for(const prop of props){
-      const range = getPropertyDamageRange(prop.costValue | 0);
+    for(const other of alike){
+      const range = getPropertyDamageRange(other.costValue | 0);
       min += range.min;
       max += range.max;
     }
-    const strings = getPropertyStrings(ModuleItemProperty.Damage, subtype, props[0].costValue | 0, 0xff);
-    const amount = min === max ? `+${min}` : `+${min}-${max}`;
-    const typeLabel = (subtype === 0 || subtype === 1 || subtype === 2)
+    const strings = getPropertyStrings(prop.propertyName, subtype, prop.costValue | 0, 0xff);
+    const typeLabel = isPhysical(subtype)
       ? tlk(STR_DMG_PHYSICAL)
       : (strings.subtype || getDamageTypeString(1 << (subtype & 31)));
-    if(first){
-      append(out, `${strings.name}: ${amount} ${typeLabel}`);
-      first = false;
-    }else{
-      append(out, `, ${amount} ${typeLabel}`);
-    }
+    name = strings.name;
+    amounts.push(`${min === max ? `+${min}` : `+${min}-${max}`} ${typeLabel}`);
   }
-  append(out, '\n\n');
+  if(amounts.length) append(out, `${name}: ${amounts.join(', ')}\n\n`);
 }
 
 /** AddRangeProperties */
@@ -486,7 +492,10 @@ function addCriticalThreatProperties(item: ItemPropertyDescriptionHost, out: str
 
   let critMin = 0;
   let critMax = 0;
+  const present = presentProperties(item);
   for(const prop of propsOfType(item, ModuleItemProperty.Massive_Criticals)){
+    // K1 leaves out a weaker one; TSL adds them all up.
+    if(GameState.GameKey !== GameEngineType.TSL && hasHigherValued(present, prop)) continue;
     const range = getPropertyDamageRange(prop.costValue | 0);
     critMin += range.min;
     critMax += range.max;
@@ -548,11 +557,15 @@ function addAttackModifierProperties(item: ItemPropertyDescriptionHost, out: str
   append(out, '\n');
 }
 
+/** One line for each group, with everything the item gives against it. */
 function addAttackBonusStrings(item: ItemPropertyDescriptionHost, out: string[], propertyId: number) {
+  const totals = new Map<number, number>();
   for(const prop of propsOfType(item, propertyId)){
-    const strings = getPropertyStrings(propertyId, prop.subType | 0, prop.costValue | 0, 0xff);
-    const amount = strings.cost || String(prop.costValue | 0);
-    append(out, `+${amount} ${tlk(STR_VS)} ${strings.subtype}\n`);
+    const subtype = prop.subType | 0;
+    totals.set(subtype, (totals.get(subtype) ?? 0) + (prop.costValue | 0));
+  }
+  for(const [subtype, total] of totals){
+    append(out, `+${total} ${tlk(STR_VS)} ${getPropertyStrings(propertyId, subtype, 0xffff, 0xff).subtype}\n`);
   }
 }
 
@@ -574,8 +587,11 @@ function addDefenceProperties(item: ItemPropertyDescriptionHost, out: string[]) 
     }
     ac += best;
   }
-  for(const prop of propsOfType(item, ModuleItemProperty.DecreaseAC)){
-    ac -= prop.costValue | 0;
+  // Only the first penalty counts, and only when none like it is worse.
+  const present = presentProperties(item);
+  const penalty = present.find((prop) => prop.propertyName === ModuleItemProperty.DecreaseAC);
+  if(penalty && !hasHigherValued(present, penalty)){
+    ac -= penalty.costValue | 0;
   }
 
   if(ac !== 0){
@@ -599,6 +615,7 @@ function addDefenceProperties(item: ItemPropertyDescriptionHost, out: string[]) 
     ){
       continue;
     }
+    if(hasHigherValued(present, prop)) continue;
     const strings = getPropertyStrings(id, prop.subType | 0, prop.costValue | 0, 0xff);
     if(
       id === ModuleItemProperty.ArmorAlignmentGroup ||
@@ -851,31 +868,56 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   return parts.join('') + identified;
 }
 
+/** Shorter wording for a component's lines: property names, and subtype names. Empty = left out. */
+const SHORT_NAMES = new Map<number, number | undefined>([
+  [672, 129931], [659, undefined], [662, 129935], [700, 129930], [673, 129933], [675, 686],
+  [678, undefined], [680, undefined], [705, undefined], [48014, undefined],
+]);
+const SHORT_SUBTYPES = new Map<number, number | undefined>([
+  [727, undefined], [728, undefined], [0, undefined], [731, STR_DMG_PHYSICAL], [798, STR_DMG_PHYSICAL],
+]);
+/** Bludgeoning and piercing: a bonus against all three physical kinds is told by its slashing part. */
+const UNTOLD_SUBTYPES = new Set([729, 730, 796, 797]);
+
+/** The wording of one property in a component's summary, or undefined when it isn't told. */
+function componentStrings(prop: ItemPropertyDescriptionProperty) {
+  const strings = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
+  const def = GameState.SWRuleSet?.itemPropsDef?.[prop.propertyName];
+  const nameRef = def?.name ?? -1;
+  const subtypeRef = def?.hasSubType?.() && def.subtyperesref
+    ? parseInt(String(GameState.TwoDAManager?.datatables?.get(def.subtyperesref.toLowerCase())?.rows?.[prop.subType | 0]?.name ?? ''), 10)
+    : NaN;
+  if(UNTOLD_SUBTYPES.has(subtypeRef)) return undefined;
+  const reword = (words: Map<number, number | undefined>, ref: number, text: string) => {
+    if(!words.has(ref)) return text;
+    const shorter = words.get(ref);
+    return shorter === undefined ? '' : tlk(shorter);
+  };
+  return {
+    name: reword(SHORT_NAMES, nameRef, strings.name),
+    subtype: reword(SHORT_SUBTYPES, subtypeRef, strings.subtype),
+    cost: strings.cost,
+  };
+}
+
 /**
  * GetPropertiesOnlyDescription — up to five property lines, no description
- * text: "Name: Subtype, Cost" (no colon after a name ending in "+").
+ * text: "Name: Cost, Subtype" (no colon after a name ending in "+").
  */
 function getItemPropertiesOnlyDescription(item: ItemPropertyDescriptionHost): string {
   let out = '';
   let lines = 0;
-  // Passive properties: upgrade components carry theirs with Useable 0, so only
-  // the upgrade-row gate applies here.
-  const upgrades = (item as { upgrades?: number }).upgrades || 0;
-  const passive = (item.properties || []).filter((p) => {
-    if(!p) return false;
-    const row = p.upgradeType;
-    if(row == null || row < 0 || row === 255) return true;
-    return (upgrades & (1 << row)) !== 0;
-  });
-  for(const prop of passive){
+  for(const prop of item.properties || []){
     if(lines > 4) break;
-    const { name, subtype, cost } = getPropertyStrings(prop.propertyName, prop.subType | 0, prop.costValue | 0, 0xff);
+    if(!prop || isActiveProperty(prop.propertyName)) continue;
+    const strings = componentStrings(prop);
+    if(!strings) continue;
+    const { name, subtype, cost } = strings;
     let line = name;
-    if(subtype) line += name ? (name.endsWith('+') ? subtype : `: ${subtype}`) : subtype;
-    if(cost) line += name ? (subtype ? `, ${cost}` : `: ${cost}`) : (subtype ? ` ${cost}` : cost);
+    if(cost) line += name && !name.endsWith('+') ? `: ${cost}` : cost;
+    if(subtype) line += name ? (cost ? `, ${subtype}` : `: ${subtype}`) : (cost ? ` ${subtype}` : subtype);
     if(!line) continue;
-    out += `${line}
-`;
+    out += `${line}\n`;
     lines++;
   }
   return out;
@@ -1321,7 +1363,7 @@ export class Item extends GameObject {
 
   getBaseDamageType(): number {
     if(this.baseItem){
-      return Math.log2(this.baseItem.damageFlags) & 0xFF;
+      return Math.log2(this.getDamageFlags()) & 0xFF;
     }
     return 0;
   }
@@ -2054,6 +2096,11 @@ export class Item extends GameObject {
   }
 
   setPossessor( oCreature: GameObject){
+    // Whatever the player comes to hold can be put down again or stolen.
+    if(oCreature && oCreature !== this.possessor && oCreature === GameState.PartyManager?.Player){
+      this.dropable = 1;
+      this.pickpocketable = 1;
+    }
     this.possessor = oCreature;
   }
 
