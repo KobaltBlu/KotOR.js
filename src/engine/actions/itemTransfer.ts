@@ -66,10 +66,7 @@ export function splitItemStack(item: Item, nCount: number): Item {
   if (count <= 0 || count >= stack) {
     return item;
   }
-  const clone = item.clone();
-  clone.setStackSize(count);
-  item.setStackSize(stack - count);
-  return clone;
+  return item.split(count);
 }
 
 function removeGoldFromOwner(owner: GameObject, amount: number): void {

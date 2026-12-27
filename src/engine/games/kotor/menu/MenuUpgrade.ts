@@ -1,3 +1,4 @@
+import { isSameItem } from "@engine/items/itemStacking";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -381,20 +382,18 @@ export class MenuUpgrade extends GameMenu {
       source.creature.unequipSlot(source.equipSlot);
       // unequip returns item to inventory; pull one unit out for editing.
       if((working.getStackSize?.() || 1) > 1){
-        working = working.clone();
-        source.item.setStackSize(source.item.getStackSize() - 1);
+        working = working.split(1);
         source.item = working;
       }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
         GameState.InventoryManager.removeItem(working);
       }else{
         // It joined a stack of the same item: take that unit back out of the stack.
-        const stock = GameState.InventoryManager.getItemByTag(working.getTag());
+        const stock = GameState.InventoryManager.inventory.find((held) => isSameItem(held, working));
         if(stock) GameState.InventoryManager.removeItem(stock, 1);
       }
     }else if(GameState.InventoryManager.inventory.indexOf(working) >= 0){
       if((working.getStackSize?.() || 1) > 1){
-        working = working.clone();
-        source.item.setStackSize(source.item.getStackSize() - 1);
+        working = working.split(1);
         source.item = working;
       }else{
         GameState.InventoryManager.removeItem(working);

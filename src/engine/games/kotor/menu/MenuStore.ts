@@ -351,19 +351,10 @@ export class MenuStore extends GameMenu {
     }
     GameState.PartyManager.AddGold(-price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
-    // InventoryManager.addItem clears Infinite (SellItem / CreatureAcquireItem).
-    const bought = GameState.InventoryManager.addItem(item.template, true);
-    if(bought) notifyModuleItemAcquired(bought, GameState.PartyManager.getCurrentPlayer());
-    if(!item.isInfinite?.()){
-      item.setStackSize(item.getStackSize() - 1);
-      if(item.getStackSize() <= 0){
-        const inv = this.storeObject.getInventory();
-        const idx = inv.indexOf(item);
-        if(idx >= 0){
-          inv.splice(idx, 1);
-        }
-      }
-    }
+    // Endless stock hands out copies; the last of any other stock moves over itself.
+    const bought = item.isInfinite() ? item.clone() : this.storeObject.removeItem(item, 1);
+    const held = GameState.InventoryManager.addItem(bought);
+    if(held) notifyModuleItemAcquired(held, GameState.PartyManager.getCurrentPlayer());
     this.show();
   }
 
@@ -372,17 +363,13 @@ export class MenuStore extends GameMenu {
     const price = this.getItemSellPrice(item);
     GameState.PartyManager.AddGold(price);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
-    GameState.InventoryManager.removeItem(item, 1);
-    notifyModuleItemLost(item, GameState.PartyManager.getCurrentPlayer());
-    try{
-      const sold = new GameState.Module.Area.Item(item.template);
-      sold.initProperties?.();
-      sold.setStackSize?.(1);
+    const sold = GameState.InventoryManager.removeItem(item, 1);
+    if(sold){
+      notifyModuleItemLost(sold, GameState.PartyManager.getCurrentPlayer());
       // Sold player items are finite store stock, not Infinite.
-      sold.setInfinite?.(0);
-      const stacked = this.storeObject.addItem(sold);
-      stacked.setPossessor?.(this.storeObject);
-    }catch(_e){ /* optional stock return */ }
+      sold.setInfinite(0);
+      this.storeObject.addItem(sold);
+    }
     this.show();
   }
 

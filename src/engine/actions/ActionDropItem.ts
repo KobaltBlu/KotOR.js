@@ -58,6 +58,7 @@ export class ActionDropItem extends Action {
     }
     notifyModuleItemLost(dropped, this.owner);
 
+    dropped.setPossessor(undefined);
     dropped.placedInWorld = true;
     dropped.position.copy(this.owner.position);
     dropped.position.x += Math.cos(this.owner.getFacing()) * 0.5;

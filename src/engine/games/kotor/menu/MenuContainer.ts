@@ -243,10 +243,9 @@ export class MenuContainer extends GameMenu {
       return;
     }
     const count = Mouse.shiftKey ? stack : 1;
-    GameState.InventoryManager.removeItem(item, count);
-    notifyModuleItemLost(item, GameState.PartyManager.getCurrentPlayer());
-    const donated = item.clone();
-    donated.setStackSize(count);
+    const donated = GameState.InventoryManager.removeItem(item, count);
+    if(!donated) return;
+    notifyModuleItemLost(donated, GameState.PartyManager.getCurrentPlayer());
     // A donation that merges into a stack already in the container leaves
     // only that stack behind, so report the item the container now holds.
     const stored = this.container.addItem(donated) || donated;
