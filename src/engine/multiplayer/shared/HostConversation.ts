@@ -23,8 +23,8 @@ export class HostConversation {
   #leaves = new Set<number>();
   #acting = false;
   #waited = 0;
-  /** The replies to vote on that cost credits. */
-  #costly: number[] = [];
+  /** The replies on offer that cost credits, once someone asked. */
+  #costly?: number[];
 
   /**
    * `players` gives everyone in the game, the host first. `trained` hears who picked which Jedi class for themselves.
@@ -55,6 +55,15 @@ export class HostConversation {
     return this.isOpen && !pendingParticipantEntry && state === ConversationState.WAITING_FOR_PC_CHOICE;
   }
 
+  /** The replies that only the one who pays can pick. */
+  #payersOnly(): number[] {
+    const { currentReplies, privateOwner } = GameState.CutsceneManager;
+    if(privateOwner || !this.#isWaiting) return [];
+    this.#costly ??= currentReplies.flatMap((reply, i) => costsCredits(reply) ? [i] : []);
+    // Without the one who pays, the others would be stuck when there is nothing else to say.
+    return this.payer() === undefined && this.#costly.length === currentReplies.length ? [] : this.#costly;
+  }
+
   /** True while the game itself carries out what was decided here. */
   get isActing(): boolean {
     return this.#acting;
@@ -78,6 +87,7 @@ export class HostConversation {
       this.#skips.clear();
       this.#leaves.clear();
       this.#vote = undefined;
+      this.#costly = undefined;
       this.#waited = 0;
     }
     this.#epoch = conversationEpoch;
@@ -105,10 +115,7 @@ export class HostConversation {
     }
     // With one thing to say there is nothing to roll for.
     if(isPrivate || cutscene.currentReplies.length < 2) return;
-    if(!this.#vote){
-      this.#vote = new ReplyVote();
-      this.#costly = cutscene.currentReplies.flatMap((reply, i) => costsCredits(reply) ? [i] : []);
-    }
+    this.#vote ??= new ReplyVote();
     if(cutscene.paused) return;
     // Which kind of Jedi to become is everyone's own choice; the story follows the host's.
     const paths = cutscene.currentReplies.map(pathOf);
@@ -137,10 +144,10 @@ export class HostConversation {
     else if(move === TalkMove.Skip){
       if(!this.#isWaiting) this.#skips.add(player);
     }else if(this.#isWaiting && GameState.CutsceneManager.currentReplies[reply]){
-      if(this.#vote){
-        // Nobody spends someone else's credits.
-        if(!this.#costly.includes(reply) || player === this.payer()) this.#vote.pick(player, reply);
-      }else if(GameState.CutsceneManager.privateOwner || GameState.CutsceneManager.currentReplies.length < 2) this.#answer(reply);
+      // Nobody spends someone else's credits.
+      if(player !== this.payer() && this.#payersOnly().includes(reply)) return;
+      if(this.#vote) this.#vote.pick(player, reply);
+      else if(GameState.CutsceneManager.privateOwner || GameState.CutsceneManager.currentReplies.length < 2) this.#answer(reply);
     }
   }
 
@@ -166,8 +173,8 @@ export class HostConversation {
       voters: open ? this.#voices().map((player) => ({ player, picked: !!vote?.picks.has(player) })) : [],
       skips: open ? [...this.#skips] : [],
       leaves: open ? [...this.#leaves] : [],
-      costly: vote ? this.#costly : [],
-      payer: vote ? this.payer() ?? -1 : -1,
+      costly: this.#payersOnly(),
+      payer: this.payer() ?? -1,
     };
   }
 

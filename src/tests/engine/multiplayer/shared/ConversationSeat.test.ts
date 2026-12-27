@@ -76,5 +76,8 @@ describe('ConversationSeat', () => {
     expect([luke.canPickReply(0), luke.canPickReply(1), bastila.canPickReply(1)]).toEqual([true, false, true]);
     expect(luke.look()).toMatchObject({ canPick: true, barred: [1], notice: 'Pick a reply. Only Bastila can pick what costs credits.' });
     expect(bastila.look()).toMatchObject({ barred: [], notice: 'Pick a reply.' });
+    luke.take(body({ replies: [4], costly: [0], payer: 1 }));
+    expect(luke.canPickReply(0)).toBe(false);
+    expect(luke.look()?.notice).toBe('Only Bastila can pick what costs credits.');
   });
 });

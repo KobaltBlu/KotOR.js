@@ -63,6 +63,24 @@ describe('HostConversation', () => {
     expect(talk.body().payer).toBe(-1);
   });
 
+  it('leaves a lone reply that costs credits to the one who pays', () => {
+    const lone = { script: { instructions: new Map([[0, { action: 444 }]]) } };
+    let payer: number | undefined = GUEST;
+    talk = new HostConversation(() => players, undefined, undefined, () => payer);
+    cutscene.currentReplies = [lone];
+    talk.update(0);
+    expect(talk.body()).toMatchObject({ voting: false, costly: [0], payer: GUEST });
+    talk.move(HOST, TalkMove.Reply, 0);
+    expect(cutscene.onReplySelect).not.toHaveBeenCalled();
+    talk.move(GUEST, TalkMove.Reply, 0);
+    expect(cutscene.onReplySelect).toHaveBeenCalledWith(lone);
+    // Nobody is stuck when the one who pays has left.
+    payer = undefined;
+    expect(talk.body().costly).toEqual([]);
+    talk.move(HOST, TalkMove.Reply, 0);
+    expect(cutscene.onReplySelect).toHaveBeenCalledTimes(2);
+  });
+
   it('goes on with what is left when a player drops out', () => {
     talk.move(HOST, TalkMove.Reply, 0);
     talk.update(0.1);

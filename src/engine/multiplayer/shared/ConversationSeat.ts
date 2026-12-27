@@ -60,7 +60,7 @@ export class ConversationSeat {
   /** What only the one who pays can pick. */
   #barred(): readonly number[] {
     const body = this.#body;
-    return body?.voting && body.payer !== this.table.self() ? body.costly : [];
+    return body && body.payer !== this.table.self() ? body.costly : [];
   }
 
   /** This conversation is another player's alone. */
@@ -87,14 +87,12 @@ export class ConversationSeat {
 
   #choiceNotice(body: DialogBody, self: number): string {
     const { nameOf } = this.table;
-    if(!body.voting) return '';
+    const rule = this.#barred().length && body.payer >= 0 ? `Only ${nameOf(body.payer)} can pick what costs credits.` : '';
+    if(!body.voting) return rule;
     const missing = body.voters.filter((v) => !v.picked && !(v.player === self && this.#pick >= 0));
     const left = Math.max(0, Math.ceil(body.seconds - (this.table.now() - this.#takenAt)));
     const time = body.seconds > 0 ? ` ${left} ${left === 1 ? 'second' : 'seconds'} left.` : '';
-    if(missing.some((v) => v.player === self)) {
-      const rule = this.#barred().length && body.payer >= 0 ? ` Only ${nameOf(body.payer)} can pick what costs credits.` : '';
-      return `Pick a reply.${rule}${time}`;
-    }
+    if(missing.some((v) => v.player === self)) return `Pick a reply.${rule && ` ${rule}`}${time}`;
     return missing.length ? `Waiting for ${listNames(missing.map((v) => nameOf(v.player)))}.${time}` : '';
   }
 
