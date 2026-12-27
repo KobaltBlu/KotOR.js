@@ -1130,9 +1130,6 @@ export class CreatureAnimationService {
       return;
     }
 
-    let targetYaw = 0;
-    let targetPitch = 0;
-
     // A creature is looked at in the eyes (its camerahook), anything else at its reticle.
     const target = this.host.lookAtObject;
     const eyes = target.model instanceof GpuOdysseyModel ? target.model.findNode('camerahook') : undefined;
@@ -1159,10 +1156,10 @@ export class CreatureAnimationService {
     const relativeYaw = Utility.NormalizeRadian(worldAngleToTarget - bodyFacing);
     const elevation = Math.atan2(dz, horizontalDist);
 
-    if(Math.abs(relativeYaw) <= this.host.headMaxHorizontalAngle){
-      targetYaw = relativeYaw;
-      targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), this.host.headMaxVerticalAngle);
-    }
+    // Past its reach the head holds at the limit rather than giving up.
+    const reach = this.host.headMaxHorizontalAngle;
+    const targetYaw = Math.max(-reach, Math.min(reach, relativeYaw));
+    const targetPitch = headLookPitch(elevation, headWorldPitch(hturn.matrixWorld), appliedHeadLookPitch(hturn), this.host.headMaxVerticalAngle);
 
     const CreatureClass = this.host.constructor as any;
     const stepH = CreatureClass.HEAD_TRACKING_H_SPEED * delta;
