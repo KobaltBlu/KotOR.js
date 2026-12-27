@@ -41,8 +41,32 @@ export interface AttackLog {
   /** What the hit tries to do to the victim: a state, and whether it takes. */
   state?: { type: number; result: StateResult };
   /** Messages that wait for the attack to land. */
-  waiting: (() => void)[];
+  waiting: WaitingMessage[];
 }
+
+/** A message in the form both games keep it in while it waits. */
+export interface FeedbackData {
+  messageType: number;
+  intList: number[];
+  floatList?: number[];
+  /** Ids of the objects it names. */
+  objectList: number[];
+}
+
+interface WaitingMessage {
+  data: FeedbackData;
+  /** Who hears of it, when that creature is the player's. */
+  readers: (GameObject | undefined)[];
+  send: () => void;
+}
+
+/** Which side of an attack hears a waiting message; a saving throw is told in its own way. */
+export const FeedbackMessageType = {
+  BOTH: 0,
+  SAVING_THROW: 1,
+  ATTACKER: 3,
+  DEFENDER: 4,
+} as const;
 
 export interface DamageLog {
   critMultiplier: number;
@@ -238,28 +262,99 @@ export function duringAttack(log: AttackLog, resolve: () => void){
   }
 }
 
-function deliver(send: () => void){
-  if(attackInProgress) attackInProgress.waiting.push(send);
-  else send();
+function deliver(message: WaitingMessage){
+  if(attackInProgress) attackInProgress.waiting.push(message);
+  else message.send();
+}
+
+const FEEDBACK_IMMUNITY = 0x3e;
+const FEEDBACK_ABILITY_REDUCED = 0x8e;
+const ABILITY_NAMES = [0xd3, 0xd4, 0xd5, 0xd7, 0xd6, 0xd8];
+
+function showNumbered(readers: (GameObject | undefined)[], id: number, customs: LogValue[]){
+  const player = leader();
+  if(!player || !readers.includes(player)) return;
+  const texts = customs.map((value) => typeof value === 'object' ? logName(value) : String(value));
+  // The last blank of this one is a kind of damage, given by its flags.
+  if(id === FEEDBACK_IMMUNITY && typeof customs[2] === 'number') texts[2] = damageWord(customs[2]);
+  GameState.FeedbackMessageManager?.SendFeedbackMessage?.(id, texts);
+}
+
+function sendNumbered(readers: (GameObject | undefined)[], id: number, customs: LogValue[]){
+  deliver({
+    data: {
+      messageType: FeedbackMessageType.BOTH,
+      intList: [id, ...customs.filter((value): value is number => typeof value === 'number')],
+      objectList: customs.filter((value): value is GameObject => typeof value === 'object').map((object) => object.id),
+    },
+    readers,
+    send: () => showNumbered(readers, id, customs),
+  });
 }
 
 /** A numbered message goes only to the creature the player controls. */
 export function sendFeedbackTo(creature: GameObject | undefined, id: number, customs: LogValue[] = []){
-  if(!creature) return;
-  deliver(() => {
-    if(creature !== leader()) return;
-    GameState.FeedbackMessageManager?.SendFeedbackMessage?.(
-      id, customs.map((value) => typeof value === 'object' ? logName(value) : String(value))
-    );
-  });
+  if(creature) sendNumbered([creature], id, customs);
 }
 
 /** The same message to both sides of something; each player character reads it once. */
 export function sendFeedbackToBoth(
   first: GameObject | undefined, second: GameObject | undefined, id: number, customs: LogValue[] = []
 ){
-  sendFeedbackTo(first, id, customs);
-  if(second !== first) sendFeedbackTo(second, id, customs);
+  sendNumbered([first, second], id, customs);
+}
+
+/**
+ * Hand over the messages that wait for a shot to land, each to be told after
+ * its flight. They wait in the module's queue, which a save keeps.
+ */
+export function queueWaitingFeedback(
+  log: AttackLog, attacker: GameObject, defender: GameObject | undefined, flightMs: number
+){
+  const module = GameState.module;
+  if(!defender || flightMs <= 0 || !module) return;
+  const due = module.timeManager.getFutureTimeFromSeconds(Math.floor(flightMs) / 1000);
+  for(const { data, readers } of log.waiting.splice(0)){
+    const event = new GameState.GameEventFactory.EventFeedbackMessage();
+    event.messageType = data.messageType;
+    if(data.messageType === FeedbackMessageType.BOTH && !readers.includes(defender)){
+      event.messageType = FeedbackMessageType.ATTACKER;
+    }else if(data.messageType === FeedbackMessageType.BOTH && !readers.includes(attacker)){
+      event.messageType = FeedbackMessageType.DEFENDER;
+    }
+    event.intList = data.intList;
+    event.floatList = data.floatList ?? [];
+    event.objectList = data.objectList;
+    event.setCaller(attacker);
+    event.setObject(defender);
+    event.setDay(due.pauseDay);
+    event.setTime(due.pauseTime);
+    module.addEvent(event);
+  }
+}
+
+/** Tell a message that waited in the queue. Something other than a creature hears nothing itself. */
+export function tellQueuedFeedback(
+  data: FeedbackData, attacker: GameObject | undefined, defender: GameObject | undefined
+){
+  const objectOf = (id: number): GameObject | undefined => GameState.GameObjectManager.GetObjectById(id);
+  if(data.messageType === FeedbackMessageType.SAVING_THROW){
+    const [kind, , roll, modifier, base, dc, creatureId] = data.intList;
+    showSavingThrow([defender, attacker], objectOf(creatureId), { kind, roll, base, modifier, dc });
+    return;
+  }
+
+  const [id, ...values] = data.intList;
+  if(id === undefined) return;
+  const readers =
+    data.messageType === FeedbackMessageType.ATTACKER ? [attacker] :
+    data.messageType === FeedbackMessageType.DEFENDER ? [defender] : [defender, attacker];
+  const customs: LogValue[] = [...data.objectList.map((object) => logName(objectOf(object))), ...values];
+  if(id === FEEDBACK_ABILITY_REDUCED){
+    customs[1] = tlkText(ABILITY_NAMES[values[0]] ?? 0);
+    customs[3] = Math.trunc(data.floatList?.[0] ?? 0);
+  }
+  showNumbered(readers, id, customs);
 }
 
 const format = (part: LogPart): string => formatTlkWithCustoms(part[0], part.slice(1).map(String));
@@ -310,6 +405,16 @@ export function logKill(victim: GameObject, killer: GameObject | undefined, expe
   postLogLine(format([Str.KILLED, logName(teller), logName(victim), Math.trunc(experience)]), { combat: true });
 }
 
+export interface SavingThrowLog {
+  kind: number;
+  /** What it was made against (poison, fire and so on). */
+  against?: number;
+  roll: number;
+  base: number;
+  modifier: number;
+  dc: number;
+}
+
 const SAVE_TEXT: Readonly<Record<number, number>> = { 1: 0x55f, 2: 0x55e, 3: 0x560 };
 
 /**
@@ -319,20 +424,31 @@ const SAVE_TEXT: Readonly<Record<number, number>> = { 1: 0x55f, 2: 0x55e, 3: 0x5
  */
 export function logSavingThrow(
   creature: GameObject, versus: GameObject | undefined,
-  save: { kind: number; roll: number; base: number; modifier: number; dc: number }
+  save: SavingThrowLog
 ){
-  deliver(() => {
-    const player = leader();
-    if(!player || (creature !== player && versus !== player)) return;
-    const total = save.roll + save.base + save.modifier;
-    const parts =
-      (save.base ? format([Str.SAVE_BASE, save.base]) : '') +
-      (save.modifier ? format([Str.SAVE_MODIFIER, save.modifier]) : '');
-    postLogLine(format([
-      Str.SAVING_THROW, logName(creature), tlkText(SAVE_TEXT[save.kind] ?? 0),
-      tlkText(total < save.dc ? Str.FAILURE : Str.SUCCESS), total, save.roll, parts, save.dc,
-    ]), { combat: true });
+  const readers = [creature, versus];
+  deliver({
+    data: {
+      messageType: FeedbackMessageType.SAVING_THROW,
+      intList: [save.kind, save.against ?? 0, save.roll, save.modifier, save.base, save.dc, creature.id],
+      objectList: [],
+    },
+    readers,
+    send: () => showSavingThrow(readers, creature, save),
   });
+}
+
+function showSavingThrow(readers: (GameObject | undefined)[], creature: GameObject | undefined, save: SavingThrowLog){
+  const player = leader();
+  if(!player || !readers.includes(player)) return;
+  const total = save.roll + save.base + save.modifier;
+  const parts =
+    (save.base ? format([Str.SAVE_BASE, save.base]) : '') +
+    (save.modifier ? format([Str.SAVE_MODIFIER, save.modifier]) : '');
+  postLogLine(format([
+    Str.SAVING_THROW, logName(creature), tlkText(SAVE_TEXT[save.kind] ?? 0),
+    tlkText(total < save.dc ? Str.FAILURE : Str.SUCCESS), total, save.roll, parts, save.dc,
+  ]), { combat: true });
 }
 
 /** A skill check by the player's creature: `skill` and `rankName` are talk table ids. */
@@ -533,5 +649,5 @@ export function logAttack(input: {
       postLogLine(line, { combat: true });
     }
   }
-  for(const send of log.waiting.splice(0)) send();
+  for(const message of log.waiting.splice(0)) message.send();
 }

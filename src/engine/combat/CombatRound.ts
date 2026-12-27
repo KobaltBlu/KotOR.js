@@ -72,7 +72,9 @@ import {
   createAttackLog,
   duringAttack,
   logAttack,
+  queueWaitingFeedback,
   sendFeedbackTo,
+  sendFeedbackToBoth,
   type LogPart,
 } from "@engine/combat/combatLog";
 import { wouldHurt } from "@engine/combat/damageMitigation";
@@ -1314,7 +1316,7 @@ export class CombatRound {
         !attack.projectileSpawned &&
         after <= (attack.reaxnDelay || 0)
       ){
-        this.launchBolt(attack);
+        this.launchBolt(attack, after);
       }
 
       attack.damageApplyDelay = after;
@@ -1379,9 +1381,10 @@ export class CombatRound {
   /**
    * Fire an attack's bolt. One that will be parried or reflected first gets the
    * place it flies on to, picked as the defender's own missed shot at the shooter.
+   * @param flightMs how long until it lands
    */
-  launchBolt(attack: CombatAttackData){
-    this.reportAttack(attack);
+  launchBolt(attack: CombatAttackData, flightMs: number = 0){
+    this.reportAttack(attack, flightMs);
     const shooter = this.owner as Creature;
     const defender = attack.reactObject;
     if(
@@ -2867,8 +2870,7 @@ export class CombatRound {
         this.hasEffectImmunity(target, 30, attacker) ||
         this.hasEffectImmunity(target, 31, attacker)
       ){
-        sendFeedbackTo(attacker, FEEDBACK_IMMUNE_SNEAK, [target]);
-        sendFeedbackTo(target, FEEDBACK_IMMUNE_SNEAK, [target]);
+        sendFeedbackToBoth(target, attacker, FEEDBACK_IMMUNE_SNEAK, [target]);
         return false;
       }
       attack.sneakAttack = true;
@@ -3063,8 +3065,7 @@ export class CombatRound {
         const immune = !!targetCreature && this.hasEffectImmunity(targetCreature, 31, creature);
         isCritical = confirmed && !immune;
         if(confirmed && immune){
-          sendFeedbackTo(creature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
-          sendFeedbackTo(targetCreature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
+          sendFeedbackToBoth(targetCreature, creature, FEEDBACK_IMMUNE_CRITICAL, [targetCreature]);
         }
         combatAction.attackResult = isCritical ? AttackResult.CRITICAL_HIT : AttackResult.HIT_SUCCESSFUL;
         attack.attackResult = combatAction.attackResult;
@@ -3788,15 +3789,17 @@ export class CombatRound {
 
   /**
    * Tell the player how an attack went. A shot is told when it leaves the
-   * muzzle, a swing when it lands, and each only once.
+   * muzzle, a swing when it lands, and each only once. What a shot caused is
+   * told when it lands, `flightMs` later.
    */
-  reportAttack(attack: CombatAttackData){
+  reportAttack(attack: CombatAttackData, flightMs: number = 0){
     const log = attack?.log;
     if(!log) return;
     attack.log = undefined;
     const owner = this.owner as Creature;
     const target = attack.reactObject;
     const damage = attack.getTotalDamage();
+    queueWaitingFeedback(log, owner, target, flightMs);
     logAttack({
       attacker: owner,
       defender: target,

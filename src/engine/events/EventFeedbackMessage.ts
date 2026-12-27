@@ -3,6 +3,7 @@ import { GameEventType } from "@core/enums/events/GameEventType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
+import { tellQueuedFeedback } from "@engine/combat/combatLog";
 
 /**
  * EventFeedbackMessage class.
@@ -46,7 +47,7 @@ export class EventFeedbackMessage extends GameEvent {
   }
 
   execute(){
-    
+    tellQueuedFeedback(this, this.getCaller(), this.getObject());
   }
 
   saveMessageData(){

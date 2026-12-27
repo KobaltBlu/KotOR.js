@@ -899,7 +899,7 @@ export class CreatureStatsService {
     const base = this.getCreatureSavingThrowBase(kind);
     const effectBonus = this.addRoomForceRating(getSavingThrowEffectBonus(this.host, kind, nSaveType | 0, versus));
     const d20 = Dice.roll(1, DiceType.d20);
-    logSavingThrow(this.host, versus, { kind, roll: d20, base, modifier: effectBonus, dc: nDC });
+    logSavingThrow(this.host, versus, { kind, against: nSaveType | 0, roll: d20, base, modifier: effectBonus, dc: nDC });
     if(rollSavingThrow(combineSavingThrow(base, effectBonus), nDC, d20)){
       return 1;
     }
