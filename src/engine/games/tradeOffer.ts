@@ -1,4 +1,4 @@
-import { fewerCredits, moreCredits } from "@engine/games/creditSteps";
+import { fewerCredits, moreCredits } from "@engine/games/amountSteps";
 import type { Item } from "@engine/module/Item";
 
 /** The same item, shown as a stack of this many. */

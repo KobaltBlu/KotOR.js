@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { fewerCredits, moreCredits } from '@engine/games/creditSteps';
+import { fewerCredits, fewerItems, moreCredits, moreItems } from '@engine/games/amountSteps';
 
 const walk = (from: number, most: number, step: typeof moreCredits, count: number) => {
   const seen = [from];
@@ -24,5 +24,17 @@ describe('picking how many credits', () => {
     expect(walk(150, 173, moreCredits, 3)).toEqual([150, 173, 1, 2]);
     expect(walk(2, 173, fewerCredits, 3)).toEqual([2, 1, 173, 150]);
     expect([moreCredits(1, 1), fewerCredits(1, 1)]).toEqual([1, 1]);
+  });
+});
+
+describe('picking how many items', () => {
+  it('reaches every number and goes round', () => {
+    expect(walk(11, 14, moreItems(1), 4)).toEqual([11, 12, 13, 14, 1]);
+    expect(walk(2, 14, fewerItems(1), 3)).toEqual([2, 1, 14, 13]);
+  });
+
+  it('stops at the ends when taking tens', () => {
+    expect(walk(1, 25, moreItems(10), 4)).toEqual([1, 11, 21, 25, 1]);
+    expect(walk(25, 25, fewerItems(10), 4)).toEqual([25, 15, 5, 1, 25]);
   });
 });

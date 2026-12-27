@@ -8,6 +8,7 @@ import { MenuVirtualKeyboard } from "@engine/gui/keyboard/MenuVirtualKeyboard";
 import { auditGuiMatrices, flushGuiMatrices } from "@engine/gui/guiMatrix";
 import { applyGUIScale } from "@engine/gui/guiScaleOption";
 import type { TradeOffer } from "@engine/games/tradeOffer";
+import type { Item } from "@engine/module/Item";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { PerformanceMonitor } from "@core/utility/PerformanceMonitor";
@@ -95,7 +96,7 @@ export class MenuManager {
   static MenuPartySelection: KOTOR.MenuPartySelection;
   static MenuPazaakWager: KOTOR.MenuPazaakWager;
   static MenuPazaakGame: KOTOR.MenuPazaakGame;
-  static MenuSendCredits?: KOTOR.MenuSendCredits;
+  static MenuAmount?: KOTOR.MenuAmount;
   static MenuTrade?: KOTOR.MenuTrade;
   static MenuTradeItems?: KOTOR.MenuTradeItems;
   static MenuPazaakSetup: KOTOR.MenuPazaakSetup;
@@ -597,14 +598,14 @@ export class MenuManager {
     MenuManager.InGameTalkNotice = await MenuManager.#talkNotice as KOTOR.InGameTalkNotice;
   }
 
-  static #sendCredits?: Promise<GameMenu>;
+  static #amount?: Promise<GameMenu>;
   /** Only multiplayer games need it, so it is loaded when first asked for. */
-  static async openSendCredits(player: number): Promise<void> {
-    MenuManager.#sendCredits ??= MenuManager.GameMenuLoader(
-      GameState.GameKey == GameEngineType.TSL ? TSL.MenuSendCredits : KOTOR.MenuSendCredits
+  static async askAmount(question: KOTOR.AmountQuestion): Promise<void> {
+    MenuManager.#amount ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.MenuAmount : KOTOR.MenuAmount
     );
-    MenuManager.MenuSendCredits = await MenuManager.#sendCredits as KOTOR.MenuSendCredits;
-    MenuManager.MenuSendCredits.openFor(player);
+    MenuManager.MenuAmount = await MenuManager.#amount as KOTOR.MenuAmount;
+    MenuManager.MenuAmount.ask(question);
   }
 
   /** Opens the trade window. False without the multiplayer mod, which has its layout. */
@@ -619,12 +620,12 @@ export class MenuManager {
   }
 
   static #tradeItems?: Promise<GameMenu>;
-  static async openTradeItems(offer: TradeOffer, changed: () => void): Promise<void> {
+  static async openTradeItems(offer: TradeOffer, add: (item: Item) => void): Promise<void> {
     MenuManager.#tradeItems ??= MenuManager.GameMenuLoader(
       GameState.GameKey == GameEngineType.TSL ? TSL.MenuTradeItems : KOTOR.MenuTradeItems
     );
     MenuManager.MenuTradeItems = await MenuManager.#tradeItems as KOTOR.MenuTradeItems;
-    if(MenuManager.MenuTrade?.isVisible()) MenuManager.MenuTradeItems.openFor(offer, changed);
+    if(MenuManager.MenuTrade?.isVisible()) MenuManager.MenuTradeItems.openFor(offer, add);
   }
 
   static async LoadInGameMenus(){

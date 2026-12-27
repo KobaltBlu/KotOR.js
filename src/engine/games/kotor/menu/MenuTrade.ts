@@ -1,8 +1,7 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
-import { Mouse } from "@engine/controls/Mouse";
 import { TradeOffer } from "@engine/games/tradeOffer";
 import { GameMenu } from "@engine/gui";
-import type { GUIButton, GUILabel, GUIListBox } from "@engine/gui";
+import type { GUIButton, GUIControl, GUILabel, GUIListBox } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import type { Item } from "@engine/module/Item";
 import { GameState } from "@engine/runtime/GameState";
@@ -51,7 +50,7 @@ export class MenuTrade extends GameMenu {
       e.stopPropagation();
       act();
     });
-    onClick(this.BTN_AddItems, () => void this.manager.openTradeItems(this.offer, () => this.changed()));
+    onClick(this.BTN_AddItems, () => void this.manager.openTradeItems(this.offer, (item) => this.move(item, 1)));
     onClick(this.BTN_Accept, () => {
       this.accepted = true;
       this.refresh();
@@ -69,10 +68,7 @@ export class MenuTrade extends GameMenu {
       list.setProtoBuilder(GUIInventoryItem);
       list.onSelected = (item: Item) => this.LB_DESCRIPTION.setItem(item.getPropertyDescription());
     }
-    this.LB_OFFER.onClicked = (item: Item) => {
-      this.offer.add(item.id, Mouse.shiftKey ? -item.getStackSize() : -1);
-      this.changed();
-    };
+    this.LB_OFFER.onClicked = (item: Item) => this.move(item, -1);
     this._button_a = this.BTN_Accept;
     this._button_b = this.BTN_Cancel;
     this._button_x = this.BTN_AddItems;
@@ -80,6 +76,29 @@ export class MenuTrade extends GameMenu {
 
   private newOffer(): TradeOffer {
     return new TradeOffer(() => GameState.InventoryManager.getNonQuestInventory(), () => GameState.PartyManager.Gold);
+  }
+
+  /** Into the offer, or out of it when `way` is -1. Asks how many when there are several. */
+  private move(item: Item, way: 1 | -1): void {
+    const { offer } = this;
+    const most = item.getStackSize();
+    const act = (count: number) => {
+      if(!this.isVisible() || offer !== this.offer) return;
+      offer.add(item.id, way * count);
+      this.changed();
+    };
+    if(most <= 1){
+      act(1);
+      return;
+    }
+    void this.manager.askAmount({
+      title: item.getName(),
+      have: way > 0 ? 'You have' : 'You offer',
+      most: () => most,
+      first: 1,
+      confirm: way > 0 ? 'Give' : 'Take Back',
+      onPicked: act,
+    });
   }
 
   openFor(partner: string): void {
@@ -100,15 +119,24 @@ export class MenuTrade extends GameMenu {
   }
 
   close(): void {
-    const { MenuTradeItems } = this.manager;
+    const { MenuAmount, MenuTradeItems } = this.manager;
+    if(MenuAmount?.isVisible()) MenuAmount.close();
     if(MenuTradeItems?.isVisible()) MenuTradeItems.close();
     super.close();
+  }
+
+  /** Clicks belong to the window on top. */
+  getActiveControls(): GUIControl[] {
+    const { MenuAmount, MenuTradeItems } = this.manager;
+    return MenuAmount?.isVisible() || MenuTradeItems?.isVisible() ? [] : super.getActiveControls();
   }
 
   /** Nobody is held to an offer that has changed since. */
   private changed(): void {
     this.accepted = false;
     this.refresh();
+    const { MenuTradeItems } = this.manager;
+    if(MenuTradeItems?.isVisible()) MenuTradeItems.refreshItemList(true);
   }
 
   private refresh(): void {

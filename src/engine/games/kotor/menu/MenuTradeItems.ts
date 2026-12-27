@@ -1,7 +1,7 @@
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
-import { Mouse } from "@engine/controls/Mouse";
 import { MenuContainer } from "@engine/games/kotor/menu/MenuContainer";
 import type { TradeOffer } from "@engine/games/tradeOffer";
+import type { GUIControl } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
 
 /**
@@ -16,17 +16,26 @@ import type { Item } from "@engine/module/Item";
 export class MenuTradeItems extends MenuContainer {
 
   private offer?: TradeOffer;
-  private changed: () => void = () => {};
+  private add: (item: Item) => void = () => {};
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
     // The container's own fill lets the game show through, and here that is another window.
     this.tGuiPanel.setFillTextureName('blackfill');
+    // There is nothing to switch to, so the button above takes that one's place.
+    this.BTN_GIVEITEMS.hide();
+    const down = this.BTN_GIVEITEMS.extent.top - this.BTN_OK.extent.top;
+    for(const control of [this.BTN_OK, this.LBL_OK]){
+      if(!control) continue;
+      control.extent.top += down;
+      control.calculatePosition();
+    }
+    this._button_x = undefined;
   }
 
-  openFor(offer: TradeOffer, changed: () => void): void {
+  openFor(offer: TradeOffer, add: (item: Item) => void): void {
     this.offer = offer;
-    this.changed = changed;
+    this.add = add;
     this.open();
   }
 
@@ -34,27 +43,21 @@ export class MenuTradeItems extends MenuContainer {
     super.show();
     this.setMode(MenuContainerMode.GIVE_ITEMS);
     this.LBL_MESSAGE.setText('Items You Can Offer');
-    this.BTN_GIVEITEMS.setText('Give All');
   }
 
   getModeInventory(): Item[] {
     return this.offer?.rest ?? [];
   }
 
-  /** There is nothing to switch to here, so the button gives the whole stack. */
-  protected onSwitchMode(): void {
-    this.give(this.selectedItem, this.selectedItem?.getStackSize());
+  protected onSwitchMode(): void {}
+
+  /** Clicks belong to the window on top. */
+  getActiveControls(): GUIControl[] {
+    return this.manager.MenuAmount?.isVisible() ? [] : super.getActiveControls();
   }
 
   giveItem(item: Item): void {
-    this.give(item, Mouse.shiftKey ? item?.getStackSize() : 1);
-  }
-
-  private give(item: Item | undefined, count = 0): void {
-    if(!item || !this.offer) return;
-    this.offer.add(item.id, count);
-    this.refreshItemList(true);
-    this.changed();
+    if(item) this.add(item);
   }
 
   refreshItemList(preserveSelection: boolean): void {

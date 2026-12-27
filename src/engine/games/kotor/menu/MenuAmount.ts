@@ -1,23 +1,34 @@
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
-import { fewerCredits, moreCredits } from "@engine/games/creditSteps";
-import { giveCreditsTo, otherPlayers } from "@engine/multiplayer/multiplayerRole";
-import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
+import { fewerCredits, fewerItems, moreCredits, moreItems } from "@engine/games/amountSteps";
+import type { Step } from "@engine/games/amountSteps";
 
-const FIRST_AMOUNT = 100;
+export interface AmountQuestion {
+  title: string;
+  /** What the largest amount is called, such as "You have". */
+  have: string;
+  most: () => number;
+  first: number;
+  isCredits?: boolean;
+  /** On the button that takes the amount. */
+  confirm: string;
+  onPicked: (amount: number) => void;
+}
 
 /**
- * MenuSendCredits class.
+ * MenuAmount class.
  *
- * Asks in a multiplayer game how many credits to hand to another player, in
- * the box that Pazaak asks for a wager with.
+ * Asks in a multiplayer game how many credits or items to hand over, in the
+ * box that Pazaak asks for a wager with.
  *
- * @file MenuSendCredits.ts
+ * @file MenuAmount.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
-export class MenuSendCredits extends GameMenu {
+export class MenuAmount extends GameMenu {
 
+  LBL_BG: GUILabel;
   LBL_WAGERVAL: GUILabel;
   LBL_TITLE: GUILabel;
   LBL_MAXIMUM: GUILabel;
@@ -26,7 +37,7 @@ export class MenuSendCredits extends GameMenu {
   BTN_QUIT: GUIButton;
   BTN_WAGER: GUIButton;
 
-  private player = 0;
+  private question?: AmountQuestion;
   private amount = 0;
 
   constructor(){
@@ -48,47 +59,50 @@ export class MenuSendCredits extends GameMenu {
     });
     this.BTN_WAGER.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.send();
+      this.confirm();
     });
     this.BTN_LESS.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.pick(fewerCredits(this.amount, this.credits));
+      this.step(fewerCredits, fewerItems);
     });
     this.BTN_MORE.addEventListener('click', (e) => {
       e.stopPropagation();
-      this.pick(moreCredits(this.amount, this.credits));
+      this.step(moreCredits, moreItems);
     });
   }
 
-  private get credits(): number {
-    return GameState.PartyManager.Gold;
+  ask(question: AmountQuestion): void {
+    this.question = question;
+    this.amount = question.first;
+    this.open();
   }
 
-  openFor(player: number): void {
-    this.player = player;
-    this.amount = FIRST_AMOUNT;
-    this.open();
+  /** Shift takes items ten at a time. */
+  private step(credits: Step, items: (by: number) => Step): void {
+    if(!this.question) return;
+    const next = this.question.isCredits ? credits : items(Mouse.shiftKey ? 10 : 1);
+    this.pick(next(this.amount, this.question.most()));
   }
 
   show(): void {
     super.show();
-    const name = otherPlayers().find(({ id }) => id === this.player)?.name ?? '';
-    this.LBL_TITLE?.setText(`Credits to ${name}`);
-    this.BTN_WAGER.setText('Give');
+    this.LBL_TITLE?.setText(this.question?.title ?? '');
+    this.BTN_WAGER.setText(this.question?.confirm ?? '');
     this.BTN_QUIT.setText('Cancel');
     this.pick(this.amount);
   }
 
   private pick(amount: number): void {
-    this.amount = Math.max(1, Math.min(amount, this.credits));
+    const most = this.question?.most() ?? 0;
+    this.amount = Math.max(1, Math.min(amount, most));
     this.LBL_WAGERVAL.setText(String(this.amount));
-    this.LBL_MAXIMUM.setText(`Your credits: ${this.credits}`);
+    this.LBL_MAXIMUM.setText(`${this.question?.have}: ${most}`);
   }
 
-  private send(): void {
-    const { player, amount } = this;
+  private confirm(): void {
+    const { question, amount } = this;
     this.close();
-    giveCreditsTo(player, amount);
+    question?.onPicked(amount);
   }
 
   triggerControllerDLeftPress() {

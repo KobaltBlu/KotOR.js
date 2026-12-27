@@ -3,7 +3,7 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
 import type { GFFObject } from "@core/resource/GFFObject";
 import { addGiveButtons, GIVE_BUTTONS, GIVE_ROW, giveChoices } from "@engine/games/giveButtons";
-import { giveTo } from "@engine/multiplayer/multiplayerRole";
+import { giveCreditsTo, giveTo, otherPlayers } from "@engine/multiplayer/multiplayerRole";
 import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
@@ -123,11 +123,23 @@ export class MenuInventory extends GameMenu {
     const choice = giveChoices()[button];
     if(!choice) return;
     if(choice.isCredits){
-      if(GameState.PartyManager.Gold > 0) void this.manager.openSendCredits(choice.player);
+      if(GameState.PartyManager.Gold > 0) this.askCredits(choice.player);
       return;
     }
     const item = unwrapInventoryListNode(this.selected);
     if(item && this.canGiveSelectedItem()) giveTo(choice.player, item);
+  }
+
+  private askCredits(player: number): void {
+    void this.manager.askAmount({
+      title: `Credits to ${otherPlayers().find(({ id }) => id === player)?.name ?? ''}`,
+      have: 'Your credits',
+      most: () => GameState.PartyManager.Gold,
+      first: 100,
+      isCredits: true,
+      confirm: 'Give',
+      onPicked: (amount) => giveCreditsTo(player, amount),
+    });
   }
 
   protected updateGiveStates(): void {
