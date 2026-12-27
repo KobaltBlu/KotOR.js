@@ -375,6 +375,15 @@ describe("TSL: Bao-Dur's remote", () => {
     expect(next.getHP()).toBe(1);
   });
 
+  test('is stored on the way out, when the old area can no longer be searched', () => {
+    start(TSL);
+    const { remote } = recruitBaoDur();
+    remote.hp = 3;
+    objects.clear();
+    PartyManager.Save();
+    expect(PartyManager.Puppets[REMOTE].template.RootNode.getFieldByLabel('CurrentHitPoints').getValue()).toBe(3);
+  });
+
   test('loading a save puts it where it was', async () => {
     start(TSL);
     const { remote } = recruitBaoDur();

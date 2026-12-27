@@ -2098,8 +2098,10 @@ export class PartyManager {
 
   /** Keep a puppet as it is now, for the next time it is spawned. */
   static #storePuppet(pupId: number){
-    const puppet = PartyManager.GetLivePuppetObject(pupId);
-    if(!puppet) return;
+    // Leaving for another module, objects can't be looked up by id any more.
+    const puppet = PartyManager.Puppets[pupId]?.gameObject;
+    if(!puppet || puppet.destroyed || puppet.willDestroy || puppet.serverDestroyed) return;
+    if(!GameState.module?.area?.creatures.includes(puppet)) return;
     const saved = puppet.save();
     if(!(saved instanceof GFFObject)) return;
     PartyManager.Puppets[pupId].template = saved;
