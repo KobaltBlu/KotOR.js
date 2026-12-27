@@ -409,3 +409,20 @@ it('a companion outside every room is put back near where it follows', () => {
   PartyManager.RecoverStrayCompanions(0.3);
   expect(move).toHaveBeenCalledWith(lost, leader.position, 5);
 });
+
+it('a companion on the floor is not looked for in every room, frame after frame', () => {
+  G.Mode = EngineMode.INGAME;
+  const leader = creature();
+  const area = { findWalkFaceAt: (at: Vector3) => at.x < 10 ? {} : undefined };
+  const companion = creature({ id: 2, area, position: new Vector3(3, 0, 0) });
+  PartyManager.party = [leader, companion];
+  const search = jest.spyOn(walkLineClear, 'getRoomAtPoint').mockReturnValue(undefined);
+  const move = jest.spyOn(safeStanding, 'moveToSafeSpotNear').mockReturnValue(true);
+  for(let i = 0; i < 60; i++) PartyManager.RecoverStrayCompanions(0.3);
+  expect(search).not.toHaveBeenCalled();
+  expect(move).not.toHaveBeenCalled();
+  companion.position.x = 99;
+  PartyManager.RecoverStrayCompanions(0.3);
+  PartyManager.RecoverStrayCompanions(0.3);
+  expect(move).toHaveBeenCalledTimes(1);
+});

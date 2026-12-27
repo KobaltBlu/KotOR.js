@@ -2659,13 +2659,19 @@ export class PartyManager {
 
   static #strayTime = new WeakMap<Creature, number>();
 
+  /** Asked every frame, so the area's index of its floor answers first. */
+  static #isInRoom(member: Creature): boolean {
+    const { area, position } = member;
+    return !!area.findWalkFaceAt?.(position) || !!getRoomAtPoint(area, position);
+  }
+
   /** A companion who has ended up outside every room is put back near where it should be following. */
   static RecoverStrayCompanions(delta: number){
     if(GameState.Mode !== EngineMode.INGAME) return;
     for(const member of PartyManager.party.slice(1)){
       if(!member?.area) continue;
       // A step over the seam between two rooms is not being lost.
-      const strayed = getRoomAtPoint(member.area, member.position) ? 0 : (PartyManager.#strayTime.get(member) ?? 0) + delta;
+      const strayed = PartyManager.#isInRoom(member) ? 0 : (PartyManager.#strayTime.get(member) ?? 0) + delta;
       PartyManager.#strayTime.set(member, strayed);
       if(strayed < STRAY_SECONDS) continue;
       PartyManager.#strayTime.set(member, 0);
