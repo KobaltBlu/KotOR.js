@@ -10,6 +10,8 @@ export const PARTICLE_FLOATS = 24;
 export const PARTICLE_POSITION = 0;
 export const PARTICLE_AGE = 3;
 export const PARTICLE_VELOCITY = 4;
+/** Birth number of a particle whose emitter moves it on the CPU, 0 otherwise. */
+export const PARTICLE_SERIAL = 7;
 export const PARTICLE_TAIL = 8;
 export const PARTICLE_FRAME = 11;
 export const PARTICLE_INHERIT = 12;

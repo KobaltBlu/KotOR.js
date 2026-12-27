@@ -406,6 +406,11 @@ export function shadowCapIndices(positions: ArrayLike<number>, indices: ArrayLik
   return caps;
 }
 
+/** TSL: Bao-Dur's mechanical arm shows itself whatever he wears. */
+function keepsOwnTexture(map: string): boolean {
+  return map === 'p_baodur_arm' && ApplicationProfile.GameKey === GameEngineType.TSL;
+}
+
 /**
  * Material for an MDL mesh node: diffuse colour when untextured, alpha
  * controller, self-illumination, transparency hint and whether it is lit;
@@ -417,7 +422,8 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   material.name = node.name ?? '';
   material.shader = ODYSSEY_STATIC_SHADER;
   const mdlMap = (node.textureMap1 || '').toLowerCase();
-  const variation = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
+  const outfit = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
+  const variation = keepsOwnTexture(mdlMap) ? '' : outfit;
   const map = variation || mdlMap;
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
   // Untextured and tweaked meshes carry the diffuse colour themselves.
@@ -473,14 +479,38 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.defines.USE_HOLOGRAM = true;
     material.transparent = true;
   }
+  // The second game mixes a skinned body's texture with its reflection; every
+  // other reflective surface, and the first game, adds the reflection.
+  if ((node.nodeType & OdysseyModelNodeType.Skin) === OdysseyModelNodeType.Skin && ApplicationProfile.GameKey === GameEngineType.TSL) material.defines.USE_ENVMAP_MIX = true;
   if (material.transparent) material.depthWrite = false;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
   const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride, !!options.static, bumpMeshOf(node));
   const loaded = node.dirtEnabled ? Promise.all([textured, applyDirt(material, node, textures)]).then((): void => undefined) : textured;
-  // Hologram-hidden parts stay invisible.
-  pending.push(options.hologram && node.hideInHolograms ? loaded.then(() => { material.visible = false; }) : loaded);
+  pending.push(options.hologram ? loaded.then(() => applyHologram(material, textures, !!node.hideInHolograms)) : loaded);
   return material;
+}
+
+/** The animated texture every hologram shows through. */
+export const HOLOGRAM_TEXTURE = 'holotex';
+
+/** Draw a loaded material as a hologram; parts hidden in holograms stay invisible. */
+async function applyHologram(material: Material, textures: GpuTextureCache, hidden: boolean): Promise<void> {
+  if (hidden) {
+    material.visible = false;
+    return;
+  }
+  const holo = await textures.load(HOLOGRAM_TEXTURE);
+  if (holo && holo.uploaded.dimension !== 'cube') {
+    material.setTexture('holoMap', { texture: holo.uploaded.texture, dimension: '2d' });
+    material.defines.USE_HOLO_TEXTURE = true;
+    textures.animate(material, holo, 'holoMap');
+  }
+  // Added over a scene dimmed by the hologram, nearer parts hiding farther ones.
+  material.blending = 'premultiplied';
+  material.transparent = true;
+  material.depthWrite = true;
+  material.markStateChanged();
 }
 
 const DIRT_SAMPLER: GPUSamplerDescriptor = {

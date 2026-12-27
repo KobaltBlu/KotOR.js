@@ -9,7 +9,7 @@ import { Box3, Frustum, Matrix4, Sphere, Vector2, Vector3, WebGPUCoordinateSyste
 import { Instances, createShaderComposer, reflectBindings } from "@gpu";
 import { GRASS_BLADE_SEGMENTS, GRASS_CLUMP_CARDS } from "@engine/managers/grass/grassDistribution";
 import { binGrassPlacements, type GrassBladePlacement } from "@engine/managers/grass/grassPlacement";
-import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassTint, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
+import { GRASS_INSTANCE_FLOATS, GpuGrass, GpuGrassCuller, createGrassClumpGeometry, grassLight, packGrassInstances, toHalf } from "@engine/render/gpu/GpuGrass";
 import { GRASS_CULL_RANGE_U32S, GRASS_CULL_REACH, collectGrassCullRanges, grassClumpExtent, type GrassCullBin } from "@engine/render/gpu/grassCulling";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import {
@@ -72,10 +72,24 @@ describe("grass", () => {
     expect(bounds.max.toArray()).toEqual([5, 6, 7]);
   });
 
-  it("tints halfway between ARE ambient and diffuse, white when unset", () => {
-    expect(grassTint({})).toEqual([1, 1, 1]);
-    const [r, g, b] = grassTint({ ambient: 0xff0000, diffuse: 0x0000ff });
-    expect([r, g, b].map((v) => +v.toFixed(3))).toEqual([0.5, 0, 0.5]);
+  it("gives off its third colour in TSL and its ambient colour in the area's light in K1", () => {
+    expect(grassLight({ ambient: 0, diffuse: 0 })).toEqual({ color: [0, 0, 0], inAmbient: true });
+    expect(grassLight({ ambient: 0xffffff }).color).toEqual([1, 1, 1]);
+    const tsl = grassLight({ ambient: 0xffffff, diffuse: 0xffffff, emissive: 0x0000ff });
+    expect(tsl.inAmbient).toBe(false);
+    expect(tsl.color.map((v) => +v.toFixed(3))).toEqual([1, 0, 0]);
+  });
+
+  it("adds its own light to the lightmap, and shades roots and clumps only when asked", async () => {
+    expect(odysseyGrassSource).toContain("texel.rgb * min(own + lightmap, vec3<f32>(1.0))");
+    const layout = { offset: new Vector3(), bins: [[clump(0, 0)]] };
+    const textures = { load: async (name: string) => ({ name, uploaded: { texture: {} as never, dimension: "2d" } }) } as unknown as GpuTextureCache;
+    const grass = (await GpuGrass.create(layout, { quadSize: 1, emissive: 0 }, textures, fakeCuller(), null))!;
+    const still = { x: 0, y: 0, z: 0 };
+    grass.update(new Vector3(), null, still, null, grassDetail(2, 2));
+    expect(grass.material.params[17]).toBe(0);
+    grass.update(new Vector3(), null, still, null, grassDetail(2, 2, true));
+    expect(grass.material.params[17]).toBe(1);
   });
 
   it("binds instances at group 1 and the grass textures at their slot bindings", () => {

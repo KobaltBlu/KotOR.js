@@ -14,6 +14,7 @@ import { TXI } from "@core/resource/TXI";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
+import { loadTextureSettings } from "@engine/loaders/textureSettings";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
@@ -540,7 +541,6 @@ function isFontAtlas(txi: TXI): boolean {
   return txi.numchars > 0;
 }
 
-/** TGA (with optional .txi) first, then TPC, matching TextureLoader. */
 /** Whether a texture name is a file in the game folder (a save's Screen.tga) rather than a resref. */
 export function isLocalTexturePath(name: string): boolean {
   return /[\\/]/.test(name) && /\.tga(#\d+)?$/i.test(name);
@@ -597,9 +597,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   }
   const tga = await ResourceLoader.loadResource(ResourceTypes.tga, name).catch((): Uint8Array | undefined => undefined);
   if (tga?.length) {
-    let txi = new TXI('');
-    const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, name).catch((): Uint8Array | undefined => undefined);
-    if (txiBuffer?.length) txi = new TXI(txiBuffer);
+    const txi = await loadTextureSettings(name);
     return { ...tgaTextureSource(name, tga, txi), upscale: upscalable(txi) };
   }
 
@@ -607,6 +605,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   if (!found?.buffer) return blankProcedureSource(name, await loadLoneTxi(name));
   const tpc = new TPCObject({ filename: name, file: found.buffer, pack: found.pack });
   const dds = tpc.getDDS(true);
+  const txi = await loadTextureSettings(name, tpc.txi);
   const format = tpcFormat(dds.format);
   if (format === 'bc3' && isCursorArt(name)) {
     for (const m of dds.mipmaps as { data: Uint8Array; width: number; height: number }[]) {
@@ -625,7 +624,7 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
       const levels = dds.mipmaps.slice(f * mipCount, f * mipCount + mipCount).map((m: { data: Uint8Array; width: number; height: number }) => ({ data: m.data, width: m.width, height: m.height }));
       frames.push({ label: `${name}#${f}`, format, width: dds.width, height: dds.height, layers: [levels] });
     }
-    return { source: frames[0], frames, txi: tpc.txi, headerAlphaTest: tpc.header.alphaTest, hasAlpha: format !== 'bc1', kind: 'tpc', oneChannel, upscale: upscalable(tpc.txi) && !isCursorArt(name) };
+    return { source: frames[0], frames, txi, headerAlphaTest: tpc.header.alphaTest, hasAlpha: format !== 'bc1', kind: 'tpc', oneChannel, upscale: upscalable(txi) && !isCursorArt(name) };
   }
   const layers = [];
   for (let face = 0; face < faceCount; face++) {
@@ -633,12 +632,12 @@ async function findTextureSource(name: string): Promise<FoundTexture | null> {
   }
   return {
     source: { label: name, format, width: dds.width, height: dds.height, layers, dimension: dds.isCubemap ? 'cube' : '2d' },
-    txi: tpc.txi,
+    txi,
     headerAlphaTest: tpc.header.alphaTest,
     hasAlpha: format !== 'bc1',
     kind: 'tpc',
     oneChannel,
-    upscale: upscalable(tpc.txi) && !isCursorArt(name),
+    upscale: upscalable(txi) && !isCursorArt(name),
   };
 }
 

@@ -1,4 +1,6 @@
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { AreaMapSerializer } from "@engine/module/serialization/AreaMapSerializer";
 import { readRoomPartSounds } from "@engine/module/area/RoomPartSounds";
 import { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -48,6 +50,7 @@ export class AreaAreBootstrap {
       ambient: area.are.getFieldByLabel('Grass_Ambient').getValue(),
       density: area.are.getFieldByLabel('Grass_Density').getValue(),
       diffuse: area.are.getFieldByLabel('Grass_Diffuse').getValue(),
+      emissive: ApplicationProfile.GameKey === GameEngineType.TSL ? area.are.getFieldByLabel('Grass_Emissive')?.getValue() ?? 0 : undefined,
       probability: {
         lowerLeft: area.are.getFieldByLabel('Grass_Prob_LL').getValue(),
         lowerRight: area.are.getFieldByLabel('Grass_Prob_LR').getValue(),

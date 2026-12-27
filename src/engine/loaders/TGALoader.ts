@@ -1,5 +1,6 @@
 import * as path from "path";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
+import { loadTextureSettings } from "@engine/loaders/textureSettings";
 import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TXI } from "@core/resource/TXI";
@@ -47,23 +48,9 @@ export class TGALoader {
 			texture.bumpMapType = 'BUMP';
 			texture.generateMipmaps = true;
 
-			texture.txi = new TXI('');
-
-			//Check for TXI info
-			try{
-				const txiBuffer = await ResourceLoader.loadResource(ResourceTypes.txi, resRef);
-
-				if(typeof txiBuffer !== 'undefined' && txiBuffer.length > 0){
-					texture.txi = new TXI(txiBuffer);
-					this.applyCycleFrames(texture);
-					return texture;
-				}
-
-				return texture;
-			}catch(e){
-				// console.error(e);
-				return texture;
-			}
+			texture.txi = await loadTextureSettings(resRef);
+			this.applyCycleFrames(texture);
+			return texture;
 		}catch(e){
 			// console.error(e);
 			return undefined;

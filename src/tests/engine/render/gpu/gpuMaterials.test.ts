@@ -8,6 +8,8 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
 import { Geometry, Material, Mesh, Skin, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName, resolveObjectEnvMap } from "@engine/render/gpu/GpuModelBuilder";
@@ -354,6 +356,23 @@ describe("holograms and object envmaps", () => {
     expect([tweaked.color.r, tweaked.color.g, tweaked.color.b]).toEqual([0.25, 0.5, 0.75]);
   });
 
+  it("leaves Bao-Dur's mechanical arm its own texture under an outfit in TSL", () => {
+    const asked: string[] = [];
+    const textures = { load: async (name: string): Promise<null> => { asked.push(name); return null; }, animate: (): void => undefined } as unknown as GpuTextureCache;
+    const before = ApplicationProfile.GameKey;
+    try {
+      for (const [game, arm] of [[GameEngineType.TSL, "p_baodur_arm"], [GameEngineType.KOTOR, "outfit01"]] as const) {
+        ApplicationProfile.GameKey = game;
+        asked.length = 0;
+        createOdysseyMaterial(meshNode({ textureMap1: "P_BaoDur_Arm" }), textures, [], { textureVar: "outfit01" });
+        createOdysseyMaterial(meshNode({ textureMap1: "P_BaoDur_BC01" }), textures, [], { textureVar: "outfit01" });
+        expect(asked).toEqual([arm, "outfit01"]);
+      }
+    } finally {
+      ApplicationProfile.GameKey = before;
+    }
+  });
+
   it("keeps transparency-hinted meshes (head skins, eyes, hair) opaque and depth-writing", async () => {
     const pending: Promise<void>[] = [];
     const face = createOdysseyMaterial(meshNode({ name: "head_geo", transparencyHint: true }), noTextures, pending);
@@ -384,8 +403,36 @@ describe("holograms and object envmaps", () => {
   });
 
   it("composes the hologram output", () => {
-    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_HOLOGRAM: true, MAP_BINDING: 0 });
-    expect(source).toContain("hologram(color.rgb, holoUv, frame.time.x)");
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_HOLOGRAM: true, USE_HOLO_TEXTURE: true, HOLOMAP_BINDING: 0, MAP_BINDING: 2 });
+    expect(source).toContain("textureSample(holoTexture, holoSampler, holoRay.xy)");
+    expect(source).toContain("return hologram(color.rgb, holo,");
+  });
+
+  it("shows holograms through the game's animated hologram texture, dimming the scene behind", async () => {
+    const holo = entry("holotex", "2d");
+    const animate = jest.fn();
+    const textures = { load: async (name: string) => name === "holotex" ? holo : null, animate } as unknown as GpuTextureCache;
+    const pending: Promise<void>[] = [];
+    const material = createOdysseyMaterial(meshNode(), textures, pending, { hologram: true });
+    await Promise.all(pending);
+    expect(material.textures.get("holoMap")?.texture).toBe(holo.uploaded.texture);
+    expect(animate).toHaveBeenCalledWith(material, holo, "holoMap");
+    expect(material.blending).toBe("premultiplied");
+    expect(material.depthWrite).toBe(true);
+  });
+
+  it("mixes reflections into skinned bodies in the second game only", () => {
+    const skin = { nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Skin };
+    const previous = ApplicationProfile.GameKey;
+    try {
+      ApplicationProfile.GameKey = GameEngineType.TSL;
+      expect(createOdysseyMaterial(meshNode(skin), noTextures, []).defines.USE_ENVMAP_MIX).toBe(true);
+      expect(createOdysseyMaterial(meshNode(), noTextures, []).defines.USE_ENVMAP_MIX).toBeUndefined();
+      ApplicationProfile.GameKey = GameEngineType.KOTOR;
+      expect(createOdysseyMaterial(meshNode(skin), noTextures, []).defines.USE_ENVMAP_MIX).toBeUndefined();
+    } finally {
+      ApplicationProfile.GameKey = previous;
+    }
   });
 
   it("lets an object envmap win over the TXI and mask with texture alpha", async () => {

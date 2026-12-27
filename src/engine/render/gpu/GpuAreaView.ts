@@ -16,7 +16,7 @@ import { GLASS_REFLECTION_PLANES, GpuPlanarReflections } from "@engine/render/gp
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_GRASS_SHADING, INI_DIRT, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -29,7 +29,7 @@ import { GpuLightGizmos } from "@engine/render/gpu/GpuLightGizmos";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { GpuGrass, GpuGrassCuller, GpuGrassGusts, GpuGrassTrample, registerGrassShader } from "@engine/render/gpu/GpuGrass";
-import { GpuParticleSystem, registerParticleShader, type ParticleChunk } from "@engine/render/gpu/GpuParticles";
+import { GpuParticleSystem, registerParticleShader, type ParticleChunkModel } from "@engine/render/gpu/GpuParticles";
 import type { WindSample } from "@engine/odyssey/emitter/emitterMotion";
 import { GpuWeather } from "@engine/render/gpu/GpuWeather";
 import { layoutRoomGrass } from "@engine/managers/grass/grassPlacement";
@@ -242,7 +242,7 @@ export class GpuAreaView {
   private trample: GpuGrassTrample | null = null;
   private grassGusts: GpuGrassGusts | null = null;
   /** The menu's grass detail, rebuilt only when its levels change. */
-  private grassDetail: { quality: number; distance: number; detail: GrassDetail } | null = null;
+  private grassDetail: { quality: number; distance: number; shading: boolean; detail: GrassDetail } | null = null;
   /** Culls each room's grass on the GPU (a renderer compute job). */
   private readonly grassCuller: GpuGrassCuller;
   private staged: StagedLight[] = [];
@@ -353,7 +353,6 @@ export class GpuAreaView {
   /** The machinima filter this frame shows, if any. */
   private picture: PictureFilterState | null = null;
   private screenEffects: ScreenEffectSwitches = screenEffectSwitches(null, true);
-  private readonly particleChunks = new Map<string, Promise<ParticleChunk | null>>();
   /** Each room's live model (loop clips, dangly meshes, emitters), when it has moving parts. */
   private readonly roomAnimators = new Map<string, GpuOdysseyModel>();
   /** Each room's still parts that are lit as an object in it, by room name. */
@@ -1305,8 +1304,8 @@ export class GpuAreaView {
     this.placeableLightmaps.clear();
     this.shadowSelector.clear();
     this.textures.defaultEnvMap = area?.defaultEnvMap ?? '';
-    // Dirt overlays are a TSL feature; KotOR has no dirt textures.
-    this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL ? area.dirt : null);
+    // Dirt overlays are TSL data the game itself never draws.
+    this.textures.setDirt(area && GameState.GameKey === GameEngineType.TSL && iniSwitch(GameState.iniConfig, INI_DIRT, false) ? area.dirt : null);
     this.objects.clear();
     this.objectRoots.length = 0;
     this.looseModels.length = 0;
@@ -1374,20 +1373,13 @@ export class GpuAreaView {
     await this.buildGrass(room, name);
   }
 
-  /** A chunk emitter's model, built once per resref: its first textured mesh. */
-  private loadParticleChunk(resref: string): Promise<ParticleChunk | null> {
-    let chunk = this.particleChunks.get(resref);
-    if (!chunk) {
-      chunk = loadMdl(resref).then(async (mdl): Promise<ParticleChunk | null> => {
-        if (!mdl) return null;
-        const model = await GpuOdysseyModel.create(mdl, this.textures);
-        await model.ready;
-        const mesh = model.meshes.find((m) => m.material.textures.has('map'));
-        return mesh ? { geometry: mesh.geometry, texture: mesh.material.textures.get('map')! } : null;
-      });
-      this.particleChunks.set(resref, chunk);
-    }
-    return chunk;
+  /** A copy of the model a chunk emitter's particle carries. */
+  private async loadParticleChunk(resref: string): Promise<ParticleChunkModel | null> {
+    const mdl = await loadMdl(resref);
+    if (!mdl) return null;
+    const model = await GpuOdysseyModel.create(mdl, this.textures, { particles: this.particles, lighting: true });
+    model.animatedByOwner = true;
+    return model;
   }
 
   /**
@@ -1525,13 +1517,14 @@ export class GpuAreaView {
     }
   }
 
-  /** The Enhanced Graphics menu's Grass Quality and Draw Distance, as they are now. */
+  /** The Enhanced Graphics menu's Grass Quality, Draw Distance and Shading, as they are now. */
   private currentGrassDetail(): GrassDetail {
     const quality = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_QUALITY);
     const distance = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_DISTANCE);
+    const shading = enhancedGraphicsValue(GameState.iniConfig, INI_GRASS_SHADING) > 0;
     let cached = this.grassDetail;
-    if (!cached || cached.quality !== quality || cached.distance !== distance) {
-      cached = this.grassDetail = { quality, distance, detail: grassDetail(quality, distance) };
+    if (!cached || cached.quality !== quality || cached.distance !== distance || cached.shading !== shading) {
+      cached = this.grassDetail = { quality, distance, shading, detail: grassDetail(quality, distance, shading) };
     }
     return cached.detail;
   }

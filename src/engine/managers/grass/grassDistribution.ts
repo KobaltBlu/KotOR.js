@@ -233,10 +233,9 @@ export function pickGrassTextureQuad(probability: Vector4, random: () => number 
   return 3;
 }
 
-/** Pack ARE DWORD color (0xAARRGGBB or 0x00RRGGBB) into a Color. */
+/** An ARE colour (red in the low byte) as a Color. */
 export function colorFromAreDword(value: number): Color {
-  const rgb = (value >>> 0) & 0xffffff;
-  return new Color().setHex(rgb);
+  return new Color().setRGB((value & 0xff) / 255, ((value >>> 8) & 0xff) / 255, ((value >>> 16) & 0xff) / 255);
 }
 
 export function faceVertexPositions(

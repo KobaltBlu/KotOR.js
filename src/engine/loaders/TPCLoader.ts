@@ -7,6 +7,7 @@ import { KEYManager } from "@core/managers/KEYManager";
 import { OdysseyCompressedTexture } from "@engine/render/odyssey";
 import { IFindTPCResult } from "@core/interface/graphics/IFindTPCResult";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
+import { loadTextureSettings } from "@engine/loaders/textureSettings";
 import { tpcToCompressedTexture } from "@engine/loaders/tpcToCompressedTexture";
 
 /**
@@ -59,8 +60,8 @@ export class TPCLoader {
         pack: result.pack,
       });
 
-      let texture = tpcToCompressedTexture(tpc);
-      //console.log("loaded texture", resRef);
+      const texture = tpcToCompressedTexture(tpc);
+      texture.txi = await loadTextureSettings(resRef, tpc.txi);
 
       return texture;
     }catch(e){

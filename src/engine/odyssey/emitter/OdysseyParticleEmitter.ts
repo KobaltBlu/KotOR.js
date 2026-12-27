@@ -4,7 +4,7 @@ import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEm
 import type { IAnimatedEmitter } from "@engine/odyssey/IAnimationTarget";
 import {
   PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_INHERIT, PARTICLE_NEWBORN,
-  PARTICLE_POSITION, PARTICLE_ROTATION, PARTICLE_SPIN, PARTICLE_STATE, PARTICLE_TAIL, PARTICLE_VELOCITY,
+  PARTICLE_POSITION, PARTICLE_ROTATION, PARTICLE_SERIAL, PARTICLE_SPIN, PARTICLE_STATE, PARTICLE_TAIL, PARTICLE_VELOCITY,
   SIM_BOUNCE, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_INHERIT, SIM_INHERIT_LOCAL, SIM_INHERIT_PART, SIM_INHERIT_VEL, SIM_LOOP,
   SIM_MOTION_BLUR, SIM_ROTATE_INHERIT, SIM_SINGLE, SIM_WEATHER, SIM_WIND,
   moveParticles, roundEven, type EmitterMotionValues, type EmitterPull, type SegmentTrace, type WindSample,
@@ -155,12 +155,13 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
 
   /** Particles move here, not in the renderer's simulation. */
   readonly selfMoved: boolean;
-  private readonly unsizedChunk: boolean;
   private readonly pull: EmitterPull = {
     curved: false, target: new Vector3(), gravity: 0, drag: 0, threshold: 0, combineTime: 0, control1: new Vector3(), control2: new Vector3(),
   };
   private readonly motion: EmitterMotionValues = { life: -1, mass: 0, spin: 0, bounceCo: 0, restLift: 0, fps: 0, frameStart: 0, frameEnd: 0 };
   /** Warming up: standard motion runs here too. */
+  /** Counts births, to tell one packed record from another. */
+  private serial = 0;
   private warming = false;
   private ages = new Float32Array(0);
   private alive = new Uint8Array(0);
@@ -183,10 +184,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       const frame = controller.data?.[0];
       if (frame) this.applyController(controller.type, frame);
     });
-    this.selfMoved = !!node.flags?.isP2P || node.renderMode === 'Linked' || node.updateMode === 'Lightning';
-    // Quads of size 0 stay invisible; chunks without a size draw their model as authored.
-    this.unsizedChunk = this.hasChunk && !(this.sizes[0] > 0 || this.sizes[1] > 0 || this.sizes[2] > 0);
-    if (this.unsizedChunk) this.sizes.fill(1);
+    this.selfMoved = !!node.flags?.isP2P || node.renderMode === 'Linked' || node.updateMode === 'Lightning' || this.hasChunk;
     this.ensureCapacity(this.requiredCapacity());
   }
 
@@ -370,7 +368,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     m.mass = this.mass;
     m.spin = this.angle;
     m.bounceCo = this.bounceCo;
-    m.restLift = this.hasChunk && !this.unsizedChunk ? this.sizes[0] : 0;
+    m.restLift = this.hasChunk ? this.sizes[0] : 0;
     m.fps = this.fps;
     m.frameStart = this.frameStart;
     m.frameEnd = this.frameEnd;
@@ -556,7 +554,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     d[record + PARTICLE_POSITION] = birth.x; d[record + PARTICLE_POSITION + 1] = birth.y; d[record + PARTICLE_POSITION + 2] = birth.z;
     d[record + PARTICLE_AGE] = 0;
     d[record + PARTICLE_VELOCITY] = vel.x; d[record + PARTICLE_VELOCITY + 1] = vel.y; d[record + PARTICLE_VELOCITY + 2] = vel.z;
-    d[record + PARTICLE_VELOCITY + 3] = 0;
+    d[record + PARTICLE_SERIAL] = this.selfMoved ? ++this.serial : 0;
     d[record + PARTICLE_TAIL] = birth.x; d[record + PARTICLE_TAIL + 1] = birth.y; d[record + PARTICLE_TAIL + 2] = birth.z;
     d[record + PARTICLE_FRAME] = this.birthFrame();
     this.inheritVelocity(birth, dt, _d);

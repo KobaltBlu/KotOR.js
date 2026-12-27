@@ -110,6 +110,13 @@ export const INI_GRASS = 'Graphics Options.Grass';
 /** Grass detail levels for weaker GPUs (see grassDetail.ts). */
 export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
 export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
+export const INI_GRASS_SHADING = 'Graphics Options.Grass Shading';
+/**
+ * TSL areas and models name dirt overlays, but the game never draws them.
+ * Set this to 1 in the INI to see them from the next area on; no menu shows it.
+ */
+export const INI_DIRT = 'Graphics Options.Dirt Overlays';
+
 /** The stops of a strength slider, in percent (stored as such). The middle is the look we chose; the end is twice that. */
 export const STRENGTH_STOPS: readonly number[] = Array.from({ length: 21 }, (_, i) => i * 5);
 const STRENGTH_LABELS: readonly string[] = STRENGTH_STOPS.map((stop) => `${stop}%`);
@@ -357,6 +364,15 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     cost: 'Medium',
   },
   {
+    key: INI_GRASS_SHADING,
+    label: 'Grass Shading',
+    description: 'Darkens grass toward its roots, varies the brightness of each clump and dries out patches of it, for fields that look less even.',
+    category: CATEGORY_WORLD,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+  },
+  {
     key: INI_BLOOM,
     label: 'Bloom',
     description: 'The soft glow that bright lights, lightsabers and shiny surfaces spill onto what is around them.',
@@ -445,9 +461,9 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
  * An original-game on/off INI switch: on unless it is set to 0 or false
  * (unset is on, as the game ships).
  */
-export function iniSwitch(ini: INIReader | null | undefined, key: string): boolean {
+export function iniSwitch(ini: INIReader | null | undefined, key: string, unset = true): boolean {
   const raw = ini?.getProperty(key);
-  if (raw === undefined || raw === null || raw === '') return true;
+  if (raw === undefined || raw === null || raw === '') return unset;
   const text = String(raw).toLowerCase();
   return text !== '0' && text !== 'false';
 }
@@ -631,6 +647,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
       [INI_TEMPORAL_AA]: 1,
       [INI_GRASS_QUALITY]: 2,
       [INI_GRASS_DISTANCE]: 2,
+      [INI_GRASS_SHADING]: 1,
     },
   },
   {

@@ -1,14 +1,14 @@
-import { Sphere, Vector3, type Matrix4 } from "@math";
-import { BufferUsage, Geometry, Instances, Material, Mesh, ShaderStage, type ComputeJob, type MaterialTexture, type ShaderComposer, type ShaderLibrary } from "@gpu";
+import { Matrix4, Quaternion, Sphere, Vector3 } from "@math";
+import { BufferUsage, Geometry, Instances, Material, Mesh, Node, ShaderStage, type ComputeJob, type ShaderComposer, type ShaderLibrary } from "@gpu";
 import {
-  OdysseyParticleEmitter, PARTICLE_FLOATS, type EmitterEnvironment,
+  OdysseyParticleEmitter, PARTICLE_FLOATS, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_ROTATION, PARTICLE_SERIAL, PARTICLE_SPIN, PARTICLE_STATE,
+  type EmitterEnvironment,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
-import odysseyChunkSource from "@engine/render/gpu/shaders/odysseyChunk.wgsl";
 import { GpuAreaWind } from "@engine/render/gpu/GpuAreaWind";
 import particleRecordsSource from "@engine/render/gpu/shaders/particleRecords.wgsl";
 import softParticlesSource from "@engine/render/gpu/shaders/softParticles.wgsl";
@@ -16,7 +16,6 @@ import { OdysseyLightningEmitter } from "@engine/odyssey/emitter/OdysseyLightnin
 import { GpuWalkmeshCollision } from "@engine/render/gpu/GpuWalkmeshCollision";
 
 export const ODYSSEY_PARTICLE_SHADER = 'odyssey-particle';
-export const ODYSSEY_CHUNK_SHADER = 'odyssey-chunk';
 
 /** Floats in the emitter header at the front of each particle buffer (EmitterParams). */
 export const EMITTER_HEADER_FLOATS = 48;
@@ -37,17 +36,19 @@ export function registerParticleShader(shaders: ShaderLibrary): void {
   registerParticleRecords(shaders.composer);
   if (!shaders.composer.has('odyssey_soft_particles')) shaders.composer.register('odyssey_soft_particles', softParticlesSource);
   if (!shaders.has(ODYSSEY_PARTICLE_SHADER)) shaders.register(ODYSSEY_PARTICLE_SHADER, odysseyParticleSource);
-  if (!shaders.has(ODYSSEY_CHUNK_SHADER)) shaders.register(ODYSSEY_CHUNK_SHADER, odysseyChunkSource);
 }
 
-/** A chunk emitter's model: the mesh every particle draws and its texture. */
-export interface ParticleChunk {
-  geometry: Geometry;
-  texture: MaterialTexture;
+/** A model one particle of a chunk emitter carries. */
+export interface ParticleChunkModel extends Node {
+  update(delta: number): void;
+  prepareFrame(delta: number): void;
+  playAnimation(name: string): unknown;
+  setLights(indices: number[] | null): void;
+  dispose(): void;
 }
 
-/** Loads a chunk model by resref (null when missing or meshless). */
-export type ParticleChunkLoader = (resref: string) => Promise<ParticleChunk | null>;
+/** Makes one copy of a chunk model by resref (null when it is missing). */
+export type ParticleChunkLoader = (resref: string) => Promise<ParticleChunkModel | null>;
 
 /** The chunk model resref of an emitter node, or '' for quad particles. */
 export function chunkResRef(node: OdysseyModelNodeEmitter): string {
@@ -68,6 +69,8 @@ export interface GpuEmitterHandle {
   update(delta: number, matrixWorld: Matrix4, rootZ?: number, target?: Matrix4 | null, objectAlpha?: number, object?: Matrix4): void;
   /** Have the first update start with the emitter already running (its scene is about to be drawn for the first time). */
   warm(): void;
+  /** The renderer lights that reach the models its particles carry. */
+  setLights(indices: number[] | null): void;
   dispose(): void;
 }
 
@@ -81,14 +84,110 @@ export function createGpuEmitter(system: GpuParticleSystem, node: OdysseyModelNo
   return supportsGpuEmitter(node) ? new GpuEmitter(system, node, textures, pending, options) : null;
 }
 
-/** Opaque, lit chunk material; visible once the chunk model loads. */
+/** What stands in for a chunk emitter's own particles, which draw nothing themselves. */
 function createChunkMaterial(node: OdysseyModelNodeEmitter): Material {
   const material = new Material();
   material.name = `${node.name ?? 'emitter'}_chunk`;
-  material.shader = ODYSSEY_CHUNK_SHADER;
-  material.side = 'double';
+  material.shader = ODYSSEY_PARTICLE_SHADER;
   material.visible = false;
   return material;
+}
+
+const _chunkInverse = new Matrix4();
+const _chunkMatrix = new Matrix4();
+const _chunkPosition = new Vector3();
+const _chunkScale = new Vector3();
+const _chunkAxis = new Vector3();
+const _chunkTurn = new Quaternion();
+
+/** The model one particle carries, once it has loaded. */
+interface ChunkCarrier {
+  model: ParticleChunkModel | null;
+  /** How the model is turned, held once it comes to rest. */
+  turn: Quaternion;
+  gone: boolean;
+}
+
+/**
+ * The models a chunk emitter's particles carry: one each, at its object's
+ * scale and drawn as any other model, playing its 'impact' clip once. The
+ * emitter's size and colour curves do not touch them. They stand upright
+ * unless the emitter spins its particles, which turns them about the way they
+ * set off, and keep their last turn once they come to rest.
+ */
+class GpuChunks {
+  private readonly carriers = new Map<number, ChunkCarrier>();
+  private lights: number[] | null = null;
+
+  constructor(private readonly parent: Mesh, private readonly resref: string, private readonly loader: () => ParticleChunkLoader | null) {}
+
+  /** Have the model's files and textures ready before the first particle is born. */
+  async preload(): Promise<void> {
+    const model = await this.loader()?.(this.resref).catch((): null => null);
+    model?.dispose();
+  }
+
+  update(control: OdysseyParticleEmitter, delta: number, scale: number): void {
+    const { carriers, parent } = this;
+    if (!carriers.size && !control.liveCount) return;
+    const data = control.writeData;
+    _chunkInverse.copy(parent.matrixWorld).invert();
+    const live = new Set<number>();
+    for (let i = 0; i < control.liveCount; i++) {
+      const o = i * PARTICLE_FLOATS;
+      const serial = data[o + PARTICLE_SERIAL];
+      live.add(serial);
+      const carrier = carriers.get(serial) ?? this.spawn(serial);
+      if (control.angle !== 0 && data[o + PARTICLE_STATE] !== PARTICLE_RESTING) {
+        const r = o + PARTICLE_ROTATION;
+        _chunkAxis.set(0, 0, 1).applyQuaternion(_chunkTurn.set(data[r], data[r + 1], data[r + 2], data[r + 3]));
+        carrier.turn.setFromAxisAngle(_chunkAxis, data[o + PARTICLE_SPIN]);
+      }
+      const model = carrier.model;
+      if (!model) continue;
+      const p = o + PARTICLE_POSITION;
+      _chunkMatrix.compose(_chunkPosition.set(data[p], data[p + 1], data[p + 2]), carrier.turn, _chunkScale.set(scale, scale, scale)).premultiply(_chunkInverse);
+      _chunkMatrix.decompose(model.position, model.quaternion, model.scale);
+      model.update(delta);
+    }
+    for (const [serial, carrier] of carriers) if (!live.has(serial)) this.release(serial, carrier);
+  }
+
+  prepareFrame(delta: number): void {
+    for (const { model } of this.carriers.values()) model?.prepareFrame(delta);
+  }
+
+  setLights(indices: number[] | null): void {
+    this.lights = indices;
+    for (const { model } of this.carriers.values()) model?.setLights(indices);
+  }
+
+  dispose(): void {
+    for (const [serial, carrier] of [...this.carriers]) this.release(serial, carrier);
+  }
+
+  private spawn(serial: number): ChunkCarrier {
+    const carrier: ChunkCarrier = { model: null, turn: new Quaternion(), gone: false };
+    this.carriers.set(serial, carrier);
+    void this.loader()?.(this.resref).then((model) => {
+      if (!model) return;
+      if (carrier.gone) {
+        model.dispose();
+        return;
+      }
+      carrier.model = model;
+      this.parent.add(model);
+      model.setLights(this.lights);
+      model.playAnimation('impact');
+    }).catch((): void => undefined);
+    return carrier;
+  }
+
+  private release(serial: number, carrier: ChunkCarrier): void {
+    carrier.gone = true;
+    carrier.model?.dispose();
+    this.carriers.delete(serial);
+  }
 }
 
 /**
@@ -357,6 +456,8 @@ export class GpuEmitter implements GpuEmitterHandle {
   private ticked = false;
   private warmFirst = false;
   private objectAlpha = 1;
+  /** The models a chunk emitter's particles carry. */
+  private readonly chunks: GpuChunks | null = null;
 
   constructor(private readonly system: GpuParticleSystem, node: OdysseyModelNodeEmitter, textures: GpuTextureCache, pending: Promise<void>[], options: EmitterDrawOptions = {}) {
     const device = system.device;
@@ -389,7 +490,10 @@ export class GpuEmitter implements GpuEmitterHandle {
       loadEmitterTexture(node, materials, textures, pending, (texture) => { this.alphaRef = punchAlphaRef(texture.txi?.blending); });
     }
     system.emitters.add(this);
-    if (chunk) pending.push(this.loadChunk(chunk));
+    if (chunk) {
+      this.chunks = new GpuChunks(this.mesh, chunk, () => system.chunkLoader);
+      pending.push(this.chunks.preload());
+    }
   }
 
   private createMesh(material: Material, name: string): Mesh {
@@ -402,16 +506,6 @@ export class GpuEmitter implements GpuEmitterHandle {
     instances.boundingSphere = new Sphere(new Vector3(), 1e9);
     mesh.instances = instances;
     return mesh;
-  }
-
-  /** Chunk emitters draw the chunk model's mesh per particle instead of a quad. */
-  private async loadChunk(resref: string): Promise<void> {
-    const loaded = await this.system.chunkLoader?.(resref).catch((): null => null);
-    if (!loaded) return;
-    this.mesh.geometry = loaded.geometry;
-    this.material.setTexture('map', loaded.texture);
-    this.material.visible = true;
-    this.material.markStateChanged();
   }
 
   /** Tick the emitter at its node's world matrix and queue its records and step. */
@@ -431,7 +525,10 @@ export class GpuEmitter implements GpuEmitterHandle {
       if (this.ticked) this.system.device.queue.writeBuffer(this.buffer, 0, this.packHeader());
     }
     // Paused: no births, no ageing and no simulation step; the records stand.
-    if (delta <= 0 && this.ticked) return;
+    if (delta <= 0 && this.ticked) {
+      this.chunks?.prepareFrame(0);
+      return;
+    }
     this.ticked = true;
     const control = this.control;
     control.target = target ?? null;
@@ -458,9 +555,18 @@ export class GpuEmitter implements GpuEmitterHandle {
       this.pendingCount = control.highWater;
     }
     const drawn = control.renderMode === 'Linked' ? Math.max(0, control.highWater - 1) : control.highWater;
-    const count = control.drawable ? drawn : 0;
+    const count = control.drawable && !this.chunks ? drawn : 0;
     this.mesh.instances!.count = count;
     for (const pass of this.framePasses) pass.instances!.count = count;
+    if (this.chunks) {
+      this.mesh.updateWorldMatrix(true, false);
+      this.chunks.update(control, delta, (object ?? matrixWorld).getMaxScaleOnAxis());
+      this.chunks.prepareFrame(delta);
+    }
+  }
+
+  setLights(indices: number[] | null): void {
+    this.chunks?.setLights(indices);
   }
 
   warm(): void {
@@ -480,6 +586,7 @@ export class GpuEmitter implements GpuEmitterHandle {
 
   dispose(): void {
     this.system.emitters.delete(this);
+    this.chunks?.dispose();
     this.buffer.destroy();
     this.sim.destroy();
   }

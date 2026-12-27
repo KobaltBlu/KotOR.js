@@ -13,6 +13,8 @@ export interface GrassDetail {
   distanceScale: number;
   /** Shrink each card to its atlas cell's visible span, row by row. */
   trim: boolean;
+  /** Darker roots, uneven clumps and dry patches, which the originals lack. */
+  shading?: boolean;
 }
 
 /** Grass Quality: Low, Medium, High. */
@@ -27,10 +29,10 @@ export const GRASS_DISTANCE_SCALES: readonly number[] = [0.5, 0.75, 1];
 
 export const GRASS_DETAIL_HIGH: GrassDetail = { density: 1, distanceScale: 1, trim: false };
 
-/** The detail for the menu's Grass Quality and Draw Distance values (0 Low .. 2 High). */
-export function grassDetail(quality: number, distance: number): GrassDetail {
+/** The detail for the menu's Grass Quality and Draw Distance values (0 Low .. 2 High), and its Grass Shading. */
+export function grassDetail(quality: number, distance: number, shading = false): GrassDetail {
   const q = GRASS_QUALITY_LEVELS[clampLevel(quality, GRASS_QUALITY_LEVELS.length)];
-  return { density: q.density, distanceScale: GRASS_DISTANCE_SCALES[clampLevel(distance, GRASS_DISTANCE_SCALES.length)], trim: q.trim };
+  return { density: q.density, distanceScale: GRASS_DISTANCE_SCALES[clampLevel(distance, GRASS_DISTANCE_SCALES.length)], trim: q.trim, ...(shading ? { shading } : {}) };
 }
 
 function clampLevel(value: number, count: number): number {

@@ -26,8 +26,11 @@
 // Reflections option) takes it the same way, unrippled and all over: it gets
 // the reflection only when all of it lies in the mirrored plane, scaled by
 // params3.y (unused by glass) to the brightness of the envmap it stands in for.
-// USE_HOLOGRAM replaces the result with a blue-tinted, scanlined, flickering
-// grey of the diffuse at half opacity (creature Hologram flag).
+// USE_HOLOGRAM (creature Hologram flag) replaces the result with the grey of
+// the diffuse times the hologram texture ('holoMap'), looked up by the
+// reflected view direction and added over a scene dimmed by its alpha.
+// USE_ENVMAP_MIX mixes the texture and its envmap by the texture's alpha
+// instead of adding the envmap to it.
 // USE_FORCE_SHIELD pushes vertices 0.02 out along their normals (the
 // bumped-out force shield shell drawn over a skinned mesh).
 // USE_LIGHTMAP_LIGHTING (with USE_LIGHTMAP and USE_LIGHTING: runtime-baked
@@ -219,18 +222,19 @@ fn perturb_bump(position: vec3<f32>, n: vec3<f32>, height: f32, heightX: f32, he
 #endif
 
 #ifdef USE_HOLOGRAM
-fn holo_rand(co: vec2<f32>) -> f32 {
-  return fract(sin(dot(co, vec2<f32>(12.9898, 78.233))) * 43758.5453);
-}
+#ifdef USE_HOLO_TEXTURE
+@group(2) @binding(HOLOMAP_BINDING) var holoTexture: texture_2d<f32>;
+@group(2) @binding(HOLOMAP_BINDING + 1) var holoSampler: sampler;
+#endif
 
-fn hologram(albedo: vec3<f32>, uv: vec2<f32>, time: f32) -> vec3<f32> {
-  let gray = dot(albedo, vec3<f32>(0.299, 0.587, 0.114));
-  var col = vec3<f32>(gray * 0.33, gray * 0.75, clamp(gray * 1.5, 0.0, 1.0));
-  col = clamp(col * 0.5 + 0.5 * col * col * 1.2, vec3<f32>(0.0), vec3<f32>(1.0));
-  col = col * (0.6 + 0.4 * 16.0 * uv.x * uv.y * (1.0 - uv.x) * (1.0 - uv.y));
-  col = col * vec3<f32>(0.9, 1.0, 0.7);
-  col = col * (0.8 + 0.2 * sin(10.0 * time + uv.y * 900.0));
-  return col * (1.0 - 0.07 * holo_rand(vec2<f32>(time, tan(time))));
+// Premultiplied: the light it adds, and how much of the scene behind it hides.
+fn hologram(albedo: vec3<f32>, holo: vec4<f32>, forceSight: bool) -> vec4<f32> {
+  let light = dot(albedo, LUMINANCE) * holo.rgb;
+  if (forceSight) {
+    // Force Sight only adds its grey to the scene.
+    return vec4<f32>(vec3<f32>(dot(light, LUMINANCE) * holo.a * 0.75), 0.0);
+  }
+  return vec4<f32>(light, 1.0 - holo.a);
 }
 #endif
 
@@ -465,6 +469,13 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 #endif
 #endif
+#ifdef USE_HOLOGRAM
+  var holo = vec4<f32>(1.0);
+#ifdef USE_HOLO_TEXTURE
+  let holoRay = reflect(normalize(input.worldPosition - frame.cameraPosition.xyz), flatNormal);
+  holo = textureSample(holoTexture, holoSampler, holoRay.xy);
+#endif
+#endif
   surfaceNormal = n;
   surfaceReflectivity = 0.0;
   surfaceEnvLight = 0.0;
@@ -598,7 +609,16 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
   rgb = select(rgb + env * (1.0 - textureAlpha), env, material.params3.y < 1.0);
 #endif
 #else
-  rgb = rgb + env * (1.0 - textureAlpha);
+  // Force Sight adds the envmap everywhere.
+  var kept = 1.0;
+#ifdef USE_ENVMAP_MIX
+#ifndef USE_NORMALMAP
+#ifndef USE_BUMPMAP
+  if (frame.fogParams.z <= 0.0) { kept = textureAlpha; }
+#endif
+#endif
+#endif
+  rgb = rgb * kept + env * (1.0 - textureAlpha);
   color.a = color.a * material.params1.w;
 #endif
 #endif
@@ -652,11 +672,7 @@ fn shade_fragment(input: VertexOutput) -> vec4<f32> {
 #endif
 #endif
 #ifdef USE_HOLOGRAM
-  var holoUv = vec2<f32>(0.5);
-#ifdef USE_UV
-  holoUv = input.uv;
-#endif
-  return vec4<f32>(hologram(color.rgb, holoUv, frame.time.x), 0.5 * material.color.a);
+  return hologram(color.rgb, holo, frame.fogParams.z > 0.0);
 #else
   // Force Sight: the scene draws as its luminance times the factor; glowing
   // models draw their unlit diffuse luminance tinted by the glow colour plus

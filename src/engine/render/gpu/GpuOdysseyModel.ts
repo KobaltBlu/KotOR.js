@@ -721,7 +721,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         material.markDataChanged();
       }
       const saved = this.forceSightSaved.get(mesh);
-      if (after) {
+      // Holograms keep their own blending, whose shader knows Force Sight.
+      if (after && !material.defines.USE_HOLOGRAM) {
         if (!saved) this.forceSightSaved.set(mesh, { transparent: material.transparent, blending: material.blending, depthWrite: material.depthWrite });
         if (!material.transparent || material.blending !== blending) {
           material.transparent = true;
@@ -1127,6 +1128,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   setLights(indices: number[] | null): void {
     for (const mesh of this.meshes) mesh.lights = indices;
+    for (const { emitter } of this.emitters) emitter.setLights(indices);
     for (const child of this.attachments) child.setLights(indices);
     for (const rider of this.riders) rider.setLights(indices);
   }

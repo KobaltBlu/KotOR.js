@@ -6,14 +6,16 @@
 // fraction into the ground and widens the survivors so far fields stay full.
 //
 // Fragment: the ARE 2x2 grass atlas cell picked per card, mip-aware alpha
-// test, ARE ambient/diffuse tint, optional lightmap, root occlusion and
-// per-clump brightness / dryness. Fogged like the rest of the scene.
+// test, lit by the ARE grass colour plus the ground's lightmap. The Grass
+// Shading option adds root occlusion and per-clump brightness / dryness.
+// Fogged like the rest of the scene.
 //
 // Group 1: binding 0 x = this mesh's ObjectData index, binding 1 the
-// clumps (GrassInstance). Material: color rgb tint; params0 x alphaTest,
+// clumps (GrassInstance). Material: color rgb own light; params0 x alphaTest,
 // y quad size, z stiffness, w 1 to trim cards; params1 xyz area wind;
 // params2 trample window (xy min corner, z size, w 1 when on); params4 x
-// density (keep fraction scale), y 1 / draw distance scale.
+// density (keep fraction scale), y 1 / draw distance scale, z 1 for Grass
+// Shading, w 1 when the area's ambient light scales the grass colour.
 // Group 2 (renderer slot bindings): 'lightmap', 'map', 'trampleMap',
 // 'gustMap', 'trimMap'.
 #include <common>
@@ -306,16 +308,19 @@ fn fs_main(input: VertexOutput, @builtin(front_facing) front: bool) -> FragmentO
   texel.a = texel.a * (1.0 + mip * 0.25);
   if (texel.a < material.params0.x) { discard; }
 
-  var color = texel.rgb * material.color.rgb * lightmap;
-  // Per-clump brightness and a little sun-bleached dryness for variety.
-  color = color * input.shade.z;
-  color = color * mix(vec3<f32>(1.0), vec3<f32>(1.1, 1.04, 0.78), input.shade.w);
-  // Self-shadowing deep in the clump, lighter tips.
-  let height = input.shade.x;
-  let occlusion = mix(0.55, 1.0, smoothstep(0.0, 0.7, height));
-  color = color * occlusion * (1.0 + 0.1 * height * height);
-  // Flattened grass catches more light along the blade.
-  color = color * (1.0 + 0.12 * input.shade.y);
+  let own = material.color.rgb * mix(vec3<f32>(1.0), frame.ambientColor.rgb, material.params4.w);
+  var color = texel.rgb * min(own + lightmap, vec3<f32>(1.0));
+  if (material.params4.z > 0.5) {
+    // Per-clump brightness and a little sun-bleached dryness for variety.
+    color = color * input.shade.z;
+    color = color * mix(vec3<f32>(1.0), vec3<f32>(1.1, 1.04, 0.78), input.shade.w);
+    // Self-shadowing deep in the clump, lighter tips.
+    let height = input.shade.x;
+    let occlusion = mix(0.55, 1.0, smoothstep(0.0, 0.7, height));
+    color = color * occlusion * (1.0 + 0.1 * height * height);
+    // Flattened grass catches more light along the blade.
+    color = color * (1.0 + 0.12 * input.shade.y);
+  }
 
   let distance = length(input.worldPosition - frame.cameraPosition.xyz);
   color = apply_fog(color, input.position.xy, distance);

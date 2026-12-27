@@ -12,6 +12,8 @@ export interface IGrassProperties {
   ambient: number;
   density: number;
   diffuse: number;
+  /** TSL only: the light grass gives off itself. */
+  emissive?: number;
   probability: {
     lowerLeft: number;
     lowerRight:  number;

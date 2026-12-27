@@ -37,6 +37,8 @@ export interface GrassLook {
   quadSize?: number;
   ambient?: number;
   diffuse?: number;
+  /** TSL only. */
+  emissive?: number;
 }
 
 /**
@@ -115,12 +117,15 @@ export function packGrassInstances(clumps: readonly GrassBladePlacement[], bound
   return data;
 }
 
-/** The ARE grass tint: halfway between ambient and diffuse, white when both are unset. */
-export function grassTint(look: GrassLook): [number, number, number] {
-  const ambient = colorFromAreDword(look.ambient ?? 0);
-  const diffuse = colorFromAreDword(look.diffuse ?? 0);
-  if (ambient.r + ambient.g + ambient.b < 1e-4 && diffuse.r + diffuse.g + diffuse.b < 1e-4) return [1, 1, 1];
-  return [(ambient.r + diffuse.r) / 2, (ambient.g + diffuse.g) / 2, (ambient.b + diffuse.b) / 2];
+/**
+ * The light grass has of its own, added to the lightmap of the ground under
+ * it: in TSL the area's third grass colour as it is (the other two do nothing),
+ * in K1 Grass_Ambient in the area's ambient light. Black in every K1 area.
+ */
+export function grassLight(look: GrassLook): { color: [number, number, number]; inAmbient: boolean } {
+  const inAmbient = look.emissive === undefined;
+  const { r, g, b } = colorFromAreDword((inAmbient ? look.ambient : look.emissive) ?? 0);
+  return { color: [r, g, b], inAmbient };
 }
 
 const GRASS_SAMPLER: GPUSamplerDescriptor = {
@@ -401,14 +406,15 @@ export class GpuGrass {
     const grass = new GpuGrass(createGrassClumpGeometry(quadSize), layout, culler);
     grass.quadSize = quadSize;
     const material = grass.material;
-    const [r, g, b] = grassTint(look);
-    material.color.setRGB(r, g, b);
+    const { color, inAmbient } = grassLight(look);
+    material.color.setRGB(...color);
     material.alphaTest = GRASS_ALPHA_TEST_DEFAULT;
     material.params[0] = quadSize;
     material.params[1] = 1;
     // Full density and draw distance until update() says otherwise.
     material.params[15] = 1;
     material.params[16] = 1;
+    material.params[18] = inAmbient ? 1 : 0;
     if (alpha) {
       const trim = computeGrassTrim(alpha.alpha, alpha.width, alpha.height, GRASS_ALPHA_TEST_DEFAULT);
       const texture = grass.trimTexture = new Texture(culler.device, {
@@ -479,6 +485,7 @@ export class GpuGrass {
     params[2] = detail.trim && this.trimTexture ? 1 : 0;
     params[15] = detail.density;
     params[16] = 1 / detail.distanceScale;
+    params[17] = detail.shading ? 1 : 0;
     params[3] = wind.x; params[4] = wind.y; params[5] = wind.z;
     if (trampleWindow) {
       params[7] = trampleWindow.x; params[8] = trampleWindow.y; params[9] = trampleWindow.z; params[10] = trampleWindow.w;
