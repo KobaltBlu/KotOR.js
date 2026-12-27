@@ -4,8 +4,7 @@ import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { SkillType } from '@core/enums/nwscript/SkillType';
 import { MineSkillResult, resolvePassiveMineDetect } from '@engine/actions/mineSkill';
-import { drainHeardStringHead } from '@engine/combat/speakStringBroadcast';
-import { testStringAgainstPattern } from '@core/utility/listenPattern';
+import { matchNextHeardString } from '@engine/combat/speakStringBroadcast';
 import { Dice } from '@core/utility/Dice';
 import { DiceType } from '@core/enums/combat/DiceType';
 import {
@@ -32,32 +31,7 @@ export class CreaturePerceptionService {
   ) {}
 
   updateListeningPatterns(){
-
-    if(this.host.isDead())
-      return;
-
-    const str = this.host.heardStrings[0];
-    if(!this.host.isListening || !str){ return;  }
-
-    // TestListenExpression — scan registered expressions in
-    // order; first match wins. No exact-string fast path.
-    let patternNum: number | undefined;
-    let matchedSubstrings: string[] = [];
-    for(let i = 0; i < this.host.listeningPatterns.length; i++){
-      const entry = this.host.listeningPatterns[i];
-      const result = testStringAgainstPattern(entry.pattern, str.string);
-      if(result.matched){
-        patternNum = entry.number;
-        matchedSubstrings = result.substrings;
-        break;
-      }
-    }
-    // Always drain the head — unmatched shouts must not stall the queue.
-    // BroadcastDialog only enqueues OnDialogue on a match (no backlog).
-    drainHeardStringHead(this.host.heardStrings);
-    if(typeof patternNum === 'undefined'){ return; }
-
-    this.host.onDialog(str.speaker, patternNum, undefined, matchedSubstrings);
+    matchNextHeardString(this.host);
   }
 
   /**

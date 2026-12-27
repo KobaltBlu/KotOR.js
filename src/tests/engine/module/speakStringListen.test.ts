@@ -41,7 +41,7 @@ describe('getSpeakStringNotifyPlan', () => {
     expect(getSpeakStringNotifyPlan(TalkVolume.SILENT_TALK)).toEqual({
       range: 35,
       needsSight: true,
-      notifyCreatures: true,
+      notifyArea: true,
       notifyParty: true,
     });
     expect(getSpeakStringNotifyPlan(TalkVolume.TALK).notifyParty).toBe(true);

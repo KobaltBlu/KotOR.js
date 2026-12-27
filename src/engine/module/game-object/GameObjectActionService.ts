@@ -30,7 +30,8 @@ export class GameObjectActionService {
   clearAllActions(skipUnclearable = false){
     if(skipUnclearable) this.host.combatRound?.clearAllAttacks?.();
     else this.host.combatRound?.clearActions?.();
-    if(skipUnclearable && this.host.combatRound?.roundPaused){
+    // An endless pause, such as a knockdown's, ends only with its cause.
+    if(skipUnclearable && this.host.combatRound?.roundPaused && !this.host.combatRound.infinitePause){
       this.host.combatRound.resetCombatAnimations?.(0);
     }
     this.host.setComputedPath(undefined);

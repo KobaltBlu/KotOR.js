@@ -66,12 +66,6 @@ export class EffectSetStateInternal extends GameEffect {
       creature.combatRound?.clearActions?.();
     }
 
-    const round = creature.combatRound;
-    if(round && state !== GameEffectSetStateType.FORCEPUSH){
-      round.infinitePause = true;
-      round.pauseRound(this.getCreator() || creature, 0);
-    }
-
     this.applyChildEffects(creature, state);
 
     const aiStateMask = aiStateMaskForSetState(state);
@@ -111,11 +105,6 @@ export class EffectSetStateInternal extends GameEffect {
         return;
       }
       this.clearAmbient(creature, state);
-      const round = creature.combatRound;
-      if(round){
-        round.infinitePause = false;
-        round.unpauseRound(this.getCreator() || creature);
-      }
       if(!creature.isDead?.()){
         creature.setAnimationState?.(
           creature.combatData?.combatState
