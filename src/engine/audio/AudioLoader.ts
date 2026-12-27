@@ -127,11 +127,13 @@ export class AudioLoader {
   }
 
   static async LoadStreamWave (resRef: string) {
-    let snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
+    // A plain MP3 file counts too, behind a WAV file of the same name.
+    const find = () => ResourceLoader.getResource(ResourceTypes['wav'], resRef) ?? ResourceLoader.getResource(ResourceTypes['mp3'], resRef);
+    let snd = find();
     if(!snd && GameFolderLoader.isIndexingStreamAudio){
       // The stream folders are indexed in the background; wait rather than miss the line.
       await GameFolderLoader.whenStreamAudioIndexed();
-      snd = ResourceLoader.getResource(ResourceTypes['wav'], resRef);
+      snd = find();
     }
     if(!!snd){
       try{
@@ -191,8 +193,9 @@ export class AudioLoader {
   }
 
   private static async decodeStream(resRef: string): Promise<{ bytes: Uint8Array }> {
-    const file = path.join('streammusic', resRef+'.wav');
-    const buffer = await GameFileSystem.readFile(file);
+    const file = path.join('streammusic', resRef);
+    const buffer = await GameFileSystem.readFile(file+'.wav').catch((missing: unknown) =>
+      GameFileSystem.readFile(file+'.mp3').catch(() => { throw missing; }));
     const af = new AudioFile(buffer);
     const playable = await af.getPlayableByteStream();
     // Own the bytes exactly (the playable stream may be a view of a larger buffer).

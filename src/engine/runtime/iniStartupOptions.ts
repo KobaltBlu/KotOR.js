@@ -14,6 +14,10 @@ export const INI_ANISOTROPY = 'Graphics Options.Anisotropy';
 export const INI_FORCE_SOFTWARE = 'Sound Options.Force Software';
 export const INI_EAX = 'Sound Options.EAX';
 export const INI_BIAS_2D3D = 'Sound Options.2D3D Bias';
+export const INI_VOICES_2D = 'Sound Options.Number 2D Voices';
+export const INI_VOICES_3D = 'Sound Options.Number 3D Voices';
+export const INI_STREAM_ECHO = 'Sound Options.Environment Effects Streaming';
+export const INI_SOUND_ECHO = 'Sound Options.Environment Effects Nonstreaming';
 
 /** The highest EAX level (the browser's reverb supports them all). */
 export const MAX_EAX_LEVEL = 3;
@@ -68,6 +72,9 @@ export function applyIniStartupOptions(ini: INIConfig): void {
   AudioEngine.ForceSoftware = isForceSoftware(ini);
   AudioEngine.EAXLevel = readEaxLevel(ini);
   AudioEngine.SetBias2D3D(parseFloat(ini.getProperty(INI_BIAS_2D3D)));
+  AudioEngine.SetVoiceCounts(parseInt(ini.getProperty(INI_VOICES_2D)), parseInt(ini.getProperty(INI_VOICES_3D)));
+  const isOn = (key: string) => (ini.getProperty(key) ?? '') === '' || !!parseInt(ini.getProperty(key));
+  AudioEngine.SetEnvironmentEffects(isOn(INI_STREAM_ECHO), isOn(INI_SOUND_ECHO));
   FeedbackMessageManager.INIConfig = ini;
   FeedbackMessageManager.Init();
 }

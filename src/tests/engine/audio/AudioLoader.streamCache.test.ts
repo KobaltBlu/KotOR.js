@@ -40,6 +40,22 @@ describe('AudioLoader stream cache', () => {
     expect(a.buffer.byteLength).toBe(4);
   });
 
+  test('plays a loose MP3 file when there is no WAV file', async () => {
+    const read = jest.spyOn(GameFileSystem, 'readFile').mockImplementation(async (file: any) => {
+      if(!String(file).endsWith('.mp3')) throw new Error('missing');
+      return new Uint8Array(8);
+    });
+    await expect(AudioLoader.LoadMusic('mus_mod')).resolves.toHaveLength(4);
+    const find = jest.spyOn(ResourceLoader, 'getResource').mockImplementation((type: number) => type === 8 ? { file: 'streamwaves/line.mp3' } as any : undefined);
+    await expect(AudioLoader.LoadStreamWave('line')).resolves.toHaveLength(4);
+    expect(read).toHaveBeenLastCalledWith('streamwaves/line.mp3');
+    // A WAV file of the same name comes first.
+    find.mockReturnValue({ file: 'streamwaves/line.wav' } as any);
+    read.mockResolvedValue(new Uint8Array(8));
+    await AudioLoader.LoadStreamWave('line');
+    expect(read).toHaveBeenLastCalledWith('streamwaves/line.wav');
+  });
+
   test('a sound in Override replaces the one in the game archives', async () => {
     const key = jest.fn(() => ({}));
     const keys = KEYManager.Key;

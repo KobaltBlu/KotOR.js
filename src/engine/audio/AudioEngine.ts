@@ -10,7 +10,7 @@ import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { ReverbEngine, type ReverbSourceConnection } from "@engine/audio/ReverbEngine";
 import { layEchoes, type EchoLayer } from "@engine/audio/echoLayers";
-import { AudioPriorityManager } from "@engine/audio/AudioPriorityManager";
+import { AudioPriorityManager, DEFAULT_2D_VOICES, DEFAULT_3D_VOICES } from "@engine/audio/AudioPriorityManager";
 import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import {
   OBSTRUCTION_REUSE_AGE_MS,
@@ -49,6 +49,9 @@ export interface GameSoundLevels {
 const AMBIENCE_GROUPS: ReadonlySet<number> = new Set([
   AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS, AudioPriorityGroup.LOOPING_POSITIONAL_AMBIENTS, AudioPriorityGroup.ROOM_SOUNDS,
 ]);
+
+/** How much of a sound goes into the room's echo. */
+const ROOM_ECHO_LEVEL = 0.6;
 
 export class AudioChannel {
 
@@ -226,6 +229,8 @@ export class AudioEngine {
 
   /** Cached listener position for priority distance steal. */
   listenerPosition = { x: 0, y: 0, z: 0 };
+  listenerForward = { x: 0, y: 1, z: 0 };
+  listenerUp = { x: 0, y: 0, z: 1 };
 
   /**
    * OcclusionRender amortizes obstruction samples across frames.
@@ -328,6 +333,14 @@ export class AudioEngine {
   /** The "2D3D Bias" sound setting, 0.1 to 1.9: how loud sounds in the world are against flat ones. */
   static Bias2D3D: number = 1;
 
+  /** The "Number 2D Voices" and "Number 3D Voices" settings. */
+  private static voices2D = DEFAULT_2D_VOICES;
+  private static voices3D = DEFAULT_3D_VOICES;
+
+  /** The "Environment Effects" settings: whether streamed sounds, and all others, echo. */
+  private static streamsEcho = true;
+  private static soundsEcho = true;
+
   /**
    * sound-mode stack (depth + movie flag).
    * stack[0] is the idle baseline (SoundMode.POP); depth starts at 0.
@@ -376,8 +389,17 @@ export class AudioEngine {
     AudioEngine.musicChannel.setGain(value);
   }
 
+  /** A script's music volume also becomes the level that later music starts at, in place of the table's. */
+  static SetScriptMusicVolume(volume: number){
+    const level = Math.max(0, Math.min(1, volume));
+    AudioEngine.GAIN_MUSIC = level;
+    const group = GameState.SWRuleSet?.getPriorityGroupById?.(AudioPriorityGroup.MUSIC_STREAMS);
+    if(group) group.volume = GameState.GameKey === GameEngineType.TSL ? Math.round(level * 127) : Math.floor(level * 127);
+  }
+
   static set GAIN_VO(value){
-    AudioEngine.voChannel.setGain(value);
+    // TSL never turns voices off altogether.
+    AudioEngine.voChannel.setGain(GameState.GameKey === GameEngineType.TSL ? Math.max(0.01, value) : value);
     AudioEngine.refreshPositionalVolumes();
   }
 
@@ -441,6 +463,7 @@ export class AudioEngine {
 
     this.emitters = [];
     this.priorityManager = new AudioPriorityManager();
+    this.priorityManager.setVoiceCounts(AudioEngine.voices2D, AudioEngine.voices3D);
     this.ambientAudioDayEmitter = new AmbientAudioEmitter(this);
     this.ambientAudioNightEmitter = new AmbientAudioEmitter(this);
     this.areaMusicDayAudioEmitter = new AmbientAudioEmitter(this);
@@ -557,11 +580,11 @@ export class AudioEngine {
     // fidelity without creating additional reverb processors.
     this.sfxReverbSend = this.reverbEngine.createReverbSend(
       AudioEngine.sfxChannel.getGainNode(),
-      1,
+      AudioEngine.soundsEcho ? ROOM_ECHO_LEVEL : 0,
     );
     this.voReverbSend = this.reverbEngine.createReverbSend(
       AudioEngine.voChannel.getGainNode(),
-      1,
+      AudioEngine.streamsEcho ? ROOM_ECHO_LEVEL : 0,
     );
   }
 
@@ -1057,6 +1080,12 @@ export class AudioEngine {
     this.listenerPosition.x = position.x;
     this.listenerPosition.y = position.y;
     this.listenerPosition.z = position.z;
+    this.listenerForward.x = forward.x;
+    this.listenerForward.y = forward.y;
+    this.listenerForward.z = forward.z;
+    this.listenerUp.x = up.x;
+    this.listenerUp.y = up.y;
+    this.listenerUp.z = up.z;
 
     // Set listener position using modern AudioParam properties
     if(typeof this.audioCtx.listener.positionX !== 'undefined'){
@@ -1399,6 +1428,22 @@ export class AudioEngine {
     for(const emitter of emitters){
       if(emitter) emitter.setHeld?.(this.isHeld(emitter));
     }
+  }
+
+  /** Set how many sounds can play at once. */
+  static SetVoiceCounts(voices2D: number, voices3D: number){
+    AudioEngine.voices2D = voices2D;
+    AudioEngine.voices3D = voices3D;
+    AudioEngine.engines[0]?.priorityManager?.setVoiceCounts(voices2D, voices3D);
+  }
+
+  /** Let streamed sounds (voices), and all others, echo with the room or not. */
+  static SetEnvironmentEffects(streams: boolean, sounds: boolean){
+    AudioEngine.streamsEcho = streams;
+    AudioEngine.soundsEcho = sounds;
+    const engine = AudioEngine.engines[0];
+    engine?.voReverbSend?.setSendLevel(streams ? ROOM_ECHO_LEVEL : 0);
+    engine?.sfxReverbSend?.setSendLevel(sounds ? ROOM_ECHO_LEVEL : 0);
   }
 
   /** Set the "2D3D Bias" and level the sounds that are playing to it. */

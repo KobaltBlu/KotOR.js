@@ -10512,7 +10512,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.FLOAT],
     defaults: [1],
     action: function(this: NWScriptInstance, args: [number]){
-      AudioEngine.GAIN_MUSIC = Math.max(0, Math.min(1, args[0]));
+      AudioEngine.SetScriptMusicVolume(args[0]);
     }
   },
   766:{

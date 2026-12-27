@@ -18,6 +18,8 @@ const GAIN_RAMP_TIME = 0.25;
 const PRIORITY_GROUP_DEFAULT = 23;
 /** Positional sounds play at their level to this power, which brings quiet ones up. */
 const POSITIONAL_VOLUME_POWER = 0.6;
+/** How far to one side a streamed sound can be, where 1 is one ear only. */
+const MAX_STREAM_PAN = 0.9;
 
 /** The groups that follow the voice volume; music streams and stingers follow the music volume. */
 const VOICE_GROUPS: ReadonlySet<number> = new Set([
@@ -133,6 +135,14 @@ export class AudioEmitter {
 
   /** Looping/sequenced emitter was culled or disabled and should restart when eligible. */
   pendingResume: boolean = false;
+  /** When a list that found no voice goes on with its next sound, in context time. */
+  private resumeAt: number = 0;
+  /** When the sound that waits out its pause needs its voice, in context time. */
+  private voiceDueAt: number | undefined;
+
+  /** A sound in the world from a file named c_, n_ or p_: each new one cuts off the last, whoever makes it. */
+  private static creatureSound: AudioBufferSourceNode | undefined;
+  private static creatureSoundCount = 0;
 
   /**
    * Miles obstruction factor [0,1] on positional / streaming sources.
@@ -203,12 +213,42 @@ export class AudioEmitter {
     const panner = this.mainNode as PannerNode;
     for(const node of [panner, this.streamNode]){
       if(!node){ continue; }
-      node.positionX.value = x;
-      node.positionY.value = y;
-      node.positionZ.value = z;
+      const at = node === this.streamNode || this.isStreamed ? this.streamPlace(x, y, z) : { x, y, z };
+      node.positionX.value = at.x;
+      node.positionY.value = at.y;
+      node.positionZ.value = at.z;
     }
     const written = this.pannerWritten;
     written.node = panner; written.x = x; written.y = y; written.z = z;
+  }
+
+  /** How far ahead of the listener a place is: 1 straight ahead, 0 at the side, -1 behind. */
+  private aheadOfListener(x: number, y: number, z: number): number {
+    const from = this.engine?.listenerPosition, forward = this.engine?.listenerForward;
+    if(!from || !forward){ return 1; }
+    const dx = x - from.x, dy = y - from.y;
+    const length = Math.hypot(dx, dy, z - from.z) * Math.hypot(forward.x, forward.y, forward.z);
+    return length > 0.01 ? (dx * forward.x + dy * forward.y) / length : 1;
+  }
+
+  /**
+   * Where the panner of a streamed sound goes. The games pan these themselves:
+   * by the cosine of the angle rather than the angle, and never wholly to one
+   * ear. The place is as far away as the real one.
+   */
+  private streamPlace(x: number, y: number, z: number): { x: number; y: number; z: number } {
+    const from = this.engine?.listenerPosition, f = this.engine?.listenerForward, u = this.engine?.listenerUp;
+    if(!from || !f || !u){ return { x, y, z }; }
+    const right = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+    const forwardLength = Math.hypot(f.x, f.y, f.z), rightLength = Math.hypot(right.x, right.y, right.z);
+    const dx = x - from.x, dy = y - from.y, dz = z - from.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if(distance < 0.01 || !forwardLength || !rightLength){ return { x, y, z }; }
+    const side = dx * right.x + dy * right.y + dz * right.z < 0 ? -1 : 1;
+    const pan = side * Math.min(MAX_STREAM_PAN, 1 - Math.abs(this.aheadOfListener(x, y, z)));
+    const ahead = distance * Math.cos(pan * Math.PI / 2) / forwardLength;
+    const aside = distance * Math.sin(pan * Math.PI / 2) / rightLength;
+    return { x: from.x + f.x * ahead + right.x * aside, y: from.y + f.y * ahead + right.y * aside, z: from.z + f.z * ahead + right.z * aside };
   }
 
   /** Second panner, for the streamed sounds (voices) of an emitter whose other sounds are not. */
@@ -228,9 +268,10 @@ export class AudioEmitter {
     if(!this.streamNode){
       this.streamNode = this.engine.audioCtx.createPanner();
       this.setPannerDistances(this.streamNode, true);
-      this.streamNode.positionX.value = this.mainNode.positionX.value;
-      this.streamNode.positionY.value = this.mainNode.positionY.value;
-      this.streamNode.positionZ.value = this.mainNode.positionZ.value;
+      const at = this.streamPlace(this.mainNode.positionX.value, this.mainNode.positionY.value, this.mainNode.positionZ.value);
+      this.streamNode.positionX.value = at.x;
+      this.streamNode.positionY.value = at.y;
+      this.streamNode.positionZ.value = at.z;
       this.streamGain = this.engine.audioCtx.createGain();
       this.streamGain.gain.value = this.streamLift();
       this.streamNode.connect(this.streamGain);
@@ -342,7 +383,14 @@ export class AudioEmitter {
    * Called from AudioEngine.update — cull / resume positional emitters.
    */
   updateListenerRange(): void {
-    if(this.isDestroyed || this.type !== AudioEmitterType.POSITIONAL){
+    if(this.isDestroyed){
+      return;
+    }
+    if(this.voiceDueAt !== undefined && this.getCurrentTime() >= this.voiceDueAt){
+      this.claimVoice();
+    }
+    if(this.type !== AudioEmitterType.POSITIONAL){
+      if(this.pendingResume) this.tryResumeAfterCullOrDisable();
       return;
     }
     const inRange = this.isWithinListenerRange();
@@ -458,10 +506,9 @@ export class AudioEmitter {
   }
 
   private suspendForCullOrDisable(wantsResume: boolean): void {
-    if(wantsResume && (this.state === AudioEmitterState.PLAYING || this.currentSound || this.pendingResume)){
-      this.pendingResume = true;
-    }
+    const resume = wantsResume && (this.state === AudioEmitterState.PLAYING || !!this.currentSound || this.pendingResume);
     this.stop(0);
+    this.pendingResume = resume;
     this.stopAllFireAndForget();
     this.releaseCurrentVoice();
     this.engine?.priorityManager?.releaseAllForOwner(this);
@@ -476,12 +523,50 @@ export class AudioEmitter {
     if(this.type === AudioEmitterType.POSITIONAL && !this.isWithinListenerRange()){ return; }
     if(!this.pendingResume && this.state === AudioEmitterState.PLAYING){ return; }
     if(!this.sounds.length){ return; }
+    if(this.resumeAt && this.getCurrentTime() < this.resumeAt){ return; }
+    // A loop comes back once there is a voice for it, and cuts off no other of its group.
+    if(this.isLooping && !this.acquireVoice(true, { waiting: true }).ok){
+      this.pendingResume = true;
+      return;
+    }
     this.pendingResume = false;
     this.inListenerRange = true;
     if(this.gainNode){
       this.gainNode.gain.value = this.getVolume();
     }
-    this.begin();
+    this.begin(this.isLooping);
+  }
+
+  /** Give the sound that is starting its voice. Without one it stops, and waits. */
+  private claimVoice(): boolean {
+    this.voiceDueAt = undefined;
+    if(!this.isLooping) this.releaseCurrentVoice();
+    const acquired = this.acquireVoice(true);
+    if(!acquired.ok) this.awaitVoice(acquired.waits);
+    return acquired.ok;
+  }
+
+  /**
+   * No voice was free, or it went to another sound. A loop comes back when
+   * there is one; a list goes on to its next sound when this one would have ended.
+   */
+  private awaitVoice(waits = true): void {
+    const length = this.buffers.get(this.sounds[this.soundIndex])?.duration || 0;
+    const played = this.interationCount;
+    const ending = this.state === AudioEmitterState.FADING_OUT;
+    this.stop(0);
+    if(ending || !this.isActive || !this.sounds.length){ return; }
+    if(this.isLooping){
+      this.pendingResume = waits;
+      return;
+    }
+    if(!this.advanceToNextSound()){
+      this.isActive = false;
+      return;
+    }
+    this.interationCount = Math.max(1, played);
+    this.resumeAt = this.getCurrentTime() + length + this.getDelayInSeconds();
+    this.pendingResume = true;
   }
 
   private stopAllFireAndForget(): void {
@@ -661,8 +746,8 @@ export class AudioEmitter {
 
   private acquireVoice(
     holdAcrossSequence: boolean,
-    onStolen?: () => void
-  ): { ok: boolean; voiceId?: number } {
+    { onStolen, ...kind }: { onStolen?: () => void; stream?: boolean; oneShot?: boolean; waiting?: boolean } = {},
+  ): { ok: boolean; voiceId?: number; waits?: boolean } {
     const manager = this.engine?.priorityManager;
     if(!manager){ return { ok: true }; }
 
@@ -676,10 +761,13 @@ export class AudioEmitter {
       groupId: this.priority,
       distanceSq: this.getListenerDistanceSq(),
       is3D: this.type === AudioEmitterType.POSITIONAL,
+      stream: this.isStreamed,
+      looping: this.isLooping,
+      ...kind,
       onStolen: onStolen ?? (() => {
-        // InterruptPlayingSound → ShutDownSource: hard stop, no fade.
+        // A hard stop, no fade.
         if(holdAcrossSequence){
-          this.stop(0);
+          this.awaitVoice();
         }else{
           this.disposeCurrentSound();
           this.releaseCurrentVoice();
@@ -687,7 +775,7 @@ export class AudioEmitter {
       }),
     });
     if(!result.allowed){
-      return { ok: false };
+      return { ok: false, waits: result.waits };
     }
     if(holdAcrossSequence){
       this.currentVoiceId = result.voiceId;
@@ -726,11 +814,26 @@ export class AudioEmitter {
     this.releaseVoiceId(voiceId);
   }
 
+  /** The one place in the world for creature sounds goes to a new one. Returns its number. */
+  private static takeCreatureSound(): number {
+    const last = AudioEmitter.creatureSound;
+    AudioEmitter.creatureSound = undefined;
+    const ended = last?.onended;
+    if(last && ended){
+      last.onended = undefined;
+      ended.call(last, { target: last } as unknown as Event);
+    }
+    return ++AudioEmitter.creatureSoundCount;
+  }
+
   /** @param streamed - a creature's voice line. Files named c_, n_ or p_ are streamed too. */
   async playSoundFireAndForget(resRef = '', streamed = false): Promise<AudioBufferSourceNode>{
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
-    if(this.disabled || !this.isWithinListenerRange()){ return; }
+    if(this.disabled){ return; }
+    const isStream = streamed || /^[cnp]_/i.test(resRef);
+    const creatureSound = isStream && !streamed && this.type === AudioEmitterType.POSITIONAL ? AudioEmitter.takeCreatureSound() : 0;
+    if(!this.isWithinListenerRange()){ return; }
     // PlaySourceOn3DVoice obstruction sample for oneshots.
     this.updateObstruction(true);
     const line = this.lineCount;
@@ -741,6 +844,7 @@ export class AudioEmitter {
         buffer = await this.addSound(resRef, data);
       }
       if(line !== this.lineCount){ return; }
+      if(creatureSound && creatureSound !== AudioEmitter.creatureSoundCount){ return; }
 
       if(!buffer){
         console.error('AudioEmitter', 'Sound not found', resRef);
@@ -748,14 +852,14 @@ export class AudioEmitter {
       }
 
       const holder: { voiceId?: number; sound?: AudioBufferSourceNode; dead?: boolean } = {};
-      const acquired = this.acquireVoice(false, () => {
+      const acquired = this.acquireVoice(false, { stream: isStream, oneShot: true, onStolen: () => {
         holder.dead = true;
         if(holder.sound){
           this.stopFireAndForgetByVoiceId(holder.voiceId);
         }else{
           this.releaseVoiceId(holder.voiceId);
         }
-      });
+      } });
       if(!acquired.ok || holder.dead){
         return;
       }
@@ -777,11 +881,12 @@ export class AudioEmitter {
 
       this.ffsounds.push(sound);
 
-      (sound as any).__streamed = streamed || /^[cnp]_/i.test(resRef);
+      (sound as any).__streamed = isStream;
       sound.buffer = buffer;
-      if(!(sound as any).__streamed) sound.playbackRate.value = this.getPlaybackRate();
-      this.beginSource(sound, (sound as any).__streamed, this.engine.audioCtx.currentTime);
+      if(!isStream) sound.playbackRate.value = this.getPlaybackRate();
+      this.beginSource(sound, isStream, this.engine.audioCtx.currentTime);
       sound.onended = this.onFireAndForgetEnded;
+      if(creatureSound) AudioEmitter.creatureSound = sound;
       return sound;
     }catch(e){
       console.error('AudioEmitter', 'Failed to play sound', resRef);
@@ -832,7 +937,7 @@ export class AudioEmitter {
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 
-    const acquired = this.acquireVoice(false);
+    const acquired = this.acquireVoice(false, { oneShot: !this.isLooping });
     if(!acquired.ok){
       return;
     }
@@ -913,7 +1018,7 @@ export class AudioEmitter {
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 
-    const acquired = this.acquireVoice(false);
+    const acquired = this.acquireVoice(false, { stream: true });
     if(!acquired.ok){
       console.warn('AudioEmitter', 'playStreamWave denied by priority manager', resRef, 'group', this.priority);
       return;
@@ -993,7 +1098,7 @@ export class AudioEmitter {
   }
 
   /** Play from where the list is. */
-  private begin(): void {
+  private begin(hasVoice = false): void {
     if(!this.sounds.length){
       return;
     }
@@ -1003,9 +1108,11 @@ export class AudioEmitter {
     }
     this.pendingResume = false;
     this.inListenerRange = true;
+    this.resumeAt = 0;
+    this.voiceDueAt = undefined;
     this.state = AudioEmitterState.PLAYING;
     this.disposeCurrentSound();
-    this.releaseCurrentVoice();
+    if(!hasVoice) this.releaseCurrentVoice();
     this.interationCount = 0;
     // PlaySourceOn3DVoice samples obstruction before resume.
     this.updateObstruction(true);
@@ -1092,13 +1199,16 @@ export class AudioEmitter {
 
   /**
    * What puts a streamed sound's straight fade with distance (its panner) and
-   * whatever stands in the way on the curve positional sounds play on.
+   * whatever stands in the way on the curve positional sounds play on. Behind
+   * the listener it is up to an eighth quieter.
    */
   private streamLift(): number {
     const blocked = Math.max(0.01, obstructionVolumeScale(this.obstructionFactor));
     const minD = this.minDistance, maxD = this.maxDistance;
     const left = maxD > minD ? (maxD - Math.sqrt(this.getListenerDistanceSq())) / (maxD - minD) : 1;
-    return Math.pow(blocked * Math.max(0.01, Math.min(1, left)), POSITIONAL_VOLUME_POWER - 1);
+    const ahead = this.aheadOfListener(this.position.x, this.position.y, this.position.z + this.elevation);
+    return Math.pow(blocked * Math.max(0.01, Math.min(1, left)), POSITIONAL_VOLUME_POWER - 1)
+      * Math.pow(1 + Math.min(0, ahead) / 8, POSITIONAL_VOLUME_POWER);
   }
 
   private appliedLift = 1;
@@ -1106,6 +1216,9 @@ export class AudioEmitter {
   /** Follow the listener with the streamed sound's distance curve. */
   private updateStreamLift(): void {
     if(!this.isStreamed && !this.streamGain){ return; }
+    if(this.mainNode instanceof PannerNode){
+      this.writePannerPosition(this.position.x, this.position.y, this.position.z + this.elevation);
+    }
     const lift = this.streamLift();
     if(this.streamGain){ this.streamGain.gain.value = lift; }
     if(!this.isStreamed || !this.gainNode || Math.abs(lift - this.appliedLift) < 0.01){ return; }
@@ -1165,15 +1278,16 @@ export class AudioEmitter {
       return;
     }
 
-    const acquired = this.acquireVoice(true);
-    if(!acquired.ok){
-      this.state = AudioEmitterState.STOPPED;
-      this.releaseCurrentVoice();
+    const delay = this.getDelayInSeconds();
+    if(delay > 0){
+      // It needs no voice until its pause is over.
+      if(!this.isLooping) this.releaseCurrentVoice();
+      this.voiceDueAt = this.getCurrentTime() + delay;
+    }else if(!this.claimVoice()){
       return;
     }
 
     const resRef = this.sounds[this.soundIndex];
-    const delay = this.getDelayInSeconds();
     this.interationCount++;
     this.waitBeforeFirst = false;
     // Loops play at their exact volume.
@@ -1252,6 +1366,10 @@ export class AudioEmitter {
 
     if(this.isDestroyed)
       return;
+
+    this.pendingResume = false;
+    this.resumeAt = 0;
+    this.voiceDueAt = undefined;
     
     if(!this.currentSound){
       this.releaseCurrentVoice();

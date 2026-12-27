@@ -6,7 +6,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 const textureLoader = { Anisotropy: 8 };
 const textureLoaderState = { TextureQuality: 2 };
-const audioEngine = { ForceSoftware: false, EAXLevel: 3, SetBias2D3D: jest.fn() };
+const audioEngine = { ForceSoftware: false, EAXLevel: 3, SetBias2D3D: jest.fn(), SetVoiceCounts: jest.fn(), SetEnvironmentEffects: jest.fn() };
 const feedback = { INIConfig: undefined as unknown, Init: jest.fn() };
 jest.mock('@engine/loaders/TextureLoader', () => ({ TextureLoader: textureLoader }));
 jest.mock('@engine/loaders/TextureLoaderState', () => ({ TextureLoaderState: textureLoaderState }));
@@ -19,7 +19,11 @@ import {
   INI_BIAS_2D3D,
   INI_EAX,
   INI_FORCE_SOFTWARE,
+  INI_SOUND_ECHO,
+  INI_STREAM_ECHO,
   INI_TEXTURE_QUALITY,
+  INI_VOICES_2D,
+  INI_VOICES_3D,
   isForceSoftware,
   normalizeAnisotropy,
   normalizeEaxLevel,
@@ -68,7 +72,15 @@ describe('iniStartupOptions', () => {
     expect(audioEngine.ForceSoftware).toBe(true);
     expect(audioEngine.EAXLevel).toBe(1);
     expect(audioEngine.SetBias2D3D).toHaveBeenCalledWith(1.5);
+    expect(audioEngine.SetVoiceCounts).toHaveBeenLastCalledWith(NaN, NaN);
+    expect(audioEngine.SetEnvironmentEffects).toHaveBeenLastCalledWith(true, true);
     expect(feedback.INIConfig).toBe(ini);
     expect(feedback.Init).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes the number of voices and which sounds echo', () => {
+    applyIniStartupOptions(iniOf({ [INI_VOICES_2D]: '32', [INI_VOICES_3D]: '20', [INI_STREAM_ECHO]: '0', [INI_SOUND_ECHO]: '1' }));
+    expect(audioEngine.SetVoiceCounts).toHaveBeenLastCalledWith(32, 20);
+    expect(audioEngine.SetEnvironmentEffects).toHaveBeenLastCalledWith(false, true);
   });
 });

@@ -546,7 +546,8 @@ export class DLGNode {
     const resref = this.getSoundResRef();
     if(!resref){ return false; }
     return GameFolderLoader.isIndexingStreamAudio
-      || !!ResourceLoader.getResource(ResourceTypes['wav'], resref);
+      || !!ResourceLoader.getResource(ResourceTypes['wav'], resref)
+      || !!ResourceLoader.getResource(ResourceTypes['mp3'], resref);
   }
 
   /** Both games skip a module's _s.rim when it has a .mod. */

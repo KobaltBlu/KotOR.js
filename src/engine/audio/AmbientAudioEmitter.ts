@@ -178,7 +178,8 @@ export class AmbientAudioEmitter extends EventListener {
         owner: this,
         groupId: this.priorityGroupId,
         distanceSq: 0,
-        is3D: false,
+        stream: true,
+        looping: loop,
         onStolen: () => {
           // InterruptPlayingSound → hard stop (no fadetime).
           this.stop();
