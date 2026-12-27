@@ -145,8 +145,6 @@ export class GameState implements EngineContext {
 
   /** client turbo_enabled — GetMaxSpeed returns 15 when set. */
   static turboEnabled = false;
-  /** party invulnerability cheat (server immortal for party). */
-  static cheatInvulnerable = false;
   /** infiniteuses — skip usable item charge/stack consume. */
   static infiniteUses = false;
   /** revealmap toggle — hide minimap fog overlay without wiping explored data. */

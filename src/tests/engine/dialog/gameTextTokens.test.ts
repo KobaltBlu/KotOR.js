@@ -15,6 +15,7 @@ const HEADER = ['token', 'actioncode', 'default', 'strref1', 'strref2'];
 const ROWS = [
   ['FirstName', '3', '-1', '-1', '-1'],
   ['FullName', '2', '-1', '-1', '-1'],
+  ['LastName', '4', '-1', '-1', '-1'],
   ['he/she', '1', '-1', '32086', '32088'],
   ['man/woman', '1', '-1', '32102', '32104'],
   ['PlayerName', '23', '-1', '-1', '-1'],
@@ -61,6 +62,18 @@ describe('words in brackets', () => {
   it('are empty, not "undefined", without a player', () => {
     player();
     expect(line('Hello <FullName><FirstName><StartAction>.')).toBe('Hello .');
+  });
+
+  it('split the name at its first space in TSL only', () => {
+    const parts = () => line('<FirstName>|<LastName>|<FullName>');
+    player({ FirstName: 'Jan Tor' });
+    expect(parts()).toBe('Jan Tor||Jan Tor');
+    (GameState as any).GameKey = GameEngineType.TSL;
+    expect(parts()).toBe('Jan|Tor|Jan Tor');
+    player({ FirstName: 'Jan', LastName: 'van Tor' });
+    expect(parts()).toBe('Jan|van Tor|Jan van Tor');
+    player({ FirstName: 'Jan' });
+    expect(parts()).toBe('Jan|Jan|Jan');
   });
 
   it('become the pad button symbol', () => {

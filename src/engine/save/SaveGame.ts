@@ -514,6 +514,7 @@ export class SaveGame {
       GameState.Module.pendingTransitionTime = { pauseDay: params.pauseDay, pauseTime: params.pauseTime };
     }
     GameState.isLoadingSave = false;
+    ModuleLoadCoordinator.enteringAutoSave = true;
     const movies = params?.movies ?? [];
     console.log('SaveGame', this.getLastModule(), 'Entering from PC autosave...');
     ModuleLoadCoordinator.LoadModule(
@@ -1066,7 +1067,7 @@ export class SaveGame {
 
     if(showUI){
       GameState.MenuManager.LoadScreen.open();
-      GameState.MenuManager.LoadScreen.showSavingMessage();
+      await GameState.MenuManager.LoadScreen.showSavingMessage(GameState.module.filename);
       GameState.MenuManager.LoadScreen.setProgress(25);
     }
 
@@ -1188,6 +1189,8 @@ export class SaveGame {
    */
   static async AutoSaveOnModuleEnter(destinationModule: string, transition: PCAutoSaveTransition = {}){
     if(!GameState.module){ return; }
+    // The save screen brings its own hint, before the counters are written.
+    await GameState.MenuManager.LoadScreen.showNextHint(destinationModule);
     const save_dir_name = '000001 - AUTOSAVE';
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule, transition);

@@ -418,15 +418,20 @@ export class PartyManager {
 
   /**
    * Continue PC iterator after GetFirstPC / GetNextPC. KotOR only has the one
-   * player; TSL goes on with the companions, in the order they joined.
+   * player, and finds nobody before the first GetFirstPC; TSL goes on with the
+   * companions, in the order they joined.
    */
   static getNextPC(): Creature | undefined {
+    if(PartyManager.pcIteratorIndex < 0){
+      if(GameState.GameKey != GameEngineType.TSL) return undefined;
+      PartyManager.pcIteratorIndex = 0;
+    }
     const list = PartyManager.getPCIteratorList();
     if(GameState.GameKey == GameEngineType.TSL){
       list.push(...PartyManager.#companionsInJoinOrder(list[0]));
     }
     PartyManager.pcIteratorIndex += 1;
-    if(PartyManager.pcIteratorIndex < 0 || PartyManager.pcIteratorIndex >= list.length){
+    if(PartyManager.pcIteratorIndex >= list.length){
       return undefined;
     }
     return list[PartyManager.pcIteratorIndex];
@@ -512,11 +517,12 @@ export class PartyManager {
     let next = current + (delta | 0);
     if(next < 0) next = 0;
     if(next > 100) next = 100;
-    if(prevStored === next){
+    PartyManager.InfluenceMap.set(id, next);
+    if(current === next){
       return false;
     }
-    PartyManager.InfluenceMap.set(id, next);
-    PartyManager.onInfluenceChanged(id, prevStored, next);
+    // A first change counts from 50, so a drop below that is a loss.
+    PartyManager.onInfluenceChanged(id, current, next);
     return true;
   }
 
@@ -721,11 +727,6 @@ export class PartyManager {
     PartyManager.partyTableTemplate = gff;
 
     PartyManager.ResetTable();
-    GameState.turboEnabled = false;
-    GameState.cheatInvulnerable = false;
-    GameState.infiniteUses = false;
-    GameState.cheatRevealMap = false;
-    GameState.danceDanceMalak = false;
     GameState.PartyManager.GameplayHint = 0;
     GameState.PartyManager.StoryHint = 0;
     GameState.PartyManager.StoryHints = [0,0,0,0,0,0,0,0,0,0];
@@ -1782,11 +1783,13 @@ export class PartyManager {
   }
 
   /**
-   * GetNPCSelectability — -1 if unavailable, else canSelect (0/1).
+   * GetNPCSelectability: canSelect (0/1), or for an unavailable companion
+   * -1 in TSL and 255 in KotOR.
    */
   static GetNPCSelectability(nID = 0): number {
-    if(nID < 0 || nID >= PartyManager.MaxPartyCount) return -1;
-    if(!PartyManager.IsAvailable(nID)) return -1;
+    if(nID < 0 || nID >= PartyManager.MaxPartyCount || !PartyManager.IsAvailable(nID)){
+      return GameState.GameKey == GameEngineType.TSL ? -1 : 255;
+    }
     return PartyManager.IsSelectable(nID) ? 1 : 0;
   }
   
@@ -1866,6 +1869,15 @@ export class PartyManager {
     set('MovementRate', GFFDataType.BYTE, WALK_RATE_PLAYER);
   }
 
+  static #joinPlayerFaction(creature: Creature){
+    const faction = PartyManager.Player?.faction;
+    if(!faction || creature.faction === faction) return;
+    creature.faction?.removeMember(creature);
+    creature.faction = faction;
+    creature.factionId = faction.id;
+    faction.addMember(creature);
+  }
+
   /** Whether the slot exists and still has room for a recruit. */
   static #canRecruit(npcId: number): boolean {
     return npcId >= 0 && npcId < PartyManager.MaxPartyCount && !PartyManager.NPCS[npcId]?.available;
@@ -1909,13 +1921,7 @@ export class PartyManager {
     }
     PartyManager.NPCS[npcId].available = true;
     PartyManager.TransferInventory(object);
-    const faction = PartyManager.Player?.faction;
-    if(faction && object.faction !== faction){
-      object.faction?.removeMember(object);
-      object.faction = faction;
-      object.factionId = faction.id;
-      faction.addMember(object);
-    }
+    PartyManager.#joinPlayerFaction(object);
     object.walkRate = WALK_RATE_PLAYER;
     object.handleAlignmentInfluence();
     PartyManager.NPCS[npcId].template = object.save();
@@ -2432,7 +2438,7 @@ export class PartyManager {
   }
 
   /**
-   * Save the current party member templates.
+   * Save the templates of the companions in the area, in the party or not.
    * GetNPCObject requires availability — unavailable CNPCs (e.g. prologue
    * 3CFD after RemoveAvailableNPC(NPC_MIRA)) must not remain in PT_MEMBERS
    * CurrentMembers or they will respawn on the next module load.
@@ -2453,10 +2459,7 @@ export class PartyManager {
       isLeader: pm === PartyManager.party[0],
       memberID: pm.npcId
     }));
-    for(let i = 0; i < npcs.length; i++){
-      PartyManager.SavePartyMember(npcs[i].npcId);
-    }
-    PartyManager.#storePuppets();
+    void PartyManager.SaveSpawnedMembers().catch((e) => console.error(e));
   }
 
   /**
@@ -2900,7 +2903,10 @@ export class PartyManager {
     const area = location?.area || GameState.module?.area;
 
     const live = PartyManager.GetLiveNPCObject(npcId);
+    // TSL puts a companion back on the player's side every time.
+    const joins = GameState.GameKey == GameEngineType.TSL;
     if(live){
+      if(joins) PartyManager.#joinPlayerFaction(live);
       live.clearAllActions();
       if(area && live.area !== area) area.attachObject(live);
       const spot = PartyManager.#spawnSpot(live, area, location);
@@ -2918,6 +2924,7 @@ export class PartyManager {
     partyMember.load();
     partyMember.npcId = npcId;
     npc.gameObject = partyMember;
+    if(joins) PartyManager.#joinPlayerFaction(partyMember);
     if(partyMember.getHP() < 1) PartyManager.#revive(partyMember);
     PartyManager.ApplySpawnCatchUp(partyMember, npcId);
     partyMember.handleAlignmentInfluence();
@@ -3483,8 +3490,9 @@ export class PartyManager {
   }
 
   /**
-   * Store every companion who is in the area as they are now. Opening the
-   * party screen does this, so someone sent away keeps their new equipment.
+   * Store every companion who is in the area as they are now. Saving, leaving
+   * a module and opening the party screen do this, so someone who stands around
+   * the Ebon Hawk or is sent away keeps their experience, health and equipment.
    */
   static async SaveSpawnedMembers(){
     const saves: Promise<void>[] = [];

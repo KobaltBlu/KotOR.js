@@ -3,13 +3,15 @@
  * thinks of another says nothing about the other way round.
  * @jest-environment node
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
 
 import { FactionManager } from '@engine/managers/FactionManager';
 import { SWFaction } from '@engine/rules/SWFaction';
 import { GameState } from '@engine/runtime/GameState';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { GFFObject } from '@core/resource/GFFObject';
 import { TwoDAManager } from '@core/managers/TwoDAManager';
 
 const LABELS = ['Player', 'Hostile_1', 'Friendly_1', 'Hostile_2', 'Friendly_2', 'Neutral', 'Insane', 'ptat_Tuskan', 'glb_xor'];
@@ -35,6 +37,10 @@ function table(cells = CELLS){
   });
   return { RowCount: cells.length, columns: COLUMNS, rows };
 }
+const save = (cells = CELLS) => {
+  GameState.SWRuleSet = undefined as any;
+  TwoDAManager.datatables.set('repute', table(cells) as any);
+};
 const think = (a: number, b: number) => FactionManager.factions.get(a)!.getReputation(b);
 
 describe.each(['rules', 'table'])('FactionManager.Load2DA from the %s', (source) => {
@@ -78,5 +84,68 @@ describe.each(['rules', 'table'])('FactionManager.Load2DA from the %s', (source)
     cells[4] = '0 150 **** 0 0 0 0 0';
     load(cells);
     expect([1, 2, 3, 4, 5].map((n) => think(4, n))).toEqual([0, 100, 100, 100, 100]);
+  });
+});
+
+describe('FactionManager.LoadFAC on a save', () => {
+  const reload = () => {
+    const file = FactionManager.Save();
+    return () => FactionManager.LoadFAC(new GFFObject(file.getExportBuffer()));
+  };
+  beforeEach(() => { jest.spyOn(console, 'log').mockImplementation(() => {}); });
+
+  it('keeps every value below 100, both ways round for the player', () => {
+    save();
+    FactionManager.Load2DA();
+    FactionManager.factions.get(0)!.setReputation(1, 40);
+    FactionManager.factions.get(1)!.setReputation(7, 20);
+    const load = reload();
+    FactionManager.Init();
+    load();
+    expect([think(0, 1), think(1, 0), think(1, 7), think(7, 1), think(0, 2)]).toEqual([40, 40, 20, 50, 100]);
+  });
+
+  it('puts one raised to 100 back to the table value', () => {
+    save();
+    FactionManager.Load2DA();
+    FactionManager.factions.get(1)!.setReputation(7, 100);
+    FactionManager.factions.get(0)!.setReputation(3, 100);
+    reload()();
+    expect([think(1, 7), think(0, 3), think(3, 0)]).toEqual([50, 0, 0]);
+  });
+
+  it('adds the factions the table gained since', () => {
+    save(CELLS.slice(0, 7));
+    FactionManager.Load2DA();
+    FactionManager.factions.get(1)!.setReputation(2, 30);
+    const load = reload();
+    save();
+    load();
+    expect(FactionManager.factions.size).toBe(9);
+    expect(FactionManager.FACTION_COUNT).toBe(9);
+    expect(FactionManager.factions.get(7)!.label).toBe('ptat_Tuskan');
+    expect([think(1, 2), think(7, 1), think(7, 7), think(0, 7), think(7, 0)]).toEqual([30, 50, 100, 0, 0]);
+  });
+});
+
+describe('FactionManager.GetFactionLeader', () => {
+  const creature = (faction: any, challengeRating = 0): any => ({ objectType: GameObjectType.Creature | GameObjectType.GameObject, faction, challengeRating });
+
+  it("is the player's own character while a companion leads", () => {
+    save();
+    FactionManager.Load2DA();
+    const own = FactionManager.factions.get(0);
+    const player = creature(own), companion = creature(own);
+    (GameState as any).PartyManager = { Player: player, party: [companion, player] };
+    expect(FactionManager.GetFactionLeader(companion)).toBe(player);
+  });
+
+  it('is nobody when no member has a challenge rating', () => {
+    const faction = FactionManager.factions.get(1)!;
+    const [a, b] = [creature(faction), creature(faction)];
+    faction.creatures = [a, b];
+    expect(FactionManager.GetFactionLeader(a)).toBeUndefined();
+    b.challengeRating = 2;
+    expect(FactionManager.GetFactionLeader(a)).toBe(b);
   });
 });

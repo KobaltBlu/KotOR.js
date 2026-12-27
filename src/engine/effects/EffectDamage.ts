@@ -81,19 +81,6 @@ export class EffectDamage extends GameEffect {
       return;
     }
 
-    // invulnerability cheat — party members only
-    if(GameState.cheatInvulnerable && this.object.isPartyMember?.()){
-      for(let i = 0; i < 15; i++){
-        if(channels[i] >= 0) channels[i] = 0;
-      }
-      this.writeChannels(channels);
-      this.resolvedDamage = 0;
-      this.logToParty(channels, 0);
-      this.object.combatData.lastDamager = this.creator;
-      this.object.assignHostileActor(this.creator);
-      return;
-    }
-
     const alreadyMitigated = this.getInt(19) === 1;
     // Combat-packaged: sum typed channels (already mitigated).
     // Script EffectDamage: mitigates using int[14] (also written beside the typed channel).

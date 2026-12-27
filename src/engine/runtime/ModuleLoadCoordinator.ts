@@ -35,6 +35,9 @@ export class ModuleLoadCoordinator {
    */
   static skipAutoSave = false;
 
+  /** The next module load is an autosave entered like a transition. */
+  static enteringAutoSave = false;
+
   static ResetModuleAudio(){
     const engine = AudioEngine.GetAudioEngine();
     const dialogEmitter = GameState.CutsceneManager.audioEmitter = new AudioEmitter(engine, AudioEngineChannel.VO);
@@ -145,7 +148,9 @@ export class ModuleLoadCoordinator {
       GameState.FadeOverlayManager.FadeOut(0, 0, 0, 0);
 
       GameState.MenuManager.LoadScreen.setProgress(0);
-      GameState.MenuManager.LoadScreen.showRandomHint();
+      const loadingSave = GameState.isLoadingSave || ModuleLoadCoordinator.enteringAutoSave;
+      ModuleLoadCoordinator.enteringAutoSave = false;
+      await GameState.MenuManager.LoadScreen.showLoadingMessage(name, loadingSave);
       unlockPlanetSongs(name);
       GameState.MenuManager.LoadScreen.open();
       // Movies on the way to the module keep the load quiet.
@@ -390,7 +395,7 @@ export class ModuleLoadCoordinator {
     try{
       await loadScreen.setLoadBackground('');
       loadScreen.open();
-      loadScreen.showRandomHint();
+      await loadScreen.showLoadingMessage();
       // Let the load screen draw on the current view before it is torn down.
       await ModuleLoadCoordinator.nextFrames(2);
       const shown = performance.now();

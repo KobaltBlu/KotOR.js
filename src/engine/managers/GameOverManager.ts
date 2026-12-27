@@ -203,28 +203,22 @@ export class GameOverManager {
   static resurrectDeadPartyMembers(){
     const party = GameState.PartyManager.party;
     const leader = party[0];
-    const leaderPos = leader?.position;
+    const leaderPos = leader?.position?.clone();
 
     for(let i = 0; i < party.length; i++){
       const member = party[i] as Creature;
       if(!member?.isDead()) continue;
 
+      // Everyone gets up where they fell, or at the nearest free spot.
+      const area = member.area || GameState.module?.area;
+      const safe = new Vector3();
+      if(area && findOpenWalkLocation(area, member.position, safe, { radius: 5, owner: member })){
+        member.position.copy(safe);
+      }
+
       const effect = new GameState.GameEffectFactory.EffectResurrection();
       effect.setDurationType(GameEffectDurationType.INSTANT);
       member.addEffect(effect, GameEffectDurationType.INSTANT);
-
-      // find safe location near corpse — place slightly offset so they don't stack
-      if(leaderPos && member !== leader){
-        const area = member.area || GameState.module?.area;
-        const preferred = member.position.clone();
-        preferred.x += 0.75 + i * 0.35;
-        const safe = new Vector3();
-        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 5, owner: member })){
-          member.position.copy(safe);
-        }else{
-          member.position.copy(preferred);
-        }
-      }
     }
 
     // : if not solo and a member is >40 units from leader (1600 sqr), pull to formation
@@ -249,7 +243,7 @@ export class GameOverManager {
           leaderPos.z
         );
         const safe = new Vector3();
-        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 10, owner: member as Creature })){
+        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 5, owner: member as Creature })){
           member.position.copy(safe);
         }else{
           member.position.copy(preferred);

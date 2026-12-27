@@ -118,7 +118,32 @@ describe('PartyManager.ResetForNewGame', () => {
   });
 });
 
+test('a first change of influence counts from 50', () => {
+  playedGame('TSL');
+  const told = jest.spyOn(PartyManager, 'notifyInfluenceChange').mockImplementation(() => {});
+  const change = (delta: number) => {
+    told.mockClear();
+    PartyManager.InfluenceMap.set(3, -1);
+    PartyManager.modifyInfluence(3, delta);
+    return [PartyManager.getInfluence(3), ...told.mock.calls.map((call) => call[1])];
+  };
+  expect([change(-8), change(8), change(0)]).toEqual([[42, false], [58, true], [50]]);
+  told.mockRestore();
+});
+
 describe('PartyManager.Load', () => {
+  test('console cheats stay on', async () => {
+    playedGame('TSL');
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    const cheats = { turboEnabled: true, infiniteUses: true, cheatRevealMap: true, danceDanceMalak: true };
+    Object.assign(GameState, cheats);
+    const gff = new GFFObject();
+    gff.RootNode.addField(new GFFField(GFFDataType.DWORD, 'PT_GOLD')).setValue(12);
+    await PartyManager.Load(gff);
+    expect(GameState).toMatchObject(cheats);
+    jest.restoreAllMocks();
+  });
+
   test('a table that holds little does not keep the running game\'s values', async () => {
     playedGame('TSL');
     jest.spyOn(console, 'log').mockImplementation(() => {});

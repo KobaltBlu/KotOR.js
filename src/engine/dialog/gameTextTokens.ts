@@ -53,6 +53,20 @@ function findRow(token: string): TokenRow | undefined {
 
 const playerField = (label: string) => GameState.PartyManager?.ActualPlayerTemplate?.getFieldByLabel(label)?.getValue();
 
+/** The player's whole name, also while a companion is played. */
+const playerName = () => [playerField('FirstName'), playerField('LastName')].filter(Boolean).join(' ');
+
+/**
+ * TSL keeps the name as one text: the first name is what comes before the
+ * first space, the last name what follows it. A name without a space is both.
+ */
+function tslNamePart(last: boolean): string {
+  const name = playerName();
+  const space = name.indexOf(' ');
+  if(space < 0) return name;
+  return last ? name.slice(space + 1) || name : name.slice(0, space);
+}
+
 function tokenValue(token: string): string | undefined {
   const custom = /^CUSTOM(\d+)$/.exec(token);
   if(custom) return GameState.module?.getCustomToken(parseInt(custom[1])) ?? '';
@@ -66,9 +80,13 @@ function tokenValue(token: string): string | undefined {
     }
     case TokenKind.FullName:
     case TokenKind.PlayerName:
-      return [playerField('FirstName'), playerField('LastName')].filter(Boolean).join(' ');
-    case TokenKind.FirstName: return String(playerField('FirstName') ?? '');
-    case TokenKind.LastName: return String(playerField('LastName') ?? '');
+      return playerName();
+    case TokenKind.FirstName:
+      if(GameState.GameKey === GameEngineType.TSL) return tslNamePart(false);
+      return String(playerField('FirstName') ?? '');
+    case TokenKind.LastName:
+      if(GameState.GameKey === GameEngineType.TSL) return tslNamePart(true);
+      return String(playerField('LastName') ?? '');
     case TokenKind.StartAction:
     case TokenKind.StartCheck:
     case TokenKind.StartHighlight:

@@ -2,7 +2,9 @@ import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIProgressBar } from "@engine/gui";
-import { TwoDAObject } from "@core/resource/TwoDAObject";
+import { CurrentGame } from "@engine/save/CurrentGame";
+import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { DialogMessageEntry } from "@engine/world/DialogMessageEntry";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { SoundMode } from "@core/enums/audio/SoundMode";
 import { stopLoadMusic } from "@engine/audio/coverMusic";
@@ -11,8 +13,6 @@ import { stopLoadMusic } from "@engine/audio/coverMusic";
 const TLK_LOADING = 42493;
 /** saving title TLK. */
 const TLK_SAVING = 42528;
-/** saving hint TLK. */
-const TLK_SAVING_HINT = 41926;
 
 /**
  * LoadScreen class.
@@ -36,10 +36,8 @@ export class LoadScreen extends GameMenu {
   LBL_LOADING: GUILabel;
   defaultTex: any;
 
-  /** rotating GamePlayHint row index. */
-  protected gameplayHintIndex: number = 0;
-  /** rotating StoryHint row index. */
-  protected storyHintIndex: number = 0;
+  /** The hint on screen, until it is in the message log. */
+  private unloggedHint: string = '';
 
   constructor(){
     super();
@@ -105,105 +103,76 @@ export class LoadScreen extends GameMenu {
     });
   }
 
-  /**
-   * GetNextLoadScreenHintSTRREF GamePlayHint path.
-   * Advances PartyManager.GameplayHint so NFO GAMEPLAYHINT persists across saves.
-   */
-  protected getNextGameplayHintStrRef(): number {
-    const table = GameState.TwoDAManager.datatables.get('loadscreenhints');
-    if(!table || table.RowCount <= 0) return 0;
+  /** A table cell as a number; undefined where it is blank or past the table. */
+  protected hintCell(table: string, row: number, column: string): number | undefined {
+    const data = GameState.TwoDAManager.datatables.get(table)?.getRowByIndex(row);
+    const value = ModuleSaveTable.cell(data, column);
+    if(ModuleSaveTable.isBlank(value)) return undefined;
+    const number = parseInt(String(value), 10);
+    return Number.isNaN(number) ? undefined : number;
+  }
 
-    const rowCount = table.RowCount;
-    // Seed from PartyManager (client hint counter)
-    this.gameplayHintIndex = (GameState.PartyManager.GameplayHint | 0) % rowCount;
-    let index = this.gameplayHintIndex % rowCount;
-    let row = table.getRowByIndex(index);
-    let strRef = TwoDAObject.normalizeValue(
-      row?.GamePlayHint ?? row?.gameplayhint ?? row?.GameplayHint,
-      'number',
-      0
-    ) | 0;
-
-    if(!strRef){
-      index = 0;
-      row = table.getRowByIndex(0);
-      strRef = TwoDAObject.normalizeValue(
-        row?.GamePlayHint ?? row?.gameplayhint ?? row?.GameplayHint,
-        'number',
-        0
-      ) | 0;
-      this.gameplayHintIndex = 1;
-    }else{
-      this.gameplayHintIndex = index + 1;
-      if(this.gameplayHintIndex >= rowCount){
-        this.gameplayHintIndex = 0;
-      }
+  /** The next gameplay hint, going back to the first after the last. */
+  protected nextGameplayHint(): number {
+    const party = GameState.PartyManager;
+    let strRef = this.hintCell('loadscreenhints', party.GameplayHint, 'gameplayhint');
+    if(strRef === undefined){
+      party.GameplayHint = 0;
+      strRef = this.hintCell('loadscreenhints', 0, 'gameplayhint');
+      if(strRef === undefined) return 0;
     }
-    GameState.PartyManager.GameplayHint = this.gameplayHintIndex | 0;
+    party.GameplayHint = (party.GameplayHint + 1) & 0xFF;
+    return strRef;
+  }
+
+  /** The next story hint. */
+  protected nextStoryHint(_moduleName: string): number {
+    const party = GameState.PartyManager;
+    let strRef = this.hintCell('loadscreenhints', party.StoryHint, 'storyhint');
+    if(strRef === undefined){
+      party.StoryHint = 0;
+      strRef = this.hintCell('loadscreenhints', 0, 'storyhint');
+      if(strRef === undefined) return 0;
+    }
+    party.StoryHint = (party.StoryHint + 1) & 0xFF;
     return strRef;
   }
 
   /**
-   * story-hint counter path (NFO STORYHINT / STORYHINT0).
-   * Advances PartyManager.StoryHint even when UI currently shows GamePlayHint text.
+   * Show the next hint for a module: a story hint when the game in progress
+   * holds the module from an earlier visit, or always on loading a save, and a
+   * gameplay hint otherwise. Only the counter of the kind shown moves on, and
+   * saves keep both.
    */
-  protected advanceStoryHintIndex(){
-    const table = GameState.TwoDAManager.datatables.get('loadscreenhints');
-    const rowCount = table?.RowCount || 0;
-    if(rowCount <= 0){
-      GameState.PartyManager.StoryHint = ((GameState.PartyManager.StoryHint | 0) + 1) & 0xFF;
-    }else{
-      this.storyHintIndex = (GameState.PartyManager.StoryHint | 0) % rowCount;
-      this.storyHintIndex = (this.storyHintIndex + 1) % rowCount;
-      GameState.PartyManager.StoryHint = this.storyHintIndex | 0;
-    }
-    // TSL NFO STORYHINT0..9 — keep slot 0 as the rotating story counter
-    if(!GameState.PartyManager.StoryHints || GameState.PartyManager.StoryHints.length < 10){
-      GameState.PartyManager.StoryHints = [0,0,0,0,0,0,0,0,0,0];
-    }
-    GameState.PartyManager.StoryHints[0] = GameState.PartyManager.StoryHint | 0;
+  async showNextHint(moduleName: string = '', alwaysStory: boolean = false): Promise<void> {
+    const story = alwaysStory || (
+      !!moduleName && ModuleSaveTable.includeInSave(moduleName) && !!(await CurrentGame.IsModuleSaved(moduleName))
+    );
+    const strRef = story ? this.nextStoryHint(moduleName) : this.nextGameplayHint();
+    this.setHintMessage(strRef ? GameState.TLKManager.GetStringById(strRef)?.Value || '' : '');
   }
 
-  showRandomHint() {
+  async showLoadingMessage(moduleName: string = '', alwaysStory: boolean = false): Promise<void> {
     this.LBL_LOADING?.setText(
       GameState.TLKManager.GetStringById(TLK_LOADING)?.Value
       || GameState.TLKManager.TLKStrings?.[TLK_LOADING]?.Value
       || ''
     );
-
-    this.advanceStoryHintIndex();
-    const strRef = this.getNextGameplayHintStrRef();
-    const text = strRef
-      ? (GameState.TLKManager.GetStringById(strRef)?.Value
-        || GameState.TLKManager.TLKStrings?.[strRef]?.Value
-        || '')
-      : '';
-
-    if(text){
-      this.LBL_HINT.setText(text);
-      this.LBL_HINT.show();
-    }else{
-      this.LBL_HINT.setText('');
-      this.LBL_HINT.hide();
-    }
+    await this.showNextHint(moduleName, alwaysStory);
   }
 
-  showSavingMessage() {
+  async showSavingMessage(moduleName: string = ''): Promise<void> {
     this.LBL_LOADING?.setText(
       GameState.TLKManager.GetStringById(TLK_SAVING)?.Value
       || GameState.TLKManager.TLKStrings?.[TLK_SAVING]?.Value
       || ''
     );
-    this.LBL_HINT.setText(
-      GameState.TLKManager.GetStringById(TLK_SAVING_HINT)?.Value
-      || GameState.TLKManager.TLKStrings?.[TLK_SAVING_HINT]?.Value
-      || ''
-    );
-    this.LBL_HINT.show();
     this.setProgress(0);
+    await this.showNextHint(moduleName);
   }
 
   setHintMessage(message: string = ''){
+    this.unloggedHint = message;
     this.LBL_HINT.setText(message);
     if(message){
       this.LBL_HINT.show();
@@ -222,6 +191,11 @@ export class LoadScreen extends GameMenu {
   }
 
   hide() {
+    // The message log keeps the hint once the screen goes away.
+    if(this.bVisible && this.unloggedHint){
+      GameState.DialogMessageManager.AddEntry(new DialogMessageEntry('', this.unloggedHint));
+      this.unloggedHint = '';
+    }
     super.hide();
     GameState.FadeOverlayManager.plane.visible = true;
     this.setProgress(0);

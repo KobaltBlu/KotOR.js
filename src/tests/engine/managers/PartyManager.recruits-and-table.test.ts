@@ -139,7 +139,7 @@ describe.each([['K1', KOTOR, 9], ['TSL', TSL, 12]] as const)('%s companions', (_
     PartyManager.SetSelectable(2, false);
     expect(PartyManager.RemoveAvailableNPC(2)).toBe(true);
     expect(PartyManager.RemoveAvailableNPC(2)).toBe(false);
-    expect(PartyManager.GetNPCSelectability(2)).toBe(-1);
+    expect(PartyManager.GetNPCSelectability(2)).toBe(game === TSL ? -1 : 255);
     PartyManager.AddAvailableNPCByTemplate(2, 'p_carth');
     expect(PartyManager.GetNPCSelectability(2)).toBe(0);
   });

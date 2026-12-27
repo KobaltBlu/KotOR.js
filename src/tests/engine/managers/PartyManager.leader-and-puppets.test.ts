@@ -92,6 +92,7 @@ jest.mock('@engine/module/creature/Creature', () => {
 
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine';
+import { Vector3 } from '@math';
 import { AILevel } from '@core/enums/module/AILevel';
 import { PartyManager } from '@engine/managers/PartyManager';
 import { AreaPartyBootstrap } from '@engine/module/area/AreaPartyBootstrap';
@@ -249,12 +250,54 @@ describe.each([['KotOR', KOTOR], ['TSL', TSL]] as const)('%s party leader', (_na
   });
 });
 
+describe.each([['KotOR', KOTOR], ['TSL', TSL]] as const)('storing companions in %s', (_name, game) => {
+  test('covers one who stands in the area outside the party', () => {
+    start(game);
+    const where: any = { position: new Vector3(20, 0, 0), area: GameState.module.area, getFacing: () => 0 };
+    for(const id of [2, 3]){
+      PartyManager.NPCS[id].available = true;
+      PartyManager.NPCS[id].template = character('stored' + id).save();
+    }
+    const bystander = PartyManager.SpawnNPC(2, where) as any;
+    bystander.hp = 4;
+    const absent = PartyManager.NPCS[3].template;
+    PartyManager.Save();
+    expect(PartyManager.NPCS[2].template.RootNode.getFieldByLabel('CurrentHitPoints').getValue()).toBe(4);
+    expect(PartyManager.NPCS[3].template).toBe(absent);
+    expect(PartyManager.CurrentMembers).toEqual([]);
+  });
+});
+
+test('a companion who spawns again is back on the player\'s side in TSL only', () => {
+  for(const [game, side] of [[KOTOR, 'other'], [TSL, 'player']] as const){
+    start(game);
+    const faction = (name: string): any => ({ id: name, addMember(){}, removeMember(){} });
+    (PartyManager.Player as any).faction = faction('player');
+    const where: any = { position: new Vector3(20, 0, 0), area: GameState.module.area, getFacing: () => 0 };
+    PartyManager.NPCS[2].available = true;
+    PartyManager.NPCS[2].template = character('stored').save();
+    const companion = PartyManager.SpawnNPC(2, where) as any;
+    companion.faction = faction('other');
+    PartyManager.SpawnNPC(2, where);
+    expect(companion.faction.id).toBe(side);
+  }
+});
+
 describe('GetFirstPC and GetNextPC', () => {
   const listed = () => {
     const names: string[] = [];
     for(let pc = PartyManager.getFirstPC() as any; pc; pc = PartyManager.getNextPC()) names.push(pc.tag);
     return names;
   };
+
+  test('before any GetFirstPC, KotOR finds nobody and TSL the first companion', () => {
+    for(const [game, found] of [[KOTOR, undefined], [TSL, 'carth']] as const){
+      start(game);
+      join(2, 'carth');
+      PartyManager.pcIteratorIndex = -1;
+      expect((PartyManager.getNextPC() as any)?.tag).toBe(found);
+    }
+  });
 
   test('KotOR only knows the player', () => {
     start(KOTOR);
