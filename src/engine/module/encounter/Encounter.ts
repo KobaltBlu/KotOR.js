@@ -260,8 +260,11 @@ function spawnCreatureFromSpawnList(encounter: Encounter): Creature | undefined 
 
   const placement = pickSpawnPosition(encounter, creature);
   if(!placement){
+    // Until there is room for it the creature isn't in the world, so no script may find it.
+    GameState.GameObjectManager.RemoveObject(creature);
     return undefined;
   }
+  GameState.GameObjectManager.RegisterObject(creature);
   const { pos, facing } = placement;
   creature.clearAllActions?.();
   creature.position.copy(pos);
