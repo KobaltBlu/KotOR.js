@@ -31,8 +31,12 @@ import { SkillType } from "@core/enums/nwscript/SkillType";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import {
   createEmptyLevelStatRecord,
+  getBonusFeatPicksForLevel,
+  getFeatPicksForLevel,
   LevelUpAbilityIndex,
 } from "@engine/rules/levelUp";
+import { featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
+import { takeRecommendedFeats } from "@engine/rules/recommendedPicks";
 import {
   buildCharGenPortraitList,
   getCharGenSlotSoundSet,
@@ -295,18 +299,18 @@ export class CharGenManager {
     const feats = GameState.SWRuleSet.feats;
     if(!feats || picks <= 0) return;
 
-    let remaining = picks;
-    for(let recom = 1; recom <= 20 && remaining > 0; recom++){
-      for(let i = 0; i < feats.length && remaining > 0; i++){
-        const feat = feats[i];
-        if(!feat || feat.constant == '****') continue;
-        if(feat.getRecom?.(classData) != recom) continue;
-        if(creature.getHasFeat(i)) continue;
-        if(classData.isFeatAvailable && !classData.isFeatAvailable(feat)) continue;
-        creature.addFeat(new TalentFeat(i));
-        remaining--;
-      }
-    }
+    const normal = getFeatPicksForLevel(classData, 1);
+    const bonus = getBonusFeatPicksForLevel(classData, 1);
+    const picked: number[] = [];
+    takeRecommendedFeats(feats, classData, picks, (id) => {
+      if(creature.getHasFeat(id)) return false;
+      if(!featRequirementsMet(feats[id], GameState.LevelUpManager.featChooser(creature, null, picked))) return false;
+      const slots = [...picked, id].map((pick) => featPickSlots(classData.getFeatStatus(feats[pick])));
+      if(!featPicksFit(slots, normal, bonus)) return false;
+      creature.addFeat(new TalentFeat(id));
+      picked.push(id);
+      return true;
+    });
   }
 
   /** AddDefaultPackageSkills for first-level CharGen. */

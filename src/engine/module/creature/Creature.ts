@@ -42,6 +42,7 @@ import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
 import { applyAutoBalance, repairUnscaledCreature } from "@engine/module/creature/autoBalance";
+import type { SpecialAbility } from "@engine/module/creature/specialAbilities";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
 import { isCorpsePose, releaseCorpsePose } from "@engine/module/creature/deathPose";
@@ -593,7 +594,11 @@ export class Creature extends GameObject {
   race: number;
   skills: TalentSkill[];
   soundSetFile: number;
-  specialAbilities: any[];
+  specialAbilities: SpecialAbility[];
+  /** Caster level of the special ability being used; unset when the last power was cast another way. */
+  abilityCasterLevel: number | undefined;
+  /** Portrait named by the creature itself, for when portraitId points at no row. */
+  portraitResRef: string = '';
   subrace: number;
   /** The creature's subrace name string (the int subrace stays in subrace). */
   subraceName: string = '';
@@ -3595,6 +3600,10 @@ export class Creature extends GameObject {
    */
   getForceSpellClassIndex(): number {
     return this.statsService.getForceSpellClassIndex();
+  }
+
+  getSpellClassIndex(spellId: number): number {
+    return this.statsService.getSpellClassIndex(spellId);
   }
 
   getCameraHeight(){

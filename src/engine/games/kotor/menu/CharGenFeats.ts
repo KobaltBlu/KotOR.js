@@ -16,6 +16,7 @@ import {
   featRequirementsMet,
   hasFeatPrereqs,
 } from "@engine/rules/featChoice";
+import { takeRecommendedFeats } from "@engine/rules/recommendedPicks";
 import { buildFeatChart } from "@engine/rules/featChart";
 import { isFeatBarredForCompanion, isHiddenFeat } from "@engine/rules/grantedFeats";
 import {
@@ -448,21 +449,13 @@ export class CharGenFeats extends GameMenu {
 
     this.revertChosenFeats();
     const feats = GameState.SWRuleSet.feats;
-    const ranked: { id: number; recom: number }[] = [];
-    for(let i = 0; i < feats.length; i++){
-      const feat = feats[i];
-      if(!feat || feat.constant == '****') continue;
-      const recom = feat.getRecom?.(cls) | 0;
-      if(recom > 0) ranked.push({ id: i, recom });
-    }
-    ranked.sort((a, b) => a.recom - b.recom);
-    for(const { id } of ranked){
-      if(this.selectionsRemaining <= 0) break;
-      if(!this.canChooseFeat(feats[id])) continue;
+    takeRecommendedFeats(feats, cls, this.selectionsRemaining, (id) => {
+      if(!this.canChooseFeat(feats[id])) return false;
       this.creature.addFeat(new TalentFeat(id));
       this.chosenFeats.push(id);
       this.selectionsRemaining--;
-    }
+      return true;
+    });
     this.updateSelectionsLabel();
     this.buildFeatList();
     void this.showFeatList(TLK_FEATS_RECOMMENDED, this.chosenFeats);

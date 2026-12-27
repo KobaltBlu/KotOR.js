@@ -57,6 +57,11 @@ import { isCreature } from '@engine/module/guards/isCreature';
 import { isDoor } from '@engine/module/guards/isDoor';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
 import type { GameObject as GameObjectType } from '@engine/module/game-object/GameObject';
+import { findItemForPower, listItemPowers } from '@engine/combat/itemForPower';
+import { canUseForcePowersByAIState } from '@engine/module/creature/aiState';
+import { CUSTOM_PORTRAIT_ID } from '@engine/module/creature/customPortrait';
+import { SPECIAL_ABILITY_CLASS, type SpecialAbility } from '@engine/module/creature/specialAbilities';
+import { isTSLJediClass } from '@engine/rules/levelUp';
 import { armourDexLimit } from '@engine/items/armourDexLimit';
 import {
   getDefaultRuntimeContext,
@@ -550,6 +555,27 @@ export class CreatureStatsService {
     return -1;
   }
 
+  /** The next special ability (SpecAbilityList) of that power left to use; each entry works once. */
+  getReadySpecialAbility(spellId: number): SpecialAbility | undefined {
+    return this.host.specialAbilities?.find((ability) => ability?.spell === spellId && ability.spellFlags === 1);
+  }
+
+  /** Uses up a special ability, which costs no Force points. False when none is left. */
+  spendSpecialAbility(spellId: number): boolean {
+    const ability = this.getReadySpecialAbility(spellId);
+    if(!ability) return false;
+    ability.spellFlags = 0;
+    this.host.abilityCasterLevel = ability.spellCasterLevel | 0;
+    return true;
+  }
+
+  /** The class a power is cast through, or SPECIAL_ABILITY_CLASS when only a special ability gives it. */
+  getSpellClassIndex(spellId: number): number {
+    const castable = this.isClassSpell(spellId) && this.hasForcePointsFor(this.host.getSpell(spellId));
+    if(!castable && this.getReadySpecialAbility(spellId)) return SPECIAL_ABILITY_CLASS;
+    return this.getForceSpellClassIndex();
+  }
+
   getForceSpellClassIndex(): number {
     const limit = Math.min(2, this.host.classes?.length || 0);
     for(let i = 0; i < limit; i++){
@@ -929,6 +955,7 @@ export class CreatureStatsService {
   }
 
   getPortraitResRef(){
+    if(this.host.portraitId >= CUSTOM_PORTRAIT_ID && this.host.portraitResRef) return this.host.portraitResRef;
     if(!this.host.portrait) return '';
     return this.host.portrait.getPortraitGoodEvil(this.host.goodEvil);
   }
@@ -1035,6 +1062,7 @@ export class CreatureStatsService {
   }
 
   canLevelUp(){
+    if(this.host.isDead()) return false;
     let level = this.host.getTotalClassLevel();
     const xp = this.runtime.getSWRuleSet?.()?.expTable?.expList?.[level];
     if(typeof xp === 'number'){
@@ -1339,18 +1367,33 @@ export class CreatureStatsService {
   }
 
   hasTalent(talent: TalentObject){
-    if(typeof talent == 'undefined') return false;
+    if(typeof talent == 'undefined' || this.host.isDead()) return false;
     if((talent.objectType & TalentObjectType.TalentSpell) !== 0){
-      const spell = this.host.getSpell(talent.id);
-      return spell instanceof TalentSpell && this.canAffordSpell(spell);
+      return this.hasPowerTalent(talent.id);
     }
     if((talent.objectType & TalentObjectType.TalentFeat) !== 0){
-      return this.host.getHasFeat(talent.id) ? true : false;
+      return this.host.getFeatRemainingUses(talent.id) !== 0;
     }
     if((talent.objectType & TalentObjectType.TalentSkill) !== 0){
-      return this.host.getHasSkill(talent.id) ? true : false;
+      if(this.host.getSkillRank(talent.id) > 0) return true;
+      return !!this.host.skills[talent.id]?.isUntrained() && this.getCanUseSkill(talent.id);
     }
     return false;
+  }
+
+  /**
+   * A power the creature can use now: known to one of its classes with the
+   * Force points to pay, or, through a class that isn't a Jedi one, a special
+   * ability or an item. None while its AI state rules powers out.
+   */
+  private hasPowerTalent(spellId: number): boolean {
+    if(!canUseForcePowersByAIState(this.host)) return false;
+    return this.host.classes.some((cls) => {
+      const spell = cls.getSpells().find((known: TalentSpell) => known.id === spellId);
+      if(spell && this.hasForcePointsFor(spell)) return true;
+      if(isTSLJediClass(cls.id)) return false;
+      return !!this.getReadySpecialAbility(spellId) || !!findItemForPower(this.host, spellId);
+    });
   }
 
   getTalents(){
@@ -1420,7 +1463,8 @@ export class CreatureStatsService {
 
   /**
    * A coin flip picks whether powers or feats are tried first; the other kind
-   * is the fallback. Known powers come before those of worn items.
+   * is the fallback. Special abilities come before known powers, and those
+   * before the powers of items.
    */
   private pickTalent(
     category: number, best: boolean, excludeType = -1, excludeId = -1
@@ -1434,17 +1478,24 @@ export class CreatureStatsService {
     const powers = () => {
       const suitable = (spells: TalentSpell[]) => spells.filter((spell) =>
         fits(spell) && !isExcluded(EXCLUDE_POWER, spell.id) && this.canPickSpell(spell));
+      const abilities = (this.host.specialAbilities ?? [])
+        .filter((ability) => ability?.spellFlags === 1 && !isExcluded(EXCLUDE_POWER, ability.spell))
+        .map((ability) => new TalentSpell(ability.spell))
+        .filter((spell) => fits(spell) && !spell.exclusion && this.hasPowerTalent(spell.id));
+      if(abilities.length) return pickOne(best ? highestRated(abilities) : abilities);
       // The first class with a match decides, and its best is simply the last
       // one learned.
       for(const cls of this.host.classes){
         const known = suitable(cls.getSpells());
         if(known.length) return best ? known[known.length - 1] : pickOne(known);
       }
-      const worn = suitable([
-        ...(this.host.equipment.RIGHTARMBAND?.getSpells() ?? []),
-        ...(this.host.equipment.LEFTARMBAND?.getSpells() ?? []),
-      ]).filter((spell) => !spell.exclusion);
-      return pickOne(best ? highestRated(worn) : worn);
+      // What is left out only goes for worn items, not for the ones carried.
+      const items = listItemPowers(this.host)
+        .map(({ spellId, equipped }) => ({ spell: new TalentSpell(spellId), equipped }))
+        .filter(({ spell, equipped }) =>
+          fits(spell) && (!equipped || (!spell.exclusion && !isExcluded(EXCLUDE_POWER, spell.id))))
+        .map(({ spell }) => spell);
+      return pickOne(best ? highestRated(items) : items);
     };
     const feats = () => {
       const usable = this.host.feats.filter((feat) =>

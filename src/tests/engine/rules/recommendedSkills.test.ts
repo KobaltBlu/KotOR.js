@@ -108,6 +108,16 @@ describe("automatic level-up of a second class", () => {
     expect(draft.skillRankChanges).toEqual([0, 0, 0, 0, 3, 0, 0, 1]);
   });
 
+  it("gives a Jedi one Force power in K1, and other classes none", () => {
+    const powers = (cls: any) => {
+      const draft = { ...draftFor(), powerPicksRemaining: 3 };
+      useClassLevelForAutoLevelUp(make({ classes, player: true }), draft, cls);
+      return [draft.powerPicksRemaining, draft.hasPowersStep];
+    };
+    expect(powers(classes[1])).toEqual([1, true]);
+    expect(powers(classes[0])).toEqual([0, false]);
+  });
+
   it("goes by the whole character in TSL", () => {
     const c = make({ classes, player: true, ranks: [0, 0, 0, 0, 0, 0, 0, 3] });
     const draft = draftFor();

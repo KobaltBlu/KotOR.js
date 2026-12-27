@@ -2,8 +2,7 @@ import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { WeaponWield } from "@core/enums/combat/WeaponWield";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
-import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
-import { CombatAttackData } from "@engine/combat/CombatAttackData";
+import { CombatAttackData, doesNoWeaponDamage } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import { estimateDamage } from "@engine/combat/damageMitigation";
 import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
@@ -108,9 +107,7 @@ export function getMeleeWeaponScore(creature: Creature, weapon: Item, offHand: b
   const sum = (channels: number[]) => channels.reduce((total, amount) => total + amount, 0);
   const options = { maximize: true, versus: target, weaponAttackType: offHand ? 2 : 1 };
 
-  const harmless = (weapon.properties || []).some((property) =>
-    property?.isUseable?.() && property.is(ModuleItemProperty.DamageNone));
-  let damage = harmless ? 0 : (weapon.baseItem.numDice || 0) * (weapon.baseItem.dieToRoll || 0);
+  let damage = doesNoWeaponDamage(weapon) ? 0 : (weapon.baseItem.numDice || 0) * (weapon.baseItem.dieToRoll || 0);
   damage += CombatAttackData.GetAbilityMod(creature.getSTR());
   damage += CombatAttackData.getCombatModeDamageBonus(creature);
   damage += new CombatAttackData().calculateWeaponSpecBonus(creature, weapon);

@@ -13,6 +13,7 @@ import {
   INSTANT_CAST_PAUSE_MS,
 } from "@engine/combat/spellCastAnims";
 import { passesSpellKnownGate, canTargetSpellCastByPerception, endActivitiesForCast } from "@engine/combat/spellCastGates";
+import { SPECIAL_ABILITY_CLASS } from "@engine/module/creature/specialAbilities";
 import { shouldBindSpellCastToCaster } from "@engine/combat/spellSelfTarget";
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -98,6 +99,11 @@ export class ActionCastSpell extends Action {
    */
   get isCheat(): boolean {
     return this.getParameter<number>(1) === -1;
+  }
+
+  /** The power comes from the caster's special abilities, not from a class. */
+  get isSpecialAbility(): boolean {
+    return this.getParameter<number>(1) === SPECIAL_ABILITY_CLASS;
   }
 
   dispose(){
@@ -270,6 +276,10 @@ export class ActionCastSpell extends Action {
    * now does being held fast stop it. Returns false when it fizzles.
    */
   private finishConjuring(caster: Creature, castSpell: any): boolean {
+    if(this.isSpecialAbility && !this.forceSpent){
+      if(!caster.statsService.spendSpecialAbility(castSpell.id)) return false;
+      this.forceSpent = true;
+    }
     if(!this.isCheat && !this.forceSpent){
       if(!caster.unreadySpell(castSpell)) return false;
       this.forceSpent = true;
@@ -302,6 +312,7 @@ export class ActionCastSpell extends Action {
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, castSpell);
     if(!fake){
       const caster = this.owner;
+      caster.abilityCasterLevel = undefined;
       spellCastInstance.onConjured = () => this.finishConjuring(caster, castSpell);
     }
     if(!castTarget){
@@ -412,7 +423,11 @@ export class ActionCastSpell extends Action {
     }
 
     // known-spell gate (skipped for cheat / fake)
-    if(!this.isCheat && !this.isFake && !passesSpellKnownGate(this.owner, this.spell?.id ?? this.getParameter<number>(0))){
+    const spellId = this.spell?.id ?? this.getParameter<number>(0);
+    const known = this.isSpecialAbility
+      ? !!this.owner.statsService.getReadySpecialAbility(spellId)
+      : passesSpellKnownGate(this.owner, spellId);
+    if(!this.isCheat && !this.isFake && !known){
       return this.failCast(this.owner, ActionStatus.FAILED);
     }
 

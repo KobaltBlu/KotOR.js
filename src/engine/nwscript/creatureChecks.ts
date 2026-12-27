@@ -21,9 +21,11 @@ export function isDebilitatedForScript(creature: Creature): boolean {
 
 /**
  * Whether a script that doesn't cheat can have the creature cast the power:
- * one of its classes has to know it, and it has to be able to pay.
+ * one of its classes has to know it, and it has to be able to pay. A special
+ * ability it still has will do instead.
  */
 export function canCastForScript(creature: Creature, spellId: number): boolean {
-  return creature.classes.some((c) => c.getSpells().some((spell) => spell.id === spellId))
-    && creature.hasForcePointsFor(new GameState.TalentSpell(spellId));
+  const known = creature.classes.some((c) => c.getSpells().some((spell) => spell.id === spellId));
+  if(known && creature.hasForcePointsFor(new GameState.TalentSpell(spellId))) return true;
+  return !!creature.statsService?.getReadySpecialAbility(spellId);
 }

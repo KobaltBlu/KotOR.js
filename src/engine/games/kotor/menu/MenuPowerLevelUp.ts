@@ -5,10 +5,12 @@ import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIFeatItem } from "@engine/games/kotor/gui/GUIFeatItem";
 import { GameState } from "@engine/runtime/GameState";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
+import { GameEngineType } from "@core/enums/engine";
 import { addSpellToDraft, removeSpellFromDraft } from "@engine/rules/levelUp";
 import {
   buildForcePowerChart,
   canChooseForcePower,
+  forcePowerPrerequisitesMet,
   isPlayerOnlyPower,
   recommendedForcePowers,
   type ForcePowerChooser,
@@ -137,7 +139,8 @@ export class MenuPowerLevelUp extends GameMenu {
   }
 
   buildPowerList() {
-    const rows = buildForcePowerChart(this.spells);
+    const classId = GameState.GameKey === GameEngineType.TSL ? LevelUpManager.draft?.classId : undefined;
+    const rows = buildForcePowerChart(this.spells, classId);
     this.LB_POWERS?.setItems?.(rows);
     if(this.selectedFeat){
       this.refreshSlotVisuals();
@@ -236,8 +239,7 @@ export class MenuPowerLevelUp extends GameMenu {
       changed = false;
       for(const id of draft.spellsAdded.slice()){
         const spell = this.spells[id];
-        const met = (spell?.prerequisites ?? []).every((p) => chooser.owns(p) || chooser.chosen(p));
-        if(!met){
+        if(spell && !forcePowerPrerequisitesMet(spell, chooser)){
           removeSpellFromDraft(draft, id);
           changed = true;
         }

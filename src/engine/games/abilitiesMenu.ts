@@ -1,4 +1,4 @@
-import { isUnknownSecretPower } from "@engine/rules/forcePowerChart";
+import { encodeSpellSubRadial, isUnknownSecretPower } from "@engine/rules/forcePowerChart";
 import { isHiddenFeat } from "@engine/rules/grantedFeats";
 import type { TalentFeat } from "@engine/talents/TalentFeat";
 import type { TalentSpell } from "@engine/talents/TalentSpell";
@@ -15,12 +15,7 @@ export type SkillFlowCreature = {
   }) => number;
 };
 
-export type SpellSubRadialFields = {
-  forcehostile?: number;
-  forcefriendly?: number;
-  forcepassive?: number;
-  forcepriority?: number;
-};
+export { encodeSpellSubRadial, type SpellSubRadialFields } from "@engine/rules/forcePowerChart";
 
 function isUnsetPrereq(id: number | null | undefined): boolean {
   if (id == null) return true;
@@ -119,29 +114,6 @@ export function createInGameFeatChart(
   }
 
   return groups;
-}
-
-/**
- * Load subradial encode.
- * Returns the first radial key (FORCEFRIENDLY, then HOSTILE, then PASSIVE order in Load).
- * -1 when no force menu column is set.
- */
-export function encodeSpellSubRadial(spell: SpellSubRadialFields): number {
-  const priority =
-    Number.isFinite(spell.forcepriority as number) && (spell.forcepriority as number) >= 0
-      ? (spell.forcepriority as number) | 0
-      : 0;
-
-  if (Number.isFinite(spell.forcefriendly as number) && (spell.forcefriendly as number) >= 0) {
-    return ((spell.forcefriendly as number) * 5 + 1500) * 2 + priority;
-  }
-  if (Number.isFinite(spell.forcehostile as number) && (spell.forcehostile as number) >= 0) {
-    return ((spell.forcehostile as number) * 5 + 500) * 2 + priority;
-  }
-  if (Number.isFinite(spell.forcepassive as number) && (spell.forcepassive as number) >= 0) {
-    return ((spell.forcepassive as number) * 5 + 1000) * 2 + priority;
-  }
-  return -1;
 }
 
 /** GetPriority */

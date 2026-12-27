@@ -48,6 +48,12 @@ import {
   normalizeCombatObjectId,
 } from "@engine/combat/combatObjectId";
 
+/** A weapon with the No Damage property adds only its bonuses, not its own dice. */
+export function doesNoWeaponDamage(weapon: Item | undefined): boolean {
+  return (weapon?.properties ?? []).some((property) =>
+    property?.isUseable?.() && property.is(ModuleItemProperty.DamageNone));
+}
+
 /** Power Attack and its two better ranks. */
 const POWER_ATTACK_FEATS: readonly number[] = [17, 28, 83];
 
@@ -310,10 +316,11 @@ export class CombatAttackData {
       }
     }else{
       const claws = this.isCreatureWeaponAttack();
+      const harmless = doesNoWeaponDamage(this.attackWeapon);
       const maxDice = this.getWeaponMaxDamage(creature) * diceMultiplier;
       for(let i = 0; i < critMultiplier; i++){
         const baseRoll = claws ? this.attackWeapon.getMonsterDamage() : this.attackWeapon.getBaseDamage();
-        const weighted = weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
+        const weighted = harmless ? 0 : weightWeaponDiceRoll(baseRoll * diceMultiplier, maxDice, creature, this.reactObject);
         this.damageList[this.attackWeapon.getBaseDamageType()].addDamage(weighted);
         parts.channels[this.attackWeapon.getBaseDamageType()] += weighted;
         parts.dice += weighted;

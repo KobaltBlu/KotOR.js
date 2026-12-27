@@ -71,7 +71,7 @@ function load(gff: any){
     enableRendering: true, ignoresCreatures: false, isHologram: false,
   };
   creatureSerializer.deserialize(target, gff);
-  return { isHologram: target.isHologram, enableRendering: target.enableRendering, ignoresCreatures: target.ignoresCreatures };
+  return { portraitId: target.portraitId, portraitResRef: target.portraitResRef, isHologram: target.isHologram, enableRendering: target.enableRendering, ignoresCreatures: target.ignoresCreatures };
 }
 
 describe('CreatureSerializer TSL creature flags', () => {
@@ -79,11 +79,25 @@ describe('CreatureSerializer TSL creature flags', () => {
     { isHologram: true, enableRendering: false, ignoresCreatures: true },
     { isHologram: false, enableRendering: true, ignoresCreatures: false },
   ])('come back from a save: %j', (flags) => {
-    expect(load(save('k2', flags))).toEqual(flags);
+    expect(load(save('k2', flags))).toMatchObject(flags);
   });
 
   it('are left out of a K1 save', () => {
     const { RootNode } = save('k1', { isHologram: true, enableRendering: false, ignoresCreatures: true });
     expect(['Hologram', 'WillNotRender', 'IgnoreCrePath'].filter((label) => RootNode.hasField(label))).toEqual([]);
+  });
+});
+
+describe('CreatureSerializer portrait', () => {
+  it('keeps a portrait the creature names itself', () => {
+    const saved = save('k1', { portraitId: 0xFFFF, portraitResRef: 'po_mark1_' });
+    expect(saved.RootNode.hasField('PortraitId')).toBe(false);
+    expect(load(saved)).toMatchObject({ portraitId: 0xFFFF, portraitResRef: 'po_mark1_' });
+  });
+
+  it('saves the portrait id otherwise', () => {
+    const saved = save('k1', { portraitId: 12, portraitResRef: '' });
+    expect(saved.RootNode.hasField('Portrait')).toBe(false);
+    expect(load(saved).portraitId).toBe(12);
   });
 });

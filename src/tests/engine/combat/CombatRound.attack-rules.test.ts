@@ -79,6 +79,7 @@ import { SSFType } from '@core/enums/resource/SSFType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameState } from '@engine/runtime/GameState';
+import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
 import { mitigateDamageAmount } from '@engine/combat/damageMitigation';
 
 type WeaponOpts = {
@@ -572,5 +573,20 @@ describe('combat retail rules', () => {
     expect(new CombatRound(jedi).getAttackModifierVersus(
       jedi, saber as any, ModuleCreatureArmorSlot.RIGHTHAND, makeAction(target)
     )).toBe(4);
+  });
+});
+
+describe('a weapon with the No Damage property', () => {
+  it('adds nothing of its own to a hit', () => {
+    const roll = (properties: any[]) => {
+      const attack = new CombatAttackData();
+      attack.attackWeapon = { ...makeWeapon({ damage: 5 }), properties };
+      attack.reactObject = makeCreature();
+      attack.calculateDamage(makeCreature({ right: attack.attackWeapon }));
+      return attack.damageList[DamageType.SLASHING].damageValue;
+    };
+    expect(roll([])).toBe(5);
+    // -1: no damage of that kind at all
+    expect(roll([{ isUseable: () => true, is: (p: number) => p === ModuleItemProperty.DamageNone }])).toBe(-1);
   });
 });

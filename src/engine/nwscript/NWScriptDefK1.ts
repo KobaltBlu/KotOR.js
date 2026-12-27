@@ -968,9 +968,7 @@ NWScriptDefK1.Actions = {
       const bCheat = !!args[3];
       const classIndex = bCheat
         ? -1
-        : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0);
+        : (isCreature(this.caller) ? this.caller.getSpellClassIndex(args[0]) : 0);
       // Without bCheat the caster has to know the power and be able to pay for it (both games).
       if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
@@ -1425,6 +1423,7 @@ NWScriptDefK1.Actions = {
         if(c.itemSpellCastActive){
           return c.baseClassLevel | 0;
         }
+        if(c.abilityCasterLevel !== undefined) return c.abilityCasterLevel;
         // Prefer spellcaster class levels; else total level
         const spellLv = c.getSpellCasterLevel?.() || 0;
         return spellLv > 0 ? spellLv : (c.getTotalClassLevel?.() || 0);
@@ -3478,9 +3477,7 @@ NWScriptDefK1.Actions = {
       const bCheat = !!args[3];
       const classIndex = bCheat
         ? -1
-        : (typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0);
+        : (isCreature(this.caller) ? this.caller.getSpellClassIndex(args[0]) : 0);
       // Without bCheat the caster has to know the power and be able to pay for it (both games).
       if(!bCheat && isCreature(this.caller) && !canCastForScript(this.caller, args[0])){
         return;
@@ -4628,9 +4625,7 @@ NWScriptDefK1.Actions = {
 
       // Only powers can be used on a spot; a feat or skill needs a creature.
       if(talent.objectType & TalentObjectType.TalentSpell){
-        const classIndex = typeof (this.caller as Creature).getForceSpellClassIndex === 'function'
-          ? (this.caller as Creature).getForceSpellClassIndex()
-          : 0;
+        const classIndex = this.caller.getSpellClassIndex(talent.id);
         const action = new GameState.ActionFactory.ActionCastSpell();
         action.setParameter(0, ActionParameterType.INT, talent.id);
         action.setParameter(1, ActionParameterType.INT, classIndex);
@@ -5892,7 +5887,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [Creature, number]){
-      if(!isCreature(args[0]) || !(args[1] >= 0)) return;
+      // Experience never goes down.
+      if(!isCreature(args[0]) || !(args[1] >= args[0].getXP())) return;
       args[0].setXP(args[1]);
     }
   },

@@ -15,10 +15,9 @@ import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { GameState } from "@engine/runtime/GameState";
 
-const underscoreParser = (value: string = ''): number[] => {
-  return value.split('_').map((val) => {
-    return val != '' ? Number(val) : undefined; 
-  }).filter((val) => typeof val !== 'undefined') || [];
+/** Up to five power ids, separated by "_" or ":". */
+const parsePowerList = (value: string = ''): number[] => {
+  return value.split(/[_:]/).filter((id) => id !== '').map(Number).filter(Number.isFinite).slice(0, 5);
 }
 
 export class TalentSpell extends TalentObject {
@@ -43,7 +42,7 @@ export class TalentSpell extends TalentObject {
    */
   userType: number = 0;
   prerequisites: number[] = [];
-  masterspell: number = -1;
+  masterspells: number[] = [];
   guardian: number = 0;
   consular: number = 0;
   sentinel: number = 0;
@@ -266,7 +265,8 @@ export class TalentSpell extends TalentObject {
     combatAction.isUserAction = !!options?.isUserAction;
     // ForceMenuAction / AddCastSpellActions classIndex (Jedi 3/4/5 in first two slots)
     if(typeof (oCaster as any).getForceSpellClassIndex === 'function'){
-      combatAction.spellClassIndex = (oCaster as any).getForceSpellClassIndex();
+      combatAction.spellClassIndex = (oCaster as any).getSpellClassIndex?.(this.id)
+        ?? (oCaster as any).getForceSpellClassIndex();
     }
     // SpellCastInstance is created later by ActionCastSpell.startSpellInstance
     oCaster.combatRound.addAction(combatAction);
@@ -319,10 +319,10 @@ export class TalentSpell extends TalentObject {
       this.userType = TwoDAObject.normalizeValue(row.usertype, 'number', 0);
 
     if (row.hasOwnProperty('prerequisites'))
-      this.prerequisites = underscoreParser(TwoDAObject.normalizeValue(row.prerequisites, 'string', ''));
+      this.prerequisites = parsePowerList(TwoDAObject.normalizeValue(row.prerequisites, 'string', ''));
 
     if (row.hasOwnProperty('masterspell'))
-      this.masterspell = TwoDAObject.normalizeValue(row.masterspell, 'number', -1);
+      this.masterspells = parsePowerList(TwoDAObject.normalizeValue(row.masterspell, 'string', ''));
 
     if (row.hasOwnProperty('guardian'))
       this.guardian = TwoDAObject.normalizeValue(row.guardian, 'number', 0);

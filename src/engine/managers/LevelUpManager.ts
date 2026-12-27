@@ -18,6 +18,7 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
 import { floatLevel } from "@engine/combat/floatingNumbers";
 import { recommendedForcePowers } from "@engine/rules/forcePowerChart";
+import { takeRecommendedFeats } from "@engine/rules/recommendedPicks";
 import { isFeatBarredForCompanion, isFeatGrantedAt } from "@engine/rules/grantedFeats";
 import { type FeatChooser, featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
 
@@ -377,22 +378,11 @@ export class LevelUpManager {
 
     // Recommended feats
     const feats = GameState.SWRuleSet?.feats;
-    let remaining = draft.featPicksRemaining;
-    if(feats && remaining > 0){
-      for(let recom = 1; recom <= 40 && remaining > 0; recom++){
-        for(let i = 0; i < feats.length && remaining > 0; i++){
-          const feat = feats[i];
-          if(!feat || feat.constant == '****') continue;
-          if(feat.getRecom?.(cls) != recom) continue;
-          if(creature.getHasFeat(i) || draft.feats.indexOf(i) >= 0) continue;
-          if(cls.isFeatAvailable && !cls.isFeatAvailable(feat)) continue;
-          if(byClassLevel && (feat.minCharLevel | 0) > draft.newClassLevel) continue;
-          if(!LevelUpManager.canPickFeat(creature, draft, cls, i)) continue;
-          if(addFeatToDraft(draft, i)){
-            remaining = draft.featPicksRemaining;
-          }
-        }
-      }
+    if(feats && draft.featPicksRemaining > 0){
+      takeRecommendedFeats(feats, cls, draft.featPicksRemaining, (id) => {
+        if(byClassLevel && (feats[id].minCharLevel | 0) > draft.newClassLevel) return false;
+        return LevelUpManager.canPickFeat(creature, draft, cls, id) && addFeatToDraft(draft, id);
+      });
     }
     // If still remaining picks, clear hasFeatsStep requirement by accepting leftover as 0 picks needed
     // ValidateLevelUp would fail — spend by forcing remaining to 0 only if no feats available
@@ -400,16 +390,19 @@ export class LevelUpManager {
       draft.featPicksRemaining = 0;
     }
 
-    // Recommended powers (light / dark recommendation for the creature's alignment)
+    // Recommended powers (light / dark recommendation for the creature's alignment).
+    // K1 judges them by the level the character had before. A power only counts as a
+    // prerequisite here while there are Force points enough to use it.
     if(draft.powerPicksRemaining > 0 && cls.spellcaster){
       const spells = GameState.SWRuleSet?.spells;
       if(spells){
         const picks = recommendedForcePowers(spells, {
           classId: draft.classId,
-          totalLevel: draft.newTotalLevel,
+          totalLevel: byClassLevel ? draft.newTotalLevel - 1 : draft.newTotalLevel,
           isPlayer: LevelUpManager.isPlayersCharacter(creature),
           picksRemaining: draft.powerPicksRemaining,
           owns: (id) => !!creature.getHasSpell(id),
+          countsAsKnown: (id) => creature.statsService.canCastKnownSpell(id),
           chosen: (id) => draft.spellsAdded.indexOf(id) >= 0,
         }, (creature as { goodEvil?: number }).goodEvil ?? 50);
         for(const spell of picks) addSpellToDraft(draft, spell.id);
