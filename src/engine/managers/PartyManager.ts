@@ -3497,36 +3497,33 @@ export class PartyManager {
    * @returns void
    */
   static async ExportPartyMemberTemplates(){
-    return new Promise<void>( async (resolve, reject) => {
-      let maxPartyMembers = (GameState.GameKey == GameEngineType.KOTOR) ? 9 : 12;
-      for(let i = 0; i < maxPartyMembers; i++){
-        let pm = PartyManager.NPCS[i];
-        if(!pm){
-          console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. pm was undefined.`);
-          continue;
-        }
-
-        if(!(pm.template instanceof GFFObject)){
-          // An NPC who has never joined has no template to save.
-          if(pm.available){
-            console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. template was not an instance of GFFObject`);
-          }
-          continue;
-        }
-
-        await PartyManager.ExportPartyMemberTemplate(i, pm.template);
+    let maxPartyMembers = (GameState.GameKey == GameEngineType.KOTOR) ? 9 : 12;
+    for(let i = 0; i < maxPartyMembers; i++){
+      let pm = PartyManager.NPCS[i];
+      if(!pm){
+        console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. pm was undefined.`);
+        continue;
       }
-      if(GameState.GameKey == GameEngineType.TSL){
-        for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
-          const pup = PartyManager.Puppets[i];
-          if(pup?.template instanceof GFFObject){
-            await PartyManager.ExportPuppetTemplate(i, pup.template);
-          }
+
+      if(!(pm.template instanceof GFFObject)){
+        // An NPC who has never joined has no template to save.
+        if(pm.available){
+          console.warn(`ExportPartyMemberTemplates: Failed to export template for NPC at index [${i}]. template was not an instance of GFFObject`);
+        }
+        continue;
+      }
+
+      await PartyManager.ExportPartyMemberTemplate(i, pm.template);
+    }
+    if(GameState.GameKey == GameEngineType.TSL){
+      for(let i = 0; i < PartyManager.MaxPuppetCount; i++){
+        const pup = PartyManager.Puppets[i];
+        if(pup?.template instanceof GFFObject){
+          await PartyManager.ExportPuppetTemplate(i, pup.template);
         }
       }
-      await PartyManager.ExportPlayerCharacter();
-      resolve();
-    });
+    }
+    await PartyManager.ExportPlayerCharacter();
   }
 
   /**

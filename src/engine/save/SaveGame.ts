@@ -22,6 +22,7 @@ import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { SaveSpace } from "@engine/save/SaveSpace";
+import { isSaving, saveAlone, whenSaved } from "@engine/save/saveInProgress";
 import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
 import { ConfigClient } from "@core/filesystem/ConfigClient";
 import { saveTimeAt, saveTimeFromTicks, saveTimeToTicks } from "@engine/save/saveTime";
@@ -478,6 +479,8 @@ export class SaveGame {
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
     const muteFade = fromMainMenu ? fadeMenuMusic() : AudioEngine.BusyWaitMuteSound();
 
+    // A save being written still reads the game in progress.
+    await whenSaved();
     //Init SAVEGAME.sav
     await this.initSaveGameResourceLoader();
     //Create the gameinprogress folder
@@ -1112,6 +1115,28 @@ export class SaveGame {
     nfoModuleName?: string,
     pcAutoSave: false | PCAutoSaveTransition = false,
   ){
+    const write = () => SaveGame.#writeSlot(save_dir, save_dir_name, name, save_id, showUI, nfoModuleName, pcAutoSave);
+    // On entering a module nothing else is going on already.
+    if(pcAutoSave) return write();
+    await saveAlone(async () => {
+      if(!GameState.module || GameState.loadingModule) return;
+      try{
+        await write();
+      }finally{
+        if(showUI) GameState.MenuManager.LoadScreen.close();
+      }
+    });
+  }
+
+  static async #writeSlot(
+    save_dir: string,
+    save_dir_name: string,
+    name: string,
+    save_id: number,
+    showUI: boolean,
+    nfoModuleName: string | undefined,
+    pcAutoSave: false | PCAutoSaveTransition,
+  ){
     if(!GameState.module){ return; }
 
     if(showUI){
@@ -1120,11 +1145,11 @@ export class SaveGame {
       GameState.MenuManager.LoadScreen.setProgress(25);
     }
 
-    await SaveGame.cleanSaveFolder(save_dir);
-
     // On entering a module the one being left is already stored, and dropped
     // again if it isn't to be kept; storing it here would bring it back.
     if(!pcAutoSave) await GameState.module.save(true);
+    // The old save goes only once there is something to put in its place.
+    await SaveGame.cleanSaveFolder(save_dir);
     if(showUI) GameState.MenuManager.LoadScreen.setProgress(50);
 
     await CurrentGame.ExportToSaveFolder( save_dir );
@@ -1166,7 +1191,6 @@ export class SaveGame {
         const fade = GameState.FadeOverlayManager;
         fade?.FadeIn(fade.WORLD_FADE_IN_LENGTH, 0, 0, 0, fade.WORLD_FADE_IN_WAIT);
       }
-      GameState.MenuManager.LoadScreen.close();
     }
   }
 
@@ -1258,7 +1282,7 @@ export class SaveGame {
    * DoQuickSave: a normal save named QUICKSAVE into `000000 - QUICKSAVE`.
    */
   static async QuickSave(){
-    if(!GameState.module){ return; }
+    if(!GameState.module || isSaving()){ return; }
     const save_dir_name = '000000 - QUICKSAVE';
     if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
@@ -1269,6 +1293,7 @@ export class SaveGame {
    * DoQuickLoad — load slot 000000 QUICKSAVE; no-op if missing.
    */
   static async QuickLoad(){
+    await whenSaved();
     const save = SaveGame.saves.find(s => s.getIsQuickSave());
     if(!save) return;
     GameState.GameOverManager?.Reset?.();

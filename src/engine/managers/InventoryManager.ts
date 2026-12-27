@@ -317,20 +317,17 @@ export class InventoryManager {
     return item;
   }
 
-  static Save(){
-    return new Promise( async (resolve, reject) => {
-      //console.log('InventoryManager.Save', 'Exporting...');
-      let gff = new GFFObject();
-      gff.FileType = 'INV ';
+  static async Save(){
+    const gff = new GFFObject();
+    gff.FileType = 'INV ';
 
-      let itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
-      for(let i = 0; i < InventoryManager.inventory.length; i++){
-        itemList.addChildStruct( InventoryManager.inventory[i].save() );
-      }
+    const itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
+    for(let i = 0; i < InventoryManager.inventory.length; i++){
+      itemList.addChildStruct( InventoryManager.inventory[i].save() );
+    }
 
-      await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
-      resolve(gff);
-    });
+    await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
+    return gff;
   }
 
 }

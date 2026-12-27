@@ -10,6 +10,7 @@ import { GameEngineType } from "@core/enums/engine";
 import { EngineState, EngineMode } from "@engine/enums/engine";
 import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { isSaving } from "@engine/save/saveInProgress";
 import { GpuFrameFence, isVSyncEnabledRaw, paceToDisplay, runUpdateTick } from "@engine/runtime/UpdateLoopSchedule";
 import { GameDebuggerBridge } from "@engine/debug/GameDebuggerBridge";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
@@ -209,7 +210,8 @@ export class GameLoop {
     if(GameState.MenuManager.InGamePause)
       GameState.MenuManager.InGamePause.hide();
 
-    switch(GameState.Mode){
+    // Nothing moves while a save is written, so all its files tell of the same moment.
+    switch(isSaving() ? EngineMode.LOADING : GameState.Mode){
       case EngineMode.LOADING:
         break;
       case EngineMode.GUI:
@@ -274,7 +276,7 @@ export class GameLoop {
    * members.
    */
   static updateRealTime(delta: number): void {
-    if(!GameState.module && !GameState.loadingModule) return;
+    if(isSaving() || (!GameState.module && !GameState.loadingModule)) return;
     GameState.CutsceneManager?.updateDialogSendHold(delta);
     ModuleSaveTable.updateAutoSaveTimer(delta);
     GameState.GameOverManager?.TempDeathUpdate(delta);

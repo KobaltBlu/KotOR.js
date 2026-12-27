@@ -14,6 +14,7 @@ import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import { SaveSpace } from "@engine/save/SaveSpace";
+import { whenSaved } from "@engine/save/saveInProgress";
 import { planPostLoadRevealFade } from "@engine/runtime/postLoadRevealFade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
@@ -130,6 +131,7 @@ export class ModuleLoadCoordinator {
         sMovie6: sMovie6
       });
       GameState.loadingModule = true;
+      await whenSaved();
       // While the party and everything in the area is still there to act on.
       if(!GameState.isLoadingSave){
         try{ GameState.module?.area?.runOnExitScript?.(); }catch(e){ console.error(e); }

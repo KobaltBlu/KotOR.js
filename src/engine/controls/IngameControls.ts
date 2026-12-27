@@ -56,6 +56,7 @@ import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { nextScreenshotName } from "@engine/controls/screenshotName";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";
+import { isSaving } from "@engine/save/saveInProgress";
 import { askSoloMode } from "@engine/menu/soloModeQuery";
 import { gameConsole, isConsoleToggleKey, isDebugMenuKey } from "@engine/console/GameConsole";
 
@@ -324,7 +325,7 @@ export class IngameControls {
         this.keyboard.releaseAll();
         return;
       }
-      if(GameState.areaTransitionPending) return;
+      if(GameState.areaTransitionPending || isSaving()) return;
       this.notifyKeyboardOrMouseInput();
       FollowerCamera.setNavigateKey(e.code, true);
       // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
@@ -663,8 +664,8 @@ export class IngameControls {
     Mouse.clickItem = null;
     Mouse.shiftKey = !!shift;
 
-    // On the way out of the area the player's controls are off.
-    if(GameState.areaTransitionPending) return;
+    // On the way out of the area, or while a save is written, the player's controls are off.
+    if(GameState.areaTransitionPending || isSaving()) return;
 
     // GUI / world action clicks (logical left). Camera hold is RMB-only
     // (Mouse Look inverts RMB sense per-frame — never steals LMB).
@@ -749,7 +750,7 @@ export class IngameControls {
   private pressTurnsCamera = false;
 
   primaryUpAt(clientX: number, clientY: number){
-    if(GameState.areaTransitionPending){
+    if(GameState.areaTransitionPending || isSaving()){
       GUIDrag.cancel();
       Mouse.downItem = null;
       Mouse.clickItem = null;
@@ -2017,7 +2018,7 @@ export class IngameControls {
     this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
 
-    if(tickScriptInputHold(delta) || GameState.areaTransitionPending){
+    if(tickScriptInputHold(delta) || GameState.areaTransitionPending || isSaving()){
       this.holdInput(delta);
       return;
     }
