@@ -11,6 +11,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 // import { PartyManager } from "@engine/managers/PartyManager";
@@ -112,8 +113,14 @@ export class InventoryManager {
     
   }
 
+  /**
+   * TSL's second weapon set takes the same weapons as the first; items only
+   * name the first set's slots.
+   */
   static isItemUsableInSlot( item: Item, slot: any ): boolean {
     let baseItem = item.baseItem;
+    if(slot === ModuleCreatureArmorSlot.RIGHTHAND2) slot |= ModuleCreatureArmorSlot.RIGHTHAND;
+    if(slot === ModuleCreatureArmorSlot.LEFTHAND2) slot |= ModuleCreatureArmorSlot.LEFTHAND;
     return (baseItem.equipableSlots & slot || baseItem.equipableSlots === slot) ? true : false;
   }
 
@@ -243,13 +250,13 @@ export class InventoryManager {
   /**
    * Loot a container: move every item into the party inventory once, whole
    * stack at a time, emptying `items`. Each item fires the module's
-   * OnAcquireItem with `from` as the object it came from (e.g. the rakghoul
-   * serum journal update on the dead Sith in the Taris Undercity).
+   * OnAcquireItem (e.g. the rakghoul serum journal update on the dead Sith in
+   * the Taris Undercity).
    */
-  static acquireItems(items: Item[], from?: GameObject){
+  static acquireItems(items: Item[]){
     while(items.length){
       const item = InventoryManager.acquireItem(items.pop());
-      if(item) notifyModuleItemAcquired(item, from);
+      if(item) notifyModuleItemAcquired(item, GameState.PartyManager.getCurrentPlayer());
     }
   }
 

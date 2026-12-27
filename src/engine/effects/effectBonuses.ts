@@ -1,6 +1,11 @@
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import type { GameEffect } from "@engine/effects/GameEffect";
+import type { Creature } from "@engine/module/creature/Creature";
+import type { Item } from "@engine/module/Item";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
+import { isItem } from "@engine/module/guards/isItem";
 import { GameState } from "@engine/runtime/GameState";
 import {
   damageTypeFlagToChannel,
@@ -36,22 +41,103 @@ export function getEffectBonusSum(
   return total;
 }
 
-/** Ability: int[0]=ABILITY_*, int[1]=amount */
-export function getAbilityEffectBonus(object: GameObject, abilityId: number): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectAbilityIncrease,
-    GameEffectType.EffectAbilityDecrease,
-    1,
-    (e) => e.getInt(0) === abilityId
-  );
+/**
+ * What an effect came from: the item that gives it, else the spell. Effects
+ * with neither have no source and never compete with each other.
+ */
+function getEffectSource(effect: GameEffect): string | undefined {
+  const creator = effect.getCreator?.();
+  if(creator && typeof creator === 'object' && isItem(creator)) return `item:${creator.id}`;
+  const spellId = getEffectSpell(effect);
+  return spellId === -1 ? undefined : `spell:${spellId}`;
+}
+
+/** Sum of the highest amount from each source. */
+function sumHighestPerSource(effects: GameEffect[], amountIndex: number): number {
+  const highest = new Map<string, number>();
+  let total = 0;
+  for(const effect of effects){
+    const amount = effect.getInt(amountIndex) || 0;
+    const source = getEffectSource(effect);
+    if(source === undefined){
+      total += amount;
+      continue;
+    }
+    highest.set(source, Math.max(highest.get(source) ?? 0, amount));
+  }
+  for(const amount of highest.values()) total += amount;
+  return total;
+}
+
+/** Most that bonuses and penalties can add up to, before one is taken from the other. */
+type BonusLimits = { increase: number; decrease: number };
+
+function getLimits(k1: BonusLimits, tsl: BonusLimits): BonusLimits {
+  return GameState.GameKey === GameEngineType.TSL ? tsl : k1;
+}
+
+/**
+ * Ability: int[0]=ABILITY_*, int[1]=amount. Only the highest bonus from each
+ * item or spell counts; penalties all add up. Worn items share the limits.
+ */
+export function getAbilityEffectBonus(object: GameObject, abilityId: number, worn: Item[] = []): number {
+  const effects = object?.effects ?? [];
+  const increases: GameEffect[] = [];
+  let decrease = 0;
+  for(const e of effects){
+    if(!e || e.getInt(0) !== abilityId) continue;
+    if(e.type === GameEffectType.EffectAbilityIncrease) increases.push(e);
+    else if(e.type === GameEffectType.EffectAbilityDecrease) decrease += e.getInt(1) || 0;
+  }
+  const limits = getLimits({ increase: 20, decrease: 30 }, { increase: 60, decrease: 90 });
+  let increase = sumHighestPerSource(increases, 1);
+  for(const item of worn){
+    increase += item.getAbilityBonus(abilityId);
+    decrease += item.getAbilityPenalty(abilityId);
+  }
+  return Math.min(increase, limits.increase) - Math.min(decrease, limits.decrease);
+}
+
+/**
+ * Skill: int[0]=SKILL_* (255 = all), int[1]=amount, int[2]=race (race count =
+ * any), int[4]=alignment (0 = any). The highest from each item or spell counts.
+ */
+export function getSkillEffectBonus(object: GameObject, skillId: number, versus?: GameObject): number {
+  const effects = object?.effects;
+  if(!effects?.length) return 0;
+  const against = describeVersus(versus);
+  const increases: GameEffect[] = [];
+  const decreases: GameEffect[] = [];
+  for(const e of effects){
+    const increase = e?.type === GameEffectType.EffectSkillIncrease;
+    if(!increase && e?.type !== GameEffectType.EffectSkillDecrease) continue;
+    const skill = e.getInt(0) | 0;
+    if((skill !== 0xff && skill !== skillId) || !effectCountsAgainst(e, against)) continue;
+    (increase ? increases : decreases).push(e);
+  }
+  const limits = getLimits({ increase: 30, decrease: 30 }, { increase: 90, decrease: 90 });
+  return Math.min(sumHighestPerSource(increases, 1), limits.increase) -
+    Math.min(sumHighestPerSource(decreases, 1), limits.decrease);
+}
+
+/** TSL Survival: the fewer hit points left, the better the saves. */
+function getSurvivalSaveBonus(object: GameObject): number {
+  if(GameState.GameKey !== GameEngineType.TSL) return 0;
+  const creature = object as Creature;
+  if(!creature.getHasFeat?.(CombatFeatType.SURVIVAL)) return 0;
+  const percent = (creature.getHP() / creature.getMaxHP()) * 100;
+  if(!(percent >= 0) || percent >= 50) return 0;
+  if(percent >= 40) return 1;
+  if(percent >= 30) return 2;
+  if(percent >= 20) return 3;
+  return percent >= 10 ? 4 : 5;
 }
 
 /**
  * Saving throw effect bonus — GetTotalEffectBonus type 3.
  * int[0]=amount, int[1]=SAVING_THROW_* (0=ALL), int[2]=SAVING_THROW_TYPE_*,
  * int[3]=racialtypes row / race_row_count = any, int[5]=alignment (0=any).
- * Cap at 20 is applied by SavingThrowRoll.
+ * The highest from each item or spell counts.
  */
 export function getSavingThrowEffectBonus(
   object: GameObject,
@@ -60,11 +146,12 @@ export function getSavingThrowEffectBonus(
   versus?: GameObject
 ): number {
   const effects = object?.effects;
-  if(!effects?.length) return 0;
+  if(!effects) return 0;
 
   const { raceCount, race: versusRace, alignment: versusAlign } = describeVersus(versus);
 
-  let total = 0;
+  const increases: GameEffect[] = [];
+  const decreases: GameEffect[] = [];
   for(let i = 0; i < effects.length; i++){
     const e = effects[i];
     if(!e) continue;
@@ -82,20 +169,17 @@ export function getSavingThrowEffectBonus(
     if(race !== raceCount && race !== versusRace) continue;
     const align = e.getInt(5) | 0;
     if(align !== 0 && align !== versusAlign) continue;
-    const amount = e.getInt(0) || 0;
-    if(e.type === GameEffectType.EffectSavingThrowIncrease){
-      total += amount;
-    }else{
-      total -= amount;
-    }
+    (e.type === GameEffectType.EffectSavingThrowIncrease ? increases : decreases).push(e);
   }
-  return total;
+  const limits = getLimits({ increase: 20, decrease: 20 }, { increase: 60, decrease: 60 });
+  return Math.min(sumHighestPerSource(increases, 0) + getSurvivalSaveBonus(object), limits.increase) -
+    Math.min(sumHighestPerSource(decreases, 0), limits.decrease);
 }
 
 type Versus = { raceCount: number; race: number; alignment: number };
 
 /** The race and good/evil code (1 neutral, 2 light, 3 dark) a bonus limited to one of them is compared with. */
-function describeVersus(versus?: GameObject): Versus {
+export function describeVersus(versus?: GameObject): Versus {
   const raceCount = GameState.SWRuleSet?.racialTypeCount ?? 0;
   if(!versus) return { raceCount, race: raceCount, alignment: 0 };
   const race = (versus as any).getRace?.() ?? (versus as any).race ?? raceCount;
@@ -152,14 +236,18 @@ export function getAttackEffectBonus(
   return total;
 }
 
-/** Force resistance amount: int[0]=amount */
+const MAX_FORCE_RESISTANCE = 128;
+
+/** Force resistance: the highest bonus less the highest penalty. int[0]=amount */
 export function getForceResistanceBonus(object: GameObject): number {
-  return getEffectBonusSum(
-    object,
-    GameEffectType.EffectForceResistanceIncrease,
-    GameEffectType.EffectForceResistanceDecrease,
-    0
-  );
+  let bonus = 0;
+  let penalty = 0;
+  for(const effect of object?.effects ?? []){
+    const amount = Math.min(effect.getInt(0) | 0, MAX_FORCE_RESISTANCE);
+    if(effect.type === GameEffectType.EffectForceResistanceIncrease) bonus = Math.max(bonus, amount);
+    else if(effect.type === GameEffectType.EffectForceResistanceDecrease) penalty = Math.max(penalty, amount);
+  }
+  return Math.max(0, bonus - penalty);
 }
 
 /**
@@ -200,7 +288,8 @@ export function attackTypeMatches(limit: number, attackType: number): boolean {
  * only left out when the attack is known to be another kind.
  *
  * A critical hit rolls bonus dice again. A flat bonus tied to one kind of
- * attack, as weapons give, is only added once. Of the bonuses that aren't tied,
+ * attack, as weapons give, is only added once, and in TSL a bonus that isn't
+ * tied is too, dice or not. Of the bonuses that aren't tied,
  * the highest from each spell counts for every damage type; of the penalties
  * that are, only the worst.
  */
@@ -214,12 +303,14 @@ export function getDamageIncreaseBonusesByChannel(
   const versus = describeVersus(options.versus);
   // Effects of which only the highest code counts, by the group they compete in.
   const highest = new Map<string, { code: number; channel: number; increase: boolean; tied: boolean }>();
+  const untiedMultiplies = GameState.GameKey !== GameEngineType.TSL;
   const add = (code: number, channel: number, increase: boolean, tied: boolean) => {
     if(tied && !increase){
       channels[channel] -= code;
       return;
     }
-    const amount = resolveDamageBonusCode(code, tied && code < 6 ? { ...options, critMultiplier: 1 } : options);
+    const multiplies = tied ? code >= 6 : untiedMultiplies;
+    const amount = resolveDamageBonusCode(code, multiplies ? options : { ...options, critMultiplier: 1 });
     channels[channel] += increase ? amount : -amount;
   };
 

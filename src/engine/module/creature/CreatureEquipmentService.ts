@@ -14,6 +14,7 @@ import { Item } from '@engine/module/Item';
 import { canCreatureEquipItem } from '@engine/menu/actionMenuUsable';
 import { GameState } from '@engine/runtime/GameState';
 import type { Creature } from '@engine/module/creature/Creature';
+import { applyClothedAppearance } from '@engine/module/creature/clothedAppearance';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -145,6 +146,7 @@ export class CreatureEquipmentService {
       if(model instanceof GpuOdysseyModel && !attachments?.includes(model)){
         model.update(delta);
       }
+      item?.updateSpecialAttackVisual?.(delta);
     }
   }
 
@@ -365,6 +367,7 @@ export class CreatureEquipmentService {
       break;
       case ModuleCreatureArmorSlot.ARMOR:
         this.host.equipment.ARMOR = item;
+        applyClothedAppearance(this.host, item);
         await this.host.loadModel();
       break;
       case ModuleCreatureArmorSlot.BELT:
@@ -450,6 +453,7 @@ export class CreatureEquipmentService {
           }
 
           this.host.equipment.ARMOR = undefined;
+          applyClothedAppearance(this.host, undefined);
           if(reloadModel){
             this.host.loadModel();
           }

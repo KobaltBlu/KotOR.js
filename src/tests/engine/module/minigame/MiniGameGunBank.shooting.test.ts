@@ -1,0 +1,110 @@
+/**
+ * @jest-environment node
+ *
+ * Enemy guns fire when the player is lined up from the gun's mount, and TSL
+ * adds the player's speed and facing to the player's own shots.
+ */
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { Node } from '@gpu';
+import { MathUtils, Quaternion, Vector3 } from '@math';
+
+const mockArea: any = { miniGame: {} };
+jest.mock('@engine/runtime/GameState', () => ({ GameState: { GameKey: 'KOTOR' } }));
+jest.mock('@engine/runtime/context', () => ({
+  getDefaultRuntimeContext: () => ({ getModule: () => ({ area: mockArea }) }),
+}));
+jest.mock('@engine/module/game-object/GameObject', () => ({ GameObject: class {} }));
+jest.mock('@core/resource/GFFObject', () => ({ GFFObject: class {} }));
+jest.mock('@engine/render/gpu/GpuOdysseyModel', () => ({ GpuOdysseyModel: class {} }));
+jest.mock('@engine/render/gpu/GameModels', () => ({ GameModels: {} }));
+jest.mock('@engine/loaders', () => ({ MDLLoader: {} }));
+jest.mock('@engine/odyssey', () => ({ OdysseyModel: class {} }));
+jest.mock('@engine/module/serialization/MiniGameGunBankSerializer', () => ({ miniGameGunBankSerializer: {} }));
+jest.mock('@engine/module/minigame/MiniGameGunBullet', () => ({ MiniGameGunBullet: class {} }));
+jest.mock('@engine/module/minigame/MGBulletHit', () => ({ playMG3DOneShot: jest.fn() }));
+
+import { GameState } from '@engine/runtime/GameState';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { MiniGameGunBank } from '@engine/module/minigame/MiniGameGunBank';
+
+const facing = (degrees: number) => new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), MathUtils.degToRad(degrees));
+
+/** A bank with one gun mounted at the origin, its mount turned by `degrees`. */
+function bankFacing(degrees: number){
+  const mount = new Node(), gun = new Node();
+  mount.quaternion.copy(facing(degrees));
+  mount.add(gun);
+  const bank = Object.create(MiniGameGunBank.prototype) as MiniGameGunBank;
+  Object.assign(bank, { guns: [gun], sensingRadius: 100, horizSpread: 70, vertSpread: 70 });
+  return { bank, gun };
+}
+
+const playerAt = (x: number, y: number, z = 0): any => ({
+  alive: true, speed: 100, models: [] as Node[],
+  getTargetAimPoint: (out: Vector3) => out.set(x, y, z),
+});
+
+beforeEach(() => { (GameState as any).GameKey = GameEngineType.KOTOR; });
+
+describe('when an enemy gun may fire', () => {
+  it('fires at a player ahead of the mount, not beside or behind it', () => {
+    const { bank } = bankFacing(0);
+    expect(bank.isPlayerInSensingRange(playerAt(0, 50))).toBe(true);
+    expect(bank.isPlayerInSensingRange(playerAt(50, 5))).toBe(false);
+    expect(bank.isPlayerInSensingRange(playerAt(0, -50))).toBe(false);
+  });
+
+  it('follows the mount when the ship turns', () => {
+    const { bank } = bankFacing(180);
+    expect(bank.isPlayerInSensingRange(playerAt(0, -50))).toBe(true);
+    expect(bank.isPlayerInSensingRange(playerAt(0, 50))).toBe(false);
+  });
+
+  it('gives the same answer after the gun itself has turned', () => {
+    const { bank } = bankFacing(0);
+    mockArea.miniGame.player = playerAt(-60, 60);
+    bank.updateGunTracking();
+    expect(bank.isPlayerInSensingRange()).toBe(true);
+    mockArea.miniGame.player = playerAt(-60, 5);
+    bank.updateGunTracking();
+    expect(bank.isPlayerInSensingRange()).toBe(false);
+  });
+
+  it('holds fire out of range, and the gun goes back to rest', () => {
+    const { bank, gun } = bankFacing(0);
+    mockArea.miniGame.player = playerAt(-30, 30);
+    bank.updateGunTracking();
+    expect(gun.quaternion.angleTo(new Quaternion())).toBeGreaterThan(0.5);
+    mockArea.miniGame.player = playerAt(0, 101);
+    bank.updateGunTracking();
+    expect(bank.isPlayerInSensingRange()).toBe(false);
+    expect(gun.quaternion.angleTo(new Quaternion())).toBeCloseTo(0);
+  });
+});
+
+describe("the player's shots", () => {
+  const bullet = (): any => ({ speed: 0.2, quaternion: new Quaternion(), direction: new Vector3(0, 1, 0) });
+  function fire(game: GameEngineType, ownerIsPlayer = true){
+    (GameState as any).GameKey = game;
+    const { bank } = bankFacing(0);
+    const player = playerAt(0, 0), body = new Node();
+    body.quaternion.copy(facing(90));
+    player.models = [body];
+    mockArea.miniGame.player = player;
+    (bank as any).owner = ownerIsPlayer ? player : {};
+    const shot = bullet();
+    (bank as any).addPlayerMotion(shot);
+    return shot;
+  }
+
+  it("gain the player's speed and facing in TSL", () => {
+    const shot = fire(GameEngineType.TSL);
+    expect(shot.speed).toBeCloseTo(100.2);
+    expect(shot.direction.distanceTo(new Vector3(-1, 0, 0))).toBeLessThan(1e-6);
+  });
+
+  it('are left alone in K1, and so are enemy shots', () => {
+    expect(fire(GameEngineType.KOTOR).speed).toBe(0.2);
+    expect(fire(GameEngineType.TSL, false).speed).toBe(0.2);
+  });
+});

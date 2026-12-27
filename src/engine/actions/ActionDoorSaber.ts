@@ -1,3 +1,4 @@
+import { sendFeedbackTo } from "@engine/combat/combatLog";
 import { Action } from "@engine/actions/Action";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
@@ -125,7 +126,7 @@ export class ActionDoorSaber extends Action {
       this.target.setLocked(false);
       this.target.openDoor(this.owner);
     }else{
-      GameState.FeedbackMessageManager?.SendFeedbackMessage?.(0xe);
+      sendFeedbackTo(this.owner, 0xe);
       this.stopBar(this.owner);
       return ActionStatus.ERROR;
     }
