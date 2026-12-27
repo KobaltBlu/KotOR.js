@@ -15,6 +15,7 @@ import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelCont
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildTestModelBuffers } from "@/tests/helpers/testOdysseyModel";
 
@@ -164,6 +165,71 @@ describe("GpuOdysseyModel", () => {
     model.update(0.016);
     model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Reset);
+  });
+
+  it("turns a dangly mesh's hanging points against its own turn, so they stay put in the world", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    const dangly = model.danglies[0].dangly;
+    model.update(0.016);
+    model.prepareFrame(0.016);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3);
+    model.quaternion.copy(turn);
+    const step = jest.spyOn(dangly, "step");
+    model.update(0.016);
+    model.prepareFrame(0.016);
+    const delta = step.mock.calls[0][1] as Quaternion;
+    const world = new Vector3(1, 0, 0).applyQuaternion(delta).applyQuaternion(turn);
+    expect(world.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
+  });
+
+  it("plays a head's own version of the body's clip, and drops it when the body moves on", async () => {
+    const clip = (name: string) => ({ name, length: 2, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
+    const bodySource = bodyModel();
+    (bodySource as any).animations = [clip("pause1"), clip("walk")];
+    const headSource = headModel();
+    (headSource as any).animations = [clip("pause1")];
+    const body = await GpuOdysseyModel.create(bodySource, textures);
+    const head = await GpuOdysseyModel.create(headSource, textures);
+    body.attachHead(head);
+
+    body.playAnimation("pause1", true, 1.5);
+    body.update(0.1);
+    expect(head.animationManager.currentAnimation?.name).toBe("pause1");
+    expect(head.animationManager.currentAnimationState.loop).toBe(true);
+    expect(head.animationManager.currentAnimationState.speed).toBe(1.5);
+
+    body.playAnimation("walk", true);
+    body.update(0.1);
+    expect(head.animationManager.currentAnimation).toBeUndefined();
+  });
+
+  it("starts a clip played backwards at its last frame", async () => {
+    const source = bodyModel();
+    (source as any).animations = [{ name: "sit", length: 2, transition: 0, events: [], nodes: [] }];
+    const model = await GpuOdysseyModel.create(source, textures);
+    model.playAnimation("sit", false, -1);
+    expect(model.animationManager.currentAnimationState.elapsed).toBe(2);
+    model.update(0.5);
+    expect(model.animationManager.currentAnimationState.elapsed).toBeCloseTo(1.5, 6);
+  });
+
+  it("sizes borrowed clips by every body between this one and their owner", async () => {
+    const clip = (name: string) => ({ name, length: 1, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
+    const make = (name: string, scale: number, superModelName: string, clips: string[]) => {
+      const source = bodyModel();
+      Object.assign(source as any, { animations: clips.map(clip), modelHeader: { superModelName, scale } });
+      return source;
+    };
+    const supers: Record<string, OdysseyModel> = {
+      mid: make("mid", 0.8, "top", ["walk"]),
+      top: make("top", 3, "NULL", ["bow"]),
+    };
+    const load = jest.spyOn(MDLLoader.loader, "load").mockImplementation((async (name: string) => supers[name.toLowerCase()]) as never);
+    const model = await GpuOdysseyModel.create(make("child", 0.5, "mid", ["own"]), textures);
+    load.mockRestore();
+    expect(model.animationMap.get("own")!.positionScale).toBe(1);
+    expect(model.animationMap.get("walk")!.positionScale).toBe(0.5);
+    expect(model.animationMap.get("bow")!.positionScale).toBeCloseTo(0.4, 6);
   });
 
   it("attaches a head under the headhook, preferring the head's colliding bones", async () => {

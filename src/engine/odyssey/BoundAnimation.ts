@@ -3,10 +3,10 @@ import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnim
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import type { AnimRun } from "@engine/odyssey/AnimRun";
+import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import {
   BoundControllerKind,
   classifyControllerKind,
-  isStatefulTransformController,
   isTransformKind,
 } from "@engine/odyssey/BoundControllerKind";
 
@@ -19,8 +19,8 @@ export interface BoundController {
   kind: BoundControllerKind;
   /** frameCount === 1. */
   constant: boolean;
-  /** Scale / Orientation impurities — keep wasOffscreen / live sample path. */
-  statefulSample: boolean;
+  /** Last value of a channel other than a transform. */
+  channel?: AnimatedChannel;
   /** Cached constant Position (x,y,z) when constant + TransformPos. */
   constPos?: Float32Array;
   /** Cached constant Orientation (x,y,z,w) when constant + TransformOri. */
@@ -29,8 +29,23 @@ export interface BoundController {
   constScale?: number;
 }
 
+/**
+ * What a colour, light, material or particle value of a node was last set to,
+ * shared by every clip that keys it so that one clip can blend from another.
+ */
+export interface AnimatedChannel {
+  /** Set at full weight: the keys it lay between (read only if a blend needs it). */
+  last?: IOdysseyControllerFrameGeneric;
+  next?: IOdysseyControllerFrameGeneric;
+  fl: number;
+  /** Set by a blend: the value itself. */
+  mixed?: IOdysseyControllerFrameGeneric;
+}
+
 export interface BoundAnimationNode {
   target: IAnimatedNode | undefined;
+  /** Size of the clip's movements on this node ({@link IAnimatedModel.positionScaleFor}). */
+  positionScale: number;
   controllers: BoundController[];
   /** Dense index within BoundAnimation.nodes (pose buffer indexing). */
   nodeIndex: number;
@@ -45,7 +60,6 @@ export interface BoundAnimation {
 export {
   BoundControllerKind,
   classifyControllerKind,
-  isStatefulTransformController,
   isTransformKind,
 };
 
@@ -85,15 +99,12 @@ export function bindAnimation(
           controller.data.length === controller.frameCount &&
           (model.appliesControllerKind?.(kind, target) ?? true);
         const constant = !!controller && controller.frameCount === 1;
-        const statefulSample =
-          !!controller && isStatefulTransformController(controller.type);
         const bc: BoundController = {
           controller,
           cursorIndex: cursorIndex++,
           valid,
           kind,
           constant,
-          statefulSample,
         };
         if(constant && valid && controller.data[0] && isTransformKind(kind)){
           const d = controller.data[0] as {
@@ -116,13 +127,31 @@ export function bindAnimation(
             bc.constScale = typeof d.value === "number" ? d.value : 1;
           }
         }
+        if(valid && target && !isTransformKind(kind)) bc.channel = channelOf(target, controller.type);
         controllers.push(bc);
       }
     }
-    nodes.push({ target, controllers, nodeIndex: i });
+    nodes.push({
+      target,
+      controllers,
+      nodeIndex: i,
+      positionScale: model.positionScaleFor?.(animation, target) ?? 1,
+    });
   }
 
   return { animation, nodes, controllerCount: cursorIndex };
+}
+
+/** The node's shared channel for a controller, resting at the value the model file gives it. */
+function channelOf(node: IAnimatedNode, type: number): AnimatedChannel {
+  const channels = (node.animatedChannels ??= new Map());
+  let channel = channels.get(type);
+  if(!channel){
+    const rest = node.controllers?.get(type)?.data?.[0];
+    channel = { last: rest, next: rest, fl: 0 };
+    channels.set(type, channel);
+  }
+  return channel;
 }
 
 /** Ensure run has an Int32Array sized for the bound animation. */
