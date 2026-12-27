@@ -86,6 +86,8 @@ export function isCreatureCapsuleClear(
     softClearStartOverlap?: boolean;
     /** Optional walk-hit out-param. */
     hit?: WalkHitInfo;
+    /** Personal spaces already looked up, for a caller that tests many lines at once. */
+    creatureSpaces?: Map<Creature, number>;
   } = {}
 ): CreatureCapsuleClearResult {
   if(!area) return { clear: true };
@@ -139,7 +141,12 @@ export function isCreatureCapsuleClear(
       continue;
     }
 
-    const radius = getCreaturePersonalSpace(creature) + selfSpace;
+    let space = options.creatureSpaces?.get(creature);
+    if(space === undefined){
+      space = getCreaturePersonalSpace(creature);
+      options.creatureSpaces?.set(creature, space);
+    }
+    const radius = space + selfSpace;
     const dist = distPointToSegment2D(px, py, from.x, from.y, to.x, to.y);
     if(dist < radius){
       if(softClearStart){

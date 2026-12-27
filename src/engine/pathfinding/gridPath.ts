@@ -26,7 +26,14 @@ const MAX_CELLS_PER_PASS = 64;
 /** Cells remembered between visits. */
 const VISITED_SLOTS = 256;
 
+const _beside = new Vector3();
+
 type Successor = { cost: number; side: number; along: number };
+
+/** Cells to either side of the destination a key has room for. */
+const KEY_REACH = 4096;
+const CELL_KEYS = (2 * KEY_REACH) ** 2;
+const cellKey = (side: number, along: number): number => (side + KEY_REACH) * 2 * KEY_REACH + along + KEY_REACH;
 
 const manhattan = (side: number, along: number): number => Math.abs(side) + Math.abs(along);
 
@@ -56,6 +63,23 @@ class VisitedCells {
  */
 export function getGridStepTolerance(range: number, personalSpace: number): number {
   return Math.trunc(personalSpace !== 0 ? range / personalSpace : range);
+}
+
+/**
+ * Somebody stands so close to the destination that no step onto it can be
+ * clear. Only a walker who already starts inside that person's space gets
+ * through it, so then the search has to find out.
+ */
+function isDestinationTaken(area: Area, origin: Vector3, dest: Vector3, creatureSpace: number, tolerance: number, owner?: GameObject): boolean {
+  if(tolerance >= 1) return false;
+  const beside = _beside.set(dest.x + 1e-4, dest.y, dest.z);
+  const { clear, blockingCreatureId } = isCreatureCapsuleClear(area, beside, dest, { owner, crePersonalSpace: creatureSpace, softClearStartOverlap: false });
+  if(clear) return false;
+  const blocker = area.creatures?.find((creature) => creature.id === blockingCreatureId);
+  if(!blocker?.position) return false;
+  const reach = creatureSpace + getCreaturePersonalSpace(blocker) + 0.01;
+  return Math.hypot(blocker.position.x - dest.x, blocker.position.y - dest.y) < reach - 0.01
+    && Math.hypot(blocker.position.x - origin.x, blocker.position.y - origin.y) > reach + 0.01;
 }
 
 /**
@@ -102,24 +126,28 @@ export function buildGridPath(
     );
 
   // Every pass asks about the same steps, so each is tested once per plot.
-  const tested = new Map<string, boolean>();
+  const tested = new Map<number, boolean>();
+  const testedFromOrigin = new Map<number, boolean>();
+  const creatureSpaces = new Map<Creature, number>();
   const from = new Vector3();
   const to = new Vector3();
   const isClear = (side: number, along: number, isStart: boolean, toSide: number, toAlong: number): boolean => {
-    const key = `${isStart ? 'start' : `${side},${along}`}>${toSide},${toAlong}`;
-    let clear = tested.get(key);
+    const known = isStart ? testedFromOrigin : tested;
+    const key = cellKey(side, along) * CELL_KEYS + cellKey(toSide, toAlong);
+    let clear = known.get(key);
     if(clear === undefined){
       position(side, along, isStart, from);
       position(toSide, toAlong, false, to);
       const isStep = Math.abs(toSide - side) <= 1 && Math.abs(toAlong - along) <= 1;
-      clear = (!checkCreatures || isCreatureCapsuleClear(area, from, to, { owner: options.owner, crePersonalSpace: creatureSpace }).clear)
+      clear = (!checkCreatures || isCreatureCapsuleClear(area, from, to, { owner: options.owner, crePersonalSpace: creatureSpace, creatureSpaces }).clear)
         && hasWalkLineClear(area, from, to, {
           owner: options.owner,
           personalSpace,
           checkCreatures: false,
+          onlyWhetherClear: true,
           ...(isStep ? { skipRoomCheck: true, steps: 6 } : undefined),
         }).ok;
-      tested.set(key, clear);
+      known.set(key, clear);
     }
     return clear;
   };
@@ -170,6 +198,8 @@ export function buildGridPath(
     }
     return successors;
   };
+
+  if(checkCreatures && isDestinationTaken(area, origin, dest, creatureSpace, tolerance, options.owner)) return undefined;
 
   const visited = new VisitedCells();
   const route: { side: number; along: number }[] = [];

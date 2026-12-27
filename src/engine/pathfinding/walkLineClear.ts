@@ -393,6 +393,8 @@ export function hasWalkLineClear(
      * of it is still walkable does not, since the ledge does not stop it.
      */
     ledgeClearance?: boolean;
+    /** Only `ok` and `code` matter to the caller: don't look for how far a blocked line gets. */
+    onlyWhetherClear?: boolean;
   } = {}
 ): WalkLineHit {
   const clearPoint = origin.clone();
@@ -465,7 +467,7 @@ export function hasWalkLineClear(
       candidateFaces,
     });
     if(!polys.clear){
-      const clearT = refineDetailedClearT(
+      const clearT = options.onlyWhetherClear ? 0 : refineDetailedClearT(
         area,
         origin,
         dest,
@@ -500,7 +502,9 @@ export function hasWalkLineClear(
   }
 
   let clearT = 0;
-  let prevZ = getWalkHeightAt(area, origin, candidateFaces);
+  // Along a followed line the heights only serve the clear point.
+  const needsHeights = !tracedOnMesh || !options.onlyWhetherClear;
+  let prevZ = needsHeights ? getWalkHeightAt(area, origin, candidateFaces) : NaN;
   if(isNaN(prevZ)) prevZ = origin.z;
   const prevSample = origin.clone();
   // Track current room along the clip — 1-hop adjacency only
@@ -516,7 +520,7 @@ export function hasWalkLineClear(
 
     // Non-transition walk edge = wall
     if(segmentCrossesBlockingWalkEdge(area, prevSample, _sample, candidateEdges)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -526,7 +530,7 @@ export function hasWalkLineClear(
     }
 
     if(!isCandidatePointWalkable(area, _sample, candidateFaces)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -541,7 +545,7 @@ export function hasWalkLineClear(
     // room its own collision needs. Otherwise the mover presses against the
     // ledge's end short of the waypoint beyond it.
     if(options.ledgeClearance && perspace > 0.05 && segmentNearsLedgeEdge(area, prevSample, _sample, origin, dest, perspace, candidateEdges)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -553,7 +557,7 @@ export function hasWalkLineClear(
     if(checkRooms && walkRoom){
       const sampleRoom = getRoomAtPoint(area, _sample, candidateFaces);
       if(sampleRoom && !roomsAreAdjacentOrSame(area, walkRoom, sampleRoom)){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.Fail,
@@ -564,10 +568,10 @@ export function hasWalkLineClear(
       if(sampleRoom) walkRoom = sampleRoom;
     }
 
-    const z = getWalkHeightAt(area, _sample, candidateFaces);
+    const z = needsHeights ? getWalkHeightAt(area, _sample, candidateFaces) : NaN;
     if(!isNaN(z)){
       if(!tracedOnMesh && Math.abs(z - prevZ) > maxDz){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.DetailedBlock,
@@ -594,7 +598,7 @@ export function hasWalkLineClear(
         }
       }
       if(ringBlocked){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.NonWalk,
@@ -787,5 +791,6 @@ export function hasClearWalkLine(
     owner,
     checkCreatures: false,
     ledgeClearance: true,
+    onlyWhetherClear: true,
   }).ok;
 }
