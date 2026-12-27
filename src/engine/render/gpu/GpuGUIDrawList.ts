@@ -34,6 +34,10 @@ export interface GUITextSource {
   outline?: boolean;
   /** World text: how far above its point it shows, in font pixels. */
   rise?: number;
+  /** World text that keeps the place on screen it first came up at. */
+  fixed?: boolean;
+  /** That place, once drawn (-1 to 1 across and up). */
+  place?: [number, number];
   material?: { visible?: boolean; uniforms?: GUITextState };
 }
 
@@ -219,6 +223,7 @@ export class GpuGUIDrawList {
       const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
       const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
       const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      const width = sx, height = sy;
       if (text && p[15] === 0) {
         // Constant screen size under perspective: grow with view depth.
         sx *= -cz;
@@ -229,6 +234,18 @@ export class GpuGUIDrawList {
         m[r] = p[r] * sx;
         m[4 + r] = p[4 + r] * sy;
         m[12 + r] = p[r] * cx + p[4 + r] * cy + p[8 + r] * cz + p[12 + r];
+      }
+      if (text?.fixed && (text.place || m[15] > 1e-6)) {
+        text.place ??= [m[12] / m[15], m[13] / m[15]];
+        // The same size as in the world, at a depth of one.
+        for (let r = 0; r < 4; r++) {
+          m[r] = p[r] * width;
+          m[4 + r] = p[4 + r] * height;
+        }
+        m[12] = text.place[0];
+        m[13] = text.place[1];
+        m[14] = p[14] - p[10];
+        m[15] = 1;
       }
       if (m[15] <= 1e-6) continue; // behind the camera
       if (text) {

@@ -135,7 +135,7 @@ export class TextSprite3D {
     TextureLoader.enQueue('fnt_d16x16', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       this.guiFont = new GUIFont(texture);
       this.text.texture = texture;
-      if(this.owner) this.text.rise = TextSprite3D.RISE + this.guiFont.height / 2;
+      this.updateRise();
       this.text.material.transparent = true;
       this.text.material.uniforms.alphaTest.value = 0;
       this.text.material.uniformsNeedUpdate = true;
@@ -146,6 +146,13 @@ export class TextSprite3D {
     });
 
     this.container.add(this.text.mesh);
+  }
+
+  /** Text fixed on screen moves up by whole lines there. */
+  private updateRise(){
+    if(!this.owner || !this.guiFont) return;
+    const lines = this.text.fixed ? this.raises : 0;
+    this.text.rise = TextSprite3D.RISE + this.guiFont.height * (lines + 0.5);
   }
 
   setColor(color: Color){
@@ -260,6 +267,7 @@ export class TextSprite3D {
       textSprite.setTimer(timer);
       textSprite.owner = object;
       textSprite.text.outline = true;
+      textSprite.text.fixed = !isCreature(object);
       const reticleNode = object.getReticleNode();
       if(reticleNode){
         reticleNode.getWorldPosition(textSprite.container.position);
@@ -276,7 +284,7 @@ export class TextSprite3D {
     this.position.copy(position);
   }
 
-  /** Text over a creature goes along with it; over a door or placeable it stays put. */
+  /** Text over a creature goes along with it; over a door or placeable it stays put on screen. */
   followOwner(){
     const at = this.owner?.position;
     if(!at || !isCreature(this.owner)) return;
@@ -287,7 +295,8 @@ export class TextSprite3D {
   /** A newer text came up under this one: move up a line, or go once pushed too far. */
   raise(){
     this.raises++;
-    this.position.z += TextSprite3D.HEIGHT;
+    if(this.text?.fixed) this.updateRise();
+    else this.position.z += TextSprite3D.HEIGHT;
     if(this.raises >= TextSprite3D.MAX_RAISES) this.expired = true;
   }
 

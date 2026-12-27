@@ -29,6 +29,8 @@ export interface IGUIControlText {
   outline?: boolean,
   /** World text: how far above its point it shows, in font pixels. */
   rise?: number,
+  /** World text that keeps the place on screen it first came up at. */
+  fixed?: boolean,
 
   geometry: GUITextGeometry,
   material: GUIMaterial,
