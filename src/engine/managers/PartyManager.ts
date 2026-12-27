@@ -19,6 +19,7 @@ import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { PartyManagerEvent } from "@core/types/PartyManagerEvent";
 import { PlayerCharacter } from "@engine/module/PlayerCharacter";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
+import type { Area } from "@engine/module/area/Area";
 import { JournalEntry } from "@engine/world/JournalEntry";
 import { DialogMessageEntry } from "@engine/world/DialogMessageEntry";
 import { FeedbackMessageEntry } from "@engine/world/FeedbackMessageEntry";
@@ -36,7 +37,7 @@ import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { PartyFollowState } from "@engine/pathfinding/partyFollow";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { WALK_RATE_PLAYER } from "@engine/pathfinding/movementRate";
-import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
+import { getRoomAtPoint, hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
 import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { CreatureClass } from "@engine/combat/CreatureClass";
@@ -51,7 +52,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { isAutoLevelUpNPCs } from "@engine/controls/gameplayOptions";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
-import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
+import { availableCatchUp, experienceMultiplier, FEAT_MENTOR, GENERAL_XP_ROW_TAG, joiningExperience, mentorBonusRate, readPercentXP, scaledExperience, spawnCatchUp } from "@engine/rules/partyExperience";
 
 /** Force-power labels resolved against spells.2da for the combat-test PC. */
 const GENERATE_PLAYER_SPELL_LABELS: readonly string[] = [
@@ -738,6 +739,15 @@ export class PartyManager {
         GameState.PartyManager.NPCS[i].available = avail[i].getFieldByLabel('PT_NPC_AVAIL').getValue();
         GameState.PartyManager.NPCS[i].canSelect = avail[i].getFieldByLabel('PT_NPC_SELECT').getValue();
       }
+      // This engine used to clear the selection of a companion who was removed,
+      // which would keep them off the party screen when they come back. A TSL
+      // save made that way holds PT_DISABLEMAP at the top; K1 saves show no
+      // difference, and nothing in K1 brings back a companion it left cleared.
+      if(GameState.GameKey != GameEngineType.TSL || gff.RootNode.hasField('PT_DISABLEMAP')){
+        for(let i = 0; i < PartyManager.MaxPartyCount; i++){
+          if(!PartyManager.NPCS[i].available) PartyManager.NPCS[i].canSelect = true;
+        }
+      }
     }
   
     //TSL: PT_AVAIL_PUPS
@@ -828,17 +838,22 @@ export class PartyManager {
     if(gff.RootNode.hasField('PT_SWOOP3')){
       GameState.PartyManager.SwoopUpgrade3 = gff.RootNode.getFieldByLabel('PT_SWOOP3').getValue() | 0;
     }
-    if(gff.RootNode.hasField('PT_DISABLEMAP')){
-      GameState.PartyManager.DisableMap = !!gff.RootNode.getFieldByLabel('PT_DISABLEMAP').getValue();
-    }
-    if(gff.RootNode.hasField('PT_DISABLEREGEN')){
-      GameState.PartyManager.DisableHealthRegen = !!gff.RootNode.getFieldByLabel('PT_DISABLEREGEN').getValue();
-    }
-    if(gff.RootNode.hasField('FORFEITCONDS')){
-      GameState.PartyManager.ForfeitConditions = gff.RootNode.getFieldByLabel('FORFEITCONDS').getValue() | 0;
-    }
-    if(gff.RootNode.hasField('FORFEITVIOL')){
-      GameState.PartyManager.LastForfeitViolation = gff.RootNode.getFieldByLabel('FORFEITVIOL').getValue() | 0;
+    // TSL keeps these in the last entry of two lists. Older saves of this
+    // engine have them at the top.
+    const lastEntry = (label: string): GFFStruct | undefined =>
+      gff.RootNode.hasField(label) ? gff.RootNode.getFieldByLabel(label).getChildStructs().slice(-1)[0] : undefined;
+    const readTableInt = (holder: GFFStruct | undefined, label: string): number => {
+      const struct = holder?.hasField(label) ? holder : gff.RootNode;
+      return struct.hasField(label) ? struct.getFieldByLabel(label).getValue() | 0 : 0;
+    };
+    const lastSideCard = lastEntry('PT_PAZSIDELIST');
+    GameState.PartyManager.ForfeitConditions = readTableInt(lastSideCard, 'FORFEITCONDS');
+    GameState.PartyManager.LastForfeitViolation = readTableInt(lastSideCard, 'FORFEITVIOL');
+    const lastCost = lastEntry('PT_COST_MULT_LIST');
+    GameState.PartyManager.DisableMap = !!readTableInt(lastCost, 'PT_DISABLEMAP');
+    GameState.PartyManager.DisableHealthRegen = !!readTableInt(lastCost, 'PT_DISABLEREGEN');
+    if(lastCost && GameState.GameKey == GameEngineType.TSL){
+      GameState.StatusSummaryManager?.state.load(lastCost);
     }
 
     if(gff.RootNode.hasField('PT_MEMBERS')){
@@ -951,13 +966,13 @@ export class PartyManager {
      * PT_PAZAAKCARDS contains the cards that the player has in their deck
      * struct child index is the card enum value
      * PT_PAZAAKCOUNT is the number of that card in the deck
-     * - max index is 17
-     * - unknown 18th index always contains a PT_PAZAAKCOUNT of 0 unlike the other 17 PT_PAZAAKCOUNT is a BYTE
-     * - where the other 17 are INTs
+     * The entry after the last card holds the cheats-used flag, as a BYTE. It
+     * is not a card and neither game reads it back.
      */
     if(gff.RootNode.hasField('PT_PAZAAKCARDS')){
       const list = gff.RootNode.getFieldByLabel('PT_PAZAAKCARDS').getChildStructs();
-      for(let i = 0; i < list.length; i++){
+      const cardCount = Math.min(list.length, PartyManager.#pazaakCardCount());
+      for(let i = 0; i < cardCount; i++){
         GameState.PazaakManager.Cards.set(i, {
           card: i,
           count: list[i].getFieldByLabel('PT_PAZAAKCOUNT').getValue()
@@ -980,6 +995,11 @@ export class PartyManager {
     }
 
     SaveLoadAudit.runRetailCompatChecklist('load');
+  }
+
+  /** Side deck cards the game has; TSL adds the gold ones. */
+  static #pazaakCardCount(): number {
+    return GameState.GameKey == GameEngineType.TSL ? PazaakCards.MAX_CARDS : PazaakCards.TIE_BREAKER;
   }
 
   /**
@@ -1033,6 +1053,11 @@ export class PartyManager {
         costStruct.addField(new GFFField(GFFDataType.FLOAT, 'PT_COST_MULT_VALUE')).setValue(
           Number.isFinite(mult) ? mult : 1
         );
+        if(i === baseItems.length - 1 && GameState.GameKey == GameEngineType.TSL){
+          costStruct.addField(new GFFField(GFFDataType.INT, 'PT_DISABLEMAP')).setValue(GameState.PartyManager.DisableMap ? 1 : 0);
+          costStruct.addField(new GFFField(GFFDataType.INT, 'PT_DISABLEREGEN')).setValue(GameState.PartyManager.DisableHealthRegen ? 1 : 0);
+          GameState.StatusSummaryManager?.state.save(costStruct);
+        }
         costMultList.addChildStruct(costStruct);
       }
       const dlg_list = partytable.RootNode.addField(new GFFField(GFFDataType.LIST, 'PT_DLG_MSG_LIST'));
@@ -1134,39 +1159,24 @@ export class PartyManager {
           inflStruct.addField(new GFFField(GFFDataType.INT, 'PT_NPC_INFLUENCE')).setValue(infl | 0);
           influenceList.addChildStruct(inflStruct);
         }
-
-        partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'FORFEITVIOL')).setValue(
-          GameState.PartyManager.LastForfeitViolation | 0
-        );
-        partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'FORFEITCONDS')).setValue(
-          GameState.PartyManager.ForfeitConditions | 0
-        );
-        partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_DISABLEMAP')).setValue(
-          GameState.PartyManager.DisableMap ? 1 : 0
-        );
-        partytable.RootNode.addField(new GFFField(GFFDataType.INT, 'PT_DISABLEREGEN')).setValue(
-          GameState.PartyManager.DisableHealthRegen ? 1 : 0
-        );
       }
 
       /**
        * Pazaak Cards
        * PT_PAZAAKCARDS — struct index = card enum.
-       * K1: 19 entries (0–17 INT + legacy unused BYTE at 18).
-       * TSL: MAX_CARDS (23) INT entries for gold 18–22.
+       * One INT per card (K1 18, TSL 23), then the cheats-used flag as a BYTE.
        */
       const pazaakCardsList = partytable.RootNode.addField(new GFFField(GFFDataType.LIST, 'PT_PAZAAKCARDS'));
-      const pazaakSaveCount = GameState.GameKey == GameEngineType.TSL
-        ? PazaakCards.MAX_CARDS
-        : 19;
-      for(let i = 0; i < pazaakSaveCount; i++){
+      const pazaakCardCount = PartyManager.#pazaakCardCount();
+      for(let i = 0; i < pazaakCardCount; i++){
         let cardStruct = new GFFStruct(0);
         const card = GameState.PazaakManager.Cards.get(i);
-        const isLegacyPad = GameState.GameKey != GameEngineType.TSL && i === 18;
-        cardStruct.addField(new GFFField( isLegacyPad ? GFFDataType.BYTE : GFFDataType.INT, 'PT_PAZAAKCOUNT'))
-          .setValue(isLegacyPad ? 0 : (card?.count ?? 0));
+        cardStruct.addField(new GFFField(GFFDataType.INT, 'PT_PAZAAKCOUNT')).setValue(card?.count ?? 0);
         pazaakCardsList.addChildStruct(cardStruct);
       }
+      const cheatStruct = new GFFStruct(0);
+      cheatStruct.addField(new GFFField(GFFDataType.BYTE, 'PT_PAZAAKCOUNT')).setValue(GameState.PartyManager.CheatUsed ? 1 : 0);
+      pazaakCardsList.addChildStruct(cheatStruct);
 
       /**
        * Pazaak Side Deck
@@ -1177,6 +1187,10 @@ export class PartyManager {
         const sideDeckCard = GameState.PazaakManager.PlayerSideDeck.get(i);
         sideDeckStruct.addField(new GFFField(GFFDataType.INT, 'PT_PAZSIDECARD'))
           .setValue(sideDeckCard);
+        if(i === PazaakSideDeckSlots.MAX_SLOTS - 1 && GameState.GameKey == GameEngineType.TSL){
+          sideDeckStruct.addField(new GFFField(GFFDataType.INT, 'FORFEITVIOL')).setValue(GameState.PartyManager.LastForfeitViolation | 0);
+          sideDeckStruct.addField(new GFFField(GFFDataType.INT, 'FORFEITCONDS')).setValue(GameState.PartyManager.ForfeitConditions | 0);
+        }
         pazaakSideDeckList.addChildStruct(sideDeckStruct);
       }
 
@@ -1631,12 +1645,13 @@ export class PartyManager {
   }
 
   /**
-   * Set the selectable state of the NPC
+   * Set the selectable state of the NPC. Ignored for one who is not available.
    * @param nID - The ID of the NPC to set the selectable state of
    * @param state - The state to set the selectable state to
    * @returns void
    */
   static SetSelectable(nID = 0, state = false){
+    if(!PartyManager.IsAvailable(nID)) return;
     PartyManager.NPCS[nID].canSelect = state ? true : false;
   }
 
@@ -1686,16 +1701,15 @@ export class PartyManager {
 
   /**
    * Set the PartyMember to unavailable.
-   * RemoveNPC — clears available only.
+   * Whether they may be selected is kept for when they come back.
    * @param npcId - The ID of the NPC to set to unavailable
-   * @returns void
+   * @returns whether the NPC was available
    */
-  static RemoveAvailableNPC(npcId = 0){
-    if(!PartyManager.NPCS[npcId]) return;
+  static RemoveAvailableNPC(npcId = 0): boolean {
+    if(!PartyManager.IsAvailable(npcId)) return false;
     PartyManager.NPCS[npcId].available = false;
-    PartyManager.NPCS[npcId].canSelect = false;
+    return true;
   }
-
 
   /**
    * What a companion carries, and their credits, belong to the party from the
@@ -1754,7 +1768,6 @@ export class PartyManager {
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], template);
       if(buffer){
         PartyManager.NPCS[npcId].available = true;
-        PartyManager.NPCS[npcId].canSelect = true;
         PartyManager.NPCS[npcId].template = new GFFObject(buffer);
         PartyManager.#recruitTemplate(PartyManager.NPCS[npcId].template);
         PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
@@ -1765,7 +1778,6 @@ export class PartyManager {
     }else if(template instanceof GFFObject){
       //We already have the template (From SAVEGAME)
       PartyManager.NPCS[npcId].available = true;
-      PartyManager.NPCS[npcId].canSelect = true;
       PartyManager.NPCS[npcId].template = template;
       return true;
     }else{
@@ -1779,7 +1791,6 @@ export class PartyManager {
       return false;
     }
     PartyManager.NPCS[npcId].available = true;
-    PartyManager.NPCS[npcId].canSelect = true;
     PartyManager.TransferInventory(object);
     const faction = PartyManager.Player?.faction;
     if(faction && object.faction !== faction){
@@ -1791,7 +1802,7 @@ export class PartyManager {
     object.walkRate = WALK_RATE_PLAYER;
     object.handleAlignmentInfluence();
     PartyManager.NPCS[npcId].template = object.save();
-    PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
+    PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template, object);
     return true;
   }
 
@@ -2552,6 +2563,7 @@ export class PartyManager {
    * SpawnAvailableNPC: put the companion at a location. Its live creature is
    * moved there if it has one; otherwise a new one is built from its template
    * (with fresh ids), brought back if dead, and becomes its live creature.
+   * Someone or something in the way moves it to the nearest free spot.
    */
   static SpawnNPC(npcId: number, location: EngineLocation): Creature | undefined {
     const npc = PartyManager.NPCS[npcId];
@@ -2562,7 +2574,8 @@ export class PartyManager {
     if(live){
       live.clearAllActions();
       if(area && live.area !== area) area.attachObject(live);
-      if(location?.position) live.setPosition(location.position);
+      const spot = PartyManager.#spawnSpot(live, area, location);
+      if(spot) live.setPosition(spot);
       live.setFacing(location?.getFacing?.() ?? live.getFacing(), true);
       live.getCurrentRoom();
       PartyManager.ApplySpawnCatchUp(live, npcId);
@@ -2586,7 +2599,8 @@ export class PartyManager {
     partyMember.clearAllActions();
     partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
-      if(location?.position) partyMember.setPosition(location.position);
+      const spot = PartyManager.#spawnSpot(partyMember, area, location);
+      if(spot) partyMember.setPosition(spot);
       partyMember.setFacing(location?.getFacing?.() ?? 0, true);
       partyMember.box = new Box3().setFromObject(partyMember.container);
       model.hasCollision = true;
@@ -2595,6 +2609,15 @@ export class PartyManager {
       partyMember.onSpawn();
     });
     return partyMember;
+  }
+
+  /** The free spot for a companion nearest to a location, up to 20 m away. */
+  static #spawnSpot(creature: Creature, area: Area | undefined, location: EngineLocation): Vector3 | undefined {
+    const wanted = location?.position;
+    if(!wanted || !area || !getRoomAtPoint(area, wanted)) return wanted;
+    const spot = new Vector3();
+    findOpenWalkLocation(area, wanted, spot, { radius: 20, owner: creature });
+    return spot;
   }
 
   /**
@@ -2928,8 +2951,12 @@ export class PartyManager {
     }
   }
 
-  /** An NPC newly made available catches up on the party's experience (its template). */
-  static ApplyAvailableCatchUp(npcId: number, template: GFFObject){
+  /**
+   * An NPC newly made available: TSL has them catch up on the party's
+   * experience at once, K1 when they spawn in.
+   * @param creature the NPC, when they are in the area already
+   */
+  static ApplyAvailableCatchUp(npcId: number, template: GFFObject, creature?: Creature){
     if(!template?.RootNode) return;
     let level = 0;
     if(template.RootNode.hasField('ClassList')){
@@ -2937,7 +2964,19 @@ export class PartyManager {
         if(entry.hasField('ClassLevel')) level += Number(entry.getFieldByLabel('ClassLevel').getValue()) | 0;
       }
     }
-    const award = availableCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), level);
+    const pool = PartyManager.XPPool | 0;
+    const percent = PartyManager.NPCPercentXP(npcId);
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
+    const joiningXP = isTSL ? 0 : joiningExperience(pool, percent, level);
+    if(template.RootNode.hasField('JoiningXP')){
+      template.getFieldByLabel('JoiningXP').setValue(joiningXP);
+    }else{
+      template.RootNode.addField(new GFFField(GFFDataType.INT, 'JoiningXP')).setValue(joiningXP);
+    }
+    if(creature) creature.joiningXP = joiningXP;
+    if(!isTSL) return;
+
+    const award = availableCatchUp(pool, percent, level);
     // Not yet a spawned party member: only the general rate applies.
     const tag = template.RootNode.hasField('Tag') ? String(template.getFieldByLabel('Tag').getValue()) : '';
     const gained = scaledExperience(award, experienceMultiplier(tag, undefined, PartyManager.GeneralPercentXP()));
@@ -2948,11 +2987,12 @@ export class PartyManager {
     }else{
       template.RootNode.addField(new GFFField(GFFDataType.DWORD, 'Experience')).setValue(current + gained);
     }
+    if(creature) creature.experience = current + gained;
   }
 
   /** A party NPC spawning in catches up to its share of the party's experience. */
   static ApplySpawnCatchUp(creature: Creature, npcId: number){
-    const award = spawnCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), creature.getXP());
+    const award = spawnCatchUp(PartyManager.XPPool | 0, PartyManager.NPCPercentXP(npcId), creature.getXP(), creature.joiningXP | 0);
     if(award <= 0) return;
     PartyManager.ReceiveExperience(creature, award, npcId);
     if(isAutoLevelUpNPCs(GameState.iniConfig) && creature.canLevelUp()){

@@ -176,15 +176,10 @@ export class GameOverManager {
     return false;
   }
 
-  /** Whether this creature has seen a party member. */
+  /** Whether this creature has seen a party member. One nearby that has noticed nobody does not count. */
   static isPartyVisibleTo(creature: Creature): boolean {
     const list = creature.perceptionList;
-    if(!list?.length){
-      // Fallback when perception isn't populated: distance gate (~ combat range)
-      const leader = GameState.PartyManager.party[0];
-      if(!leader) return false;
-      return creature.position.distanceToSquared(leader.position) < 900; // 30^2
-    }
+    if(!list?.length) return false;
 
     for(let i = 0; i < list.length; i++){
       const entry = list[i];
