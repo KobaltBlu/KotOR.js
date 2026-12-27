@@ -2678,8 +2678,8 @@ export class Creature extends GameObject {
 
     const source = event.getObject(0);
     const harmful = !!event.getInt(1);
-    // In TSL whoever made an area effect answers for it. In K1 no one does.
-    const caster = GameState.GameKey === GameEngineType.TSL && isAreaOfEffect(source) ? source.creator : source;
+    // Whoever made an area effect answers for it.
+    const caster = isAreaOfEffect(source) ? source.creator : source;
 
     // EventHandler OnSpellCastAt sets last hostile when harmful
     if(harmful && isGameObject(caster)) this.assignHostileActor(caster);
@@ -2691,8 +2691,9 @@ export class Creature extends GameObject {
       this.setExcitedState(ExcitedDurationRow.Damage);
     }
 
-    if(this.isDead() || this.getDeadTemp()) return;
-    this.runSpellCastAtScript(event, this.scripts[ScriptHook.CreatureOnSpellAt]);
+    // The dead still remember the power and its caster; only their script is skipped.
+    const down = this.isDead() || this.getDeadTemp();
+    this.runSpellCastAtScript(event, down ? undefined : this.scripts[ScriptHook.CreatureOnSpellAt]);
   }
 
   override runSpawnScript(): void {

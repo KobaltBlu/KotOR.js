@@ -93,10 +93,11 @@ describe('being in a fight', () => {
 });
 
 describe('being attacked', () => {
+  const SPELL_SCRIPT = { name: 'spell script' };
   const victim = (over: any = {}): any => Object.assign(Object.create(Creature.prototype), {
     objectType: CREATURE, combatData: {}, isDead: () => false, getDeadTemp: () => false,
     assignHostileActor: jest.fn(), broadcastCombatStateToParty: jest.fn(), setExcitedState: jest.fn(), removeCombatInvisibilityEffects: jest.fn(),
-    runSpellCastAtScript: jest.fn(), scripts: { [ScriptHook.CreatureOnAttacked]: { run: jest.fn() } }, ...over,
+    runSpellCastAtScript: jest.fn(), scripts: { [ScriptHook.CreatureOnAttacked]: { run: jest.fn() }, [ScriptHook.CreatureOnSpellAt]: SPELL_SCRIPT }, ...over,
   });
   const ran = (creature: any) => creature.scripts[ScriptHook.CreatureOnAttacked].run.mock.calls.length;
   const harmfulFrom = (caster: any) => {
@@ -114,16 +115,15 @@ describe('being attacked', () => {
       expect(creature.broadcastCombatStateToParty).toHaveBeenCalledTimes(2);
     }
     expect([alive, dead, fallen].map(ran)).toEqual([1, 0, 0]);
-    expect([alive, dead, fallen].map((c) => c.runSpellCastAtScript.mock.calls.length)).toEqual([1, 0, 0]);
+    // The power is noted for all three, but only the living one's script goes with it.
+    expect([alive, dead, fallen].map((c) => c.runSpellCastAtScript.mock.calls.map(([, script]: any) => script))).toEqual([[SPELL_SCRIPT], [undefined], [undefined]]);
   });
 
-  it('by an area effect is a fight with its maker in TSL only', () => {
+  it.each([GameEngineType.KOTOR, GameEngineType.TSL])('by an area effect is a fight with its maker (%s)', (game) => {
+    G.GameKey = game;
     const maker = victim();
     const cloud = { objectType: GameObjectType.GameObject | GameObjectType.AreaEffect, creator: maker };
     const hit = victim();
-    hit.triggerSpellCastAtEvent(harmfulFrom(cloud));
-    expect(maker.broadcastCombatStateToParty).not.toHaveBeenCalled();
-    G.GameKey = GameEngineType.TSL;
     hit.triggerSpellCastAtEvent(harmfulFrom(cloud));
     expect(maker.broadcastCombatStateToParty).toHaveBeenCalledWith(hit);
     expect(hit.broadcastCombatStateToParty).toHaveBeenCalledWith(maker);

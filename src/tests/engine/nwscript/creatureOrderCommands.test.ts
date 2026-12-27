@@ -19,6 +19,7 @@ import { Encounter } from '@engine/module/encounter/Encounter';
 import { Item } from '@engine/module/Item';
 import { Placeable } from '@engine/module/Placeable';
 import { Trigger } from '@engine/module/Trigger';
+import { FactionManager } from '@engine/managers/FactionManager';
 import { FeedbackMessageManager } from '@engine/managers/FeedbackMessageManager';
 import { GameObjectManager } from '@engine/managers/GameObjectManager';
 import { PartyManager } from '@engine/managers/PartyManager';
@@ -34,7 +35,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 const K1 = (NWScriptDefK1 as any).Actions;
 const K2 = (NWScriptDefK2 as any).Actions;
 const state: any = GameState;
-const KEYS = ['ActionFactory', 'GameEffectFactory', 'PartyManager', 'GameObjectManager', 'FeedbackMessageManager', 'StatusSummaryManager', 'TwoDAManager', 'UINotificationManager', 'Module', 'module', 'group', 'GameKey', 'SOLOMODE', 'NWScript'];
+const KEYS = ['ActionFactory', 'GameEffectFactory', 'PartyManager', 'GameObjectManager', 'FactionManager', 'FeedbackMessageManager', 'StatusSummaryManager', 'TwoDAManager', 'UINotificationManager', 'Module', 'module', 'group', 'GameKey', 'SOLOMODE', 'NWScript'];
 let before: any;
 let nextId = 5000;
 
@@ -46,6 +47,7 @@ beforeEach(() => {
   state.GameEffectFactory = GameEffectFactory;
   state.PartyManager = PartyManager;
   state.GameObjectManager = GameObjectManager;
+  state.FactionManager = FactionManager;
   state.FeedbackMessageManager = FeedbackMessageManager;
   state.TwoDAManager = { datatables: new Map() };
   state.GameKey = GameEngineType.KOTOR;
