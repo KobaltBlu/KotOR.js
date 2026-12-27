@@ -70,6 +70,7 @@ import type { Module } from "@engine/module/Module";
 import { IVISRoom } from "@core/interface/module/IVISRoom";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { ModuleDayPhase } from "@core/enums/module/ModuleDayPhase";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { ModuleTimeManager } from "@engine/module/ModuleTimeManager";
 import { CorpseCache } from "@engine/module/creature/CorpseCache";
@@ -85,6 +86,8 @@ import { AreaResourceBootstrap } from "@engine/module/area/AreaResourceBootstrap
 import { AreaSceneBootstrap } from "@engine/module/area/AreaSceneBootstrap";
 import { getWalkFaceGrid } from "@engine/pathfinding/WalkFaceGrid";
 import { ReflectionViews } from "@engine/render/ReflectionViews";
+
+const MAX_PARTY_MINES = 15;
 
 export type AreaScriptKeys = 'OnEnter'|'OnExit'|'OnHeartbeat'|'OnUserDefined';
 
@@ -512,7 +515,7 @@ export class Area extends GameObject {
   stealthXPMax = 0;
 
   /**
-   * The amount of stealth XP that the player has gained in this area
+   * The stealth XP still to be earned here. Starts at the maximum and drops when the player is noticed.
    */
   stealthXP = 0;
 
@@ -2536,6 +2539,25 @@ export class Area extends GameObject {
 
   setStealthXPEnabled( stealthXPEnabled: boolean ){
     this.stealthXPEnabled = stealthXPEnabled ? 1 : 0;
+  }
+
+  /** A lower maximum also lowers what is left to earn. */
+  setStealthXPMax( amount: number ){
+    this.stealthXPMax = amount >>> 0;
+    this.stealthXP = Math.min(this.stealthXP, this.stealthXPMax);
+  }
+
+  setStealthXP( amount: number ){
+    this.stealthXP = Math.min(amount >>> 0, this.stealthXPMax);
+  }
+
+  /** The party can have 15 mines on the ground in one area. Mines on doors and containers don't count. */
+  canPartySetMines(): boolean {
+    let mines = 0;
+    for(const trigger of this.triggers){
+      if(trigger.type === ModuleTriggerType.TRAP && trigger.setByPlayerParty && !trigger.linkedToObject) mines++;
+    }
+    return mines < MAX_PARTY_MINES;
   }
 
   /** Someone has noticed the player: take the area's loss off what stealth would earn. */

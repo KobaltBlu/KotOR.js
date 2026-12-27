@@ -34,6 +34,7 @@ export class AreaSceneBootstrap {
       // GIT object asset order matches GIT load (player/party adjacent to creatures)
       try { await AreaObjectSceneLoader.loadCreatures(area, context); } catch(e){ console.error(e); }
       try { await AreaPartyBootstrap.loadPlayer(area, context); } catch(e){ console.error(e); }
+      try { await AreaPartyBootstrap.replaceSharedHeads(area, context); } catch(e){ console.error(e); }
       try { await AreaPartyBootstrap.loadParty(area, context); } catch(e){ console.error(e); }
       try { await AreaPartyBootstrap.settleArrival(area, context); } catch(e){ console.error(e); }
 

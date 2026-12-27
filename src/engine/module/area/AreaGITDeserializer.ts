@@ -175,17 +175,17 @@ export class AreaGITDeserializer {
         area.audio.music.night = area.git.getFieldByLabel('MusicNight', areaPropsField).getValue();
         context.setAreaAudioProperties(area.audio);
 
-        if(areaPropsStruct.hasField('StealthXPCurrent')){
-          area.stealthXP = areaPropsStruct.getFieldByLabel('StealthXPCurrent').getValue() | 0;
+        if(areaPropsStruct.hasField('StealthXPMax')){
+          area.setStealthXPMax(areaPropsStruct.getFieldByLabel('StealthXPMax').getValue());
         }
+        area.setStealthXP(areaPropsStruct.hasField('StealthXPCurrent')
+          ? areaPropsStruct.getFieldByLabel('StealthXPCurrent').getValue()
+          : area.stealthXPMax);
         if(areaPropsStruct.hasField('StealthXPLoss')){
           area.stealthXPLoss = areaPropsStruct.getFieldByLabel('StealthXPLoss').getValue() | 0;
         }
         if(areaPropsStruct.hasField('StealthXPEnabled')){
           area.stealthXPEnabled = areaPropsStruct.getFieldByLabel('StealthXPEnabled').getValue() | 0;
-        }
-        if(areaPropsStruct.hasField('StealthXPMax')){
-          area.stealthXPMax = areaPropsStruct.getFieldByLabel('StealthXPMax').getValue() | 0;
         }
         if(areaPropsStruct.hasField('RestrictMode')){
           area.restrictMode = areaPropsStruct.getFieldByLabel('RestrictMode').getValue() | 0;

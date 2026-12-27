@@ -144,7 +144,10 @@ export class AreaAreBootstrap {
 
     area.stealthXPEnabled = area.are.getFieldByLabel('StealthXPEnabled').getValue();
     area.stealthXPLoss = area.are.getFieldByLabel('StealthXPLoss').getValue();
-    area.stealthXPMax = area.are.getFieldByLabel('StealthXPMax').getValue();
+    area.setStealthXPMax(area.are.getFieldByLabel('StealthXPMax').getValue());
+    area.setStealthXP(area.are.RootNode.hasField('StealthXPCurrent')
+      ? area.are.getFieldByLabel('StealthXPCurrent').getValue()
+      : area.stealthXPMax);
 
     area.sun.ambientColor = area.are.getFieldByLabel('SunAmbientColor').getValue();
     area.sun.diffuseColor = area.are.getFieldByLabel('SunDiffuseColor').getValue();

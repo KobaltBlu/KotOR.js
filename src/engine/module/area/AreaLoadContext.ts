@@ -64,6 +64,8 @@ export interface AreaLoadContext {
   };
   isGrassEnabled(): boolean;
   getObjectById(id: number): any;
+  /** Row of appearance.2da. */
+  getCreatureAppearance(id: number): { normalhead: number } | undefined;
 }
 
 /**
@@ -119,6 +121,9 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
       return GameState.staticCameras;
     },
 
+    getCreatureAppearance(id: number) {
+      return GameState.AppearanceManager.GetCreatureAppearanceById(id);
+    },
     getPartyManager(): typeof GameState.PartyManager {
       return GameState.PartyManager;
     },

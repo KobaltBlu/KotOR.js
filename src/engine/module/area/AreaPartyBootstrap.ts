@@ -166,6 +166,25 @@ export class AreaPartyBootstrap {
   }
 
   /**
+   * Nobody in the area wears the player's face: whoever has the same head gets
+   * the spare one from their appearance row. Someone in disguise counts by the
+   * appearance underneath.
+   */
+  static async replaceSharedHeads(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const playerHead = context.getPartyManager().Player?.creatureAppearance?.normalhead ?? -1;
+    if(playerHead < 0) return;
+    for(const creature of area.creatures){
+      const own = creature.pm_IsDisguised ? creature.pm_Appearance : creature.appearance;
+      if(creature.useBackupHead || context.getCreatureAppearance(own)?.normalhead !== playerHead) continue;
+      creature.useBackupHead = 1;
+      await creature.loadHead();
+    }
+  }
+
+  /**
    * After the party loads, the switched-in character leads it as the player.
    */
   static restoreSwitchedPlayer(

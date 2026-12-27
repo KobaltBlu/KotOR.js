@@ -68,6 +68,11 @@ export class ActionSetMine extends Action {
     }
 
     const stopBar = () => GameState.GUITimingBarManager?.stopFor?.(this.owner);
+    if(this.owner.area && !this.owner.area.canPartySetMines()){
+      stopBar();
+      return ActionStatus.FAILED;
+    }
+
     const hasTarget = isGameObject(this.target);
     // A door or placeable is mined from where it is used, not from its centre:
     // the use point of a wide door can be further than arm's reach from it.

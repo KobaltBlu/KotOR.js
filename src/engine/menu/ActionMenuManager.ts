@@ -34,6 +34,7 @@ import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
 import { confusionFitsTarget, droidConfusionFor } from "@engine/menu/confusionPowers";
 import { isCreature } from "@engine/module/guards/isCreature";
 
+const STRREF_TOO_MANY_MINES = 47861;
 const RACE_DROID = 5;
 const RACE_HUMAN = 6;
 
@@ -1207,6 +1208,17 @@ export class ActionMenuManager {
     );
   }
 
+  /** Setting a sixteenth mine in an area is refused. Only TSL says why, and only for containers. */
+  static tooManyMines(menuItem: ActionMenuItem, target: GameObject | undefined, pc: Creature): boolean {
+    const settingMine = menuItem.action?.type === ActionType.ActionSetMine
+      || (!menuItem.action && !menuItem.talent && !!menuItem.item?.properties?.some((property) => property.is(ModuleItemProperty.Trap)));
+    if(!settingMine || pc.area?.canPartySetMines() !== false) return false;
+    if(GameState.GameKey === GameEngineType.TSL && isPlaceable(target)){
+      GameState.MenuManager.InGameConfirm.fromStringRef(STRREF_TOO_MANY_MINES);
+    }
+    return true;
+  }
+
   /**
    * The first use of a kind of action brings up its tutorial instead; the action
    * goes ahead when the box closes.
@@ -1284,6 +1296,7 @@ export class ActionMenuManager {
       return;
     }
 
+    if(ActionMenuManager.tooManyMines(menuItem, target, pc)) return;
     if(ActionMenuManager.tutorialInterrupts(menuItem, target, pc)) return;
 
     // Picking a lock interrupts a fight; attacks, powers and items join the running round.

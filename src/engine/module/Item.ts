@@ -1707,6 +1707,7 @@ export class Item extends GameObject {
         action.setParameter(1, ActionParameterType.DWORD, this);
         oCaster.actionQueue.add(action);
       }else if(property.is(ModuleItemProperty.Trap)){
+        if(oCaster.area?.canPartySetMines() === false) return;
         const action = new GameState.ActionFactory.ActionSetMine();
         action.setParameter(0, ActionParameterType.DWORD, this);
         action.setParameter(1, ActionParameterType.DWORD, oTarget);

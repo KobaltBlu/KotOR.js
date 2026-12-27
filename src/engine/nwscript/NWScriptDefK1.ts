@@ -6828,7 +6828,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.stealthXPMax = args[0] || 0;
+      GameState.module?.area?.setStealthXPMax(args[0]);
     }
   },
   469:{
@@ -6964,7 +6964,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.module.area.stealthXP = args[0] || 0;
+      GameState.module?.area?.setStealthXP(args[0]);
     }
   },
   479:{
