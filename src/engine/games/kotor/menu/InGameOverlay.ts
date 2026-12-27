@@ -813,8 +813,10 @@ export class InGameOverlay extends GameMenu {
   }
 
   SetMapTexture(sTexture = '') {
+    const areaMap = this.miniMap.areaMap;
     try {
       TextureLoader.Load(sTexture).then((texture: OdysseyTexture) => {
+        if(areaMap) areaMap.pictureMissing = !texture;
         this.miniMap.setTexture(texture);
         this.xboxHud?.miniMap?.setTexture(texture);
       });
@@ -1468,7 +1470,7 @@ export class InGameOverlay extends GameMenu {
    * Feedback Mini Map option and minigame gate HUD map border + MapView.
    */
   updateMiniMapVisibility(){
-    const hasMap = !!GameState.module?.area?.areaMap?.mapResX;
+    const hasMap = !!GameState.module?.area?.areaMap?.available;
     const show =
       hasMap &&
       GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.MiniMap) &&

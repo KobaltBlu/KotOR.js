@@ -319,6 +319,7 @@ export class IngameControls {
         this.keyboard.releaseAll();
         return;
       }
+      if(GameState.areaTransitionPending) return;
       this.notifyKeyboardOrMouseInput();
       FollowerCamera.setNavigateKey(e.code, true);
       // Alt is the fly camera's slow key: keep the browser from taking focus to its menu.
@@ -652,6 +653,9 @@ export class IngameControls {
     Mouse.clickItem = null;
     Mouse.shiftKey = !!shift;
 
+    // On the way out of the area the player's controls are off.
+    if(GameState.areaTransitionPending) return;
+
     // GUI / world action clicks (logical left). Camera hold is RMB-only
     // (Mouse Look inverts RMB sense per-frame — never steals LMB).
     if(!isPrimary){
@@ -735,6 +739,13 @@ export class IngameControls {
   private pressTurnsCamera = false;
 
   primaryUpAt(clientX: number, clientY: number){
+    if(GameState.areaTransitionPending){
+      GUIDrag.cancel();
+      Mouse.downItem = null;
+      Mouse.clickItem = null;
+      return;
+    }
+
     Mouse.leftClick = true;
     const turnsCamera = this.pressTurnsCamera;
     this.pressTurnsCamera = false;
@@ -1929,6 +1940,18 @@ export class IngameControls {
     return elements.reverse();
   }
 
+  /** One frame with the controls off: nothing pressed counts, and a character under direct control stops. */
+  holdInput(delta: number = 0){
+    this.keyboard.releaseAll();
+    const control = GameState.PartyManager.party[0]?.playerControl;
+    if(control) setPlayerAxes(control, 0, 0, control.walking);
+    this.keyboard.onFrameEnd(delta);
+    Mouse.leftClick = false;
+    Mouse.rightClick = false;
+    Mouse.OldMouseX = Mouse.MouseX;
+    Mouse.OldMouseY = Mouse.MouseY;
+  }
+
   Update(delta: number = 0){
 
     let xoffset = 0;
@@ -1951,6 +1974,11 @@ export class IngameControls {
     this.gamePad.updateState(delta);
     this.pollGamepadHidesCursor();
     this.syncSelectedActionPanelHighlight();
+
+    if(GameState.areaTransitionPending){
+      this.holdInput(delta);
+      return;
+    }
 
     // GUI menus only — INGAME overlay pad actions go through KeyMapper (pad HUD layout).
     // Bumpers use PrevMenu/NextMenu processors (avoid double-fire).

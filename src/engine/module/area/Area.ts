@@ -577,7 +577,7 @@ export class Area extends GameObject {
     // While unloading, every object is torn down for good: a dead creature must
     // not turn into a kept corpse (or drop a body bag) and stay in its list.
     this.unloading = true;
-    this.areaMap.dispose();
+    this.areaMap?.dispose();
     this.corpseCache.clear();
 
     // FadeAndStopDialogAmbientTrack — 500ms on UnloadArea.
@@ -695,6 +695,8 @@ export class Area extends GameObject {
     for(let i = 0; i < this.placeables.length; i++){
       this.placeables[i]?.update(delta);
     }
+
+    this.areaMap?.updateParty(party);
 
     //unset party controlled
     for(let i = 0; i < party.length; i++){
@@ -1380,13 +1382,12 @@ export class Area extends GameObject {
   showAllRooms = false;
   private allRoomsShown = false;
 
-  /** GetRoomIndex vertical half-extent (CheckAABBWalkable z±1000). */
+  /** How far above or below the point the floor may be. */
   static readonly ROOM_PROBE_HALF_HEIGHT = 1000;
 
   /**
-   * GetRoomIndex(pos, 0): vertical segment (x,y,z±1000) vs room AABB.
-   * Prefers walkmesh AABB when present (CheckAABBWalkable); else room.box.
-   * Dialog cameras often sit above the walkmesh.
+   * The first room with walkable floor under or over the point. Dialog
+   * cameras often sit well above it; over no floor there is no room.
    */
   getRoomAtPosition(pos: Vector3): AreaRoom | undefined {
     if(!pos){ return undefined; }
@@ -1395,13 +1396,19 @@ export class Area extends GameObject {
     for(let i = 0, roomCount = this.rooms.length; i < roomCount; i++){
       const room = this.rooms[i];
       if(!room){ continue; }
-      const box = room.collisionManager?.walkmesh?.box ?? room.box;
-      if(!box){ continue; }
+      const walkmesh = room.collisionManager?.walkmesh;
+      if(!walkmesh){ continue; }
+      const box = walkmesh.box;
       if(
-        pos.x >= box.min.x && pos.x <= box.max.x &&
-        pos.y >= box.min.y && pos.y <= box.max.y &&
-        box.max.z >= zMin && box.min.z <= zMax
+        box && (
+          pos.x < box.min.x || pos.x > box.max.x ||
+          pos.y < box.min.y || pos.y > box.max.y ||
+          box.max.z < zMin || box.min.z > zMax
+        )
       ){
+        continue;
+      }
+      if(walkmesh.walkableFaces.some((face) => face.pointInFace2d(pos))){
         return room;
       }
     }

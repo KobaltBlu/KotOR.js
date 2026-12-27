@@ -66,6 +66,7 @@ export class AreaEffectSerializer implements GameObjectSerializer<AreaEffect, GF
     if (target.shape === AreaOfEffectShape.RECTANGLE) {
       if (root.hasField('Length')) target.length = readFloat(root, 'Length');
       if (root.hasField('Width')) target.width = readFloat(root, 'Width');
+      target.radius = Math.hypot(target.length / 2, target.width / 2);
     } else {
       if (root.hasField('Radius')) target.radius = readFloat(root, 'Radius');
     }
@@ -126,6 +127,7 @@ export class AreaEffectSerializer implements GameObjectSerializer<AreaEffect, GF
   serialize(source: AreaEffect, _context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'AOE ';
+    gff.RootNode.type = 13;
 
     addDword(gff.RootNode, 'ObjectId', source.id);
     addInt(gff.RootNode, 'AreaEffectId', source.areaEffectId);

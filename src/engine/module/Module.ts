@@ -5,6 +5,7 @@ import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { GameEffect } from "@engine/effects";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { isCreature } from "@engine/module/guards/isCreature";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import { CExoLocString } from "@core/resource/CExoLocString";
@@ -552,6 +553,18 @@ export class Module {
       effect.loadModel();
       effect.onApply(this as any);
       this.effects.push(effect);
+      return;
+    }
+
+    // A summon belongs to whoever made it, and arrives at the location.
+    if(effect.type === GameEffectType.EffectSummonCreature && lLocation){
+      const creator = effect.getCreator();
+      if(!isCreature(creator)) return;
+      effect.setObject(0, this.area);
+      effect.setFloat(0, lLocation.position.x);
+      effect.setFloat(1, lLocation.position.y);
+      effect.setFloat(2, lLocation.position.z);
+      creator.addEffect(effect);
       return;
     }
 

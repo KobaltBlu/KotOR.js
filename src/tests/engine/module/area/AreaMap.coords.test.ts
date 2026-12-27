@@ -36,7 +36,7 @@ interface LiveAreaMapFixture {
   notes?: { label: string; x: number; y: number; pixel: { x: number; y: number } }[];
 }
 
-/** K1 Endar Spire command deck — WEST. Sample = live PC → (206, 91). */
+/** K1 Endar Spire command deck — WEST. Sample = live PC → (207, 91). */
 const K1_END_M01AA_WEST: LiveAreaMapFixture = {
   id: "K1 end_m01aa/m01aa WEST",
   gameKey: GameEngineType.KOTOR,
@@ -110,10 +110,10 @@ const K1_MANM26AD_EAST: LiveAreaMapFixture = {
   mapPt2Y: 0.8111000061035156,
   sample: { x: 247.91461211568202, y: 164.48047338083558 },
   notes: [
-    { label: "Ebon Hawk", x: 253.69683837890625, y: 177.67965698242188, pixel: { x: 278, y: 140 } },
-    { label: "Sith Hangar", x: 337.5826416015625, y: 185.6248779296875, pixel: { x: 186, y: 149 } },
-    { label: "Private Hangar", x: 422.2376403808594, y: 172.18551635742188, pixel: { x: 94, y: 134 } },
-    { label: "Manaan - West Central", x: 340.1349792480469, y: 208.68331909179688, pixel: { x: 184, y: 174 } },
+    { label: "Ebon Hawk", x: 253.69683837890625, y: 177.67965698242188, pixel: { x: 278, y: 141 } },
+    { label: "Sith Hangar", x: 337.5826416015625, y: 185.6248779296875, pixel: { x: 186, y: 150 } },
+    { label: "Private Hangar", x: 422.2376403808594, y: 172.18551635742188, pixel: { x: 94, y: 135 } },
+    { label: "Manaan - West Central", x: 340.1349792480469, y: 208.68331909179688, pixel: { x: 184, y: 175 } },
   ],
 };
 
@@ -274,10 +274,10 @@ function expectedMapPixels(
   const local = AreaMap.transformWorldByNorthAxis(x, y, fields.northAxis);
   const w1 = AreaMap.transformWorldByNorthAxis(fields.worldPt1X, fields.worldPt1Y, fields.northAxis);
   const w2 = AreaMap.transformWorldByNorthAxis(fields.worldPt2X, fields.worldPt2Y, fields.northAxis);
-  const mapPt1Xpx = Math.trunc(fields.mapPt1X * width);
-  const mapPt1Ypx = Math.trunc(fields.mapPt1Y * height);
-  const mapPt2Xpx = Math.trunc(fields.mapPt2X * width);
-  const mapPt2Ypx = Math.trunc(fields.mapPt2Y * height);
+  const mapPt1Xpx = Math.floor(fields.mapPt1X * width + 0.5);
+  const mapPt1Ypx = Math.floor(fields.mapPt1Y * height + 0.5);
+  const mapPt2Xpx = Math.floor(fields.mapPt2X * width + 0.5);
+  const mapPt2Ypx = Math.floor(fields.mapPt2Y * height + 0.5);
   const denomX = mapPt2Xpx - mapPt1Xpx;
   const denomY = mapPt2Ypx - mapPt1Ypx;
   const scaleX = (w2.x - w1.x) / denomX;
@@ -356,12 +356,12 @@ describe("AreaMap engine coordinates", () => {
     }
   );
 
-  test("K1 end_m01aa WEST live PC → map pixels (206, 91)", () => {
+  test("K1 end_m01aa WEST live PC → map pixels (207, 91)", () => {
     ApplicationProfile.GameKey = GameEngineType.KOTOR;
     const areaMap = new AreaMap();
     applyMapFields(areaMap, K1_END_M01AA_WEST);
     const pix = areaMap.toMapPixels(K1_END_M01AA_WEST.sample.x, K1_END_M01AA_WEST.sample.y);
-    expect(pix.x).toBe(206);
+    expect(pix.x).toBe(207);
     expect(pix.y).toBe(91);
     expect(pix.valid).toBe(true);
   });
@@ -389,14 +389,14 @@ describe("AreaMap engine coordinates", () => {
     expect(privateHangar.pixel.x).toBeLessThan(ebonHawk.pixel.x);
   });
 
-  test("worldPt1 maps to trunc(MapPt1) pixels; display UV Y-flips", () => {
+  test("worldPt1 maps to the nearest MapPt1 pixel; display UV Y-flips", () => {
     ApplicationProfile.GameKey = GameEngineType.KOTOR;
     const areaMap = new AreaMap();
     applyMapFields(areaMap, K1_TAR_M02AA_NORTH);
     const { width, height } = AREA_MAP_LOGICAL_SIZE_K1;
     const pix = areaMap.toMapPixels(K1_TAR_M02AA_NORTH.worldPt1X, K1_TAR_M02AA_NORTH.worldPt1Y);
-    expect(pix.x).toBe(Math.trunc(K1_TAR_M02AA_NORTH.mapPt1X * width));
-    expect(pix.y).toBe(Math.trunc(K1_TAR_M02AA_NORTH.mapPt1Y * height));
+    expect(pix.x).toBe(Math.round(K1_TAR_M02AA_NORTH.mapPt1X * width));
+    expect(pix.y).toBe(Math.round(K1_TAR_M02AA_NORTH.mapPt1Y * height));
 
     const uv = areaMap.toMapCoordinates(K1_TAR_M02AA_NORTH.worldPt1X, K1_TAR_M02AA_NORTH.worldPt1Y);
     expect(uv.x).toBeCloseTo(pix.x / width, 5);

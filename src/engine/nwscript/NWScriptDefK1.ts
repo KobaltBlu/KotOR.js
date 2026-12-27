@@ -5992,7 +5992,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.OBJECT, NWScriptDataType.OBJECT],
     action: function(this: NWScriptInstance, args: [GameObject, GameObject]){
       if(isArea(args[0])){
-        (args[0] as Area).areaMap.revealEntireMap();
+        (args[0] as Area).areaMap?.revealEntireMap();
       }
     }
   },
@@ -7481,7 +7481,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.VECTOR, NWScriptDataType.INTEGER],
     defaults: [[0, 0, 0], -1],
     action: function(this: NWScriptInstance, args: [Vector3, number]){
-      GameState.module.area.areaMap.revealPosition(args[0].x, args[0].y, args[1]);
+      GameState.module.area.areaMap?.revealPosition(args[0].x, args[0].y, args[1]);
     }
   },
   516:{

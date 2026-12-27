@@ -78,7 +78,11 @@ describe('rooms drawn in a minigame', () => {
   it('are the one under the player and those visible from it, and stay when the player leaves it', () => {
     const at = new Vector3(5, 0, 0);
     const room = (x: number, linked: any[] = []): any => ({
-      box: { min: new Vector3(x, -5, 0), max: new Vector3(x + 10, 5, 1) }, linkedRoomsArray: linked,
+      collisionManager: { walkmesh: {
+        box: { min: new Vector3(x, -5, 0), max: new Vector3(x + 10, 5, 1) },
+        walkableFaces: [{ pointInFace2d: (p: Vector3) => p.x >= x && p.x <= x + 10 && Math.abs(p.y) <= 5 }],
+      } },
+      linkedRoomsArray: linked,
       model: { userData: {} }, sounds: [] as any[],
       show(){ this.shown = true; }, hide(){ this.shown = false; },
     });

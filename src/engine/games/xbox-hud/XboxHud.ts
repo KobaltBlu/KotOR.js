@@ -744,7 +744,7 @@ export class XboxHud extends GameMenu {
   }
 
   updateMiniMap(delta: number){
-    const hasMap = !!GameState.module?.area?.areaMap?.mapResX;
+    const hasMap = !!GameState.module?.area?.areaMap?.available;
     const show = hasMap &&
       GameState.FeedbackMessageManager.GetFeedbackTypeEnabled(FeedbackOption.MiniMap) &&
       !GameState.module?.area?.miniGame;

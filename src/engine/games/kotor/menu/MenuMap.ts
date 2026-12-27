@@ -212,9 +212,9 @@ export class MenuMap extends GameMenu {
     if (!GameState.module.area.miniGame) {
       const oPC = GameState.PartyManager.getCurrentPlayer();
 
-      // Centre the map on the character in control, turned to the way the camera faces.
+      // Centre the map on the character in control, turned to the way they face.
       this.miniMap.setPosition(oPC.position.x, oPC.position.y);
-      this.miniMap.setRotation(GameState.FollowerCamera.facing - Math.PI / 2);
+      this.miniMap.setRotation(oPC.rotation.z);
       this.miniMap.updateMousePosition(
         Mouse.positionUI.x + (this.LBL_Map.extent.width/2)  + (this.LBL_Map.widget.position.x * -1),
         Mouse.positionUI.y + (this.LBL_Map.extent.height/2) + (this.LBL_Map.widget.position.y * -1),

@@ -142,6 +142,7 @@ export class EncounterSerializer implements GameObjectSerializer<Encounter, GFFO
   serialize(source: Encounter, _context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTE ';
+    gff.RootNode.type = 7;
 
     ActionListSerializer.writeField(gff.RootNode, source as any);
     addByte(gff.RootNode, 'Commandable', source.commandable);

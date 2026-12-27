@@ -58,24 +58,30 @@ export function crossesXYPolygon(
   return false;
 }
 
-export function containsXYCircle(
-  point: XYPoint,
-  center: XYPoint,
+export function containsSphere(
+  point: XYPoint & { z: number },
+  center: XYPoint & { z: number },
   radius: number
 ): boolean {
   const dx = point.x - center.x;
   const dy = point.y - center.y;
-  return (dx * dx + dy * dy) <= (radius * radius);
+  const dz = point.z - center.z;
+  return (dx * dx + dy * dy + dz * dz) <= (radius * radius);
 }
 
+/** A rectangle whose length runs the way `facing` (a unit vector) points. */
 export function containsXYRect(
   point: XYPoint,
   center: XYPoint,
   length: number,
-  width: number
+  width: number,
+  facing: XYPoint
 ): boolean {
-  return Math.abs(point.x - center.x) <= length / 2 &&
-    Math.abs(point.y - center.y) <= width / 2;
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  const along = dx * facing.x + dy * facing.y;
+  const across = dy * facing.x - dx * facing.y;
+  return Math.abs(along) <= length / 2 && Math.abs(across) <= width / 2;
 }
 
 /**

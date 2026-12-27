@@ -235,9 +235,9 @@ export class LBL_MapView {
 
   setTexture(texture: OdysseyTexture){
     this.mapTexture = texture;
+    this.mapSprite.texture = this.mapTexture?.name || null;
+    this._rttDirty = true;
     if(!this.mapTexture) return;
-
-    this.mapSprite.texture = this.mapTexture.name || null;
 
     this.applyMapPlaneScale();
     this._rttDirty = true;
@@ -356,7 +356,7 @@ export class LBL_MapView {
 
     // Fog reveal can change alpha even when pose is static — always try reveal,
     // then decide whether the RTT needs a redraw.
-    this.areaMap.revealPosition(this.position.x, this.position.y, 1);
+    this.areaMap.updateParty(GameState.PartyManager.party);
 
     const pulse = this.mode == MapMode.FULLMAP ? GameState.MenuManager.pulseOpacity : Number.NaN;
     const cheat = !!GameState.cheatRevealMap;
@@ -376,6 +376,20 @@ export class LBL_MapView {
 
     this.updateFog();
 
+    const drawn = this.areaMap.available && !!this.mapTexture;
+    this.mapGroup.visible = drawn;
+    this.partyGroup.visible = drawn;
+    if(!drawn){
+      this.fogPlane.visible = false;
+      this.arrowPlane.visible = false;
+      for(const note of this.mapNotes) note.visible = false;
+      flushGuiMatrices();
+      this.ensureFillBound();
+      this._rttDirty = false;
+      this.captureRttState();
+      return;
+    }
+
     if(this.fogPlane){
       this.fogPlane.visible = !GameState.cheatRevealMap;
     }
@@ -383,7 +397,9 @@ export class LBL_MapView {
     this.applyMapPlaneScale();
     const scaleSize = this.getMapTextureScaleSize();
 
-    const mapPos = this.areaMap.toMapCoordinates(this.position.x, this.position.y);
+    // Someone off the map stays at the last place they had on it.
+    const leaderPos = this.areaMap.getPartyMapCoordinates(0);
+    const mapPos = leaderPos ?? this.areaMap.toMapCoordinates(this.position.x, this.position.y);
     this.currentCamera.position.x = asExtentInt(scaleSize.width * mapPos.x);
     this.currentCamera.position.y = asExtentInt(scaleSize.height * mapPos.y);
     const minX = truncDiv(asExtentInt(this.width), 2);
@@ -409,6 +425,7 @@ export class LBL_MapView {
     }
 
     if(this.arrowPlane){
+      this.arrowPlane.visible = !!leaderPos;
       this.arrowPlane.position.set(
         asExtentInt(scaleSize.width * mapPos.x),
         asExtentInt(scaleSize.height * mapPos.y),
@@ -426,9 +443,9 @@ export class LBL_MapView {
       const pm = GameState.PartyManager.party[i+1];
       const mesh = this.partyGroup.children[i];
 
-      if(pm){
+      const pos = pm ? this.areaMap.getPartyMapCoordinates(i + 1) : undefined;
+      if(pos){
         mesh.visible = true;
-        const pos = this.areaMap.toMapCoordinates(pm.position.x, pm.position.y);
         mesh.position.set(
           asExtentInt(scaleSize.width * pos.x),
           asExtentInt(scaleSize.height * pos.y),

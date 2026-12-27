@@ -19,9 +19,10 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import {
   AreaEffectPolicy,
   PersistentZoneOccupancy,
-  containsXYCircle,
+  containsSphere,
   containsXYRect,
 } from "@engine/module/occupancy";
+import { directionFromYaw } from "@engine/movement/facing";
 
 /**
  * AreaEffect class.
@@ -122,9 +123,7 @@ export class AreaEffect extends GameObject {
         this.shape = AreaOfEffectShape.RECTANGLE;
         this.length = parseFloat(row.length || row.LENGTH || 0) || 0;
         this.width = parseFloat(row.width || row.WIDTH || 0) || 0;
-        this.radius = Math.sqrt(
-          Math.pow(this.length / 2, 2) + Math.pow(this.width / 2, 2)
-        );
+        this.radius = Math.hypot(this.length / 2, this.width / 2);
       }else{
         this.shape = AreaOfEffectShape.CIRCLE;
         this.radius = parseFloat(row.radius || row.RADIUS || 5) || 5;
@@ -164,16 +163,16 @@ export class AreaEffect extends GameObject {
   }
 
   isInsideBoundingBox(object: GameObject): boolean {
-    if(!object) return false;
-    if(this.shape === AreaOfEffectShape.RECTANGLE){
-      return containsXYRect(
-        object.position,
-        this.position,
-        this.length || 0,
-        this.width || 0
-      );
-    }
-    return containsXYCircle(object.position, this.position, this.radius || 0);
+    // The reach counts height too, so nobody on the floor above or below is inside.
+    if(!object || !containsSphere(object.position, this.position, this.radius || 0)) return false;
+    if(this.shape !== AreaOfEffectShape.RECTANGLE) return true;
+    return containsXYRect(
+      object.position,
+      this.position,
+      this.length || 0,
+      this.width || 0,
+      directionFromYaw(this.rotation.z)
+    );
   }
 
   isInside(object: GameObject): boolean {
