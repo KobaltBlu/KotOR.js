@@ -2586,26 +2586,17 @@ export class PartyManager {
     PartyManager.#sensingLeader = next;
   }
 
-  /**
-   * Shift the current leader to the end of the party array
-   * @returns void
-   */
+  /** Hand the lead to the next member; the current leader goes to the back. */
   static ShiftLeader(){
-    const previous = PartyManager.party[0];
-    PartyManager.party.push( PartyManager.party.shift() );
-    PartyManager.HandOverPerception(previous, PartyManager.party[0]);
-    PartyManager.ProcessEventListener('change', [PartyManager.party[0]]);
-    PartyManager.UpdateLeader();
-    PartyManager.#OnLeaderChanged();
+    if(PartyManager.party.length > 1) PartyManager.SwitchLeaderAtIndex(1);
   }
 
   /** Turn the party order until the player's own character leads. */
   static HandLeadToPlayer(){
     const party = PartyManager.party;
     const isOwn = (pm: Creature) => pm === PartyManager.Player || pm.isPlayer || pm.npcId < 0;
-    for(let turns = party.findIndex(isOwn); turns > 0; turns--){
-      PartyManager.ShiftLeader();
-    }
+    const index = party.findIndex(isOwn);
+    if(index > 0) PartyManager.SwitchLeaderAtIndex(index);
     PartyManager.UpdateLeaderSenses();
   }
 
