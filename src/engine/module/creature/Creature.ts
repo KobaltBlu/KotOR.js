@@ -541,8 +541,6 @@ export class Creature extends GameObject {
   deity: string;
   disarmable: number;
   isHologram: boolean;
-  /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
-  forceShieldTexture = '';
   /** What speed effects make of the creature's pace, before feats. */
   private movementRate = 1;
   /** Stealth sound, shell or distortion, and the cloak-off flash. */

@@ -7,6 +7,7 @@ import { EffectLoopSound } from "@engine/effects/EffectLoopSound";
 import { MDLLoader } from "@engine/loaders";
 // import { TwoDAManager } from "@engine/managers";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { OdysseyModel } from "@engine/odyssey";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { EFFECT_LIGHT_PRIORITY } from "@engine/render/odysseyLighting";
@@ -23,12 +24,12 @@ import { MotionBlurController } from '@engine/render/MotionBlurController';
 import { ViewWidening } from '@engine/render/ViewWidening';
 import { EndingVisual } from '@engine/effects/EndingVisual';
 
-/** Glowing shells on each creature, oldest first. Only the newest shows; the one below returns when it ends. */
-const shells = new WeakMap<Creature, { effect: object; texture: string }[]>();
+/** Glowing shells on each object, oldest first. Only the newest shows; the one below returns when it ends. */
+const shells = new WeakMap<GameObject, { effect: object; texture: string }[]>();
 
-function showNewestShell(creature: Creature): void {
+function showNewestShell(object: GameObject): void {
   // The renderer draws the shell from this texture.
-  creature.forceShieldTexture = shells.get(creature)?.at(-1)?.texture ?? '';
+  object.forceShieldTexture = shells.get(object)?.at(-1)?.texture ?? '';
 }
 
 /** How many running effects distort each object. */
@@ -545,7 +546,7 @@ export class EffectVisualEffect extends GameEffect {
 
   /**
    * ApplyBumpedOutShell / EnableBumpedOutShell.
-   * ProgFX 1400–1499 attaches a normal-offset shell to the target creature (and head
+   * ProgFX 1400–1499 attaches a normal-offset shell to the target (and a creature's head
    * item) so it inherits transform + skinning — not a separate scene-rooted model.
    */
   private applyBumpedOutShell(progFX: number | string){
@@ -554,14 +555,12 @@ export class EffectVisualEffect extends GameEffect {
     const id = Number(progFX);
     if(!(id > 1400 && id < 1500))
       return;
-    if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
-      return;
+    if(!this.object) return;
 
-    const creature = this.object as Creature;
-    const others = shells.get(creature) ?? [];
-    shells.set(creature, others);
+    const others = shells.get(this.object) ?? [];
+    shells.set(this.object, others);
     others.push({ effect: this, texture: this.getProgFXTexture(id) });
-    showNewestShell(creature);
+    showNewestShell(this.object);
     this.bumpedOutShell = true;
   }
 
@@ -569,12 +568,10 @@ export class EffectVisualEffect extends GameEffect {
   private removeBumpedOutShell(){
     if(!this.bumpedOutShell) return;
     this.bumpedOutShell = false;
-    if(!BitWise.InstanceOf(this.object?.objectType, GameObjectType.Creature))
-      return;
-    const creature = this.object as Creature;
-    const own = shells.get(creature)?.findIndex((shell) => shell.effect === this) ?? -1;
-    if(own >= 0) shells.get(creature)!.splice(own, 1);
-    showNewestShell(creature);
+    if(!this.object) return;
+    const own = shells.get(this.object)?.findIndex((shell) => shell.effect === this) ?? -1;
+    if(own >= 0) shells.get(this.object)!.splice(own, 1);
+    showNewestShell(this.object);
   }
 
   /** The row's own camera shake, felt wherever the effect is. */

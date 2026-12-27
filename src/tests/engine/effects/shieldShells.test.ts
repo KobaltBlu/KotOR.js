@@ -25,6 +25,17 @@ describe('shells and distortion', () => {
     expect(creature.forceShieldTexture).toBe('');
   });
 
+  it.each([GameObjectType.Placeable, GameObjectType.Door])('covers doors, terminals and other objects too (%s)', (objectType) => {
+    const object: any = { objectType, forceShieldTexture: '' };
+    const jolt = on(object);
+    jolt.visualEffect = { progfx_impact: '1405' };
+    jolt.progFX_Impact();
+    expect(object.forceShieldTexture).toMatch(/^fx_tex_/);
+    expect(jolt.impactProgFXTimerMs).toBe(1000);
+    jolt.removeBumpedOutShell();
+    expect(object.forceShieldTexture).toBe('');
+  });
+
   it('an object stays distorted until the last effect ends', () => {
     const object: any = {};
     const [first, second] = [on(object), on(object)];

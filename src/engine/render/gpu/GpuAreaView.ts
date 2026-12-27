@@ -1644,7 +1644,7 @@ export class GpuAreaView {
           model.wind = (position, dt) => GameState.windManager?.getGlobalWind(position, dt) ?? { x: 0, y: 0, z: 0 };
           void model.ready.then(() => this.readyModels.add(model));
         }
-        model.setForceShield((object as GameObject & { forceShieldTexture?: string }).forceShieldTexture ?? '');
+        model.setForceShield(object.forceShieldTexture ?? '');
         if (model.distortion !== !!object.distortion) model.setDistortion(!!object.distortion);
       }
     }

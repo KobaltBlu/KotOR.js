@@ -135,6 +135,8 @@ export class GameObject {
   helperColor: Color = new Color(0xFFFFFF);
   /** Drawn as a screen distortion instead of its model (the stealth distortion visual). */
   distortion: boolean = false;
+  /** Texture of the glowing shell drawn over the model (force shields, stasis, electricity), '' when none. */
+  forceShieldTexture = '';
 
   combatOrder: number;
   combatRoundTimer: number;
