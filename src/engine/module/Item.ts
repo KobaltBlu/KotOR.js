@@ -1811,6 +1811,16 @@ export class Item extends GameObject {
   }
 
   load(){
+    // An item a module lays out only names its template; a saved one holds everything.
+    const root = this.template.RootNode;
+    if(!this.loaded && this.placedInWorld && root.hasField('TemplateResRef') && !root.hasField('BaseItem')){
+      const merged = GameObjectLoadPipeline.mergeBlueprint(this.template, {
+        refField: 'TemplateResRef',
+        resourceKey: 'uti',
+      });
+      if(!merged) return false;
+    }
+
     const instanceOverlay = ItemInstanceOverlay.capture(this.template.RootNode);
 
     if(!this.loaded && this.getEquippedRes()){
