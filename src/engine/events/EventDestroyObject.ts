@@ -1,6 +1,8 @@
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isProtectedFromDestroy } from "@engine/module/creature/destroyProtection";
 import { GameEvent } from "@engine/events/GameEvent";
+import { findItemHolder, notifyModuleItemLost } from "@engine/actions/itemTransfer";
+import { isItem } from "@engine/module/guards/isItem";
 import { GameEventType } from "@core/enums/events/GameEventType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
@@ -41,7 +43,9 @@ export class EventDestroyObject extends GameEvent {
       object.setWillDestroy(true);
       return;
     }
+    const holder = isItem(object) ? findItemHolder(object) : undefined;
     object.destroy();
+    if(isItem(object) && holder) notifyModuleItemLost(object, holder);
   }
 
   export(){

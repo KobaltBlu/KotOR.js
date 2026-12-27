@@ -37,6 +37,8 @@ import { EffectForceFizzle } from "@engine/effects/EffectForceFizzle";
 import { EffectForceJump } from "@engine/effects/EffectForceJump";
 import { EffectForceJumpDelayed } from "@engine/effects/EffectForceJumpDelayed";
 import { EffectForcePushed } from "@engine/effects/EffectForcePushed";
+import { EffectDestroyShields } from "@engine/effects/EffectDestroyShields";
+import { EffectAssassinate } from "@engine/effects/EffectAssassinate";
 import { EffectForceResisted } from "@engine/effects/EffectForceResisted";
 import { EffectForceShield } from "@engine/effects/EffectForceShield";
 import { EffectForceSight } from "@engine/effects/EffectForceSight";
@@ -166,6 +168,8 @@ export class GameEffectFactory {
   // static EffectSetWalkAnimation: typeof EffectSetWalkAnimation = EffectSetWalkAnimation;
   static EffectLimitMovementSpeed: typeof EffectLimitMovementSpeed = EffectLimitMovementSpeed;
   static EffectForcePushed: typeof EffectForcePushed = EffectForcePushed;
+  static EffectDestroyShields: typeof EffectDestroyShields = EffectDestroyShields;
+  static EffectAssassinate: typeof EffectAssassinate = EffectAssassinate;
   static EffectDamageShield: typeof EffectDamageShield = EffectDamageShield;
   static EffectDisguise: typeof EffectDisguise = EffectDisguise;
   static EffectSanctuary: typeof EffectSanctuary = EffectSanctuary;
@@ -493,6 +497,12 @@ export class GameEffectFactory {
       break;
       case GameEffectType.EffectForceFizzle:
         effect = new EffectForceFizzle();
+      break;
+      case GameEffectType.EffectDestroyShields:
+        effect = new EffectDestroyShields();
+      break;
+      case GameEffectType.EffectAssassinate:
+        effect = new EffectAssassinate();
       break;
       case GameEffectType.EffectForceShield: //ForceShield
         effect = new EffectForceShield();

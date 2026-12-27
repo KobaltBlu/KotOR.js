@@ -78,13 +78,17 @@ export class MenuMessages extends GameMenu {
     return [this.LB_DIALOG, this.LB_MESSAGES];
   }
 
-  /** Message rows light up under the cursor; hovering one selects it, clicking doesn't. */
+  /** Whether a click selects this list's rows, rather than pointing at them. */
+  protected selectsOnClick(_list: GUIListBox): boolean {
+    return true;
+  }
+
   protected setupMessageList(list?: GUIListBox){
     if(!list) return;
     list.setProtoBuilder(GUIMessageItem);
     list.bitFlags.clipPartiallyVisibleItems = true;
     list.setVariableItemHeight(true);
-    list.protoClickSelects = false;
+    list.protoClickSelects = this.selectsOnClick(list);
   }
 
   /** Track the hidden key sequence and fire it when it completes. */
@@ -108,8 +112,7 @@ export class MenuMessages extends GameMenu {
     GameState.FeedbackMessageManager.AddMessage(
       decoded,
       FeebackMessageColor.INFO,
-      128,
-      { bypassStatusSummary: true }
+      128
     );
     GameState.cameraHsMode = 1;
     this.show();
