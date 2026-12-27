@@ -1543,7 +1543,7 @@ export class Item extends GameObject {
    * UseItem → AddItemCastSpellActions (mipc / PartyMenuUseItem).
    * Schedules ITEM_CAST_SPELL on the combat round, then ensures ActionCombat.
    */
-  scheduleItemCastSpell(oCaster: Creature, oTarget: GameObject, spellId: number, options: { isUserAction?: boolean; activePropertyIndex?: number } = {}){
+  scheduleItemCastSpell(oCaster: Creature, oTarget: GameObject, spellId: number, options: { isUserAction?: boolean; activePropertyIndex?: number; spot?: { x: number; y: number; z: number } } = {}){
     if(!oCaster?.combatRound) return;
 
     // AddItemCastSpellActions visibility (non-party ==0)
@@ -1569,6 +1569,9 @@ export class Item extends GameObject {
     ){
       const { x, y, z } = oTarget.position;
       combatAction.targetPosition = { x, y, z };
+    }else if(options.spot && !oTarget){
+      const { x, y, z } = options.spot;
+      combatAction.targetPosition = { x, y, z };
     }
     combatAction.item = this;
     combatAction.activePropertyIndex = options.activePropertyIndex ?? 0;
@@ -1582,9 +1585,8 @@ export class Item extends GameObject {
     }
 
     const modeltype = oCaster.creatureAppearance?.modeltype;
-    const distanceSq = oTarget
-      ? oTarget.position.distanceToSquared(oCaster.position)
-      : 0;
+    const aim = oTarget?.position ?? options.spot;
+    const distanceSq = aim ? oCaster.position.distanceToSquared(aim as Vector3) : 0;
     const timing = resolveItemCastTiming(
       this.baseItem?.itemType,
       modeltype,

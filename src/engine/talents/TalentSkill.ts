@@ -3,6 +3,7 @@ import { ActionUnlockObject } from "@engine/actions/ActionUnlockObject";
 import { refusesLockOrder } from "@engine/actions/lockOrders";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { SkillType } from "@core/enums/nwscript/SkillType";
@@ -92,6 +93,13 @@ export class TalentSkill extends TalentObject {
       if(!isCreature(oCaster) || oCaster.getHP() <= 0 || !oCaster.getCanUseSkill(this.id)) return;
       if(!oCaster.stealthMode && oCaster.combatData.combatState) return;
       oCaster.setActivity(1, !oCaster.stealthMode);
+      return;
+    }
+
+    // In TSL Awareness turns searching on and off.
+    if(this.id == SkillType.AWARENESS){
+      if(GameState.GameKey !== GameEngineType.TSL || !isCreature(oCaster) || !oCaster.getCanUseSkill(this.id)) return;
+      oCaster.setActivity(2, !oCaster.detectMode);
       return;
     }
 

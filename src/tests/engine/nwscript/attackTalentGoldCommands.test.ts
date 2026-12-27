@@ -51,7 +51,7 @@ describe('ActionUseTalentOnObject', () => {
   });
 
   it('uses the item the talent names before looking for another', () => {
-    const chosen = { scheduleItemCastSpell: jest.fn() };
+    const chosen = { properties: [] as any[], scheduleItemCastSpell: jest.fn() };
     const host: any = { equipment: {}, inventory: [] };
     const talent = new TalentSpell(83);
     talent.setItem(chosen as any);

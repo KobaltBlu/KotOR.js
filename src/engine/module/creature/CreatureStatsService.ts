@@ -1494,7 +1494,12 @@ export class CreatureStatsService {
       }
       // What is left out only goes for worn items, not for the ones carried.
       const items = listItemPowers(this.host)
-        .map(({ spellId, equipped }) => ({ spell: new TalentSpell(spellId), equipped }))
+        .map(({ item, propertyIndex, spellId, equipped }) => {
+          const spell = new TalentSpell(spellId);
+          spell.setItem(item);
+          spell.setItemPropertyIndex(propertyIndex);
+          return { spell, equipped };
+        })
         .filter(({ spell, equipped }) =>
           fits(spell) && (!equipped || (!spell.exclusion && !isExcluded(EXCLUDE_POWER, spell.id))))
         .map(({ spell }) => spell);

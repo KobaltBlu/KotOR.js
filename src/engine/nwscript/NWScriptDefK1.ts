@@ -82,6 +82,7 @@ import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine
 import { findItemHolder, giveItemNow, holdsItem, notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { queueEquipItem } from "@engine/actions/queueEquipItem";
 import { queueUnequipItem } from "@engine/actions/queueUnequipItem";
+import { itemForTalent, useItemPower } from "@engine/combat/useItemPower";
 import { resizeItemStack } from "@engine/actions/resizeItemStack";
 import { disableTrapForScript } from "@engine/actions/mineSkill";
 import { NW_FALSE, NW_TRUE } from "@core/nwscript/nwscriptConstants";
@@ -4619,7 +4620,7 @@ NWScriptDefK1.Actions = {
       if(!isCreature(this.caller)){
         return;
       }
-      if(!args[0] || !args[1]){
+      if(!args[0] || !args[1] || !this.caller.area || this.caller.getCommadable?.() === false){
         return;
       }
 
@@ -4628,6 +4629,12 @@ NWScriptDefK1.Actions = {
 
       // Only powers can be used on a spot; a feat or skill needs a creature.
       if(talent.objectType & TalentObjectType.TalentSpell){
+        const carried = itemForTalent(this.caller, talent);
+        if(carried){
+          this.caller.clearAllActions(true);
+          useItemPower(this.caller, carried, talent.id, undefined, location.position);
+          return;
+        }
         const classIndex = this.caller.getSpellClassIndex(talent.id);
         const action = new GameState.ActionFactory.ActionCastSpell();
         action.setParameter(0, ActionParameterType.INT, talent.id);

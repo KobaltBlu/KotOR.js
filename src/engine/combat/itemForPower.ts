@@ -38,9 +38,9 @@ function castsPower(item: Item, spellId: number, allowCharges: boolean): number 
 }
 
 /** Every power the creature can use from its items, once for each property that gives it. */
-export function listItemPowers(creature: Creature): { spellId: number; equipped: boolean }[] {
+export function listItemPowers(creature: Creature): (ItemForPower & { spellId: number; equipped: boolean })[] {
   const powers = (item: Item, equipped: boolean) =>
-    usablePowers(item, !equipped).map((i) => ({ spellId: item.properties[i].subType | 0, equipped }));
+    usablePowers(item, !equipped).map((i) => ({ item, propertyIndex: i, spellId: item.properties[i].subType | 0, equipped }));
   const worn = (Object.values(creature.equipment ?? {}) as (Item | undefined)[]).filter((item): item is Item => !!item);
   const carried = ((creature.getInventory?.() ?? creature.inventory ?? []) as Item[])
     .filter((item) => !!item && (item.baseItem?.equipableSlots | 0) === 0);
