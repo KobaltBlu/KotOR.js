@@ -22,10 +22,16 @@ export class GUIButton extends GUIControl {
     //this.widget.position.z = -2; 
   }
 
-  onHoverIn(){
-    super.onHoverIn();
+  onHoverIn(silent: boolean = false){
+    // A list lights its selected row; pointing at one in a click-to-select list does nothing.
+    if(this.list){
+      this.mouseOver = true;
+      if(this.list.shouldHoverSelect()) super.onHoverIn(silent);
+      return;
+    }
+    super.onHoverIn(silent);
     if(!this.disableSelection && !this.disableHover){
-      // this.pulsing = true;
+      this.activePulseText = true;
       this.setTextColor(this.defaultHighlightColor.r, this.defaultHighlightColor.g, this.defaultHighlightColor.b);
       this.text.material.needsUpdate = true;
     }else{
@@ -36,9 +42,10 @@ export class GUIButton extends GUIControl {
   }
 
   onHoverOut(){
+    this.activePulseText = false;
     super.onHoverOut();
+    if(this.list) return;
     if(!this.disableSelection && !this.disableHover){
-      // this.pulsing = false;
       this.setTextColor(this.defaultColor.r, this.defaultColor.g, this.defaultColor.b);
       this.text.material.needsUpdate = true;
     }else{

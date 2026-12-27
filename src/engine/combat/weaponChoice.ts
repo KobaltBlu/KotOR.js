@@ -5,7 +5,7 @@ import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorS
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
-import { mitigateDamageAmount } from "@engine/combat/damageMitigation";
+import { estimateDamage } from "@engine/combat/damageMitigation";
 import { getDamageIncreaseBonusesByChannel } from "@engine/effects/effectBonuses";
 import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -18,6 +18,9 @@ const OFF = ModuleCreatureArmorSlot.LEFTHAND;
 
 /** Attack bonus a ranged weapon has to beat to be picked at all. */
 export const LOWEST_ATTACK_BONUS = -30;
+
+/** Damage reduction only stops blows, never elemental damage. */
+const IGNORES_REDUCTION = Infinity;
 
 /** Damage channels 0-2 are bludgeoning, piercing and slashing. */
 const FIRST_ELEMENTAL_CHANNEL = 3;
@@ -115,13 +118,13 @@ export function getMeleeWeaponScore(creature: Creature, weapon: Item, offHand: b
   damage = Math.max(1, damage);
   if(!target) return damage;
 
-  damage = mitigateDamageAmount(target, damage, weapon.baseItem.damageFlags || 1, 0, false);
+  damage = estimateDamage(target, damage, weapon.baseItem.damageFlags || 1);
   if((target as any).plot) return damage;
 
   const elemental = getDamageIncreaseBonusesByChannel(creature, { ...options, tied: true })
     .map((amount, channel) => channel < FIRST_ELEMENTAL_CHANNEL
       ? 0
-      : (amount > 0 ? mitigateDamageAmount(target, amount, 1 << channel, 6, false) : amount));
+      : (amount > 0 ? estimateDamage(target, amount, 1 << channel, IGNORES_REDUCTION) : amount));
   return damage + Math.min(tsl ? 108 : 36, sum(elemental));
 }
 

@@ -12,8 +12,8 @@ import type { Item } from "@engine/module/Item";
 /**
  * The effects a worn item puts on its wearer. Both games turn every passive
  * property into an effect that lasts as long as the item is equipped and
- * belongs to the item. Ability and armour bonuses are read from the item
- * itself, so they are not repeated here.
+ * belongs to the item. Ability bonuses are read from the item itself, so they
+ * are not repeated here.
  *
  * @file equippedItemEffects.ts
  */
@@ -27,6 +27,9 @@ const COST_TABLE_FORCE_RESIST = ModuleItemCostTable.SpellResist;
 const COST_TABLE_PENALTY_5 = 20;
 const COST_TABLE_PENALTY_10 = ModuleItemCostTable.Negative_Modifiers;
 const COST_TABLE_VULNERABILITY = ModuleItemCostTable.Damage_vulnerability;
+
+/** Defense that counts against every kind of damage. */
+const ANY_DAMAGE = 0x4007;
 
 /** How often worn regeneration heals, in milliseconds. */
 const REGENERATION_INTERVAL = 6000;
@@ -71,10 +74,12 @@ function getVersus(property: ItemProperty, raceCount: number): Versus {
     case ModuleItemProperty.EnhancementAlignmentGroup:
     case ModuleItemProperty.DamageAlignmentGroup:
     case ModuleItemProperty.AttackBonusAlignmentGroup:
+    case ModuleItemProperty.ArmorAlignmentGroup:
       return { race: raceCount, alignment: ALIGNMENT_LIMIT[property.subType] ?? 0 };
     case ModuleItemProperty.EnhancementRacialGroup:
     case ModuleItemProperty.DamageRacialGroup:
     case ModuleItemProperty.AttackBonusRacialGroup:
+    case ModuleItemProperty.ArmorRacialGroup:
       return { race: property.subType, alignment: 0 };
     default:
       return { race: raceCount, alignment: 0 };
@@ -110,6 +115,16 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
     effect.setInt(5, attackType);
     return [effect];
   };
+  const defense = (amount: number, kind: number, damageLimit = ANY_DAMAGE): GameEffect[] => {
+    if(!amount) return [];
+    const effect = amount > 0 ? new factory.EffectACIncrease() : new factory.EffectACDecrease();
+    effect.setInt(0, kind);
+    effect.setInt(1, Math.abs(amount));
+    effect.setInt(2, versus.race);
+    effect.setInt(4, versus.alignment);
+    effect.setInt(5, damageLimit);
+    return [effect];
+  };
   const savingThrow = (amount: number, kind: number): GameEffect[] => {
     if(!amount) return [];
     const effect = amount > 0 ? new factory.EffectSavingThrowIncrease() : new factory.EffectSavingThrowDecrease();
@@ -125,6 +140,14 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
   };
 
   switch(property.propertyName){
+    case ModuleItemProperty.Armor:
+    case ModuleItemProperty.ArmorAlignmentGroup:
+    case ModuleItemProperty.ArmorRacialGroup:
+      return defense(getCostTableNumber(COST_TABLE_BONUS, costValue), item.baseItem?.acEnchant || 0);
+    case ModuleItemProperty.ArmorDamageType:
+      return defense(getCostTableNumber(COST_TABLE_BONUS, costValue), item.baseItem?.acEnchant || 0, subType);
+    case ModuleItemProperty.DecreaseAC:
+      return defense(getCostTableNumber(COST_TABLE_PENALTY_5, costValue), subType);
     case ModuleItemProperty.Enhancement:
     case ModuleItemProperty.EnhancementAlignmentGroup:
     case ModuleItemProperty.EnhancementRacialGroup: {

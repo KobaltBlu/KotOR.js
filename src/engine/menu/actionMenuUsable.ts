@@ -3,6 +3,7 @@ import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
+import { hasWristLauncher, ROCKET_ITEM_TYPE } from "@engine/combat/itemCastGrenade";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -214,18 +215,19 @@ export function passesItemProficiencies(creature: Creature, item: Item): boolean
 }
 
 /**
- * Equip gates in the order the game checks them: proficiency, then the item's
- * use limits. The PC-only min level and the weapon size / hand checks are not
- * covered here.
+ * Equip gates in the order the game checks them: an item a script has locked
+ * (SetItemNonEquippable), proficiency, then the item's use limits. The PC-only
+ * min level and the weapon size / hand checks are not covered here.
  */
 export function canCreatureEquipItem(creature: Creature, item: Item): boolean {
+  if(item.nonEquippable) return false;
   if(!passesItemProficiencies(creature, item)) return false;
   return canUseItemForMenu(creature, item);
 }
 
 /** Tell the player why a party member can't put an item on. */
 export function reportEquipRefusal(creature: Creature, item: Item): void {
-  if(!creature.isPartyMember?.() || !passesItemProficiencies(creature, item)) return;
+  if(!creature.isPartyMember?.() || item.nonEquippable || !passesItemProficiencies(creature, item)) return;
   const strRef = getUseLimitRefusal(creature, item);
   if(strRef) GameState.FeedbackMessageManager?.AddStrRef(strRef);
 }
@@ -388,10 +390,12 @@ export function isStealthDeviceItem(item: Item): boolean {
   );
 }
 
-export function isGrenadeHostileItem(item: Item): boolean {
+/** Grenades, and TSL rockets while a wrist launcher is worn. */
+export function isGrenadeHostileItem(item: Item, creature?: Creature): boolean {
   if(!item || item.plot) return false;
-  // CreateHostileItemEntry: item_type == 6 only.
-  return getItemType(item) === ItemTypeCategory.GRENADE;
+  const itemType = getItemType(item);
+  return itemType === ItemTypeCategory.GRENADE ||
+    (itemType === ROCKET_ITEM_TYPE && hasWristLauncher(creature));
 }
 
 /**

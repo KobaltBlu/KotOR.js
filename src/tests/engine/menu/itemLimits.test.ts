@@ -116,6 +116,7 @@ describe('reportEquipRefusal', () => {
     addStrRef.mockClear();
     reportEquipRefusal(creature({ isPartyMember: () => false }), item([[ABILITY, 2, 12]]));
     reportEquipRefusal(creature(), item([[CHARACTER, 1]]));
+    reportEquipRefusal(creature(), { ...item([[ABILITY, 2, 12]]), nonEquippable: true });
     expect(addStrRef).not.toHaveBeenCalled();
   });
 });

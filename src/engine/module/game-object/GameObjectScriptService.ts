@@ -1,6 +1,8 @@
 import { ScriptHook } from '@core/enums';
 import { NWScriptEventType } from '@core/enums/nwscript/NWScriptEventType';
+import { updateCreatureHeartbeat } from '@engine/module/creature/creatureHeartbeat';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { isCreature } from '@engine/module/guards/isCreature';
 import { NWScriptEvent } from '@engine/nwscript/events';
 import type { NWScriptInstance } from '@engine/nwscript/NWScriptInstance';
 import {
@@ -67,9 +69,14 @@ export class GameObjectScriptService {
   }
 
   /**
-   * Accumulate the 6s object heartbeat and fire when ready.
+   * Accumulate the 6s object heartbeat and fire when ready. Creatures have
+   * their own, shorter one.
    */
   updateHeartbeat(delta = 0){
+    if(isCreature(this.host)){
+      updateCreatureHeartbeat(this.host, delta, this.canProcessHeartbeat());
+      return;
+    }
     this.host._aiHeartbeatElapsedMs += 1000 * delta;
     if(this.host._aiHeartbeatElapsedMs > 5999){
       if(this.runtime.getModule()){

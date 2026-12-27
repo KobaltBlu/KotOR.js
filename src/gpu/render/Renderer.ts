@@ -626,6 +626,8 @@ export class Renderer {
   private shadowFrameGroup: GPUBindGroup | null = null;
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
+  /** Items the last render filled. */
+  private itemsInUse = 0;
   private presentGroup: GPUBindGroup | null = null;
   /** The present pass's parameters: x the display gamma. */
   private presentParams: Buffer | null = null;
@@ -1326,6 +1328,9 @@ export class Renderer {
       if (mesh.instances) this.syncInstances(mesh.instances, index, item);
       else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
     }
+    // Items left over from a busier frame would keep that scene's models alive.
+    for (let i = pooled; i < this.itemsInUse; i++) this.itemPool[i] = {} as DrawItem;
+    this.itemsInUse = pooled;
     objects.upload(base, this.dynamic.length);
     if (motion && this.dynamic.length) {
       this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
