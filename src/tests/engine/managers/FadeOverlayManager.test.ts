@@ -53,6 +53,31 @@ describe('FadeOverlayManager.holdForScript', () => {
   });
 });
 
+describe('screens that a fade never covers', () => {
+  test('hide the fade and hold it still until they close', () => {
+    const { GameState } = jest.requireMock<any>('@engine/runtime/GameState');
+    let open = true;
+    GameState.MenuManager = { MenuStore: { isVisible: () => open } };
+    FadeOverlayManager.Reset();
+    FadeOverlayManager._testNowMs = 1000;
+    FadeOverlayManager.FadeOut(1, 0, 0, 0, 0);
+    FadeOverlayManager.Update();
+    FadeOverlayManager._testNowMs = 4000;
+    FadeOverlayManager.Update();
+    expect(FadeOverlayManager.plane.visible).toBe(false);
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADING_OUT);
+    open = false;
+    FadeOverlayManager.Update();
+    expect(FadeOverlayManager.plane.visible).toBe(true);
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADING_OUT);
+    FadeOverlayManager._testNowMs = 6000;
+    FadeOverlayManager.Update();
+    expect(FadeOverlayManager.state).toBe(FadeOverlayState.FADED_OUT);
+    FadeOverlayManager._testNowMs = undefined;
+    GameState.MenuManager = undefined;
+  });
+});
+
 describe('FadeOverlayManager Draw timing', () => {
   beforeEach(() => {
     FadeOverlayManager.Reset();

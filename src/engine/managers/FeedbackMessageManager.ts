@@ -289,6 +289,7 @@ export class FeedbackMessageManager {
       break;
       case FeedbackOption.UseSmallFonts:
         this.FeedbackOptions.UseSmallFonts = value;
+        GameState.MenuManager?.updateFontSizes?.();
       break;
       case FeedbackOption.EnableToolTips:
         this.FeedbackOptions.EnableToolTips = value;

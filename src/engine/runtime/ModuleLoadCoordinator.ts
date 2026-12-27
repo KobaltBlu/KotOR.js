@@ -17,6 +17,7 @@ import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameLoop } from '@engine/runtime/GameLoop';
+import { unlockPlanetSongs } from "@engine/games/tsl/planetSongs";
 
 /**
  * Module load/unload, area-transition fades, and post-load GPU warm-up.
@@ -135,6 +136,7 @@ export class ModuleLoadCoordinator {
 
       GameState.MenuManager.LoadScreen.setProgress(0);
       GameState.MenuManager.LoadScreen.showRandomHint();
+      unlockPlanetSongs(name);
       GameState.MenuManager.LoadScreen.open();
 
       await GameState.MenuManager.LoadInGameMenus();

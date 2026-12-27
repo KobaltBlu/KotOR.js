@@ -1,4 +1,5 @@
 import { GameState } from "@engine/runtime/GameState";
+import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameMenu, commitGuiTransform } from "@engine/gui";
@@ -169,7 +170,7 @@ export class InGamePause extends GameMenu {
    * layout has it, or under the touch HUD's top-right buttons while it is on.
    */
   protected bannerTop(offset: number): number {
-    if(!GameState.MenuManager?.InGameOverlay?.mobileHud?.active) return offset;
+    if(!GameState.MenuManager?.InGameOverlay?.mobileHud?.active) return menuButtonsHidden() ? Math.min(offset, 3) : offset;
     const width = GameState.ResolutionManager.getViewportWidth();
     const height = GameState.ResolutionManager.getViewportHeight();
     return Math.max(offset, belowTopRightButtons(width, height));

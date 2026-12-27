@@ -286,6 +286,13 @@ export class MenuManager {
     }
   }
 
+  /** Redraw all text after the small fonts option changed. */
+  static updateFontSizes(){
+    for(const menu of Object.values(MenuManager)){
+      (menu as GameMenu)?.tGuiPanel?.updateFontSize?.();
+    }
+  }
+
   static Update(delta = 0){
     GameState.CursorManager.updateCursor();
     GameState.CursorManager.cursor.renderOrder = 9999999;

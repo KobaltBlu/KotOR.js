@@ -115,9 +115,5 @@ export class EngineModeController {
     if(mode == EngineMode.INGAME || mode == EngineMode.DIALOG || mode == EngineMode.FREELOOK || mode == EngineMode.MINIGAME){
       AudioEngine.Unmute(AudioEngineChannel.SFX);
     }
-
-    if(mode == EngineMode.GUI && GameState.FadeOverlayManager.material.visible){
-      GameState.FadeOverlayManager.material.visible = false;
-    }
   }
 }

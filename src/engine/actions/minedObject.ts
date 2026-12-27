@@ -35,7 +35,7 @@ export const BLAST_OPEN_SECONDS = 1;
 /** An attack from further away than this doesn't set the mine off. */
 const ATTACK_TRIGGER_RANGE = 4;
 /** Reputation from which the object counts as friendly. */
-const FRIENDLY_REPUTATION = 90;
+export const FRIENDLY_REPUTATION = 90;
 const IMMUNITY_TRAP = 5;
 export const FEEDBACK_MINE_TRIGGERED = 0x52;
 const TLK_BLAST_FAILED = 128533;

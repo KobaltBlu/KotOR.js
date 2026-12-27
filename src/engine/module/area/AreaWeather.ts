@@ -334,6 +334,7 @@ export class AreaWeather {
     const deltaMs = delta * 1000;
 
     this.updateTransition(deltaMs);
+    this.showWeatherOutside();
     this.updateWeatherPositions(delta);
     this.updateLightning(delta);
   }
@@ -352,6 +353,14 @@ export class AreaWeather {
       this.started = result.started;
     }
     this.checkTimerMs = WEATHER_CHECK_INTERVAL_MS;
+  }
+
+  /** Weather that came on while the leader was sheltered shows once they step outside. */
+  private showWeatherOutside(){
+    if(this.transitionMs > 0 || this.appliedWeather !== WeatherCondition.CLEAR) return;
+    if(this.targetWeather === WeatherCondition.CLEAR || !(this.intensity > 0)) return;
+    if(this.isWeatherDisabledInCurrentRoom()) return;
+    void this.applyWeatherVisual(this.targetWeather, this.intensity);
   }
 
   private updateTransition(deltaMs: number){

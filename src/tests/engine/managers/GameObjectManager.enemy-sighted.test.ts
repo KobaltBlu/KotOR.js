@@ -5,6 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const mockSignalAutoPause = jest.fn();
+const mockShowTutorial = jest.fn();
 let clientCombatMode = false;
 let selectedObject: any = undefined;
 
@@ -22,6 +23,7 @@ jest.mock('@engine/runtime/GameState', () => ({
       SignalAutoPauseEvent: (...args: unknown[]) => mockSignalAutoPause(...args),
     },
     State: 0,
+    TutorialManager: { showWindow: (id: number) => mockShowTutorial(id) },
     module: undefined as any,
   },
 }));
@@ -42,6 +44,7 @@ import { GameObjectManager } from '@engine/managers/GameObjectManager';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { AutoPauseState } from '@engine/enums/engine/AutoPauseState';
+import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 
 /** Mirrors Creature.hasSeenObject (object || objectId + SEEN). */
 function hasSeenObject(
@@ -280,5 +283,90 @@ describe('GameObjectManager.validNearestObjectType doors', () => {
 
   it('skips a closed door that is not useable', () => {
     expect(GameObjectManager.validNearestObjectType(player as any, makeDoor(0, false) as any).ok).toBe(false);
+  });
+});
+
+describe('mines as targets', () => {
+  const mine = (extra: Record<string, unknown>) => ({
+    id: 60, objectType: GameObjectType.GameObject | GameObjectType.Trigger, area: {}, type: ModuleTriggerType.TRAP,
+    trapDetected: false, isFriendlyMine: () => false, ...extra,
+  }) as any;
+  const player = makeCreature({ id: 1 }) as any;
+
+  it('takes detected and friendly mines, never as hostile for the range', () => {
+    const check = (extra: Record<string, unknown>) => GameObjectManager.validNearestObjectType(player, mine(extra));
+    expect(check({ trapDetected: true })).toEqual({ ok: true, hostile: false });
+    expect(check({ isFriendlyMine: () => true })).toEqual({ ok: true, hostile: false });
+    expect(check({}).ok).toBe(false);
+  });
+});
+
+describe('the target keys', () => {
+  const enemy = makeCreature({ id: 43 }) as any;
+  const door = { id: 50, objectType: GameObjectType.Door } as any;
+  const press = (combat: boolean, list: any[], hostile: any[]) => {
+    const stub = stubPassiveSelectionPool(list);
+    (GameObjectManager as any).playerSelectableObjects = list;
+    GameObjectManager.isNearestHostile = ((obj: any) => hostile.includes(obj)) as any;
+    const parties = jest.requireMock<any>('@engine/managers/PartyManager');
+    parties.PartyManager.party = [makeCreature({ id: 1 })];
+    clientCombatMode = combat;
+    mockSignalAutoPause.mockClear();
+    const picked = GameObjectManager.selectNearestObject(false);
+    parties.PartyManager.party = [];
+    stub.restore();
+    return picked;
+  };
+
+  beforeEach(() => { selectedObject = enemy; });
+
+  it('go through everything out of combat', () => {
+    expect(press(false, [enemy, door], [enemy])).toBe(door);
+  });
+
+  it('keep to enemies in combat, and pause even when the target stays', () => {
+    expect(press(true, [enemy, door], [enemy])).toBe(enemy);
+    expect(mockSignalAutoPause).toHaveBeenCalledWith(AutoPauseState.NewTargetSelected);
+  });
+
+  it('go through everything in combat when no enemy is in sight', () => {
+    selectedObject = undefined;
+    expect(press(true, [door], [])).toBe(door);
+  });
+
+  it('show the tips for targets and for the first enemy', () => {
+    mockShowTutorial.mockClear();
+    press(false, [enemy, door], [enemy]);
+    expect(mockShowTutorial).toHaveBeenCalledWith(8);
+    GameObjectManager.Reset();
+    const stub = stubPassiveSelectionPool([enemy]);
+    GameObjectManager.doPassiveSelection(makeCreature({ id: 1 }) as any, 0.016);
+    stub.restore();
+    expect(mockShowTutorial).toHaveBeenCalledWith(0x15);
+  });
+});
+
+describe('walking away from the target', () => {
+  const walker = (axis: number) => ({ playerControl: { active: true, axisForward: axis, axisRight: 0 } }) as any;
+  const letGo = (pc: any, seconds: number) => {
+    const stub = stubPassiveSelectionPool([]);
+    selectedObject = { id: 9 };
+    GameObjectManager.releaseTargetWhenWalking(walker(0), 0.1);
+    for(let t = 0; t < seconds; t += 0.1) GameObjectManager.releaseTargetWhenWalking(pc, 0.1);
+    stub.restore();
+    return selectedObject === undefined;
+  };
+
+  it('lets go after half a second of movement', () => {
+    clientCombatMode = false;
+    expect(letGo(walker(1), 0.3)).toBe(false);
+    expect(letGo(walker(1), 0.7)).toBe(true);
+    expect(letGo(walker(0.2), 2)).toBe(false);
+  });
+
+  it('keeps the target in combat', () => {
+    clientCombatMode = true;
+    expect(letGo(walker(1), 2)).toBe(false);
+    clientCombatMode = false;
   });
 });

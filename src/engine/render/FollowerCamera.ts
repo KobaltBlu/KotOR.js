@@ -410,6 +410,25 @@ export class FollowerCamera {
   }
 
   /** Snapshot chase pitch/facing before leaving OnAStick (once per excursion). */
+  /** After a conversation the camera is behind the leader again; in a fight it also faces the target. */
+  static returnFromConversation(){
+    const mode = GameState.clientCameraMode | 0;
+    if(mode !== ClientCameraMode.ON_A_STICK && mode !== ClientCameraMode.COMBAT) return;
+    const leader = GameState.PartyManager.getCurrentPlayer();
+    if(!leader) return;
+    const target = mode === ClientCameraMode.COMBAT ? FollowerCamera.getCombatLookTarget(leader) : undefined;
+    if(target && target !== leader){
+      FollowerCamera.combatOrbitOffset = 0;
+      FollowerCamera.facing = Utility.NormalizeRadian(
+        Math.atan2(target.position.y - leader.position.y, target.position.x - leader.position.x) + Math.PI
+      );
+    }else{
+      FollowerCamera.facing = FollowerCamera.behindFacing(leader);
+    }
+    FollowerCamera.pitch = FollowerCamera.stylePitch || FollowerCamera.pitch;
+    FollowerCamera.snapToChasePosition();
+  }
+
   static saveChasePose(){
     if(FollowerCamera.freeLookActive || FollowerCamera.navigateActive){
       return;

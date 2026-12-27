@@ -1558,6 +1558,7 @@ export class CutsceneManager {
     // Give the lead back to the party member who started the conversation
     // (unless CancelPostDialogCharacterSwitch).
     this.restorePostDialogLeader();
+    if(!wasBark) GameState.FollowerCamera?.returnFromConversation?.();
 
     // overlay stop when leaving dialog (SetOverlayAnimation arg3=0).
     const stopOverlayOn = (obj: GameObject | undefined) => {

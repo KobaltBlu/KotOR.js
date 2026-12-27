@@ -33,6 +33,7 @@ import {
   crossesXYPolygon,
   type XYPoint,
 } from "@engine/module/occupancy";
+import { FRIENDLY_REPUTATION } from "@engine/actions/minedObject";
 
 
 const OBJECTS_INSIDE_UPDATE_THRESHOLD = 15; // 15 frame ticks
@@ -414,6 +415,13 @@ export class Trigger extends GameObject {
   /** Only a character with the Demolitions skill can disable or recover a mine. */
   canBeWorkedOnBy(creature: Creature): boolean {
     return this.type == ModuleTriggerType.TRAP && creature.getCanUseSkill(SkillType.DEMOLITIONS);
+  }
+
+  /** A mine that is friendly to the creature, or belongs to its side. */
+  isFriendlyMine(creature: GameObject): boolean {
+    if(this.setByPlayerParty || this.getReputation(creature) >= FRIENDLY_REPUTATION) return true;
+    const faction = isCreature(creature) && creature.isPartyMember() ? 0 : creature.faction?.id;
+    return this.faction !== undefined && this.faction.id === faction;
   }
 
   /** Clicking a mine disables it if it is hostile, and picks it up if it isn't. */

@@ -27,6 +27,7 @@ import {
 } from "@engine/gui/dropdown/dropDownDefaults";
 import { CARET_GAP, caretSize, chevronBars } from "@engine/gui/dropdown/dropDownCaret";
 import { jumpIndex, placePopup, typeAheadIndex } from "@engine/gui/dropdown/dropDownPopup";
+import { fontForSize } from "@engine/gui/interfaceOptions";
 
 /** One choice in a drop-down. */
 export interface GUIDropDownItem<T = unknown> {
@@ -175,7 +176,7 @@ export class GUIDropDown extends GUIButton implements MenuOverlayOwner {
     uniforms.highlightDiffuse.value.copy(this.highlight.color);
 
     this.hasText = true;
-    this.text.font = chrome.text.font === 'fnt_d16x16' ? 'fnt_d16x16b' : chrome.text.font;
+    this.text.font = fontForSize(chrome.text.font);
     this.text.alignment = chrome.text.alignment;
     this.text.color.setRGB(chrome.text.color.r, chrome.text.color.g, chrome.text.color.b);
     this.defaultColor.setRGB(chrome.text.color.r, chrome.text.color.g, chrome.text.color.b);

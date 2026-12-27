@@ -54,6 +54,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { partyVitalityFill } from "@engine/gui/partyVitalityFill";
 import { clearOrdersForClick } from "@engine/controls/clickOrders";
+import { menuButtonsHidden } from "@engine/gui/interfaceOptions";
 
 const TLK_TOOLTIP_FULL_HEALTH = 42498;
 
@@ -82,6 +83,8 @@ const TLK_TOOLTIP_ABILITIES = 48224;
 const TLK_TOOLTIP_CHARACTER = 48225;
 
 /** Hover help for the action slots and their arrows. */
+const MENU_BUTTONS = ['BTN_MSG', 'BTN_JOU', 'BTN_MAP', 'BTN_OPT', 'BTN_CHAR', 'BTN_ABI', 'BTN_INV', 'BTN_EQU', 'LBL_MENUBG'];
+
 export interface SlotTooltips {
   up: number;
   down: number;
@@ -607,6 +610,18 @@ export class InGameOverlay extends GameMenu {
     clearAllCombatActions(GameState.PartyManager.getCurrentPlayer());
     releaseCombatMessage();
     GameState.ActionMenuManager.clearFeedback();
+  }
+
+  /** The row of menu buttons goes away with the Hide In-Game GUI option. The touch HUD handles its own. */
+  protected updateMenuButtons() {
+    if(this.mobileHud?.active) return;
+    const wanted = !menuButtonsHidden();
+    for(const name of MENU_BUTTONS){
+      const control = this.getControlByName(name);
+      if(!control || control.isVisible() === wanted) continue;
+      if(wanted) control.show();
+      else control.hide();
+    }
   }
 
   /** Clicking portrait 2 or 3 gives that companion the lead, unless they are down. */
@@ -1494,6 +1509,7 @@ export class InGameOverlay extends GameMenu {
       return;
     }
     this.updateMiniMapVisibility();
+    this.updateMenuButtons();
     if (GameState.module.area.miniGame) { return; }
 
     const oPC = GameState.PartyManager.getCurrentPlayer();

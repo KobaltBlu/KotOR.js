@@ -66,6 +66,7 @@ import {
 import { GUIMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GUIGroup, GUIMesh, GUINode, GUITextGeometry } from "@engine/gui/GUINode";
+import { fontForSize, tooltipsEnabled } from "@engine/gui/interfaceOptions";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -707,9 +708,7 @@ export class GUIControl {
         this.text.alignment = text.getFieldByLabel('ALIGNMENT')?.getValue();
           this.text.pulsing = text.getFieldByLabel('PULSING')?.getValue() || 0;
 
-        if(this.text.font == 'fnt_d16x16'){
-          this.text.font = 'fnt_d16x16b';
-        }
+        this.text.font = fontForSize(this.text.font);
 
         if(text.hasField('COLOR')){
           let color = text.getFieldByLabel('COLOR')?.getVector();
@@ -845,6 +844,20 @@ export class GUIControl {
     // Text
     //------//
 
+    this.loadFont();
+  }
+
+  /** K1's small fonts option: change to the other size of this control's font. */
+  updateFontSize(){
+    const font = fontForSize(this.text.font);
+    if(font !== this.text.font){
+      this.text.font = font;
+      this.loadFont();
+    }
+    for(const child of this.children) child.updateFontSize();
+  }
+
+  protected loadFont(){
     if(this.text.font != ''){
       this.text.material.visible = false;
       this._beginTextureLoad();
@@ -1207,7 +1220,7 @@ export class GUIControl {
 
     //Tooltip timer
     this.tooltipTimer = (this.mouseOver ? this.tooltipTimer + (1000 *delta) : 0);
-    if(this.tooltipTimer > 3000 && this.tooltipText != ''){
+    if(this.tooltipTimer > 3000 && this.tooltipText != '' && tooltipsEnabled()){
       this.setTooltipVisible(true);
     }
   }

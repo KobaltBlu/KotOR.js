@@ -92,6 +92,13 @@ const TARGET_CHANGING_SEC = 1.5;
 /** Enemy / mine sighted latch. */
 const SIGHTED_LATCH_SEC = 10.0;
 
+/** Moving this far on the stick or keys counts as walking away. */
+const WALK_AWAY_INPUT = 0.25;
+/** Walking this long lets go of the selected target. */
+const WALK_AWAY_SEC = 0.5;
+const TUTORIAL_TARGETS = 8;
+const TUTORIAL_ENEMY_SIGHTED = 0x15;
+
 type NearestValid = { ok: boolean; hostile: boolean };
 type NearestLists = { around: GameObject[]; front: GameObject[] };
 
@@ -1120,15 +1127,8 @@ export class GameObjectManager {
       if(trig.type !== ModuleTriggerType.TRAP){
         return { ok: false, hostile: false };
       }
-      // Detected, party-planted, or non-hostile to player
-      if(
-        trig.trapDetected ||
-        trig.setByPlayerParty ||
-        (typeof trig.isHostile === 'function' && !trig.isHostile(player))
-      ){
-        return { ok: true, hostile: true };
-      }
-      return { ok: false, hostile: false };
+      // Never hostile here, so a mine is only noticed within the friendly range.
+      return { ok: !!trig.trapDetected || trig.isFriendlyMine(player), hostile: false };
     }
 
     if(isPlaceable(obj)){
@@ -1215,8 +1215,9 @@ export class GameObjectManager {
         if(distSq > range * range) continue;
 
         const yaw = this.#relativeYawDeg(forwardAngle, this.#tmpDelta.x, this.#tmpDelta.y);
-        aroundEntries.push({ obj, yaw, hostile: valid.hostile });
-        this.#nearestHostileFlags.set(obj, valid.hostile);
+        const hostile = isTrigger(obj) ? !(obj as Trigger).isFriendlyMine(player) : valid.hostile;
+        aroundEntries.push({ obj, yaw, hostile });
+        this.#nearestHostileFlags.set(obj, hostile);
 
         // Front hemisphere relative to player
         const frontDot = this.#tmpDelta.x * this.#tmpForward.x + this.#tmpDelta.y * this.#tmpForward.y;
@@ -1229,7 +1230,7 @@ export class GameObjectManager {
           this.#tmpDelta.y * this.#tmpForward.y +
           this.#tmpDelta.z * this.#tmpForward.z;
         if(coneDot > FRONT_CONE_DOT){
-          frontEntries.push({ obj, distSq, hostile: valid.hostile });
+          frontEntries.push({ obj, distSq, hostile });
         }
       }
     }
@@ -1467,6 +1468,7 @@ export class GameObjectManager {
           if(!combat){
             GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.EnemySighted);
           }
+          GameState.TutorialManager?.showWindow?.(TUTORIAL_ENEMY_SIGHTED);
           last = obj;
           keepSticky = true;
           forceLookAt = true;
@@ -1542,6 +1544,14 @@ export class GameObjectManager {
    * @param previous - true = previous in the list
    */
   static selectNearestObject(previous: boolean = false): GameObject | undefined {
+    GameState.TutorialManager?.showWindow?.(TUTORIAL_TARGETS);
+    const picked = this.#pickNearestObject(previous);
+    // Pauses on every press in combat, whether or not the target changed.
+    GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.NewTargetSelected);
+    return picked;
+  }
+
+  static #pickNearestObject(previous: boolean): GameObject | undefined {
     const player = PartyManager.party[0] ?? GameState.PartyManager.getCurrentPlayer();
     if(!player) return undefined;
 
@@ -1554,9 +1564,9 @@ export class GameObjectManager {
     if(!list.length) return undefined;
 
     const combat = !!GameState.CursorManager?.isClientCombatMode?.();
-    // Out of combat: prefer hostile creatures when any exist
+    // In combat: only hostile creatures, as long as one is in sight
     let hostileOnly = false;
-    if(!combat){
+    if(combat){
       for(let i = 0; i < list.length; i++){
         const obj = list[i];
         if(
@@ -1593,11 +1603,7 @@ export class GameObjectManager {
     for(let n = 0; n < list.length; n++){
       const obj = list[idx];
       if(matches(obj)){
-        const previousTarget = selected;
         this.showObject(obj, true, true);
-        if(obj !== previousTarget){
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.NewTargetSelected);
-        }
         return obj;
       }
       if(previous){
@@ -1639,7 +1645,27 @@ export class GameObjectManager {
       return;
     }
 
+    this.releaseTargetWhenWalking(player, delta);
     this.doPassiveSelection(player, delta);
+  }
+
+  static #walkingSec = 0;
+
+  /** Walking on for half a second lets go of the target, so what lies ahead can be picked. */
+  static releaseTargetWhenWalking(player: Creature, delta: number){
+    const control = player.playerControl;
+    const walking = !!control?.active && Math.hypot(control.axisForward, control.axisRight) >= WALK_AWAY_INPUT;
+    if(
+      !walking || GameState.State === EngineState.PAUSED ||
+      GameState.CursorManager?.isClientCombatMode?.() || !GameState.CursorManager?.selectedObject
+    ){
+      this.#walkingSec = 0;
+      return;
+    }
+    this.#walkingSec += delta;
+    if(this.#walkingSec < WALK_AWAY_SEC) return;
+    this.#walkingSec = 0;
+    this.showObject(undefined, false, false);
   }
 
 }
