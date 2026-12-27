@@ -1220,6 +1220,10 @@ export class ActionMoveToPoint extends Action {
       this.pathFindInfo.dest.copy(this.target_position);
     }
 
+    // Coming round a wall, the walk has to go all the way.
+    const allTheWay = this.cameRoundWall || this.isGoalBehindWall(this.owner);
+    this.pathFindInfo.range = allTheWay ? 0 : this.getParameter<number>(6) || 0;
+
     const destAreaId = this.getRawNumberParameter(3);
     if(typeof destAreaId === 'number'){
       this.pathFindInfo.destAreaId = destAreaId;

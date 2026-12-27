@@ -16,15 +16,20 @@ const mockGameState = {
 
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 
-const mockTestDirectLine = jest.fn((..._args: any[]) => ({
-  ok: true,
-  code: 1,
-  clearPoint: new Vector3(),
-  clearT: 1,
-}));
+/** Clear unless the line leaves the area's walkable ground. */
+const mockDirectLine = (area: { isPointWalkable?: (p: Vector3) => boolean }, a: Vector3, b: Vector3) => {
+  const steps = Math.max(10, Math.ceil(a.distanceTo(b) / 0.2));
+  for(let i = 1; i <= steps; i++){
+    const p = new Vector3().lerpVectors(a, b, i / steps);
+    if(area?.isPointWalkable && !area.isPointWalkable(p)){
+      return { ok: false, code: -1, clearPoint: a.clone(), clearT: 0 };
+    }
+  }
+  return { ok: true, code: 1, clearPoint: b.clone(), clearT: 1 };
+};
 
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
-  hasWalkLineClear: (...args: unknown[]) => mockTestDirectLine(...(args as Parameters<typeof mockTestDirectLine>)),
+  hasWalkLineClear: (...args: Parameters<typeof mockDirectLine>) => mockDirectLine(...args),
   WalkLineHitCode: {
     Ok: 1,
     Fail: 0,
@@ -60,10 +65,6 @@ jest.mock("@engine/pathfinding/smoothNodeSelection", () => ({
   smoothSelection: (_a: unknown, world: Vector3[]) => world,
 }));
 
-jest.mock("@engine/pathfinding/pathPointCreatureDetour", () => ({
-  getPathStepTolerance: () => 2,
-}));
-
 jest.mock("@engine/actions/useRange", () => ({
   isInUseRange: () => false,
 }));
@@ -91,13 +92,6 @@ jest.mock("@engine/pathfinding/walkPath", () => ({
 
 describe("Pathing checkpoints — Plot / Grid / Check", () => {
   beforeEach(() => {
-    mockTestDirectLine.mockReset();
-    mockTestDirectLine.mockImplementation(() => ({
-      ok: true,
-      code: 1,
-      clearPoint: new Vector3(),
-      clearT: 1,
-    }));
     buildWalkPathMock.mockReset();
   });
 
@@ -107,7 +101,7 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
       area,
       new Vector3(0, 0, 0),
       new Vector3(5, 0, 0),
-      { personalSpace: 0.5, maxLateral: 16 }
+      { personalSpace: 0.5 }
     );
     expect(path).toBeDefined();
     expect(path!.length).toBeGreaterThanOrEqual(2);
@@ -123,7 +117,7 @@ describe("Pathing checkpoints — Plot / Grid / Check", () => {
       area,
       new Vector3(0, 0, 0),
       new Vector3(10, 0, 0),
-      { personalSpace: 0.5, maxLateral: 4 }
+      { personalSpace: 0.5 }
     );
     expect(path).toBeUndefined();
   });

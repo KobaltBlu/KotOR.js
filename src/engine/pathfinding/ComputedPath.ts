@@ -184,6 +184,10 @@ export class ComputedPath {
     const area = from.area ?? this.owner?.area;
     if(!area) return { cost: dist };
 
+    if(isPthStaticEdgeBlocked(area, from, to, this.owner)){
+      return { cost: -1 };
+    }
+
     const creatures = isCreatureCapsuleClear(area, from.vector, to.vector, {
       owner: this.owner,
       allowPartyCreatures: true,
@@ -197,10 +201,6 @@ export class ComputedPath {
         if(d) return { cost: d.cost, detour: d.detour };
       }
       return { cost: dist + Math.max(1.0, dist * 0.5) };
-    }
-
-    if(isPthStaticEdgeBlocked(area, from, to, this.owner)){
-      return { cost: -1 };
     }
 
     return { cost: dist };

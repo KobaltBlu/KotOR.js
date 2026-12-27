@@ -56,6 +56,7 @@ const _heightProbe = new Vector3();
 const _lineBox = new Box3();
 const _ledgeProbe = new Vector3();
 const _linePad = new Vector3();
+const _lineBand = [new Vector3(), new Vector3()];
 const _candidateFaces: any[] = [];
 const _candidateEdges: WalkmeshEdge[] = [];
 const _candidateRooms: AreaRoom[] = [];
@@ -412,23 +413,17 @@ export function hasWalkLineClear(
   const candidateSource = (area as any).getWalkCandidatesForBox;
   _walkFaceHint = undefined;
   _walkFaceHintList = undefined;
-  // The walk tests are 2D, but the face query box is 3D: path points carry
-  // their graph node's height, which can sit a little off the walk surface
-  // (sloped hulls), so the box spans the same height band the walk allows.
-  const pad = Math.max(0.1, perspace + 0.1);
-  const candidates = typeof candidateSource === "function"
-    ? candidateSource.call(
-      area,
-      _lineBox.setFromPoints([origin, dest]).expandByVector(_linePad.set(pad, pad, Math.max(pad, maxDz))),
-      { faces: _candidateFaces, edges: _candidateEdges, rooms: _candidateRooms }
-    )
-    : undefined;
-  const candidateFaces = candidates?.faces as any[] | undefined;
-  const candidateEdges = candidates?.edges as WalkmeshEdge[] | undefined;
+  const [bandLow, bandHigh] = _lineBand;
+  bandLow.copy(origin);
+  bandHigh.copy(dest);
+  if(bandLow.z > bandHigh.z){
+    bandLow.z = dest.z;
+    bandHigh.z = origin.z;
+  }
 
   // Clipped line per room before non-walk / creature tests
   if(checkClip && area.walkFaces?.length){
-    const clip = clippedLineSegmentWalkable(area, origin, dest, { maxHeightDelta: maxDz });
+    const clip = clippedLineSegmentWalkable(area, origin, dest);
     if(!clip.ok){
       clearPoint.copy(clip.clearPoint);
       return {
@@ -438,7 +433,24 @@ export function hasWalkLineClear(
         clearT: clip.clearT,
       };
     }
+    // The ground may rise or fall any distance along the way.
+    if(clip.minZ < bandLow.z) bandLow.z = clip.minZ;
+    if(clip.maxZ > bandHigh.z) bandHigh.z = clip.maxZ;
   }
+
+  // The walk tests are 2D, but the face query box is 3D: path points carry
+  // their graph node's height, which can sit a little off the walk surface
+  // (sloped hulls), so the box spans the line's own height band and what one step allows.
+  const pad = Math.max(0.1, perspace + 0.1);
+  const candidates = typeof candidateSource === "function"
+    ? candidateSource.call(
+      area,
+      _lineBox.setFromPoints(_lineBand).expandByVector(_linePad.set(pad, pad, Math.max(pad, maxDz))),
+      { faces: _candidateFaces, edges: _candidateEdges, rooms: _candidateRooms }
+    )
+    : undefined;
+  const candidateFaces = candidates?.faces as any[] | undefined;
+  const candidateEdges = candidates?.edges as WalkmeshEdge[] | undefined;
 
   // Detailed non-walk (doors/static/mesh) after clip → DetailedBlock.
   // Full-segment block still reports farthest clear fraction for partial paths.

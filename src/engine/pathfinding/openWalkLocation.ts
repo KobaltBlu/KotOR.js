@@ -8,6 +8,7 @@ import {
   hasWalkLineClear,
   WalkLineHitCode,
 } from "@engine/pathfinding/walkLineClear";
+import { isStaticWalkClearDetailed } from "@engine/pathfinding/staticWalkBlockers";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { countPlayerVisibility } from "@engine/pathfinding/playerVisibility";
 
@@ -21,6 +22,8 @@ import { countPlayerVisibility } from "@engine/pathfinding/playerVisibility";
  */
 
 const _probe = new Vector3();
+const _doorFrom = new Vector3();
+const _doorTo = new Vector3();
 
 /** Sentinel before any candidate has scored for player visibility. */
 const NO_VISIBLE_CANDIDATE = 0x60;
@@ -30,7 +33,10 @@ export type OpenWalkLocationOptions = {
   radius?: number;
   /** Step / personal_space; defaults to owner appearance.perspace. */
   personalSpace?: number;
-  /** When true, require a clear direct line to the search center (walk-straight). */
+  /**
+   * When true, require a clear direct line to the search center (walk-straight).
+   * Dropped when nobody can stand on the center: off the walkmesh, or in a door.
+   */
   requireLineOfSight?: boolean;
   /** Creature for perspace / creature-blocking tests. */
   owner?: GameObject;
@@ -121,6 +127,19 @@ function searchRing(
   return false;
 }
 
+/** True when the center is on the walkmesh and no door touches it. */
+function isCenterOpen(area: Area, center: Vector3, options: OpenWalkLocationOptions): boolean {
+  if(typeof area.isPointWalkable === 'function' && !area.isPointWalkable(center)) return false;
+  if(!area.doors?.length) return true;
+  _doorFrom.set(center.x - 0.01, center.y - 0.01, center.z);
+  _doorTo.set(center.x + 0.01, center.y + 0.01, center.z);
+  const blocker = isStaticWalkClearDetailed(area, _doorFrom, _doorTo, {
+    personalSpace: options.personalSpace || getPathPersonalSpace(options.owner) || 0.35,
+    skipMesh: true,
+  }).blockingObjectId;
+  return blocker == null || !area.doors.some((door) => door.id === blocker);
+}
+
 /**
  * Find a safe spawn/stand point near `center`.
  * @returns true and writes `out` on success; false leaves `out` as center (+height).
@@ -141,6 +160,10 @@ export function findOpenWalkLocation(
 
   if(tryCandidate(area, center, center.x, center.y, options, out)){
     return true;
+  }
+
+  if(options.requireLineOfSight && !isCenterOpen(area, out, options)){
+    options = { ...options, requireLineOfSight: false };
   }
 
   for(let r = step; r < radius; r += step){

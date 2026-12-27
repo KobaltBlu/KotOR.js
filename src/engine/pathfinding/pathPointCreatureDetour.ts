@@ -76,8 +76,8 @@ export function computeCreatureEdgeDetour(
 
     // Thin static only — full hasClearWalkLine is locomotion-grade (too heavy for DFS).
     const clear = !area || (
-      !isPthStaticEdgeBlockedLive(area, from, detour) &&
-      !isPthStaticEdgeBlockedLive(area, detour, to)
+      !isPthStaticEdgeBlockedLive(area, from, detour, selfSpace) &&
+      !isPthStaticEdgeBlockedLive(area, detour, to, selfSpace)
     );
     const score = cost + (clear ? 0 : 1000);
     if(score < bestScore){
@@ -87,14 +87,4 @@ export function computeCreatureEdgeDetour(
   }
 
   return best;
-}
-
-/**
- * Pathfind step_tolerance in grid cells — path_find_info field.
- * appearance.2da has no step_tolerance column (perspace/creperspace only);
- * approx from personal_space.
- */
-export function getPathStepTolerance(owner?: GameObject): number {
-  const perspace = getPathPersonalSpace(owner as Creature);
-  return Math.max(2, Math.min(4, Math.round(1.0 / Math.max(0.25, perspace))));
 }

@@ -164,12 +164,10 @@ function closedDoorBlocksLine(
     if(meshAabb && !segmentOverlapsAabbXY(from, to, expand, meshAabb)){
       return false;
     }
-    // Walk-check materials only (door DWK faces are Nonwalk mat 7).
-    // Face range starts after walkable/adjacency count.
     const mesh = isStaticWalkClearOnWalkMesh(wok, from, to, {
       personalSpace: expand,
       hit,
-      faceStartIndex: wok.walkableFaces?.length ?? 0,
+      blockAllFaces: true,
       softClearStartOverlap,
       forceDestOnly,
     });
@@ -250,6 +248,7 @@ function testPlaceableBlocks(
   const mesh = isStaticWalkClearOnWalkMesh(wok, from, to, {
     personalSpace: expand,
     hit,
+    blockAllFaces: true,
     softClearStartOverlap: softStart,
     forceDestOnly,
   });

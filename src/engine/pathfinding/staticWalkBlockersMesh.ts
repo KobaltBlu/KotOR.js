@@ -481,7 +481,8 @@ export function walkMeshHasStartOverlap(
  * `faceStartIndex`: skip faces below walkable/adjacency count (collision mesh
  * non-walk face range). Doors with adjacency 0 still test all Nonwalk faces.
  *
- * `blockAllFaces`: optional override to ignore walk-check bits (legacy).
+ * `blockAllFaces`: every face blocks, whatever its material. Doors and
+ * placeables work this way; only room meshes go by the walk-check material.
  */
 export function isStaticWalkClearOnWalkMesh(
   wok: OdysseyWalkMesh | undefined,

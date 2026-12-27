@@ -175,12 +175,6 @@ export class AreaPath {
       return sum + p.connections.length;
     }, 0);
 
-    // Prefetch thin static bits for PTH links (doors may still be loading —
-    // invalidateStaticBlockerGrid rebuilds when open-state changes).
-    if(this.area){
-      ensurePthStaticEdgeTable(this.area, this.points);
-    }
-
     try{
       this.generatePathHelper();
     }catch(e){
@@ -434,7 +428,7 @@ export class AreaPath {
    * 4. Else farthestClearPoint partial (no blind through-wall fallback)
    * Empty path = unreachable (caller should ERROR).
    */
-  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true): ComputedPath {
+  traverseToPoint(owner: GameObject, origin: Vector3, dest: Vector3, smooth: boolean = true, range: number = 0): ComputedPath {
     this.reset();
 
     const originPoint = PathPoint.FromVector3(origin);
@@ -486,7 +480,7 @@ export class AreaPath {
       const closest_destination_point = this.getClosestReachablePathPoint(dest, owner);
       if(!closest_origin_point || !closest_destination_point){
         this.clearSmoothSession(ownerId);
-        const gridNoPth = this.gridPathToComputed(owner, origin, dest, originPoint);
+        const gridNoPth = this.gridPathToComputed(owner, origin, dest, originPoint, range);
         if(gridNoPth){
           return this.finishWithSmoothSelection(gridNoPth, owner, origin, dest, smooth);
         }
@@ -510,7 +504,7 @@ export class AreaPath {
       }
 
       // PTH static edge table backs PathPoint.hasLOS during the DFS.
-      ensurePthStaticEdgeTable(this.area, this.points);
+      ensurePthStaticEdgeTable(this.area, this.points, getPathPersonalSpace(owner));
 
       const remaining = Math.min(
         PATH_PLAN_SEARCH_SLICE_MS,
@@ -566,7 +560,7 @@ export class AreaPath {
       }
 
       this.clearSmoothSession(ownerId);
-      const gridAfterPth = this.gridPathToComputed(owner, origin, dest, originPoint);
+      const gridAfterPth = this.gridPathToComputed(owner, origin, dest, originPoint, range);
       if(gridAfterPth){
         return this.finishWithSmoothSelection(gridAfterPth, owner, origin, dest, smooth);
       }
@@ -575,7 +569,7 @@ export class AreaPath {
 
     // Stage 3: no PTH — buildGridPath
     this.clearSmoothSession(ownerId);
-    const gridPath = this.gridPathToComputed(owner, origin, dest, originPoint);
+    const gridPath = this.gridPathToComputed(owner, origin, dest, originPoint, range);
     if(gridPath){
       return this.finishWithSmoothSelection(gridPath, owner, origin, dest, smooth);
     }
@@ -744,20 +738,16 @@ export class AreaPath {
     owner: GameObject,
     origin: Vector3,
     dest: Vector3,
-    originPoint: PathPoint
+    originPoint: PathPoint,
+    range: number
   ): ComputedPath | undefined {
     const perspace = getPathPersonalSpace(owner as Creature);
     const world = buildGridPath(this.area, origin, dest, {
       owner,
       personalSpace: perspace,
-      checkCreatures: true,
+      range,
     });
     if(!world?.length || world.length < 2){
-      return undefined;
-    }
-    // Must reach near dest (not a stuck partial mid-corridor)
-    const last = world[world.length - 1];
-    if(last.distanceToSquared(dest) > 1.0){
       return undefined;
     }
     const points = world.map((v, idx) => {

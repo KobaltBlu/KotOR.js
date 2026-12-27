@@ -227,7 +227,6 @@ export function clippedLineSegmentWalkable(
   origin: Vector3,
   dest: Vector3,
   options: {
-    maxHeightDelta?: number;
     /**
      * Frame-step movement: an off-mesh start may only move back onto / toward
      * the walkmesh. Plot-grade queries (pathing LOS) keep the permissive
@@ -240,7 +239,6 @@ export function clippedLineSegmentWalkable(
   clearPoint.copy(origin);
   _clipResult.hasWallNormal = false;
   _clipResult.wallNormal.set(0, 0, 0);
-  const maxDz = options.maxHeightDelta ?? 2.5;
   if(!area?.walkFaces?.length){
     return finishClip(true, 1, origin.z, origin.z);
   }
@@ -273,15 +271,6 @@ export function clippedLineSegmentWalkable(
       const z = _hit.z;
       minZ = Math.min(minZ, z);
       maxZ = Math.max(maxZ, z);
-      if(maxZ - minZ > maxDz + 0.2){
-        clearPoint.set(curX, curY, curZ);
-        return finishClip(
-          false,
-          Math.hypot(curX - origin.x, curY - origin.y) / fullDist,
-          minZ,
-          maxZ
-        );
-      }
       clearPoint.copy(dest);
       clearPoint.z = z;
       return finishClip(true, 1, minZ, maxZ);
@@ -329,15 +318,6 @@ export function clippedLineSegmentWalkable(
         curZ = _nudge.z;
         minZ = Math.min(minZ, curZ);
         maxZ = Math.max(maxZ, curZ);
-        if(maxZ - minZ > maxDz + 0.2){
-          clearPoint.set(curX, curY, curZ);
-          return finishClip(
-            false,
-            Math.hypot(curX - origin.x, curY - origin.y) / fullDist,
-            minZ,
-            maxZ
-          );
-        }
         nextFace = adj;
         exitHit = true;
         break;
