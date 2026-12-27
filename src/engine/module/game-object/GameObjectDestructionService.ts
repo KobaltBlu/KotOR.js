@@ -130,7 +130,6 @@ export class GameObjectDestructionService {
       });
       this.host.scripts = {};
       this.host.actionQueue?.clear();
-      this.host.actionQueue = undefined;
       this.host.setComputedPath(undefined);
       if(this.host.perceptionList) this.host.perceptionList.length = 0;
       if(this.host.inventory){
