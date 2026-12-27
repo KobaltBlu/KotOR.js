@@ -1222,6 +1222,18 @@ export class AudioEngine {
     void this.audioCtx.close();
   }
 
+  /** Leaving an area: its music and background sound die away over the load. */
+  fadeOutArea(){
+    const music = AudioEngine.musicChannel.getGainNode().gain.value;
+    const ambience = AudioEngine.sfxChannel.getGainNode().gain.value * this.ambienceInput.gain.value;
+    for(const emitter of [this.areaMusicDayAudioEmitter, this.areaMusicNightAudioEmitter, this.battleMusicAudioEmitter, this.battleStingerAudioEmitter]){
+      emitter.leaveFading(AREA_MUSIC_FADE_MS / 1000, this.dryOutputGain, music);
+    }
+    for(const emitter of [this.ambientAudioDayEmitter, this.ambientAudioNightEmitter]){
+      emitter.leaveFading(AMBIENT_SOUND_FADE_MS / 1000, this.dryOutputGain, ambience);
+    }
+  }
+
   /**
    * Reset the AudioEngine
    */

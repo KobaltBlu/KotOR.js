@@ -25,6 +25,21 @@ beforeEach(async () => {
 });
 afterEach(() => { jest.useRealTimers(); });
 
+describe('AmbientAudioEmitter.leaveFading', () => {
+  it('lets the old track die away past its channel and is free for the next', async () => {
+    const { node, gainNode } = emitter;
+    const stop = jest.spyOn(node, 'stop'), connect = jest.spyOn(gainNode, 'connect');
+    const ramp = jest.spyOn(gainNode.gain, 'linearRampToValueAtTime');
+    const out: any = {};
+    emitter.leaveFading(0.8, out, 0.5);
+    expect(emitter.busy).toBe(false);
+    expect(connect).toHaveBeenCalledWith(out);
+    expect(ramp).toHaveBeenCalledWith(0, 0.8);
+    emitter.dispose();
+    expect(stop.mock.calls).toEqual([[0.8]]);
+  });
+});
+
 describe('AmbientAudioEmitter.fadeOutAndStop', () => {
   it('stops the music it faded', async () => {
     const done = emitter.fadeOutAndStop(0.5);

@@ -8178,6 +8178,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         const area = args[0] as Area;
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
+        if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.dayVolume = nVolume;
         AudioEngine.GetAudioEngine().setAmbientDayVolume(nVolume / 100);
       }
@@ -8192,6 +8193,7 @@ NWScriptDefK1.Actions = {
       if(isArea(args[0])){
         const area = args[0] as Area;
         const nVolume = typeof args[1] === 'number' ? args[1] : 0;
+        if(nVolume < 0 || nVolume > 100) return;
         area.audio.ambient.nightVolume = nVolume;
         AudioEngine.GetAudioEngine().setAmbientNightVolume(nVolume / 100);
       }

@@ -33,6 +33,7 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { getDefaultRuntimeContext } from '@engine/runtime/context';
 import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
 import { ScriptResRefSerializer } from '@engine/module/serialization/ScriptResRefSerializer';
@@ -191,6 +192,9 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (root.hasField('TweakColor')) target.tweakColor = readDword(root, 'TweakColor');
     if (root.hasField('UseTweakColor')) target.useTweakColor = readBoolByte(root, 'UseTweakColor');
     if (root.hasField('NotBlastable')) target.notBlastable = readBoolByte(root, 'NotBlastable');
+    if (root.hasField('OwnerDemolitionsSkill')) target.ownerDemolitions = readInt(root, 'OwnerDemolitionsSkill');
+    if (root.hasField('Lockable')) target.lockable = readBoolByte(root, 'Lockable');
+    if (root.hasField('LightState')) target.lightState = readBoolByte(root, 'LightState');
 
     ScriptResRefSerializer.deserialize(target, root, PLACEABLE_SCRIPT_KEYS);
     SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
@@ -206,7 +210,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     (target as any)._pendingInventoryEntries = NestedItemListSerializer.readInventory(root);
   }
 
-  serialize(source: Placeable, _context?: SerializeContext): GFFObject {
+  serialize(source: Placeable, context?: SerializeContext): GFFObject {
     const gff = new GFFObject();
     gff.FileType = 'UTP ';
     gff.RootNode.type = 9;
@@ -227,7 +231,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
       source.description instanceof CExoLocString ? source.description : new CExoLocString(),
     );
     addByte(gff.RootNode, 'DieWhenEmpty', source.dieWhenEmpty);
-    addByte(gff.RootNode, 'DisarmDC', source.disarmDC);
+    addByte(gff.RootNode, 'DisarmDC', source.trapDisarmDC ?? source.disarmDC);
 
     EffectListSerializer.writeField(gff.RootNode, source.effects);
 
@@ -253,7 +257,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
 
     addString(gff.RootNode, 'KeyName', source.keyName);
     addByte(gff.RootNode, 'KeyRequired', source.keyRequired);
-    addByte(gff.RootNode, 'LightState', source.lightState ? 1 : 0);
+    addByte(gff.RootNode, 'LightState', source.placeableAppearance?.haslight && source.lightState !== false ? 1 : 0);
     addLocString(
       gff.RootNode,
       'LocName',
@@ -290,6 +294,12 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (source.openLockDiff !== undefined) {
       addByte(gff.RootNode, 'OpenLockDiff', source.openLockDiff);
       addChar(gff.RootNode, 'OpenLockDiffMod', source.openLockDiffMod | 0);
+    }
+    if ((context?.gameKey ?? getDefaultRuntimeContext().getGameKey()) === 'k2') {
+      addByte(gff.RootNode, 'NotBlastable', source.notBlastable ? 1 : 0);
+      addInt(gff.RootNode, 'OwnerDemolitionsSkill', Math.max(0, source.ownerDemolitions | 0));
+      addByte(gff.RootNode, 'UseTweakColor', source.useTweakColor ? 1 : 0);
+      addDword(gff.RootNode, 'TweakColor', source.tweakColor >>> 0);
     }
     if (source.pcLevelAtSpawn) addByte(gff.RootNode, 'PCLevelAtSpawn', source.pcLevelAtSpawn);
     addByte(gff.RootNode, 'PartyInteract', source.partyInteract);

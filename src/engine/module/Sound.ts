@@ -134,17 +134,17 @@ export class Sound extends GameObject {
     this.interval = 0;
     this.intervalVariation = 0;
     this.looping = false;
-    this.maxDistance = 0;
-    this.minDistance = 0;
+    this.maxDistance = 20;
+    this.minDistance = 10;
     this.pitchVariation = 0;
-    this.positional = false;
+    this.positional = true;
     this.random = false;
     this.randomPosition = false;
     this.randomRangeX = 0;
     this.randomRangeY = 0;
     this.soundResRefs = [];
     this.times = 3;
-    this.volume = 0;
+    this.volume = 127;
     this.volumeVariation = 0;
     this.priority = 0;
 

@@ -865,7 +865,7 @@ export class Door extends GameObject {
   }
 
   override triggerHeartbeat(){
-    if(!this.canProcessHeartbeat()){ return; }
+    if(!this.canProcessHeartbeat() || this.isDead()){ return; }
     rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.DoorOnHeartbeat];
     if(!onHeartbeat){ return; }
@@ -1400,6 +1400,11 @@ export class Door extends GameObject {
 
     this.faction = GameState.FactionManager.factions.get(this.factionId);
     this.doorAppearance = GameState.AppearanceManager.GetDoorAppearanceById(this.genericType);
+    if(this.doorAppearance?.visiblemodel === false){
+      // A kind of door without a model of its own is an open passage nothing can harm.
+      this.openState = this.alsoOpenState = ModuleDoorOpenState.DESTROYED;
+      this.plot = true;
+    }
     this.portrait = runtime.getSWRuleSet?.()?.portraits?.[this.portraitId];
 
     for(let i = 0; i < this.effects.length; i++){

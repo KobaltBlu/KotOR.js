@@ -341,7 +341,7 @@ export class Placeable extends GameObject {
   }
 
   override triggerHeartbeat(){
-    if(!this.canProcessHeartbeat()){ return; }
+    if(!this.canProcessHeartbeat() || this.isDead()){ return; }
     rememberPlayerLevel(this);
     const onHeartbeat = this.scripts[ScriptHook.PlaceableOnHeartbeat];
     if(!onHeartbeat){ return; }

@@ -343,6 +343,29 @@ export class AmbientAudioEmitter extends EventListener {
   }
 
   /**
+   * Let what is playing die away on its own while this emitter is free for the
+   * next track. It plays straight into `out` at `level`, so muting its channel
+   * does not cut it off.
+   */
+  leaveFading(duration: number, out: AudioNode, level: number): void {
+    const { node, gainNode } = this;
+    if(!this.playing || !node || !gainNode) return;
+    this.node = null;
+    this.gainNode = null;
+    this.playing = false;
+    this.releasePriorityVoice();
+    const now = this.engine.audioCtx.currentTime;
+    const from = gainNode.gain.value * level;
+    gainNode.disconnect();
+    gainNode.gain.cancelScheduledValues(now);
+    gainNode.gain.setValueAtTime(from, now);
+    gainNode.gain.linearRampToValueAtTime(0, now + duration);
+    gainNode.connect(out);
+    node.onended = () => gainNode.disconnect();
+    node.stop(now + duration);
+  }
+
+  /**
    * Fade in the audio over a specified duration
    * @param duration - Duration of the fade in in seconds (default: 1.0)
    */

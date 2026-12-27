@@ -294,6 +294,7 @@ export class ModuleLoadCoordinator {
     // AccumulationBlurPass does not smear the next module (AurDisableSpeedBlur).
     MotionBlurController.resetForUnload();
     const audioEngine = AudioEngine.GetAudioEngine();
+    audioEngine.fadeOutArea();
     audioEngine.reset();
 
     GameState.windManager.clear();

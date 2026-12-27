@@ -13,6 +13,9 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { AudioEngine } from '@engine/audio/AudioEngine';
+import { NWScriptDefK1 } from '@engine/nwscript/NWScriptDefK1';
 import { Area } from '@engine/module/area/Area';
 import { AreaGITDeserializer } from '@engine/module/area/AreaGITDeserializer';
 import { AreaWeather } from '@engine/module/area/AreaWeather';
@@ -45,6 +48,20 @@ describe('area sound settings', () => {
     area.musicBackgroundSetDelay(90000);
     expect(area.audio.music.delay).toBe(90000);
     expect(setMusicDelay).toHaveBeenCalledWith(90000);
+  });
+
+  it('ignore a background volume outside 0 to 100', () => {
+    const area: any = Object.create(Area.prototype);
+    area.objectType = GameObjectType.Area;
+    area.audio = { ambient: { dayVolume: 50, nightVolume: 50 } };
+    jest.spyOn(AudioEngine, 'GetAudioEngine').mockReturnValue({ setAmbientDayVolume: jest.fn(), setAmbientNightVolume: jest.fn() } as any);
+    for(const volume of [127, -1]){
+      NWScriptDefK1.Actions[567].action.call({} as any, [area, volume]);
+      NWScriptDefK1.Actions[568].action.call({} as any, [area, volume]);
+    }
+    expect(area.audio.ambient).toEqual({ dayVolume: 50, nightVolume: 50 });
+    NWScriptDefK1.Actions[567].action.call({} as any, [area, 100]);
+    expect(area.audio.ambient.dayVolume).toBe(100);
   });
 
   it('thunder in TSL is silent while the background sound is off', () => {
