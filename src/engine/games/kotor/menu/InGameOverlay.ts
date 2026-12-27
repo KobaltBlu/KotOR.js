@@ -1129,6 +1129,9 @@ export class InGameOverlay extends GameMenu {
   UpdateSelfUIPanels(delta = 0) {
     const manager = GameState.ActionMenuManager;
     manager.updateFeedback(delta);
+    // Combat can end stealth without the button being pressed.
+    const stealthed = !!GameState.PartyManager.getCurrentPlayer()?.stealthMode;
+    if (this.TB_STEALTH && !!this.TB_STEALTH.value !== stealthed) this.TB_STEALTH.setValue(stealthed);
     for (let i = 0; i < manager.SELF_MENU_COUNT; i++) {
       // Leaving a mode slot (behavior, form, implant) without clicking
       // drops the preview and shows the active mode again.

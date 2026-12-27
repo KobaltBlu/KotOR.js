@@ -13,6 +13,7 @@ import { GFFStruct } from "@core/resource/GFFStruct";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { ResourceLoader } from "@engine/loaders";
 import { GameEngineType } from "@core/enums/engine";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { EngineMode, UIIconTimerType } from "@engine/enums/engine";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { PartyManagerEvent } from "@core/types/PartyManagerEvent";
@@ -28,9 +29,13 @@ import { type SWPortrait } from "@engine/rules/SWPortrait";
 import { resolveCharGenAppearanceHead } from "@engine/rules/chargenAppearance";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { AILevel } from "@core/enums/module/AILevel";
+import { ActionType } from "@core/enums/actions/ActionType";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
+import { PartyFollowState } from "@engine/pathfinding/partyFollow";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { WALK_RATE_PLAYER } from "@engine/pathfinding/movementRate";
 import { hasWalkLineClear } from "@engine/pathfinding/walkLineClear";
 import { computeJoinPosition } from "@engine/managers/partyJoinPlacement";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
@@ -559,6 +564,18 @@ export class PartyManager {
     }
   }
 
+  /**
+   * TSL's story keeps the player's alignment in G_PC_Align_Val. It is set when
+   * the character enters the game, and here also for saves made without it.
+   */
+  static NotePlayerAlignment(player: Creature){
+    if(GameState.GameKey !== GameEngineType.TSL) return;
+    const globals = GameState.GlobalVariableManager;
+    if(player.isPlayerCharacter() && !globals.GetGlobalNumber('G_PC_Align_Val')){
+      globals.SetGlobalNumber('G_PC_Align_Val', player.getGoodEvil());
+    }
+  }
+
   static #eventListeners: Map<PartyManagerEvent, Function[]> = new Map();
 
   /**
@@ -859,10 +876,7 @@ export class PartyManager {
       GameState.FeedbackMessageManager.ClearEntries();
       const entries = gff.RootNode.getFieldByLabel('PT_FB_MSG_LIST').getChildStructs();
       for(let i = 0; i < entries.length; i++){
-        GameState.FeedbackMessageManager.AddEntry(
-          FeedbackMessageEntry.FromStruct(entries[i]),
-          { bypassStatusSummary: true }
-        );
+        GameState.FeedbackMessageManager.AddEntry(FeedbackMessageEntry.FromStruct(entries[i]));
       }
     }
 
@@ -1235,12 +1249,56 @@ export class PartyManager {
       return PartyManager.party[0];
     }
 
-    const pm = PartyManager.party.splice(index, 1)[0];
-    PartyManager.party.unshift(pm);
+    // The party turns like a wheel: whoever led goes to the back.
+    const previous = PartyManager.party[0];
+    const pm = PartyManager.party[index];
+    while(PartyManager.party[0] !== pm){
+      PartyManager.party.push(PartyManager.party.shift());
+    }
+    PartyManager.HandOverPerception(previous, pm);
     PartyManager.ProcessEventListener('change', [pm]);
     PartyManager.UpdateLeader();
-    PartyManager.resetFollowPath(pm);
+    PartyManager.#OnLeaderChanged();
     return pm;
+  }
+
+  /** The new leader takes orders again, and the others let it get away before they follow. */
+  static #OnLeaderChanged(){
+    partyFollowPath.leaderChanged();
+    GameState.NWScript?.Run?.('k_hen_leadchng', PartyManager.party[0]);
+  }
+
+  /**
+   * Members other than the leader have a standing order to follow it. It is
+   * given when they join and when the party arrives in an area.
+   */
+  static QueueFollowLeader(creature: Creature | undefined){
+    const index = creature ? PartyManager.party.indexOf(creature) : -1;
+    if(index < 1) return;
+    partyFollowPath.resetMember(index);
+    if(creature.actionQueue.some((action) => action.type === ActionType.ActionFollowLeader)) return;
+    creature.actionQueue.add(new GameState.ActionFactory.ActionFollowLeader());
+  }
+
+  /** A follower that lost its way waits for the trail to pass by again. */
+  static WaitForPath(creature: Creature){
+    PartyManager.#setFollowState(creature, PartyFollowState.WaitingForPath);
+  }
+
+  /** A follower that was pushed off its spot has to find its way back. */
+  static FindFollowPath(creature: Creature){
+    PartyManager.#setFollowState(creature, PartyFollowState.FindPath);
+  }
+
+  static #setFollowState(creature: Creature, state: PartyFollowState){
+    const member = partyFollowPath.member(PartyManager.party.indexOf(creature));
+    if(member) member.state = state;
+  }
+
+  /** A follower whose orders were cleared starts over once it follows again. */
+  static OnActionsCleared(object: GameObject){
+    const index = PartyManager.party.indexOf(object as Creature);
+    if(index >= 1) partyFollowPath.resetMember(index);
   }
 
   static async AddNPCById(npcId = 0){
@@ -1266,9 +1324,9 @@ export class PartyManager {
   static #joinOpen = new Vector3();
 
   /**
-   * A companion picked on the party selection screen appears beside the
-   * leader (on the follow trail, or in formation), facing the leader's way,
-   * with no leftover actions or path.
+   * A companion picked on the party selection screen, or left far behind when
+   * a conversation starts, appears beside the leader (on the follow trail, or
+   * in formation), facing the leader's way, with no leftover actions or path.
    */
   static PlaceJoinedMemberNearLeader(creature: Creature){
     const leader = PartyManager.party[0];
@@ -1303,6 +1361,7 @@ export class PartyManager {
     creature.setFacing(leader.rotation.z, true);
     creature.clearAllActions(true);
     creature.setComputedPath?.(undefined);
+    PartyManager.QueueFollowLeader(creature);
     creature.getCurrentRoom();
   }
 
@@ -1315,8 +1374,60 @@ export class PartyManager {
     if(!PartyManager.IsAvailable(npcId)) return;
     creature.clearAllEffects();
     if(GameState.GameKey == GameEngineType.TSL){
+      PartyManager.#dismissPuppet(creature.assignedPuppetId);
       void PartyManager.SavePartyMember(npcId);
     }
+  }
+
+  /** TSL: a companion's puppet leaves the party and the area with them. */
+  static #dismissPuppet(pupId = -1){
+    const index = PartyManager.CurrentPuppets.findIndex((p) => p.puppetID === pupId);
+    if(index < 0) return;
+    PartyManager.CurrentPuppets.splice(index, 1);
+    PartyManager.PuppetCount = PartyManager.CurrentPuppets.length;
+    const pup = PartyManager.Puppets[pupId];
+    const object = pup?.gameObject;
+    if(!isCreature(object)) return;
+    pup.gameObject = undefined;
+    PartyManager.#fadeAway(object as Creature);
+  }
+
+  /**
+   * Scripts stop finding the creature at once; its model fades out and goes.
+   * Not a death: someone knocked out leaves no body or loot behind.
+   */
+  static #fadeAway(creature: Creature){
+    creature.setWillDestroy(true);
+    creature.setNoFadeOnDestroy(false);
+    creature.setFadeOutTime(0);
+    creature.setDelayUntilFade(0);
+    creature.setDelayUntilDestroy(0);
+    creature.serverDestroyed = true;
+    GameState.GameObjectManager.RemoveObject(creature);
+  }
+
+  /**
+   * TSL RemoveNPCFromPartyToBase: store the companion as they are now, take
+   * them out of the party if they are in it, and remove their creature from
+   * the area. They stay available to pick again.
+   * @returns whether a creature was removed
+   */
+  static SendNPCToBase(npcId = 0): boolean {
+    if(npcId < 0 || npcId >= PartyManager.MaxPartyCount) return false;
+    const member = PartyManager.GetPartyMemberByNPCId(npcId);
+    if(member && !PartyManager.IsAvailable(npcId)) return false;
+    if(member){
+      PartyManager.RemoveNPCById(npcId, true);
+    }else if(PartyManager.CurrentMembers.length){
+      const spawned = PartyManager.GetLiveNPCObject(npcId);
+      if(spawned) PartyManager.#settleLeavingMember(spawned);
+    }
+    const creature = member ?? PartyManager.GetLiveNPCObject(npcId);
+    const npc = PartyManager.NPCS[npcId];
+    if(npc) npc.gameObject = undefined;
+    if(!creature) return false;
+    PartyManager.#fadeAway(creature);
+    return true;
   }
 
   /** Solo mode ends when the last companion leaves. */
@@ -1587,21 +1698,66 @@ export class PartyManager {
 
 
   /**
-   * Add a creature template to the list of available PartyMembers
+   * What a companion carries, and their credits, belong to the party from the
+   * moment they are recruited or join. Equipped items stay on them.
+   */
+  static TransferInventory(creature: Creature){
+    PartyManager.Gold += creature.gold | 0;
+    creature.gold = 0;
+    for(const item of (creature.inventory ?? []).splice(0)){
+      GameState.InventoryManager.acquireItem(item);
+    }
+    PartyManager.#emptyTemplate(creature.template);
+  }
+
+  /** The stored companion no longer holds what the party took from them. */
+  static #emptyTemplate(template: GFFObject | undefined){
+    const root = template?.RootNode;
+    if(root?.hasField('Gold')) root.getFieldByLabel('Gold').setValue(0);
+    if(root?.hasField('ItemList')) root.getFieldByLabel('ItemList').setChildStructs([]);
+  }
+
+  /** The same for a recruit who only exists as a template so far. */
+  static #recruitTemplate(template: GFFObject){
+    const root = template.RootNode;
+    if(root.hasField('Gold')) PartyManager.Gold += Number(root.getFieldByLabel('Gold').getValue()) | 0;
+    if(root.hasField('ItemList')){
+      for(const struct of root.getFieldByLabel('ItemList').getChildStructs()){
+        GameState.InventoryManager.acquireItem(GFFObject.FromStruct(struct));
+      }
+    }
+    PartyManager.#emptyTemplate(template);
+    const set = (label: string, type: GFFDataType, value: number) => {
+      const field = root.hasField(label) ? root.getFieldByLabel(label) : root.addField(new GFFField(type, label));
+      field.setValue(value);
+    };
+    set('FactionID', GFFDataType.WORD, PartyManager.Player?.faction?.id ?? 0);
+    set('MovementRate', GFFDataType.BYTE, WALK_RATE_PLAYER);
+  }
+
+  /** Whether the slot exists and still has room for a recruit. */
+  static #canRecruit(npcId: number): boolean {
+    return npcId >= 0 && npcId < PartyManager.MaxPartyCount && !PartyManager.NPCS[npcId]?.available;
+  }
+
+  /**
+   * Add a creature template to the list of available PartyMembers. A script
+   * naming a companion who is already available changes nothing.
    * @param npcId - The ID of the NPC to add to the list of available PartyMembers
    * @param template - The template to add to the list of available PartyMembers
    * @returns boolean
    */
   static AddAvailableNPCByTemplate(npcId = 0, template: string|GFFObject = ''): boolean {
     if(typeof template === 'string'){
+      if(!PartyManager.#canRecruit(npcId)) return false;
       //Load template and merge fields
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['utc'], template);
       if(buffer){
-        const wasAvailable = !!PartyManager.NPCS[npcId].available;
         PartyManager.NPCS[npcId].available = true;
         PartyManager.NPCS[npcId].canSelect = true;
         PartyManager.NPCS[npcId].template = new GFFObject(buffer);
-        if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
+        PartyManager.#recruitTemplate(PartyManager.NPCS[npcId].template);
+        PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
         return true;
       }else{
         console.error('Failed to load character template');
@@ -1619,14 +1775,23 @@ export class PartyManager {
   }
 
   static AddAvailableNPCByObject(npcId = 0, object: Creature): boolean {
-    if(!isCreature(object)){
+    if(!isCreature(object) || !PartyManager.#canRecruit(npcId)){
       return false;
     }
-    const wasAvailable = !!PartyManager.NPCS[npcId].available;
     PartyManager.NPCS[npcId].available = true;
     PartyManager.NPCS[npcId].canSelect = true;
+    PartyManager.TransferInventory(object);
+    const faction = PartyManager.Player?.faction;
+    if(faction && object.faction !== faction){
+      object.faction?.removeMember(object);
+      object.faction = faction;
+      object.factionId = faction.id;
+      faction.addMember(object);
+    }
+    object.walkRate = WALK_RATE_PLAYER;
+    object.handleAlignmentInfluence();
     PartyManager.NPCS[npcId].template = object.save();
-    if(!wasAvailable) PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
+    PartyManager.ApplyAvailableCatchUp(npcId, PartyManager.NPCS[npcId].template);
     return true;
   }
 
@@ -1872,6 +2037,7 @@ export class PartyManager {
     if(PartyManager.party.indexOf(creature) == -1){
       PartyManager.party.push(creature);
     }
+    PartyManager.QueueFollowLeader(creature);
     // Keep PT_MEMBERS / CurrentMembers in sync with live party
     if(!PartyManager.GetCurrentMemberByNPCId(slot)){
       PartyManager.CurrentMembers.push({
@@ -1879,6 +2045,7 @@ export class PartyManager {
         memberID: slot,
       });
     }
+    PartyManager.TransferInventory(creature);
     // SetInParty → AI level VERY_HIGH
     GameState.module?.aiScheduler.setAILevel(creature, AILevel.VERY_HIGH);
     //Check to see if the creature needs to be removed from the creatures array
@@ -1910,9 +2077,11 @@ export class PartyManager {
   }
 
   /**
-   * Switch the player character
-   * @param npcId - The ID of the NPC to switch the player character to
-   * @returns Creature
+   * Switch the player character. A companion already in the area takes over
+   * where they stand, as they are; anyone else appears in the old character's
+   * place. The rest of the party leaves.
+   * @param npcId - The NPC to play, or -1 for the player's own character
+   * @returns Creature, or undefined when that companion is not available
    */
   static SwitchPlayerCharacter(npcId = 0){
     const previousNPC = PartyManager.SwitchedPlayerNPC >= 0 ? PartyManager.SwitchedPlayerNPC : -1;
@@ -1921,7 +2090,15 @@ export class PartyManager {
     if(targetNPC === previousNPC && PartyManager.Player){
       return PartyManager.Player;
     }
+    if(npcId !== -1 && !PartyManager.IsAvailable(npcId)){
+      return undefined;
+    }
     PartyManager.SaveSwitchedOutCharacter(PartyManager.Player, previousNPC);
+
+    const present = npcId === -1 ? undefined : PartyManager.GetLiveNPCObject(npcId);
+    if(present){
+      return PartyManager.#playPresentCompanion(present, npcId);
+    }
 
     let partyMember: Creature;
     if(npcId == -1){
@@ -1957,7 +2134,7 @@ export class PartyManager {
       // the calling script (GetFirstPC, jumps, item hand-offs) already acts on
       // it. The model finishes loading afterwards and keeps wherever the
       // character has been moved to by then.
-      PartyManager.party[0] = partyMember;
+      PartyManager.#dismissOthers(partyMember, oldPC);
       GameState.group.party.add( partyMember.container );
       if(oldPC && oldPC !== partyMember){
         oldPC.destroy();
@@ -1978,6 +2155,39 @@ export class PartyManager {
       console.error(e);
       return undefined;
     }
+  }
+
+  /** A companion standing in the area becomes the player without moving. */
+  static #playPresentCompanion(companion: Creature, npcId: number): Creature {
+    const oldPC = PartyManager.Player;
+    PartyManager.Player = companion;
+    PartyManager.SwitchedPlayerNPC = npcId;
+    companion.isPM = true;
+    companion.isPC = 1;
+    companion.npcId = npcId;
+    PartyManager.#dismissOthers(companion, oldPC);
+
+    const creatures = companion.area?.creatures;
+    const index = creatures ? creatures.indexOf(companion) : -1;
+    if(index >= 0) creatures.splice(index, 1);
+    companion.container?.removeFromParent();
+    GameState.group.party.add(companion.container);
+    GameState.module?.aiScheduler?.setAILevel(companion, AILevel.VERY_HIGH);
+
+    if(oldPC && oldPC !== companion) oldPC.destroy();
+    PartyManager.resetFollowPath(companion);
+    return companion;
+  }
+
+  /** Playing someone else leaves them alone in the party. */
+  static #dismissOthers(player: Creature, oldPC: Creature | undefined){
+    PartyManager.party = PartyManager.party.filter((pm) => pm !== oldPC && pm !== player);
+    PartyManager.party.unshift(player);
+    for(const pm of PartyManager.party.slice(1)){
+      PartyManager.RemovePartyMemberCreature(pm);
+    }
+    PartyManager.RemoveCurrentMemberByNPCId(player.npcId);
+    PartyManager.RebuildPortraitOrder();
   }
 
   /**
@@ -2036,14 +2246,35 @@ export class PartyManager {
     return String(template?.RootNode?.getFieldByLabel?.('Tag')?.getValue?.() || '').toLowerCase();
   }
 
+  /** Hand control to the next member still standing, who speaks up. */
+  static SwitchToNextLivingMember(): Creature | undefined {
+    const index = PartyManager.party.findIndex((pm, i) => i > 0 && pm && !pm.isDead());
+    if(index < 1) return undefined;
+    const leader = PartyManager.SwitchLeaderAtIndex(index);
+    leader?.playSoundSet([SSFType.SELECT_1, SSFType.SELECT_2, SSFType.SELECT_3][Math.floor(Math.random() * 3)]);
+    return leader;
+  }
+
+  /**
+   * The new leader takes over what the old one had noticed, so nothing known
+   * to the player is lost; the old leader starts afresh with its own senses.
+   */
+  static HandOverPerception(previous: Creature, next: Creature){
+    if(!previous || !next || previous === next) return;
+    next.perceptionList = (previous.perceptionList ?? []).filter((entry) => entry.object !== next);
+    previous.clearVisibleList();
+  }
+
   /**
    * Shift the current leader to the end of the party array
    * @returns void
    */
   static ShiftLeader(){
+    const previous = PartyManager.party[0];
     PartyManager.party.push( PartyManager.party.shift() );
+    PartyManager.HandOverPerception(previous, PartyManager.party[0]);
     PartyManager.UpdateLeader();
-    PartyManager.resetFollowPath(PartyManager.party[0]);
+    PartyManager.#OnLeaderChanged();
   }
 
   /**
@@ -2186,6 +2417,7 @@ export class PartyManager {
     const live = PartyManager.GetLiveNPCObject(memberID);
     if(live && PartyManager.party.indexOf(live) === -1){
       PartyManager.AddCreatureToParty(memberID, live);
+      live.handleAlignmentInfluence();
       if(live.container){
         live.container.removeFromParent();
         GameState.group.party.add(live.container);
@@ -2232,6 +2464,7 @@ export class PartyManager {
         partyMember.isPM = true;
         partyMember.npcId = memberID;
         partyMember.load();
+        PartyManager.TransferInventory(partyMember);
         npc.gameObject = partyMember;
         // Do not clearAllActions after load — that wipes restored ActionList
         // CombatRound SchedActionList / combat targets (mid-combat save resume).
@@ -2243,6 +2476,7 @@ export class PartyManager {
         PartyManager.AddPortraitToOrder( partyMember.getPortraitResRef() );
         PartyManager.party[ PartyManager.GetCreatureStartingPartyIndex(partyMember) ] = partyMember;
         PartyManager.ApplySpawnCatchUp(partyMember, memberID);
+        partyMember.handleAlignmentInfluence();
         const area = GameState.module?.area;
         if(area){
           area.assignArea(partyMember);
@@ -2332,6 +2566,7 @@ export class PartyManager {
       live.setFacing(location?.getFacing?.() ?? live.getFacing(), true);
       live.getCurrentRoom();
       PartyManager.ApplySpawnCatchUp(live, npcId);
+      live.handleAlignmentInfluence();
       return live;
     }
 
@@ -2347,6 +2582,7 @@ export class PartyManager {
       partyMember.addEffect(effect, GameEffectDurationType.INSTANT);
     }
     PartyManager.ApplySpawnCatchUp(partyMember, npcId);
+    partyMember.handleAlignmentInfluence();
     partyMember.clearAllActions();
     partyMember.loadModel().then( (model: GpuOdysseyModel) => {
       partyMember.model.userData.gameObject = partyMember;
@@ -2387,6 +2623,7 @@ export class PartyManager {
     partyMember.npcId = npcId;
     partyMember.isPM = true;
     partyMember.load();
+    partyMember.handleAlignmentInfluence();
     if(!partyMember.partyFollowInfo){
       partyMember.partyFollowInfo = createDefaultPartyFollowInfo();
     }
@@ -2422,7 +2659,7 @@ export class PartyManager {
    * −9999 cycles to next unlocked pattern.
    */
   static formation: number = 0;
-  /** when set, SetFormation swaps slot1/slot2 offsets. */
+  /** Mirrors the formation left to right. */
   static formationInvert: boolean = false;
 
   /**
@@ -2432,12 +2669,9 @@ export class PartyManager {
   static getFormationOffsets(): ReadonlyArray<Readonly<{ x: number; y: number }>> {
     const pattern = PartyManager.formation;
     const idx = (pattern >= 0 && pattern < 3) ? pattern : 0;
-    let c0 = PartyManager.FORMATION_PATTERN_COMPANIONS[idx][0];
-    let c1 = PartyManager.FORMATION_PATTERN_COMPANIONS[idx][1];
+    const [c0, c1] = PartyManager.FORMATION_PATTERN_COMPANIONS[idx];
     if(PartyManager.formationInvert){
-      const tmp = c0;
-      c0 = c1;
-      c1 = tmp;
+      return [ { x: 0, y: 0 }, { x: -c0.x, y: c0.y }, { x: -c1.x, y: c1.y } ];
     }
     return [ { x: 0, y: 0 }, c0, c1 ];
   }
@@ -2468,7 +2702,7 @@ export class PartyManager {
   }
 
   /**
-   * InvertFormation — toggle companion offset swap.
+   * Mirror the formation, or put it back.
    */
   static invertFormation(on?: boolean): void {
     if(typeof on === 'boolean'){
@@ -2558,16 +2792,20 @@ export class PartyManager {
    */
   static processLeaderFollowPoint(leader: Creature){
     if(!leader || PartyManager.party[0] !== leader) return;
-    if(GameState.SOLOMODE) return;
     partyFollowPath.processPoint(leader, leader.area);
   }
 
+  /** Once a frame, before anyone moves: who has to catch up with the leader. */
+  static updateFollow(delta: number){
+    partyFollowPath.update(PartyManager.party[0], delta);
+  }
+
   /**
-   * Reset follow ring (area transition / party rearrange).
+   * Start the leader's trail over (new area, or the leader was moved).
    */
   static resetFollowPath(leader?: Creature){
     if(leader){
-      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0);
+      partyFollowPath.reset(leader.position, leader.rotation?.z ?? 0, leader.area ?? GameState.module?.area, leader);
     }else{
       partyFollowPath.reset();
     }
@@ -2637,15 +2875,6 @@ export class PartyManager {
     this.#tmpFollowPosition.copy(leader.position).sub(this.#tmpFollowPositionTarget);
 
     return snapWalkable(this.#tmpFollowPosition);
-  }
-
-  /**
-   * TeleportForward — advance along the follow ring to a safe offset.
-   */
-  static teleportFollowForward(creature: Creature, out: Vector3): boolean {
-    const idx = PartyManager.party.indexOf(creature);
-    if(idx < 1) return false;
-    return partyFollowPath.teleportForward(idx, creature.area, out);
   }
 
   /** npc.2da PercentXP for a party slot (undefined when the row has none). */

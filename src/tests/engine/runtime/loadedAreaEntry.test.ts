@@ -48,6 +48,20 @@ describe('entering an area', () => {
     expect(seen).toEqual([0]);
   });
 
+  it('names the party leader as the one who entered', () => {
+    const leader = {}, player = {};
+    (GameState as any).PartyManager = { party: [leader], getFirstPC: () => player };
+    area.runOnEnterScripts();
+    expect(area.scripts[ScriptHook.AreaOnEnter].enteringObject).toBe(leader);
+  });
+
+  it('names the player in a minigame area, where no party stands', () => {
+    const player = {};
+    (GameState as any).PartyManager = { party: [], getFirstPC: () => player };
+    area.runOnEnterScripts();
+    expect(area.scripts[ScriptHook.AreaOnEnter].enteringObject).toBe(player);
+  });
+
   it('ends even when the enter script fails', () => {
     area.enteredFromSave = true;
     area.scripts[ScriptHook.AreaOnEnter].run = () => { throw new Error('bad script'); };

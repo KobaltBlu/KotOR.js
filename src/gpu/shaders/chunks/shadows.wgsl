@@ -1,93 +1,112 @@
-// Frame shadow maps, bind group 0 bindings 4-6 (ShadowMaps): one depth layer
-// per shadow-casting light, sampled with a comparison sampler.
+// The frame's shadow map, bind group 0 bindings 4-6 (ShadowMaps): what the
+// one shadow-casting light sees of the casters, sampled with a comparison
+// sampler.
 
 struct ShadowLight {
   // World -> shadow clip space ([0, 1] depth).
   viewProjection: mat4x4<f32>,
-  // xyz light position, w influence radius (radial fade, XY plane).
+  // xyz light position, w influence radius.
   position: vec4<f32>,
-  // x strength, y distant (0 local .. 1 sun-like).
+  // x darkness (the light's fade), y distant (0 local .. 1 sun-like).
   params: vec4<f32>,
+  // The level disc the darkness is laid out on: xy centre, z height, w radius.
+  disc: vec4<f32>,
 };
 
 struct ShadowData {
-  // x count, y texel size, z radial fade start (fraction of influence), w edge fade width.
+  // x count, y soft (0 / 1), z receiver bias (metres towards the light),
+  // w soft tap spacing (fraction of the screen).
   header: vec4<f32>,
-  // x constant bias, y slope bias, z floor bias scale, w floor normal z.
-  bias: vec4<f32>,
-  // x soft local tap spacing (texels), y soft distant tap spacing, z darkness floor, w soft (0 / 1).
-  sampling: vec4<f32>,
-  // Unused, keeps the header at four vec4s.
-  reserved: vec4<f32>,
-  lights: array<ShadowLight, 4>,
+  lights: array<ShadowLight, 1>,
 };
 
 @group(0) @binding(4) var<uniform> shadowData: ShadowData;
 @group(0) @binding(5) var shadowMaps: texture_depth_2d_array;
 @group(0) @binding(6) var shadowSampler: sampler_comparison;
 
-// 1 = fully lit, lower = in shadow. `flatLightmapped` loosens the bias on
-// lightmapped floors (receivers that face up), where acne shows most.
-//
-// Written without `continue` and with a fixed light loop bound: an Intel Iris
-// Xe (D3D12) hung the GPU on first drawing shadow receivers, and data-bound
-// loops with early continues around texture taps are a likely trigger.
-fn shadow_factor(position: vec3<f32>, normal: vec3<f32>, flatLightmapped: bool) -> f32 {
-  var factor = 1.0;
-  let count = min(u32(shadowData.header.x), 4u);
-  let texel = shadowData.header.y;
-  for (var i = 0u; i < 4u; i++) {
-    if (i >= count) { break; }
-    factor *= shadow_light_factor(i, position, normal, flatLightmapped, texel);
-  }
-  return factor;
+// Weights of the soft filter's 5x5 taps. They are drawn four at a time, and
+// each group's own sum fades what it adds, so a soft shadow falls off with
+// the square of its strength.
+const SHADOW_TAPS = array<f32, 28>(
+  0.12, 0.25, 0.29, 0.25,
+  0.12, 0.25, 0.49, 0.58,
+  0.49, 0.25, 0.29, 0.58,
+  0.67, 0.58, 0.29, 0.25,
+  0.49, 0.58, 0.49, 0.25,
+  0.12, 0.25, 0.29, 0.25,
+  0.12, 0.0, 0.0, 0.0);
+const SHADOW_TAP_SCALE = 0.4;
+
+// How dark a full shadow would be where the eye's ray to a receiver meets the
+// disc: half at its centre, nothing at its rim or above its horizon.
+fn shadow_disc(position: vec3<f32>, eye: vec3<f32>) -> f32 {
+  let light = shadowData.lights[0];
+  let drop = position.z - eye.z;
+  let along = (light.disc.z - eye.z) / select(drop, 1e-6, abs(drop) < 1e-6);
+  if (shadowData.header.x < 0.5 || along <= 0.0) { return 0.0; }
+  let hit = eye.xy + (position.xy - eye.xy) * along;
+  return 0.5 * light.params.x * max(1.0 - distance(hit, light.disc.xy) / max(light.disc.w, 1e-3), 0.0);
 }
 
-// One shadow light's darkening (1 = none) at a receiver.
-fn shadow_light_factor(i: u32, position: vec3<f32>, normal: vec3<f32>, flatLightmapped: bool, texel: f32) -> f32 {
-  let light = shadowData.lights[i];
-  let clip = light.viewProjection * vec4<f32>(position, 1.0);
-  if (clip.w <= 0.0) { return 1.0; }
-  let ndc = clip.xyz / clip.w;
+// The receiver in the light's clip space, nudged towards the light.
+fn shadow_clip(position: vec3<f32>) -> vec4<f32> {
+  let light = shadowData.lights[0];
+  let nudged = position + normalize(light.position.xyz - position) * shadowData.header.z;
+  return light.viewProjection * vec4<f32>(nudged, 1.0);
+}
+
+// 1 = hidden from the light, 0 = lit or outside the map.
+fn shadow_covered(clip: vec4<f32>) -> f32 {
+  let ndc = clip.xyz / max(clip.w, 1e-6);
   let uv = vec2<f32>(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
-  if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z < 0.0 || ndc.z > 1.0) { return 1.0; }
+  if (clip.w <= 0.0 || any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z < 0.0 || ndc.z > 1.0) { return 0.0; }
+  return 1.0 - textureSampleCompareLevel(shadowMaps, shadowSampler, uv, 0, ndc.z);
+}
 
-  let influence = light.position.w;
-  let radial = 1.0 - smoothstep(influence * shadowData.header.z, influence, distance(light.position.xy, position.xy));
-  let edge = smoothstep(0.0, shadowData.header.w, min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y)));
-  let fade = radial * edge;
-  if (fade <= 0.0) { return 1.0; }
+// One tap for surfaces too broken up to filter across (grass): 1 = no shadow.
+fn shadow_factor_single(position: vec3<f32>, eye: vec3<f32>) -> f32 {
+  let dark = shadow_disc(position, eye);
+  if (dark <= 0.0) { return 1.0; }
+  let full = mix(dark, 2.05 * dark * dark, shadowData.header.y);
+  return 1.0 - full * shadow_covered(shadow_clip(position));
+}
 
-  let toLight = normalize(light.position.xyz - position);
-  let cosTheta = clamp(dot(normal, toLight), 0.0, 1.0);
-  let tanTheta = sqrt(max(1.0 - cosTheta * cosTheta, 0.0)) / max(cosTheta, 0.05);
-  let bias = shadowData.bias;
-  let scale = select(1.0, bias.z, flatLightmapped && normal.z > bias.w);
-  let compare = ndc.z - (bias.x + bias.y * min(tanTheta, 20.0)) * scale;
-
-  // Soft: a 5x5 PCF over every tap at the soft spacing. Hard: local lamps a
-  // 3x3 one texel apart, distant lights the centre tap (blended by how
-  // distant). Every tap is a plain depth test: a caster blocks the light
-  // fully however close it stands to the receiver (an opaque crate's
-  // floor just above the ground shadows as much as its lid).
-  let distant = light.params.y;
-  let soft = shadowData.sampling.w;
-  let spread = mix(1.0, mix(shadowData.sampling.x, shadowData.sampling.y, distant), soft);
-  var lit = 0.0;
-  var weights = 0.0;
-  for (var y = -2; y <= 2; y++) {
-    for (var x = -2; x <= 2; x++) {
-      let centre = select(0.0, 1.0, x == 0 && y == 0);
-      let local3 = select(0.0, 1.0, abs(x) <= 1 && abs(y) <= 1);
-      let weight = mix(mix(local3, centre, distant), 1.0, soft);
-      if (weight > 0.0) {
-        let tap = uv + vec2<f32>(f32(x), f32(y)) * texel * spread;
-        lit += textureSampleCompareLevel(shadowMaps, shadowSampler, tap, i, compare) * weight;
-        weights += weight;
+// What a receiver keeps of its colour (1 = no shadow). `right` and `down` are
+// the receiver's steps to the next pixel (dpdx / dpdy of its position), taken
+// by the caller in uniform control flow: soft taps are spaced on the screen,
+// so shadows blur by the same few pixels near and far.
+//
+// Written without `continue` and with fixed loop bounds: an Intel Iris Xe
+// (D3D12) hung the GPU on first drawing shadow receivers, and data-bound
+// loops with early continues around texture taps are a likely trigger.
+fn shadow_factor(position: vec3<f32>, eye: vec3<f32>, right: vec3<f32>, down: vec3<f32>, screen: vec2<f32>) -> f32 {
+  let dark = shadow_disc(position, eye);
+  if (dark <= 0.0) { return 1.0; }
+  let clip = shadow_clip(position);
+  if (shadowData.header.y < 0.5) { return 1.0 - dark * shadow_covered(clip); }
+  let matrix = shadowData.lights[0].viewProjection;
+  let across = matrix * vec4<f32>(shadow_step(right * screen.x), 0.0);
+  let under = matrix * vec4<f32>(shadow_step(down * screen.y), 0.0);
+  var taps = SHADOW_TAPS;
+  var total = 0.0;
+  for (var row = 0; row < 7; row++) {
+    var sum = 0.0;
+    for (var k = 0; k < 4; k++) {
+      let tap = row * 4 + k;
+      if (tap < 25) {
+        let offset = vec2<f32>(f32(tap % 5 - 2), f32(tap / 5 - 2));
+        sum += taps[tap] * shadow_covered(clip + across * offset.x + under * offset.y);
       }
     }
+    sum *= SHADOW_TAP_SCALE * dark;
+    total += sum * sum;
   }
-  lit = lit / max(weights, 1.0);
-  let darkened = 1.0 - light.params.x * (1.0 - shadowData.sampling.z);
-  return mix(1.0, mix(darkened, 1.0, lit), fade);
+  return 1.0 - min(total, 1.0);
+}
+
+// A tap's step over the receiver, held short where the surface breaks off.
+fn shadow_step(pixels: vec3<f32>) -> vec3<f32> {
+  let step = pixels * shadowData.header.w;
+  let size = length(step);
+  return step * min(1.0, 2.0 / max(size, 1e-6));
 }

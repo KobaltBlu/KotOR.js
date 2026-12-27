@@ -68,4 +68,37 @@ describe("GpuTextureCache.define", () => {
     expect(additive?.alpha.additive).toBe(true);
     expect(textures.isAdditive(additive?.uploaded.texture)).toBe(true);
   });
+
+  it("turns a grey isbumpmap picture into a normal map, each cycle frame with its smaller levels", async () => {
+    uploads.length = 0;
+    const grey = new Uint8Array(4 * 2 * 4).fill(127);
+    const entry = await cache().define("waves", grey, 4, 2, new TXI("isbumpmap 1\nproceduretype cycle\nnumx 2\nnumy 1\nfps 4"));
+    expect(entry?.normalMap).toBe(true);
+    expect(uploads.map((u) => Array.from(u.data.subarray(0, 4)))).toEqual([[128, 128, 255, 127], [128, 128, 255, 127]]);
+  });
+
+  it("leaves a coloured isbumpmap picture as it is", async () => {
+    uploads.length = 0;
+    const entry = await cache().define("finished", image(2, 2), 2, 2, new TXI("isbumpmap 1"));
+    expect(entry?.normalMap).toBe(false);
+    expect(uploads[0].data[0]).toBe(2);
+  });
+
+  it("redraws a moving texture only while a material shows it", async () => {
+    const writeTexture = jest.fn();
+    const textures = cache();
+    (textures.device as unknown as { queue: unknown }).queue = { writeTexture };
+    const entry = (await textures.define("cage", image(4, 4), 4, 4, new TXI("proceduretype water\ndistort 1")))!;
+    (entry.uploaded.texture as unknown as { handle: object }).handle = { mipLevelCount: 1 };
+    textures.updateAnimations(0.1);
+    expect(writeTexture).not.toHaveBeenCalled();
+    const material = { textures: new Map(), setTexture: jest.fn() } as never;
+    textures.animate(material, entry);
+    textures.updateAnimations(0.1);
+    expect(writeTexture).toHaveBeenCalledTimes(1);
+    textures.updateAnimations(0);
+    textures.release(material);
+    textures.updateAnimations(0.1);
+    expect(writeTexture).toHaveBeenCalledTimes(1);
+  });
 });

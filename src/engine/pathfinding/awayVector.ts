@@ -2,7 +2,6 @@ import { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
 import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
-  farthestClearPoint,
   hasWalkLineClear,
   WalkLineHitCode,
 } from "@engine/pathfinding/walkLineClear";
@@ -10,7 +9,7 @@ import {
 /**
  * find away vector
  * Try 8 directions at 45° around the creature→threat axis, prefer 180°
- * (away), clip with walk-line clear / hasWalkLineClear / farthestClearPoint, pick best by
+ * (away), shorten each until the line there is clear, pick best by
  * distance-from-threat × angle weight.
  *
  * @file awayVector.ts
@@ -23,28 +22,18 @@ const ANGLE_WEIGHT = [1, 4, 16, 64, 256, 64, 16, 4];
 const _toward = new Vector3();
 const _candidate = new Vector3();
 
-/**
- * Clip destination along origin→ideal via walk-line clear / hasWalkLineClear.
- */
-function clipDirectLine(
+function isLineClear(
   area: NonNullable<Creature["area"]>,
   owner: Creature,
   origin: Vector3,
-  ideal: Vector3
-): Vector3 {
-  const perspace = getPathPersonalSpace(owner);
-  const hit = hasWalkLineClear(area, origin, ideal, {
+  point: Vector3
+): boolean {
+  const hit = hasWalkLineClear(area, origin, point, {
     owner,
-    personalSpace: perspace,
+    personalSpace: getPathPersonalSpace(owner),
     allowPartyCreatures: false,
   });
-  if(hit.ok || hit.code === WalkLineHitCode.Ok){
-    return ideal.clone();
-  }
-  return farthestClearPoint(area, origin, ideal, {
-    owner,
-    personalSpace: perspace,
-  });
+  return hit.ok || hit.code === WalkLineHitCode.Ok;
 }
 
 /**
@@ -83,8 +72,8 @@ export function findAwayVector(
     // Rotate toward-threat in XY
     const rx = _toward.x * c + _toward.y * s;
     const ry = _toward.y * c - _toward.x * s;
-    let dx = rx * range;
-    let dy = ry * range;
+    const dx = rx * range;
+    const dy = ry * range;
 
     _candidate.set(origin.x + dx, origin.y + dy, origin.z);
 
@@ -97,41 +86,19 @@ export function findAwayVector(
       _candidate.y += dy;
     }
 
-    let dest = _candidate.clone();
-    if(area){
-      // Full line blocked → binary-scale toward origin (scale *= 0.5)
-      let scale = 1.0;
+    const dest = _candidate.clone();
+    if(area && !isLineClear(area, creature, origin, dest)){
+      // Something is in the way: halve the distance until the line is clear.
       let cleared = false;
-      while(scale >= 0.005){
-        _candidate.set(origin.x + dx * scale, origin.y + dy * scale, origin.z);
-        const clipped = clipDirectLine(area, creature, origin, _candidate);
-        const reached =
-          Math.abs(clipped.x - _candidate.x) < 0.15 &&
-          Math.abs(clipped.y - _candidate.y) < 0.15;
-        if(reached || scale < 0.01){
-          dest.copy(clipped);
-          cleared = true;
-          break;
-        }
-        const cDist =
-          (clipped.x - threat.x) * (clipped.x - threat.x) +
-          (clipped.y - threat.y) * (clipped.y - threat.y);
-        if(cDist > startDistSq * 0.25){
-          dest.copy(clipped);
-          cleared = true;
-          break;
-        }
-        scale *= 0.5;
+      for(let scale = 1.0; scale >= 0.005 && !cleared; scale *= 0.5){
+        dest.set(origin.x + dx * scale, origin.y + dy * scale, origin.z);
+        cleared = isLineClear(area, creature, origin, dest);
       }
       if(!cleared){
         continue;
       }
-      // Reject if closer to threat than we started (goto skip)
-      const newDist =
-        (dest.x - threat.x) * (dest.x - threat.x) +
-        (dest.y - threat.y) * (dest.y - threat.y) +
-        (dest.z - threat.z) * (dest.z - threat.z);
-      if(newDist < startDistSq){
+      // Never settle for a spot nearer the threat than the start.
+      if(dest.distanceToSquared(threat) < startDistSq){
         continue;
       }
     }
