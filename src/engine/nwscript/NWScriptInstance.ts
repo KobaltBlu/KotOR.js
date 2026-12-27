@@ -642,6 +642,7 @@ export class NWScriptInstance {
     }
 
     const resuming = this.suspended || ignoreBreakPoint;
+    if(this.isStoreState && !resuming) this.stack.resolveObjects();
     if(NWScriptInstance.runDepth >= NWScriptInstance.maxNestedScripts && !resuming){
       console.warn('[NWScript VM] script not started', { script: this.name, error: new NWScriptVMError('TOO_MANY_SCRIPTS').message });
       this.init();

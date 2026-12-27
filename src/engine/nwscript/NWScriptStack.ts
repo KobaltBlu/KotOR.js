@@ -281,6 +281,15 @@ export class NWScriptStack {
     return struct;
   }
 
+  /** Look up the objects that were not loaded yet when a saved stack was read. */
+  resolveObjects(){
+    for(const element of this.stack){
+      if(element.type === NWScriptDataType.OBJECT && typeof element.value === 'number'){
+        element.value = GameState.GameObjectManager.GetObjectById(element.value);
+      }
+    }
+  }
+
   static GameDefinedToStruct( element: NWScriptStackVariable ): GFFStruct | undefined {
     if(!element.value){ return undefined; }
     switch(element.type){
@@ -346,6 +355,8 @@ export class NWScriptStack {
               //0x7f000000 is 2130706432
               if(value == 0x7f000000) //I can confirm that this is INVALID_OBJECT_ID or OBJECT_INVALID as stated in the Bioware_Aurora_Store_Format.pdf on the old nwn.bioware.com site
                 obj = undefined;
+              // Not loaded yet: the id stays until the script runs (see resolveObjects).
+              else obj ??= value;
   
               stack.stack.push( new NWScriptStackVariable({ value: obj, type: NWScriptDataType.OBJECT }) );
             break;
