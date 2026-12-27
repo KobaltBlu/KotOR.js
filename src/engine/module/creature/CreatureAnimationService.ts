@@ -811,6 +811,7 @@ export class CreatureAnimationService {
       this.endWorldSpaceAnimation(this.host.worldSpaceAnimationPose);
     }
     this.host.worldSpaceAnimationPose = beginWorldSpaceAnimationPose(model, animation);
+    model.animationManager?.completeBaseBlend();
     this.updateWorldSpaceAnimationPose();
   }
 
@@ -840,7 +841,9 @@ export class CreatureAnimationService {
    * nodes still hold its area coordinates, and talk, listen and pause don't
    * key all of them (`cutscenedummy` above all), so they go back to the rest
    * pose too; left as they were, the body is drawn the creature's own
-   * position away from where it stands.
+   * position away from where it stands. Neither game blends into or out of
+   * these clips: a blend cut short by the next clip would leave the body
+   * stranded partway.
    */
   private endWorldSpaceAnimation(pose: WorldSpaceAnimationPose){
     const model = this.host.model;
@@ -853,6 +856,7 @@ export class CreatureAnimationService {
         current instanceof OdysseyModelAnimation ? current : undefined,
       );
     }
+    model.animationManager?.completeBaseBlend();
   }
 
   dialogPlayAnimation(data: SWAnimation = {} as SWAnimation){

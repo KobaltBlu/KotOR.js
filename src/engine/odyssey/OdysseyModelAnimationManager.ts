@@ -666,6 +666,12 @@ export class OdysseyModelAnimationManager {
     }
   }
 
+  /** Show the playing base clip in full from the next pose on, rather than blending into it. */
+  completeBaseBlend(): void {
+    const run = this.getActiveBaseRun();
+    if(run) run.weight = 1;
+  }
+
   /**
    * How far a run draws the pose so far towards its own. Over a base clip at
    * full weight, which sets the pose afresh each time, that is an overlay's
