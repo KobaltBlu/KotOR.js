@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, jest } from '@jest/globals';
 
-jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
+jest.mock('@engine/runtime/GameState', () => ({ GameState: { PartyManager: { getCurrentPlayer: (): unknown => undefined } } }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 
 import { CreatureEquipmentService } from '@engine/module/creature/CreatureEquipmentService';

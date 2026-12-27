@@ -68,6 +68,7 @@ export class ActionDisarmMine extends Action {
       playAnim.setParameter(0, ActionParameterType.INT, animId);
       playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
+      playAnim.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(playAnim);
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
         GameState.GUITimingBarManager?.startMs?.(0x1194, 'Disarm Mine', this.owner, 1);

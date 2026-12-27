@@ -1,3 +1,4 @@
+import { orderSwitchWeapons } from "@engine/actions/orderSwitchWeapons";
 import { GameState } from "@engine/runtime/GameState";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -552,7 +553,7 @@ export class XboxHud extends GameMenu {
           break;
         case 'switchweapons': {
           const pc = GameState.PartyManager.getCurrentPlayer();
-          if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+          if(pc) orderSwitchWeapons(pc);
           break;
         }
       }

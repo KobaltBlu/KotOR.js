@@ -42,13 +42,11 @@ export class GameObjectActionService {
     }
     this.host.setComputedPath(undefined);
     this.runtime.onActionsCleared?.(this.host);
-    if(skipUnclearable){
+    // Only creatures have anything to hold on to: an entrance, an exit or a
+    // power already being used. Waits and conversation orders go like the rest.
+    if(skipUnclearable && isCreature(this.host)){
       for(let i = this.host.actionQueue.length - 1; i >= 0; i--){
         const action = this.host.actionQueue[i];
-        // Conversation actions start out unclearable, so their own flag
-        // decides: one queued by clicking an NPC is clearable, and the next
-        // click replaces it instead of lining up a second conversation.
-        if(action.type == ActionType.ActionWait) continue;
         if(typeof action.clearable === 'undefined' || action.clearable){
           this.host.actionQueue.splice(i, 1).map((queued) => queued.dispose());
           this.onOrderCleared(action.type);
@@ -68,6 +66,8 @@ export class GameObjectActionService {
   }
 
   private onOrderCleared(type: ActionType){
+    // A conversation waiting for a resume that is now gone carries on.
+    if(type === ActionType.ActionResumeDialog) this.runtime.onResumeCleared?.(this.host);
     if(!isCreature(this.host)) return;
     this.host.combatData?.onOrderCleared?.(type);
     if(type === ActionType.ActionCounterSpell) this.host.setCombatMode(CombatMode.NONE, true);
@@ -130,7 +130,7 @@ export class GameObjectActionService {
     this.host.actionQueue.add(action);
   }
 
-  actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
+  actionDialogObject(target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false){
     if(this.refusesOrders()) return;
     const action = this.runtime.createAction('ActionDialogObject');
     action.setParameter(0, ActionParameterType.DWORD, target.id);
@@ -148,7 +148,6 @@ export class GameObjectActionService {
     action.setParameter(12, ActionParameterType.INT, barkScreenX);
     action.setParameter(13, ActionParameterType.INT, barkScreenY);
     action.setParameter(14, ActionParameterType.INT, bUseLeader ? 1 : 0);
-    action.clearable = clearable;
     console.log('GameObject.actionDialogObject', action);
     this.host.actionQueue.add(action);
   }

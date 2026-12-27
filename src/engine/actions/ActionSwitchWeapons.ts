@@ -1,4 +1,5 @@
 import { Action } from "@engine/actions/Action";
+import { playPutAwaySound } from "@engine/items/putAwaySound";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
@@ -38,7 +39,6 @@ export class ActionSwitchWeapons extends Action {
   }
 
   update(_delta: number = 0): ActionStatus {
-    console.log('ActionSwitchWeapons update', this);
     if(!isCreature(this.owner)){
       return ActionStatus.ERROR;
     }
@@ -66,6 +66,11 @@ export class ActionSwitchWeapons extends Action {
     this.owner.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND2);
     this.owner.unequipSlot(ModuleCreatureArmorSlot.LEFTHAND);
     this.owner.unequipSlot(ModuleCreatureArmorSlot.RIGHTHAND);
+    // Taking up the other set covers the sound; so does being on the move.
+    if(!right2 && !left2 && !this.owner.playerControl?.active){
+      playPutAwaySound(this.owner, left1);
+      playPutAwaySound(this.owner, right1);
+    }
 
     // equip order: RH2→RH, LH2→LH, old RH→RH2, old LH→LH2
     if(right2){
@@ -81,9 +86,10 @@ export class ActionSwitchWeapons extends Action {
       void this.owner.equipItem(ModuleCreatureArmorSlot.LEFTHAND2, left1);
     }
 
-    // : if party PC in combat with attack target, re-queue attack
+    // The character the player controls goes back to the attack; others have their own plans.
     const attackTarget = this.owner.combatData?.lastAttemptedAttackTarget as GameObject | undefined;
     if(
+      this.owner === GameState.PartyManager.getCurrentPlayer() &&
       this.owner.combatData?.combatState &&
       isCreature(attackTarget)
     ){

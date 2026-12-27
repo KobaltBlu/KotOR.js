@@ -18,5 +18,7 @@ export enum CombatActionType {
   ITEM_CAST_SPELL = 10,
   ATTACK_USE_FEAT = 11,
   ATTACK_CUTSCENE_MOVE = 12,
+  /** TSL: change over to the other weapon set. */
+  SWITCH_WEAPONS = 14,
   INVALID = -1,
 }

@@ -1694,6 +1694,16 @@ export class CombatRound {
     this.scheduledActionList.unshift(action);
   }
 
+  /** TSL: change over to the other weapon set once the orders before it are done. */
+  addSwitchWeaponsAction(){
+    const action = new CombatRoundActionClass(this.owner);
+    action.actionType = CombatActionType.SWITCH_WEAPONS;
+    action.actionTimer = 0;
+    action.animationTime = 1000;
+    action.iconResRef = 'i_equip';
+    this.addAction(action);
+  }
+
   /**
    * GetActionPending
    * head scheduled action's timer has elapsed.

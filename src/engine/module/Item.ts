@@ -49,6 +49,8 @@ import {
 } from "@engine/combat/spellProjectileTime";
 import {
   applyDecrementUses,
+  settleChargePowers,
+  takesCharges,
   getUsedActivePropertyUsesLeft,
   canTargetItemCastByPerception,
 } from "@engine/combat/itemPropertyUses";
@@ -1611,7 +1613,9 @@ export class Item extends GameObject {
     this.setStackSize(result.stackSize);
     prop.usesPerDay = result.usesPerDay;
     prop.useable = result.useable;
-    if(result.destroyItem){
+    const usedUp = !takesCharges(prop.costValue) ||
+      settleChargePowers(this.properties ?? [prop], this.charges | 0, this.baseItem?.itemType ?? -1);
+    if(result.destroyItem && usedUp){
       this.removeFromCasterInventory(oCaster, 1);
     }
   }

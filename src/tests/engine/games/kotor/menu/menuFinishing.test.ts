@@ -381,7 +381,7 @@ describe('store', () => {
     menu.getItemBuyPrice = menu.getItemSellPrice = () => 5;
     menu.show = () => {};
     gs.PartyManager = { Gold: 4, AddGold(){}, getCurrentPlayer(){} };
-    gs.InventoryManager = { addItem(){}, removeItem(){} };
+    gs.InventoryManager = { acquireItem(){}, removeItem(){} };
     const item = { isInfinite: () => false };
     menu.buyItem(item);
     expect(sounds).toEqual([]);

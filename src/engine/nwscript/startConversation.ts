@@ -32,7 +32,7 @@ export function pauseConversationFor(caller: GameObject | undefined): void {
     }
     return;
   }
-  cutscene.pauseConversation();
+  cutscene.pauseConversation(caller);
 }
 
 /**

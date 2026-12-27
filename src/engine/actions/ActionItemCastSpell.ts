@@ -535,6 +535,8 @@ export class ActionItemCastSpell extends Action {
       // Non-hostile → activity mode 2; hostile → mode 1 + combat state.
       // Grenades force an engaged combat round start.
       const hostile = (this.spell.hostilesetting | 0) === 1;
+      // Once it is being used, new orders no longer take it back.
+      this.clearable = false;
       this.owner.activityManager(hostile ? 1 : 2);
       if(hostile){
         this.owner.setCombatState(true, ExcitedDurationRow.SpellCast);

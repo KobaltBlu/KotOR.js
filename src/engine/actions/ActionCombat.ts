@@ -228,6 +228,14 @@ export class ActionCombat extends Action {
         return ActionStatus.IN_PROGRESS;
       }
 
+      case CombatActionType.SWITCH_WEAPONS: {
+        combatRound.pauseRound(this.owner, pauseMs);
+        const switchAction = new GameState.ActionFactory.ActionSwitchWeapons();
+        switchAction.isUserAction = combatAction.isUserAction;
+        this.owner.actionQueue.unshift(switchAction);
+        return ActionStatus.IN_PROGRESS;
+      }
+
       case CombatActionType.ATTACK_CUTSCENE_MOVE: {
         // Cutscene move: MoveToPoint/Object then continue combat.
         const moveTarget = combatAction.target;

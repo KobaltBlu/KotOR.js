@@ -345,6 +345,13 @@ export class GameEffect {
 
   update(delta: number = 0){
     if(this.getDurationType() == GameEffectDurationType.TEMPORARY && (this.expireDay || this.expireTime)){
+      // It ends when the game clock passes its expiry, so moving the clock
+      // forward ends it too. The clock stands still while time is stopped.
+      const clock = GameState.module?.timeManager;
+      if(clock && !GameState.timeStopActive){
+        if(clock.getMilisecondsElapsed(this.expireDay, this.expireTime) > 0) this.onDurationEnd();
+        return;
+      }
       if(this.duration <= 0){
         this.onDurationEnd();
         return;

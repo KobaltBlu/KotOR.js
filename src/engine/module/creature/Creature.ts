@@ -19,6 +19,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from "@core/enums/module/ModuleCreatureAnimState";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
+import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { creatureSerializer } from "@engine/module/serialization/CreatureSerializer";
 import type { SerializeContext } from "@engine/module/serialization/types";
@@ -1152,6 +1153,14 @@ export class Creature extends GameObject {
 
     if(this.destroyed || this.willDestroy) return;
     if(!this.isReady) return;
+
+    // The leader has something to do: back from free look to the normal camera.
+    if(
+      GameState.Mode === EngineMode.FREELOOK && this.actionQueue.length &&
+      this === (GameState.PartyManager.party[0] as any)
+    ){
+      EngineModeController.SetEngineMode(EngineMode.INGAME);
+    }
 
     const mode = getDefaultRuntimeContext().getMode();
     if(mode != EngineMode.INGAME && mode != EngineMode.MINIGAME && mode != EngineMode.DIALOG){
@@ -2571,7 +2580,7 @@ export class Creature extends GameObject {
       if(this.combatData.combatState) return;
       this.clearAllActions();
       if(this.getConversation() && this.getConversation().resref){
-        GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false, undefined, undefined, true);
+        GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false);
       }
     }
     

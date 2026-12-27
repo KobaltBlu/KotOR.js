@@ -7,6 +7,7 @@ import { GameEffect } from "@engine/effects/GameEffect";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { Creature } from "@engine/module/creature/Creature";
+import { isConversationActive } from "@engine/nwscript/startConversation";
 import type { SWPoison } from "@engine/rules/SWPoison";
 
 /** IMMUNITY_TYPE_POISON */
@@ -154,9 +155,14 @@ export class EffectPoison extends GameEffect {
 
     const sinceTick = timeManager.getMilisecondsElapsed(this.getInt(3), this.getInt(4));
     if(sinceTick > this.getInt(6) * 1000){
-      const tick = this.getFloat(0) || 1;
-      this.applyPoisonDamage(tick);
-      this.setFloat(0, tick + 1);
+      if(isConversationActive()){
+        // It does nothing during a conversation, and lasts that much longer.
+        this.setInt(5, this.getInt(5) + this.getInt(6));
+      }else{
+        const tick = this.getFloat(0) || 1;
+        this.applyPoisonDamage(tick);
+        this.setFloat(0, tick + 1);
+      }
       this.setInt(3, timeManager.pauseDay);
       this.setInt(4, timeManager.pauseTime);
     }

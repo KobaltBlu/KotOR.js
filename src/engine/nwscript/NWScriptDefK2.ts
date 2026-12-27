@@ -1618,7 +1618,7 @@ NWScriptDefK2.Actions = {
           .filter((s) => typeof s === 'string' && s.trim().length > 0);
         // TSL bUseLeader (args[11]) — force party leader as listener/owner pairing
         const bUseLeader = !!args[11];
-        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames, args[12] ?? -1, args[13] ?? -1, bUseLeader );
+        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], ignoreNames, args[12] ?? -1, args[13] ?? -1, bUseLeader );
       }else{
         console.error('ActionStartConversation', 'Caller is not an instance of GameObject');
       }

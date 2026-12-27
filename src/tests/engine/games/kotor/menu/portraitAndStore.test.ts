@@ -42,6 +42,19 @@ describe('character view', () => {
   });
 });
 
+describe('buying', () => {
+  it('marks what was bought as new', () => {
+    const item: any = { isInfinite: () => false };
+    const acquireItem = jest.fn();
+    gs.InventoryManager = { acquireItem };
+    gs.PartyManager = { Gold: 10, AddGold: jest.fn() };
+    const menu = new MenuStore() as any;
+    Object.assign(menu, { storeObject: { removeItem: () => item }, getItemBuyPrice: () => 5, show: jest.fn() });
+    menu.buyItem(item);
+    expect(acquireItem).toHaveBeenCalledWith(item);
+  });
+});
+
 describe('items the party already has', () => {
   it('leaves out one with another upgrade, and claws', () => {
     const blade = (over: any = {}): any => ({

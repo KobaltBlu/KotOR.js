@@ -1,3 +1,4 @@
+import { orderSwitchWeapons } from "@engine/actions/orderSwitchWeapons";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_MapView } from "@engine/gui";
@@ -312,7 +313,7 @@ export class InGameOverlay extends K1_InGameOverlay {
       this.BTN_SWAPWEAPONS?.addEventListener('click', (e) => {
         e.stopPropagation();
         const pc = GameState.PartyManager.getCurrentPlayer();
-        if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+        if(pc) orderSwitchWeapons(pc);
       });
 
       this.BTN_MINIMAP?.addEventListener('click', (e) => {

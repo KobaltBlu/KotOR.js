@@ -447,6 +447,8 @@ export class ActionCastSpell extends Action {
     }
 
     const combatRound = this.owner.combatRound;
+    // Outside a fight, a power being used is not taken back by new orders.
+    if(this.clearable) this.clearable = !!combatRound.engaged;
     if(combatRound.roundPaused && this.castStarted){
       // Switch to cast-phase anim once conjure elapses
       if(this.spellCastInstance && !this.spellCastInstance.conjuring){

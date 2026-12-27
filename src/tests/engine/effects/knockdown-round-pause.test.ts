@@ -49,7 +49,10 @@ describe('knockdown and the combat round', () => {
   it.each([[true, 0, true], [false, 1500, false]])('clearing actions keeps an endless pause only (%s)', (endless, ms, paused) => {
     const round = new CombatRound({ effects: [], equipment: {} } as any);
     round.pauseRound({} as any, ms, endless);
-    const host: any = { combatRound: round, actionQueue: [], setComputedPath: jest.fn() };
+    const host: any = {
+      objectType: GameObjectType.GameObject | GameObjectType.Creature,
+      combatRound: round, actionQueue: [], setComputedPath: jest.fn(),
+    };
     new GameObjectActionService(host, {} as any).clearAllActions(true);
     expect(round.roundPaused).toBe(paused);
   });

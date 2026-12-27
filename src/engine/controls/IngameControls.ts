@@ -1,3 +1,4 @@
+import { orderSwitchWeapons } from "@engine/actions/orderSwitchWeapons";
 import { Camera } from "@gpu/scene/Camera";
 import { Scene } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
@@ -1503,7 +1504,7 @@ export class IngameControls {
       if(GameState.Mode != EngineMode.INGAME) return;
       const pc = GameState.PartyManager.getCurrentPlayer() as Creature | undefined;
       if(!pc || GameState.GameKey !== GameEngineType.TSL) return;
-      GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+      orderSwitchWeapons(pc);
     });
 
     // HUD action-menu activate (Personal*/Target*Act digit binds)
@@ -1757,7 +1758,7 @@ export class IngameControls {
         GameState.MenuManager.MenuOptions.open();
         break;
       case 'switchweapons':
-        if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+        if(pc) orderSwitchWeapons(pc);
         break;
     }
   }

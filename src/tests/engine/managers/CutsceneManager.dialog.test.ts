@@ -206,6 +206,25 @@ describe('CutsceneManager pause/resume pending (UpdateDialog)', () => {
     CutsceneManager.currentEntry = null as any;
   });
 
+  test('only the one the conversation belongs to can hold it up or let it go on', () => {
+    const owner = { id: 1 } as any, other = { id: 2 } as any;
+    const before = CutsceneManager.owner;
+    Object.assign(CutsceneManager, { active: true, owner, dialog: { owner } });
+    CutsceneManager.pauseConversation(other);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.pauseConversation(owner);
+    CutsceneManager.resumeConversation(other);
+    expect(CutsceneManager.paused).toBe(true);
+    CutsceneManager.resumeConversation(owner);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.pauseConversation(owner);
+    CutsceneManager.releasePause(other);
+    expect(CutsceneManager.paused).toBe(true);
+    CutsceneManager.releasePause(owner);
+    expect(CutsceneManager.paused).toBe(false);
+    CutsceneManager.owner = before;
+  });
+
   test('resume clears pause without flushing pending', () => {
     CutsceneManager.pauseConversation();
     CutsceneManager.pendingAdvance = true;

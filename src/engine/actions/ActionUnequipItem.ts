@@ -2,6 +2,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import type { Item } from "@engine/module/Item";
 import { Action } from "@engine/actions/Action";
+import { playPutAwaySound } from "@engine/items/putAwaySound";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
@@ -41,6 +42,7 @@ export class ActionUnequipItem extends Action {
     if(!item || !this.owner.unequipItem(item)){
       return ActionStatus.FAILED;
     }
+    if(!this.getParameter<number>(2)) playPutAwaySound(this.owner, item);
     if(inHand && !this.getParameter<number>(2)) this.owner.playDrawAnimation();
 
     return ActionStatus.COMPLETE;

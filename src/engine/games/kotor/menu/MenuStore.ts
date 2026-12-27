@@ -349,7 +349,7 @@ export class MenuStore extends GameMenu {
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     // Endless stock hands out copies; the last of any other stock moves over itself.
     const bought = item.isInfinite() ? item.clone() : this.storeObject.removeItem(item, 1);
-    const held = GameState.InventoryManager.addItem(bought);
+    const held = GameState.InventoryManager.acquireItem(bought);
     if(held) notifyModuleItemAcquired(held, GameState.PartyManager.getCurrentPlayer());
     this.show();
   }

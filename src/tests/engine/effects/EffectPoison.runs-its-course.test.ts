@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const clock = { pauseDay: 1, pauseTime: 0 };
+const talk = { active: false, dialog: {}, ended: false };
 const VIRULENT = {
   dc_save: 100, duration: 72, period: 6, dam_hp: 0, dam_fp: 0,
   dam_str: 1, dam_dex: 1, dam_con: 1, dam_int: 1, dam_wis: 1, dam_chr: 1,
@@ -33,6 +34,7 @@ jest.mock('@engine/runtime/GameState', () => {
   return {
     GameState: {
       GameObjectManager: { GetObjectById: (): undefined => undefined },
+      CutsceneManager: talk,
       SWRuleSet: { poisons: { 2: VIRULENT } },
       module: {
         timeManager: {
@@ -97,7 +99,7 @@ const ofType = (host: any, type: number) => host.effects.filter((e: GameEffect) 
 const at = (seconds: number) => { clock.pauseTime = seconds * 1000; };
 
 describe('EffectPoison', () => {
-  beforeEach(() => { clock.pauseDay = 1; clock.pauseTime = 0; nextId = 1; });
+  beforeEach(() => { talk.active = false; clock.pauseDay = 1; clock.pauseTime = 0; nextId = 1; });
 
   it('gives linked effects the link\'s id', () => {
     const host = makeCreature(false);
@@ -116,6 +118,24 @@ describe('EffectPoison', () => {
     const decreases = ofType(host, GameEffectType.EffectAbilityDecrease);
     expect(decreases).toHaveLength(6);
     expect(decreases.every((e: GameEffect) => e.getInt(1) === 1 && e.duration === 72)).toBe(true);
+  });
+
+  it('does nothing during a conversation and lasts that much longer', () => {
+    const host = makeCreature(false);
+    const { poison } = applyPlague(host);
+    talk.active = true;
+    at(6.5);
+    poison.update(0.1);
+    expect(poison.getInt(5)).toBe(78);
+    talk.active = false;
+    at(13);
+    poison.update(0.1);
+    // The second dose, not the third.
+    const decreases = ofType(host, GameEffectType.EffectAbilityDecrease);
+    expect(decreases.every((e: GameEffect) => e.getInt(1) === 2)).toBe(true);
+    at(78);
+    poison.update(0.1);
+    expect(host.effects).toContain(poison);
   });
 
   it('deals more ability damage each period, lasting until the poison ends', () => {

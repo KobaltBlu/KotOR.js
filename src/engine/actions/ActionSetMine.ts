@@ -108,6 +108,7 @@ export class ActionSetMine extends Action {
       action.setParameter(0, ActionParameterType.INT, ModuleCreatureAnimState.SET_MINE);
       action.setParameter(1, ActionParameterType.FLOAT, 1);
       action.setParameter(2, ActionParameterType.FLOAT, 2.0);
+      action.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(action);
       // SetMine uses a shorter bar (~2s) vs Flag/Disarm 4500 ms
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){

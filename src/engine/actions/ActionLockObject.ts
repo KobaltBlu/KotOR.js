@@ -6,30 +6,24 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { queueMoveIntoUseRange } from "@engine/actions/useRange";
-import { reportLockCheck, reportLocked, signalFailToOpen } from "@engine/actions/lockPicking";
+import { isOwnerDown } from "@engine/actions/ownerDown";
+import { isInUseRange, queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { reportLockCheck, signalFailToOpen } from "@engine/actions/lockPicking";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { sendFeedbackTo } from "@engine/combat/combatLog";
-import { FEEDBACK_KEY_REQUIRED, FEEDBACK_KEY_USED } from "@engine/module/lockKey";
-type Lockable = GameObject & {
-  locked?: boolean;
-  keyRequired?: boolean;
-  closeLockDC?: number;
-  keyName?: string;
-  autoRemoveKey?: boolean;
-  lock?: (o: GameObject) => void;
-  isLocked?: () => boolean;
-};
+import { FEEDBACK_KEY_REQUIRED, FEEDBACK_KEY_USED, findKeyForLock, removeUsedKey } from "@engine/module/lockKey";
+import type { Door } from "@engine/module/door/Door";
+import type { Placeable } from "@engine/module/Placeable";
 
 /**
  * ActionLockObject class.
  *
  * lock-object action
- * — move into use range → PlayAnimation (door 0x2790 / placeable 0x2793, 1.5s)
- * + StartGuiTimingBar(0x5dc, type 8) → EvaluateLock (key) or Security vs CloseLockDC.
+ * — move into use range → 1.5 s of work with a timing bar → the key, or
+ * Security vs CloseLockDC. A door or placeable can only lock itself.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -49,39 +43,28 @@ export class ActionLockObject extends Action {
     // 0 - dword: oTarget (door or placeable object id to lock)
   }
 
+  private finish(status: ActionStatus): ActionStatus {
+    GameState.GUITimingBarManager?.stopFor?.(this.owner);
+    return status;
+  }
+
   update(_delta: number = 0): ActionStatus {
+    if(isOwnerDown(this.owner)) return this.finish(ActionStatus.FAILED);
+    if(isCreature(this.owner)) this.owner.activityManager?.(2);
+
     this.target = this.getParameter<GameObject>(0);
 
     if(!isDoor(this.target) &&
        !isPlaceable(this.target)){
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.FAILED;
+      return this.finish(ActionStatus.FAILED);
     }
 
-    if(!isCreature(this.owner)){
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.FAILED;
-    }
-
-    if(queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
-      return ActionStatus.IN_PROGRESS;
-    }
-
-    if(this.target.isLocked?.() || this.target.locked){
-      reportLocked(this.owner, this.target);
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.FAILED;
-    }
-
-    // KeyRequired blocks ActionLockObject (door/placeable path)
-    if(this.target.keyRequired){
-      signalFailToOpen(this.owner, this.target);
-      sendFeedbackTo(this.owner, FEEDBACK_KEY_REQUIRED);
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.FAILED;
-    }
+    if(!isCreature(this.owner)) return this.finish(this.lockByObject(this.target));
 
     if(!this.animQueued){
+      if(queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
+        return ActionStatus.IN_PROGRESS;
+      }
       this.animQueued = true;
       this.owner.setFacingObject(this.target);
       this.owner.force = 0;
@@ -92,6 +75,7 @@ export class ActionLockObject extends Action {
       playAnim.setParameter(0, ActionParameterType.INT, animId);
       playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
       playAnim.setParameter(2, ActionParameterType.FLOAT, 1.5);
+      playAnim.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(playAnim);
 
       // StartGuiTimingBar(this, 0x5dc, 8) — 1500 ms, type 8
@@ -101,10 +85,18 @@ export class ActionLockObject extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
-    // EvaluateLock(target, 1): key can lock without a skill check
-    if(this.tryLockWithKey(this.owner, this.target)){
-      GameState.GUITimingBarManager?.stopFor?.(this.owner);
-      return ActionStatus.COMPLETE;
+    // The work is done; whether it does anything is only settled now.
+    if(!isInUseRange(this.owner, this.target) || this.target.isLocked()){
+      return this.finish(ActionStatus.COMPLETE);
+    }
+
+    // The key locks it without a skill check.
+    if(this.tryLockWithKey(this.owner, this.target)) return this.finish(ActionStatus.COMPLETE);
+
+    if(this.target.keyRequired){
+      signalFailToOpen(this.owner, this.target);
+      sendFeedbackTo(this.owner, FEEDBACK_KEY_REQUIRED);
+      return this.finish(ActionStatus.FAILED);
     }
 
     // Security skill + d20 vs CloseLockDC (: no WIS/2; DC min 1)
@@ -112,27 +104,33 @@ export class ActionLockObject extends Action {
     const roll = this.owner.combatData?.combatState ? ((Math.random() * 20) | 0) + 1 : 20;
     const dc = Math.max(1, this.target.closeLockDC | 0);
     if(skill + roll >= dc){
-      this.target.lock?.(this.owner);
+      this.target.lock(this.owner);
     }
     reportLockCheck(this.owner, { roll, rank: skill, dc });
 
-    GameState.GUITimingBarManager?.stopFor?.(this.owner);
+    return this.finish(ActionStatus.COMPLETE);
+  }
+
+  /** A door or placeable has no hands: it can lock itself and nothing else. */
+  private lockByObject(target: Door | Placeable): ActionStatus {
+    if(target.isLocked()) return ActionStatus.COMPLETE;
+    if(target.keyRequired){
+      signalFailToOpen(this.owner, target);
+      return ActionStatus.FAILED;
+    }
+    if(target !== this.owner) return ActionStatus.FAILED;
+    target.lock(this.owner);
     return ActionStatus.COMPLETE;
   }
 
-  /** EvaluateLock with desiredLocked=1 */
-  private tryLockWithKey(owner: Creature, target: Lockable): boolean {
-    const keyName = (target.keyName || '').trim();
-    if(!keyName.length) return false;
+  /** Turning the key is quiet: the OnLock script only runs for a picked lock. */
+  private tryLockWithKey(owner: Creature, target: Door | Placeable): boolean {
+    const key = findKeyForLock(owner, target.keyName);
+    if(!key) return false;
 
-    const keyItem = owner.getItemByTag?.(keyName);
-    if(!keyItem) return false;
-
-    target.lock?.(owner);
+    target.setLocked(true);
     sendFeedbackTo(owner, FEEDBACK_KEY_USED);
-    if(target.autoRemoveKey){
-      owner.removeItem(keyItem, 1);
-    }
+    if(target.autoRemoveKey) removeUsedKey(owner, key);
     return true;
   }
 

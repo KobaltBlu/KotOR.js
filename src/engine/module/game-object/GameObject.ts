@@ -847,13 +847,12 @@ export class GameObject {
    * @param ignoreStartRange
    * @param bPrivate
    * @param nConvoType
-   * @param clearable
    * @param ignoreObjectNames - sNameObjectToIgnore1-6 (AddToDialogNonDependantList)
    * @param barkScreenX - TSL nBarkX (−1 default)
    * @param barkScreenY - TSL nBarkY (−1 default)
    */
-  actionDialogObject( target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, clearable = false, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false ){
-    return this.actionService.actionDialogObject(target, dialogResRef, ignoreStartRange, bPrivate, nConvoType, clearable, ignoreObjectNames, barkScreenX, barkScreenY, bUseLeader);
+  actionDialogObject( target: GameObject, dialogResRef = '', ignoreStartRange = true, bPrivate = 0, nConvoType = 1, ignoreObjectNames: string[] = [], barkScreenX: number = -1, barkScreenY: number = -1, bUseLeader: boolean = false ){
+    return this.actionService.actionDialogObject(target, dialogResRef, ignoreStartRange, bPrivate, nConvoType, ignoreObjectNames, barkScreenX, barkScreenY, bUseLeader);
   }
 
   /**

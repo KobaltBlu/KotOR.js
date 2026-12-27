@@ -34,7 +34,6 @@ export class ActionDialogObject extends Action {
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionDialogObject;
-    this.clearable = false;
 
     //PARAMS
     // 0 - dword: oTarget (speaker / target object id to converse with)

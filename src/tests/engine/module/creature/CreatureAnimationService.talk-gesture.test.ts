@@ -101,8 +101,15 @@ describe("talk and listen gestures", () => {
     expect(action.update(0.1)).toBe(ActionStatus.COMPLETE);
   });
 
-  it("keeps going when asked to loop, until the next animation", () => {
-    expect(play(-1).update(0.1)).toBe(ActionStatus.COMPLETE);
+  it("plays once through when its duration is negative", () => {
+    const action = play(-1);
+    expect(action.update(0.1)).toBe(ActionStatus.IN_PROGRESS);
+    expect(action.update(7.5)).toBe(ActionStatus.COMPLETE);
+    expect(host.overlayAnimationState.animationIndex).toBe(-1);
+  });
+
+  it("keeps going when not played by an action, until the next animation", () => {
+    host.applyAnimationByMode(TALK);
     host.animationService.updateAnimationState();
     host.animationService.updateAnimationState();
     expect(host.model.animationManager.overlayAnimation).toBeDefined();

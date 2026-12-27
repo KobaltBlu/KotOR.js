@@ -376,7 +376,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [],
     action: function(this: NWScriptInstance, args: []){
-      if(isCreature(this.caller))
+      if(isGameObject(this.caller))
         this.caller.clearAllActions(true);
     }
   },
@@ -891,7 +891,7 @@ NWScriptDefK1.Actions = {
         return;
       }
 
-      if(!isDoor(args[0])){
+      if(!isDoor(args[0]) && !isPlaceable(args[0])){
         return;
       }
 
@@ -3100,7 +3100,7 @@ NWScriptDefK1.Actions = {
         // (DialogObject also skips approach when action param3 stays 1.)
         const ignoreNames = [args[5], args[6], args[7], args[8], args[9], args[10]]
           .filter((s) => typeof s === 'string' && s.trim().length > 0);
-        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], false, ignoreNames, -1, -1, !!args[11] );
+        this.caller.actionDialogObject( args[0], args[1], true, args[2], args[3], ignoreNames, -1, -1, !!args[11] );
       }else{
         console.error('ActionStartConversation', 'Caller is not an instance of GameObject');
       }

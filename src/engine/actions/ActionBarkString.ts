@@ -1,7 +1,6 @@
 import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
-import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -30,12 +29,7 @@ export class ActionBarkString extends Action {
       return ActionStatus.FAILED;
     }
 
-    const tlk = GameState.TLKManager.GetStringById(strRef);
-    const text = tlk?.Value || '';
-    if(text){
-      // Feed hear pipeline so GetHeardString / dialog listeners work.
-      this.owner?.speakString(text, TalkVolume.TALK);
-    }
+    // Only shown: nobody who listens for speech hears a bark.
     GameState.MenuManager.InGameBark.barkFromStringRef(strRef, -1, -1, this.owner);
     return ActionStatus.COMPLETE;
   }

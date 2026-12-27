@@ -392,11 +392,23 @@ export class CutsceneManager {
     return false;
   }
 
+  /** The conversation belongs to this object; what others pause is not this conversation. */
+  static isConversationOwner(object: GameObject): boolean {
+    return object === this.owner || object === this.dialog?.owner || object === this.getCurrentOwner();
+  }
+
+  /** A queued resume was thrown away: its conversation doesn't wait for it. */
+  static releasePause(object: GameObject) {
+    if(this.isConversationOwner(object)) this.paused = false;
+  }
+
   /**
    * Pause conversation and set dialog-stop activity bit.
+   * @param speaker who pauses; only the conversation's owner can hold it up
    */
-  static pauseConversation() {
+  static pauseConversation(speaker?: GameObject) {
     if(!this.active || !this.dialog) return;
+    if(speaker && !this.isConversationOwner(speaker)) return;
     this.paused = true;
     const owner = this.getCurrentOwner();
     if(isCreature(owner)){
@@ -408,11 +420,12 @@ export class CutsceneManager {
    * Resume conversation: clear pause, ActivityManager(2),
    * clear dialog-stop bit, clear stealth bit. Deferred advance is flushed by
    * update (UpdateDialog), not here.
+   * @param speaker who resumes; the conversation goes on only if it is theirs
    */
-  static resumeConversation() {
+  static resumeConversation(speaker?: GameObject) {
     if(!this.dialog) return;
-    this.paused = false;
-    const owner = this.getCurrentOwner();
+    if(!speaker || this.isConversationOwner(speaker)) this.paused = false;
+    const owner = speaker ?? this.getCurrentOwner();
     if(isCreature(owner)){
       const creature = owner as Creature;
       creature.activityManager(2);
