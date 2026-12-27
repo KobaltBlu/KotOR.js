@@ -1220,6 +1220,7 @@ export class IngameControls {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       // E rises while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
+      GameState.ActionMenuManager.cancelPartyItem();
       GameState.GameObjectManager.selectNearestObject(false);
     });
 
@@ -1227,6 +1228,7 @@ export class IngameControls {
       if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
       // Q sinks while flying; do not cycle targets underneath.
       if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE) return;
+      GameState.ActionMenuManager.cancelPartyItem();
       GameState.GameObjectManager.selectNearestObject(true);
     });
 

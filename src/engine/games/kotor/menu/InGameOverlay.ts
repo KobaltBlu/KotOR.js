@@ -671,6 +671,7 @@ export class InGameOverlay extends GameMenu {
    * RemoveLastAction from the combat round; if the schedule was empty, ClearAllActions(1).
    */
   onClearOneButtonPressed() {
+    GameState.ActionMenuManager.cancelPartyItem();
     const clear = () => clearOneCombatAction(GameState.PartyManager.getCurrentPlayer());
     if(this.BTN_CLEARONE?.isVisible() && GameState.TutorialManager?.showWindow?.(TUTORIAL_CLEAR_ACTION, clear)) return;
     clear();
@@ -913,9 +914,11 @@ export class InGameOverlay extends GameMenu {
 
   /**
    * The line over the target: its name, or the selected action of the target
-   * slot under the mouse, with "(N)" for stacks.
+   * slot under the mouse, with "(N)" for stacks. Why a greyed action was refused comes first.
    */
   getTargetNameLine(target: GameObject): string {
+    const { targetFeedbackTimer, targetFeedbackStrRef } = GameState.ActionMenuManager;
+    if(targetFeedbackTimer > 0) return GameState.TLKManager.GetStringById(targetFeedbackStrRef)?.Value || '';
     const slot = this.mobileHud?.active ? -1 : this.getHoveredTargetSlot();
     const action = GameState.ActionMenuManager.ActionPanels.targetPanels[slot]?.getSelectedAction();
     if(!action) return target.getName();
@@ -970,7 +973,7 @@ export class InGameOverlay extends GameMenu {
     let opacity = 1;
 
     if(manager.feedbackTimer > 0 && manager.feedbackStrRef >= 0){
-      desc = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value || '';
+      desc = GameState.TLKManager.GetStringById(manager.feedbackStrRef)?.Value.replace(/\{.*?\}/g, '') || '';
       opacity = manager.getFeedbackOpacity();
     }else{
       let slot = -1;

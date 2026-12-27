@@ -345,15 +345,15 @@ export class InGameOverlay extends K1_InGameOverlay {
       this.setSlotTooltips(TLK_HELP_SLOTS);
 
       this.BTN_CHAR1.addEventListener('click', (e) => {
-        this.onLeaderPortrait();
+        if(!ActionMenuManager.givePartyItem(0)) this.onLeaderPortrait();
       });
 
       this.BTN_CHAR2.addEventListener('click', (e) => {
-        this.leadFromPortrait(2);
+        if(!ActionMenuManager.givePartyItem(2)) this.leadFromPortrait(2);
       });
 
       this.BTN_CHAR3.addEventListener('click', (e) => {
-        this.leadFromPortrait(3);
+        if(!ActionMenuManager.givePartyItem(1)) this.leadFromPortrait(3);
       });
 
       this.BTN_CLEARALL.addEventListener('click', (e) => {

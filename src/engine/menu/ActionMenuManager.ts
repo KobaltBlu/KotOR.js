@@ -12,6 +12,8 @@ import type { Item } from "@engine/module/Item";
 import { IActionPanelLists } from "@engine/interface/gui/IActionPanelLists";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
+import { isUnlimitedCastSpellCostValue } from "@engine/combat/itemPropertyUses";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ActionParameterType, GameObjectConstant, ModuleTriggerType } from "@core/enums";
@@ -19,7 +21,9 @@ import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import {
+  ItemTypeCategory,
   UsableItemMask,
+  canUseItemForMenu,
   getMineStrengthLevel,
   getUsableItemDisabledReason,
   getUsableItemMenuName,
@@ -99,6 +103,25 @@ const TUTORIAL_BASH = 33;
 const FORCE_CLASS_IDS = new Set([3, 4, 5, 11, 12, 13, 14, 15, 16]);
 /** TSL abilities listed among the powers that have no tutorial (Wookiee Rage, droid confusion). */
 const TUTORIAL_EXEMPT_POWERS = new Set([0xc9, 0x10d, 0x10f, 0x110, 0x111]);
+
+/** TSL: Crush Opposition needs alignment 40 or lower, Inspire Followers 60 or higher. */
+const CRUSH_OPPOSITION = [144, 149];
+const INSPIRE_FOLLOWERS = [167, 172];
+/** TSL menu places whose power takes over from the one in an earlier place (levels IV-VI of the powers above). */
+const REPLACES_PLACE: Readonly<Record<number, number>> = { 17: 16, 21: 20 };
+
+/** TSL: lines shown on choosing a behavior, and their tutorials. */
+const BEHAVIOR_FEEDBACK: Readonly<Record<number, { strRef: number; tutorial: number }>> = {
+  9: { strRef: 123708, tutorial: 61 },
+  11: { strRef: 123710, tutorial: 63 },
+  12: { strRef: 123711, tutorial: 64 },
+  13: { strRef: 126014, tutorial: 65 },
+};
+/** Support, for someone who is no Jedi. */
+const GRENADIER_FEEDBACK = { strRef: 126054, tutorial: 66 };
+/** "Determination Initiated": the first form's line, the others follow in order. */
+const TLK_FIRST_FORM = 124098;
+const MODE_FEEDBACK_SECONDS = 4;
 
 /** TSL GetStances / GetMenuInfo form spell id range (0x102–0x10C). */
 const STANCE_FORM_SPELL_MIN = 0x102;
@@ -195,6 +218,11 @@ export class ActionMenuManager {
   /** Feedback line (TLK id) shown in the action description, and seconds left. */
   static feedbackStrRef: number = -1;
   static feedbackTimer: number = 0;
+  /** Line (TLK id) shown over the target instead of its name, and seconds left. */
+  static targetFeedbackStrRef: number = -1;
+  static targetFeedbackTimer: number = 0;
+  /** TSL: a healing item waiting for the player to click who gets it. */
+  static partyItem: Item | undefined = undefined;
 
   /** Slots whose action was just used, and the icon and seconds each has been blinking. */
   static slotBlinks = new Map<string, { icon: string; elapsed: number }>();
@@ -259,7 +287,9 @@ export class ActionMenuManager {
     hasFeat: (id: number) => boolean,
     ranged: boolean
   ): number[] {
-    const chains = ranged ? RANGED_FEAT_CHAINS : MELEE_FEAT_CHAINS;
+    const chains = ranged ? RANGED_FEAT_CHAINS
+      : GameState.GameKey === GameEngineType.TSL ? [...MELEE_FEAT_CHAINS, [CombatFeatType.SHIELD_BREAKER]]
+      : MELEE_FEAT_CHAINS;
     const result: number[] = [];
     for(let i = 0; i < chains.length; i++){
       const chain = chains[i];
@@ -387,8 +417,12 @@ export class ActionMenuManager {
   static buildForceMenuSpellList(
     spells: TalentSpell[],
     mode: ForceMenuMode,
-    exclusionFlags: number = ForceMenuExclusion.NONE
+    exclusionFlags: number = ForceMenuExclusion.NONE,
+    options: { goodEvil?: number; forms?: boolean } = {}
   ): ForceMenuSpellEntry[] {
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    const goodEvil = options.goodEvil ?? 50;
+    const between = (id: number, [first, last]: number[]) => id >= first && id <= last;
     const bySort = new Map<number, ForceMenuSpellEntry>();
 
     for(let i = 0; i < spells.length; i++){
@@ -397,6 +431,12 @@ export class ActionMenuManager {
       const sortIndex = ActionMenuManager.#sortKeyForMode(spell, mode);
       if(sortIndex < 0) continue;
       if(!ActionMenuManager.spellPassesForceMenuExclusion(spell, exclusionFlags)) continue;
+      if(isTSL){
+        if(between(spell.id, CRUSH_OPPOSITION) && goodEvil > 40) continue;
+        if(between(spell.id, INSPIRE_FOLLOWERS) && goodEvil < 60) continue;
+        if(between(spell.id, [STANCE_FORM_SPELL_MIN, STANCE_FORM_SPELL_MAX]) !== !!options.forms) continue;
+        bySort.delete(REPLACES_PLACE[sortIndex]);
+      }
 
       const priority = ActionMenuManager.#priorityOf(spell);
       const existing = bySort.get(sortIndex);
@@ -433,7 +473,8 @@ export class ActionMenuManager {
         if(!spell || ActionMenuManager.#sortKeyForMode(spell, 'hostile') < 0) continue;
         if(!ActionMenuManager.spellPassesForceMenuExclusion(spell, exclusionFlags)) continue;
         collected.push(spell);
-        itemBySpellId.set(spell.id, item);
+        // The same power on two items comes from the first of them.
+        if(!itemBySpellId.has(spell.id)) itemBySpellId.set(spell.id, item);
       }
     }
 
@@ -459,7 +500,9 @@ export class ActionMenuManager {
     // Self uses known class spells only (not armband CastSpell props).
     const entries = ActionMenuManager.buildForceMenuSpellList(
       ActionMenuManager.oPC.getClassSpells(),
-      'friendly'
+      'friendly',
+      ForceMenuExclusion.NONE,
+      { goodEvil: ActionMenuManager.oPC.getGoodEvil() }
     );
 
     for(let i = 0; i < entries.length; i++){
@@ -564,25 +607,19 @@ export class ActionMenuManager {
           ActionMenuManager.oPC.getClassSpells()
             .filter((spell) => confusionFitsTarget(spell.id, targetCreature)),
           'hostile',
-          exclusionFlags
+          exclusionFlags,
+          { goodEvil: ActionMenuManager.oPC.getGoodEvil() }
         );
 
     for(let i = 0; i < entries.length; i++){
       const entry = entries[i];
       const spell = entry.spell;
-      let enabled: boolean;
+      let disabledReason: number;
       if(entry.item){
-        // GetEquipmentForcePowers: charges + item masks (no FP gate).
-        enabled = isUsableItemActive(ActionMenuManager.oPC, entry.item)
-          && ActionMenuManager.isForceMenuSpellEnabled(spell, {
-            resource: Number.POSITIVE_INFINITY,
-            cost: 0,
-            distanceSq,
-            forceItemMask,
-          });
+        disabledReason = ActionMenuManager.getDeviceDisabledReason(spell, entry.item, forceItemMask);
       }else{
         const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
-        enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
+        disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
           resource,
           cost,
           vitality,
@@ -595,11 +632,27 @@ export class ActionMenuManager {
         item: entry.item,
         target: ActionMenuManager.oTarget,
         icon: spell.iconresref || entry.item?.getIcon?.() || '',
-        enabled,
+        enabled: disabledReason === ActionMenuDisabledReason.NONE,
+        disabledReason,
         id: ((entry.item ? entry.item.id : spell.id) | 0) | ENTRY_ID_SPELL,
         name: ActionMenuManager.talentName(spell),
       }));
     }
+  }
+
+  /**
+   * Why a droid's worn device is greyed out, or NONE: a missing required item
+   * wins, then a forbidden one, then having no uses left. Distance doesn't matter.
+   */
+  static getDeviceDisabledReason(spell: TalentSpell, item: Item, forceItemMask: number): number {
+    const require = spell.requireitemmask | 0;
+    if((require & forceItemMask) !== require) return ActionMenuDisabledReason.REQUIRED_ITEM;
+    if((spell.forbiditemmask | 0) & forceItemMask) return ActionMenuDisabledReason.FORBIDDEN_ITEM;
+    const property = item.getActiveCastSpellProperty(0);
+    if(property && !isUnlimitedCastSpellCostValue(property.costValue) && item.getUsedActivePropertyUsesLeft(0) === 0){
+      return ActionMenuDisabledReason.FORCE_POINTS;
+    }
+    return ActionMenuDisabledReason.NONE;
   }
 
   /** GetUsableItems(mask) for a personal slot. */
@@ -616,7 +669,7 @@ export class ActionMenuManager {
         const item = ActionMenuManager.oPC.equipment[equipSlots[i]] as Item;
         if(!item) continue;
         if(!isLeaderUsableItem(ActionMenuManager.oPC, item, true, mask)) continue;
-        panel.addAction(ActionMenuManager.createUsableItemEntry(item, true));
+        panel.addAction(ActionMenuManager.createUsableItemEntry(item, true, mask));
       }
     }
 
@@ -625,11 +678,11 @@ export class ActionMenuManager {
       const item = inventory[i];
       if(!item) continue;
       if(!isLeaderUsableItem(ActionMenuManager.oPC, item, false, mask)) continue;
-      panel.addAction(ActionMenuManager.createUsableItemEntry(item, false));
+      panel.addAction(ActionMenuManager.createUsableItemEntry(item, false, mask));
     }
   }
 
-  static createUsableItemEntry(item: Item, fromEquipment: boolean): ActionMenuItem {
+  static createUsableItemEntry(item: Item, fromEquipment: boolean, mask: number): ActionMenuItem {
     const pc = ActionMenuManager.oPC;
     const reason = getUsableItemDisabledReason(pc, item, fromEquipment);
     return new GameState.ActionMenuManager.ActionMenuItem({
@@ -640,7 +693,8 @@ export class ActionMenuManager {
       disabledReason: Math.max(0, reason),
       id: (item.id | 0) | ENTRY_ID_ITEM,
       stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
-      name: getUsableItemMenuName(item),
+      name: getUsableItemMenuName(item, fromEquipment),
+      partyUse: mask === UsableItemMask.MEDICAL && GameState.GameKey === GameEngineType.TSL,
     });
   }
 
@@ -881,15 +935,17 @@ export class ActionMenuManager {
     const panel = ActionMenuManager.ActionPanels.selfPanels[5];
     if(!panel) return;
 
-    const spells = ActionMenuManager.oPC.getClassSpells() || [];
+    const entries = ActionMenuManager.buildForceMenuSpellList(
+      ActionMenuManager.oPC.getClassSpells() || [],
+      'friendly',
+      ForceMenuExclusion.NONE,
+      { forms: true }
+    );
     const resource = ActionMenuManager.oPC.getForceMenuResource();
     const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
 
-    for(let i = 0; i < spells.length; i++){
-      const spell = spells[i];
-      if(!spell) continue;
+    for(const { spell } of entries){
       const id = spell.id | 0;
-      if(id < STANCE_FORM_SPELL_MIN || id > STANCE_FORM_SPELL_MAX) continue;
 
       const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
@@ -1267,6 +1323,12 @@ export class ActionMenuManager {
     // TSL GetBehaviors / ActionMenuSelectBehavior — set AIState, no action queue.
     if(typeof menuItem.aiState === 'number'){
       pc.aiState = menuItem.aiState | 0;
+      const support = pc.aiState === 13 && !pc.classes?.[pc.classes.length - 1]?.isJedi?.();
+      const feedback = support ? GRENADIER_FEEDBACK : BEHAVIOR_FEEDBACK[pc.aiState];
+      if(feedback){
+        GameState.TutorialManager?.showWindow(feedback.tutorial);
+        ActionMenuManager.showFeedback(feedback.strRef, MODE_FEEDBACK_SECONDS);
+      }
       return;
     }
 
@@ -1279,6 +1341,7 @@ export class ActionMenuManager {
     // TSL GetStances / ActionMenuForm — set current Jedi Form.
     if(typeof menuItem.formId === 'number'){
       pc.setCurrentForm(menuItem.formId | 0);
+      ActionMenuManager.showFeedback(TLK_FIRST_FORM + menuItem.formId - STANCE_FORM_SPELL_MIN, MODE_FEEDBACK_SECONDS);
       return;
     }
 
@@ -1336,6 +1399,8 @@ export class ActionMenuManager {
       return;
     }
 
+    if(menuItem.item && menuItem.partyUse && !ActionMenuManager.usePartyItemAtOnce(menuItem.item, pc)) return;
+
     if(menuItem.item){
       // Self-panel / inventory personal use — PartyMenuUseItem stamps caster;
       // never fall through to look-at (oTarget).
@@ -1350,6 +1415,45 @@ export class ActionMenuManager {
     }
   }
 
+  /**
+   * TSL's healing items: with company along the click only readies the item, and
+   * the portrait clicked next says who gets it. Squad kits and armbands work at once.
+   * @returns whether the controlled character uses the item now
+   */
+  private static usePartyItemAtOnce(item: Item, pc: Creature): boolean {
+    const itemType = item.baseItem?.itemType;
+    // A controller has no cursor to click a portrait with.
+    const canChoose = !GameState.controls?.controllerHidesCursor && !GameState.MenuManager?.InGameOverlay?.xboxHud?.active;
+    if(canChoose && GameState.PartyManager.party.length !== 1 && itemType !== ItemTypeCategory.MEDICAL_B){
+      if(itemType === ItemTypeCategory.FOREARM_BANDS) return true;
+      ActionMenuManager.partyItem = item;
+      return false;
+    }
+    return canUseItemForMenu(pc, item);
+  }
+
+  /**
+   * A party portrait was clicked while an item was ready to be given.
+   * @returns whether the click was for the item
+   */
+  static givePartyItem(index: number): boolean {
+    const item = ActionMenuManager.partyItem;
+    if(!item) return false;
+    ActionMenuManager.partyItem = undefined;
+    const party = GameState.PartyManager.party;
+    const member = party[index === 2 && party.length !== 3 ? 1 : index];
+    const pc = party[0];
+    if(!member || !pc.getInventory().includes(item) || !canUseItemForMenu(member, item)) return true;
+    if(!pc.combatData?.combatState) pc.clearAllActions(true);
+    item.useItemOnObject(pc, member, { isUserAction: true });
+    return true;
+  }
+
+  /** Forget an item that was ready to be given to someone in the party. */
+  static cancelPartyItem(){
+    ActionMenuManager.partyItem = undefined;
+  }
+
   /** Any action on an enemy, or bashing a door or container, opens the combat status line. */
   private static startsCombatMessage(index: number): boolean {
     const target = ActionMenuManager.oTarget;
@@ -1359,10 +1463,16 @@ export class ActionMenuManager {
 
   static onTargetMenuAction(index: number = 0){
     if(!ActionMenuManager.oPC){ return; }
+    ActionMenuManager.cancelPartyItem();
 
     const action = ActionMenuManager.ActionPanels.targetPanels[index].getSelectedAction();
     if(!action){ return; }
     if(action.enabled === false){
+      const strRef = ACTION_MENU_DISABLED_REASON_STRREF[action.disabledReason | 0];
+      if(strRef !== undefined){
+        ActionMenuManager.targetFeedbackStrRef = strRef;
+        ActionMenuManager.targetFeedbackTimer = DISABLED_FEEDBACK_SECONDS;
+      }
       ActionMenuManager.playSound('gui_error');
       return;
     }
@@ -1386,6 +1496,7 @@ export class ActionMenuManager {
   static stepSlot(isTarget: boolean, index: number, direction: number): boolean {
     const panels = isTarget ? ActionMenuManager.ActionPanels.targetPanels : ActionMenuManager.ActionPanels.selfPanels;
     const panel = panels[index];
+    ActionMenuManager.cancelPartyItem();
     if(!panel?.actions.length){ return false; }
     GameState.AutoPauseManager?.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
     const moved = direction < 0 ? panel.previousAction() : panel.nextAction();
@@ -1435,6 +1546,9 @@ export class ActionMenuManager {
     if(ActionMenuManager.feedbackTimer > 0){
       ActionMenuManager.feedbackTimer = Math.max(0, ActionMenuManager.feedbackTimer - delta);
     }
+    if(ActionMenuManager.targetFeedbackTimer > 0){
+      ActionMenuManager.targetFeedbackTimer = Math.max(0, ActionMenuManager.targetFeedbackTimer - delta);
+    }
   }
 
   static swapImplant(implant: number, pc: Creature){
@@ -1451,6 +1565,7 @@ export class ActionMenuManager {
   static onSelfMenuAction(index: number = 0){
     if(!ActionMenuManager.oPC){ return; }
     ActionMenuManager.lastPersonalSlot = index;
+    ActionMenuManager.cancelPartyItem();
 
     const action = ActionMenuManager.ActionPanels.selfPanels[index].getSelectedAction();
     if(!action){ return; }

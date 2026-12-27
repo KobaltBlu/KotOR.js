@@ -327,8 +327,8 @@ function isLeaderUsableTargetingCast(
 /**
  * Why a personal-slot item is greyed out: an ActionMenuDisabledReason
  * (0 = usable), or -1 when it is greyed with nothing to report.
- * - Medpac / droid repair: greyed at full health ("Full Health").
- * - Squad kit: greyed unless the user or a party member is hurt.
+ * - K1 medpac / droid repair: greyed at full health ("Full Health") unless poisoned.
+ * - K1 squad kit: greyed unless the user or a party member is hurt.
  * - An equipped item follows its CastSpell useable flag.
  * - Also greyed while the in-combat item lockout runs.
  */
@@ -354,7 +354,8 @@ export function getUsableItemDisabledReason(
     item.baseItemId === BaseItemType.TSL_SQUAD_RECOVERY_KIT
   ));
 
-  if(squadMedical){
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  if(squadMedical && !isTSL){
     const members = GameState.PartyManager?.party?.length
       ? [creature, ...GameState.PartyManager.party]
       : [creature];
@@ -365,7 +366,7 @@ export function getUsableItemDisabledReason(
     return REASON_NOT_INJURED;
   }
 
-  if(selfMedical && creature.getHP() >= creature.getMaxHP()){
+  if(selfMedical && !isTSL && creature.getHP() >= creature.getMaxHP() && !creature.isPoisoned()){
     return REASON_NOT_INJURED;
   }
 
@@ -386,9 +387,10 @@ export function isUsableItemActive(
   return getUsableItemDisabledReason(creature, item, fromEquipment) === 0;
 }
 
-/** CreateUsableItemEntry name: "%s (%s)" with TLK 0x9475 "(Self)". */
-export function getUsableItemMenuName(item: Item): string {
+/** An item's name in a personal slot, marked "(Self)"; TSL marks only worn items. */
+export function getUsableItemMenuName(item: Item, fromEquipment: boolean = false): string {
   const base = item?.getName?.() || '';
+  if(GameState.GameKey === GameEngineType.TSL && !fromEquipment) return base;
   const selfLabel = GameState.TLKManager?.GetStringById?.(0x9475)?.Value;
   if(selfLabel){
     return `${base} (${selfLabel})`;
@@ -406,7 +408,7 @@ export function isStealthDeviceItem(item: Item): boolean {
 
 /** Grenades, and TSL rockets while a wrist launcher is worn. */
 export function isGrenadeHostileItem(item: Item, creature?: Creature): boolean {
-  if(!item || item.plot) return false;
+  if(!item) return false;
   const itemType = getItemType(item);
   return itemType === ItemTypeCategory.GRENADE ||
     (itemType === ROCKET_ITEM_TYPE && hasWristLauncher(creature));
