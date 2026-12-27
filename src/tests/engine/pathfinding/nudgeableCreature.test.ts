@@ -9,6 +9,7 @@ const mockGameState: any = { PartyManager: { party: mockParty } };
 jest.mock("@engine/runtime/GameState", () => ({ GameState: mockGameState }));
 
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { isCreatureNudgeable } from "@engine/pathfinding/nudgeableCreature";
 import type { Creature } from "@engine/module/creature/Creature";
 
@@ -55,5 +56,14 @@ describe("isCreatureNudgeable", () => {
         expect(isCreatureNudgeable(mover, other)).toBe(false);
       }
     }
+  });
+
+  it("doesn't let TSL's leader push during a conversation", () => {
+    mockGameState.GameKey = GameEngineType.TSL;
+    mockGameState.Mode = EngineMode.DIALOG;
+    expect(isCreatureNudgeable(leader, follower)).toBe(false);
+    expect(isCreatureNudgeable(leader, puppet)).toBe(false);
+    mockGameState.Mode = EngineMode.INGAME;
+    expect(isCreatureNudgeable(leader, follower)).toBe(true);
   });
 });
