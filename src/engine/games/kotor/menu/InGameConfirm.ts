@@ -89,6 +89,8 @@ export class InGameConfirm extends GameMenu {
   private ownOkText = false;
   /** The box stopped the world for this reason, so closing it sets it going again. */
   private pausedFor?: AutoPauseState;
+  /** A script's message box: closing it ends whatever pause is on, the player's own too. */
+  private endsAnyPause = false;
 
   defaultExtent = {
     top: 0,
@@ -276,12 +278,16 @@ export class InGameConfirm extends GameMenu {
     this.pausedFor = reason;
   }
 
-  /** End the box's own pause, and no other. */
+  /** End the box's own pause and no other, unless it ends any. */
   private resumeWorld(){
     const reason = this.pausedFor;
+    const endsAny = this.endsAnyPause;
     this.pausedFor = undefined;
-    if(reason === undefined || GameState.State !== EngineState.PAUSED) return;
-    if(GameState.AutoPauseManager.CurrentReason === reason) GameState.AutoPauseManager.SetPausedByCombat(false);
+    this.endsAnyPause = false;
+    if(GameState.State !== EngineState.PAUSED) return;
+    if(endsAny || (reason !== undefined && GameState.AutoPauseManager.CurrentReason === reason)){
+      GameState.AutoPauseManager.SetPausedByCombat(false);
+    }
   }
 
   private endTutorial(){
@@ -458,6 +464,7 @@ export class InGameConfirm extends GameMenu {
     if(!GameState.TLKManager.GetStringById(strRef)) return;
     this.fromStringRef(strRef, undefined, icon);
     this.holdWorld(AutoPauseState.ScriptMessage);
+    this.endsAnyPause = true;
   }
 
   fromString(message: string, okText?: number, icon: string = ''){

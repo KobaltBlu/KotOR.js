@@ -85,7 +85,7 @@ describe('tutorial box', () => {
 });
 
 describe("a script's message box", () => {
-  it('holds the world until it is closed, and ends only its own pause', () => {
+  it('holds the world until it is closed, and ends any pause then', () => {
     box.showScriptMessage(7);
     expect([box.LB_MESSAGE.text, G.State]).toEqual(['tlk 7', EngineState.PAUSED]);
     box.pressOk();
@@ -94,11 +94,16 @@ describe("a script's message box", () => {
     G.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.Manual);
     box.showScriptMessage(7);
     box.pressOk();
-    expect(G.State).toBe(EngineState.PAUSED);
+    expect(G.State).toBe(EngineState.RUNNING);
 
-    G.State = EngineState.RUNNING;
-    box.showScriptMessage(7);
     G.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.EnemySighted);
+    box.showScriptMessage(7);
+    box.pressOk();
+    expect(G.State).toBe(EngineState.RUNNING);
+
+    // The next box in the same window leaves the player's pause alone
+    G.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.Manual);
+    box.fromStringRef(7);
     box.pressOk();
     expect(G.State).toBe(EngineState.PAUSED);
   });
