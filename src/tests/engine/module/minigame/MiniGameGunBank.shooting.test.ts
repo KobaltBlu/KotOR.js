@@ -42,6 +42,7 @@ function bankFacing(degrees: number){
 
 const playerAt = (x: number, y: number, z = 0): any => ({
   alive: true, speed: 100, models: [] as Node[],
+  getTargetPosition: (out: Vector3) => out.set(x, y, z),
   getTargetAimPoint: (out: Vector3) => out.set(x, y, z),
 });
 

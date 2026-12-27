@@ -177,13 +177,14 @@ export class MiniGameGunBank extends GameObject {
     return aim.distance <= this.sensingRadius && isWithinSpread(aim, this.horizSpread, this.vertSpread);
   }
 
-  /** The turn from a gun's mount to the player's aim point. */
+  /** The turn from a gun's mount to the player. */
   private aimGunAt(gun: Node, player: MiniGamePlayer): GunAim {
     gun.getWorldPosition(MiniGameGunBank._aimScratch);
     return gunAimAt(
       MiniGameGunBank._aimScratch,
       gun.parent?.getWorldQuaternion(MiniGameGunBank._parentQScratch),
-      player.getTargetAimPoint(MiniGameGunBank._targetAimScratch)
+      player.getTargetPosition(MiniGameGunBank._targetAimScratch),
+      player.targetOffset
     );
   }
 

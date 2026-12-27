@@ -36,6 +36,22 @@ describe('gunAimAt', () => {
     expect(aim.distance).toBeCloseTo(50);
   });
 
+  it("looks to the other side of the target by the target's offset", () => {
+    // The turret stages: shots go 5 m under the player's ship, the guns look 5 m over it.
+    const aim = gunAimAt(origin, undefined, new Vector3(0, 5, 0), new Vector3(0, 0, -5));
+    expect(aim.pitch).toBeCloseTo(45);
+    expect(aim.yaw).toBeCloseTo(0);
+    expect(aim.distance).toBeCloseTo(Math.hypot(5, 5));
+  });
+
+  it('turns the offset the opposite way to the mount', () => {
+    // Mount a quarter turn left: an offset of +X becomes -Y in the world.
+    const aim = gunAimAt(origin, turnedBy(90), new Vector3(-10, 0, 0), new Vector3(10, 0, 0));
+    // Seen from the mount: 10 ahead, and 10 of +Y in the world, which lies to its right.
+    expect(aim.yaw).toBeCloseTo(-45);
+    expect(aim.distance).toBeCloseTo(Math.hypot(10, 10));
+  });
+
   it('sees a target behind the mount as a half turn', () => {
     expect(Math.abs(gunAimAt(origin, undefined, new Vector3(0, -20, 0)).yaw)).toBeCloseTo(180);
   });

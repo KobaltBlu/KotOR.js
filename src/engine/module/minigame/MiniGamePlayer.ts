@@ -382,9 +382,18 @@ export class MiniGamePlayer extends GameObject {
     }
   }
 
+  /** Where the player's model is: what enemy guns turn to. */
+  getTargetPosition(out: Vector3 = new Vector3()): Vector3 {
+    const model = this.models?.[0] || (this.container as Node);
+    if(model && typeof (model as any).getWorldPosition === 'function'){
+      return (model as Node).getWorldPosition(out);
+    }
+    return out.copy(this.sphere?.center || this.position);
+  }
+
   /**
-   * Target_Offset aim point — model world position + the offset, turned the
-   * opposite way to the model.
+   * Where enemy shots go: the model's world position + Target_Offset, turned
+   * the opposite way to the model.
    */
   getTargetAimPoint(out: Vector3 = new Vector3()): Vector3 {
     const model =
