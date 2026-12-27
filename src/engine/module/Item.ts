@@ -2091,6 +2091,13 @@ export class Item extends GameObject {
     const needsRegister = !this.initialized;
     const runtime = getDefaultRuntimeContext();
     itemSerializer.deserialize(this, this.template);
+    if(this.placedInWorld){
+      itemSerializer.deserializeGroundState(this, this.template, runtime.toDeserializeContext());
+      for(const effect of this.effects){
+        effect.setAttachedObject(this);
+        effect.loadModel();
+      }
+    }
 
     if(this.baseItemId !== undefined && this.baseItemId !== null){
       this.baseItem = BaseItem.From2DA(this.baseItemId);

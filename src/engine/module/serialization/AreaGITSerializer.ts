@@ -75,7 +75,7 @@ export class AreaGITSerializer {
     for (let i = 0; i < area.items.length; i++) {
       const item = area.items[i];
       if (!item) continue;
-      list.addChildStruct(itemSerializer.serialize(item, { gameKey }));
+      list.addChildStruct(itemSerializer.serializeOnGround(item, { gameKey }));
     }
 
     const placeableList = git.RootNode.addField(new GFFField(GFFDataType.LIST, 'Placeable List'));

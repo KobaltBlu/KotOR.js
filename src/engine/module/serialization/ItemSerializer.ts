@@ -24,6 +24,10 @@ import {
   readTag,
   readWord,
 } from '@engine/module/serialization/gffFields';
+import { ActionListSerializer } from '@engine/module/serialization/ActionListSerializer';
+import { EffectListSerializer } from '@engine/module/serialization/EffectListSerializer';
+import { NamedVarTableSerializer } from '@engine/module/serialization/NamedVarTableSerializer';
+import { SwVarTableSerializer } from '@engine/module/serialization/SwVarTableSerializer';
 import { PositionOrientationTransform } from '@engine/module/serialization/transforms/PositionOrientationTransform';
 import { ItemPropertySerializer } from '@engine/module/serialization/ItemPropertySerializer';
 
@@ -184,6 +188,28 @@ export class ItemSerializer implements GameObjectSerializer<Item, any, GFFStruct
     addByte(itemStruct, 'DELETING', source.deleting ? 1 : 0);
 
     return itemStruct;
+  }
+
+  /** An item lying in an area also keeps its id and what scripts left on it. */
+  serializeOnGround(source: Item, context?: SerializeContext): GFFStruct {
+    const itemStruct = this.serialize(source, context);
+    addDword(itemStruct, 'ObjectId', source.id);
+    EffectListSerializer.writeField(itemStruct, source.effects);
+    NamedVarTableSerializer.writeField(itemStruct, source);
+    SwVarTableSerializer.writeField(itemStruct, source);
+    ActionListSerializer.writeField(itemStruct, source as any);
+    addByte(itemStruct, 'Commandable', source.commandable ? 1 : 0);
+    return itemStruct;
+  }
+
+  /** What serializeOnGround adds; the id is read with the item itself. */
+  deserializeGroundState(target: Item, source: any, context?: DeserializeContext): void {
+    const root = gffRootOf(source);
+    EffectListSerializer.deserializeFromContext(target as any, root, context);
+    NamedVarTableSerializer.deserialize(target, root);
+    SwVarTableSerializer.deserialize(target, root);
+    ActionListSerializer.deserializeFromContext(target as any, root, context);
+    if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable');
   }
 }
 
