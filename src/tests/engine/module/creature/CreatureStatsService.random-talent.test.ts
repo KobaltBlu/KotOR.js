@@ -27,6 +27,8 @@ function service(feats: any[], spells: any[] = [], skills: any[] = [skill(0), sk
     equipment: {},
     getTalents(){ return [...spells, ...feats, ...skills]; },
     getFP: () => 100,
+    isDead: () => false,
+    getFeatRemainingUses: () => 100,
     getAdjustedForcePointCost: () => 0,
   };
   return new CreatureStatsService(host as any, createTestRuntimeContext());
@@ -63,5 +65,54 @@ describe('CreatureStatsService.getRandomTalent', () => {
     expect(CreatureStatsService.talentCategoryFits(0x1204, 0xf1ff)).toBe(false);
     expect(CreatureStatsService.talentCategoryFits(0x1104, 0x1111)).toBe(false);
     expect(CreatureStatsService.talentCategoryFits(0x1111, 0x1111)).toBe(true);
+  });
+});
+
+describe('CreatureStatsService.getTalentBest', () => {
+  afterEach(() => jest.restoreAllMocks());
+  const rated = (id: number, category: number, maxCR: number, over: any = {}) => ({ ...feat(id, category), maxCR, ...over });
+  const spell = (id: number, category: number, maxCR: number, over: any = {}) => ({ ...power(id, category), maxCR, ...over });
+  const powersFirst = () => jest.spyOn(Math, 'random').mockReturnValue(0.1);
+  const featsFirst = () => jest.spyOn(Math, 'random').mockReturnValue(0.9);
+
+  it('takes the feat with the highest rating, whatever the limit', () => {
+    featsFirst();
+    const stats = service([rated(1, 0x1104, 3), rated(2, 0x1104, 12), rated(3, 0x1104, 7)]);
+    expect(stats.getTalentBest(0x1104, 5)).toMatchObject({ id: 2 });
+    expect(stats.getTalentBest(0x1104, 20)).toMatchObject({ id: 2 });
+  });
+
+  it('takes the last fitting power learned', () => {
+    powersFirst();
+    const stats = service([], [spell(10, 0x1101, 9), spell(49, 0x1101, 2), spell(50, 0x1301, 9)]);
+    expect(stats.getTalentBest(0x1101, 20)).toMatchObject({ id: 49 });
+  });
+
+  it('matches the category digit by digit, with F as a wildcard', () => {
+    powersFirst();
+    const stats = service([], [spell(50, 0x1301, 5)]);
+    expect(stats.getTalentBest(0x1101, 20)).toBeUndefined();
+    expect(stats.getTalentBest(0xf3ff, 20)).toMatchObject({ id: 50 });
+  });
+
+  it('leaves out one talent by kind and id', () => {
+    featsFirst();
+    const stats = service([rated(1, 0x1104, 3), rated(2, 0x1104, 12)], [spell(2, 0x1104, 1)]);
+    expect(stats.getTalentBest(0x1104, 20, 0, 1, 2)).toMatchObject({ id: 1 });
+    powersFirst();
+    expect(stats.getTalentBest(0x1104, 20, 0, 1, 2)).toMatchObject({ objectType: 0x03 });
+    expect(stats.getTalentBest(0x1104, 20, 0, 0, 2)).toMatchObject({ objectType: 0x05 });
+  });
+
+  it('never offers a feat marked as excluded', () => {
+    featsFirst();
+    expect(service([rated(1, 0x1104, 3, { exclusion: 1 })]).getTalentBest(0x1104, 20)).toBeUndefined();
+  });
+
+  it('gives the dead nothing', () => {
+    featsFirst();
+    const stats = service([rated(1, 0x1104, 3)]);
+    (stats as any).host.isDead = () => true;
+    expect(stats.getTalentBest(0x1104, 20)).toBeUndefined();
   });
 });

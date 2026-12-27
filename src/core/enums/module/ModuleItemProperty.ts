@@ -28,18 +28,24 @@ export enum ModuleItemProperty {
   DamageImmunity = 14,
   DamageMelee = 22,
   DamageNone = 31,
+  /** TSL: raises the armour's Dexterity bonus limit. */
+  DexBonusMax = 68,
   DamagePenalty = 15,
   DamageRacialGroup = 13,
   DamageRanged = 23,
   DamageReduced = 16,
   DamageResist = 17,
   Damage_Vulnerability = 18,
+  /** TSL: the wearer's steps make no sound while sneaking. */
+  DampenSound = 63,
   DecreaseAC = 20,
   DecreaseAbilityScore = 19,
   DecreasedSkill = 21,
   Disguise = 59,
   /** TSL: cuts doors and placeables open (the plasma torch). */
   DoorCutting = 64,
+  /** TSL: cuts locked doors open the way a lightsaber does. */
+  DoorSabering = 65,
   Droid_Repair_Kit = 58,
   Enhancement = 5,
   EnhancementAlignmentGroup = 6,
@@ -56,11 +62,13 @@ export enum ModuleItemProperty {
   Monster_Damage = 51,
   OnHit = 32,
   OnMonsterHit = 48,
+  RapidShotBonus = 67,
   ReducedSavingThrows = 33,
   ReducedSpecificSavingThrow = 34,
   Regeneration = 35,
   Regeneration_Force_Points = 54,
   Skill = 36,
+  SniperBonus = 66,
   Special_Walk = 52,
   ThievesTools = 37,
   ToHitPenalty = 41,
@@ -70,5 +78,11 @@ export enum ModuleItemProperty {
   UseLimitationAlignmentGroup = 43,
   UseLimitationClass = 44,
   UseLimitationRacial = 45,
+  /** TSL: lowest ability score that can wear the item. */
+  UseLimitationAttribute = 69,
+  /** TSL: only the player or a named companion can use the item. */
+  UseLimitationCharacter = 62,
+  UseLimitationGender = 60,
+  UseLimitationSubrace = 61,
   Use_Limitation_Feat = 57,
 };

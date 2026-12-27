@@ -1,4 +1,6 @@
 import { Matrix4, Vector3 } from "@math";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { GPUCamera, GPUContext, Renderer, Scene, Texture, TextureUsage } from "@gpu";
 import { createShaderComposer } from "@gpu/shaders";
 import type { Node } from "@gpu/scene/Node";
@@ -12,7 +14,7 @@ import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { selectObjectLights, stageLights, stagePooledLights, type StagedLight } from "@engine/render/gpu/GpuSceneLights";
 import { GpuLightPool } from "@engine/render/gpu/GpuLightPool";
 import { GpuLightGizmos, type LightGizmoOptions } from "@engine/render/gpu/GpuLightGizmos";
-import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
+import { applyShadowTuning, GpuShadowSelector, stageShadows, type ShadowLightPick, type ShadowTuning } from "@engine/render/gpu/GpuShadowLights";
 import type { GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
 
 /** Shadows for a view (Forge): the opacity, the point they gather around and their tuning. */
@@ -96,16 +98,17 @@ export class GpuGUI3DView {
   private readonly lightPool = new GpuLightPool();
   /** The source's light gizmos, built each frame while asked for. */
   readonly lightGizmos = new GpuLightGizmos();
-  private shadowSelected: { light: GpuOdysseyLight; fade: number }[] = [];
+  private shadowSelected: ShadowLightPick[] = [];
   private readonly poolLights: GpuOdysseyLight[] = [];
   private readonly shadowSelector = new GpuShadowSelector();
-  private readonly shadowLights: GpuOdysseyLight[] = [];
   private readonly shadowFocus = new Vector3();
   /** Whether the particle system is this view's own (else it belongs to the game's view and outlives this). */
   private readonly ownsParticles: boolean;
   /** The game's GPU models in the source scene this frame (drawn directly). */
   private readonly native: GpuOdysseyModel[] = [];
   private readonly nativeSkip = new Set<unknown>();
+  /** The view has drawn its first models (whose emitters start already running). */
+  private shown = false;
   /** Advances each visible GPU model in the source scene before its frame (an editor's view animating its own models); none leaves that to the game. */
   animateNative: ((model: GpuOdysseyModel, delta: number) => void) | null = null;
 
@@ -212,6 +215,10 @@ export class GpuGUI3DView {
     this.models.sync(source.scene, null, this.nativeSkip, delta);
     // The game animates its models; their frame (matrices, skins, emitters) is drawn here.
     const aim = this.models.emitterTarget;
+    if (!this.shown && native.length) {
+      this.shown = true;
+      for (const model of native) model.warmEmitters();
+    }
     for (const model of native) {
       // An editor's emitter aim (the model viewer's reference node) reaches its own models too.
       if (aim) model.emitterTarget = aim;
@@ -269,20 +276,15 @@ export class GpuGUI3DView {
       this.shadowSelected = [];
       return;
     }
-    const all = this.shadowLights;
-    all.length = 0;
-    for (const model of this.lit) {
-      for (const light of model.lights) all.push(light);
-      for (const attachment of model.attachments) for (const light of attachment.lights) all.push(light);
-    }
     const focus = this.shadowFocus.set(shadows.focus.x, shadows.focus.y, shadows.focus.z);
-    const strengthScale = applyShadowTuning(maps, this.shadowSelector, shadows);
-    this.shadowSelected = this.shadowSelector.update(all, focus, delta);
-    stageShadows(maps, this.shadowSelected, focus, shadows.alpha, strengthScale);
+    applyShadowTuning(maps, this.shadowSelector, shadows);
+    const pick = this.shadowSelector.update(this.lightPool.shadowLight, delta);
+    this.shadowSelected = pick ? [pick] : [];
+    stageShadows(maps, pick, focus, shadows.knobs.shadowStrength);
   }
 
   /**
-   * Every model's own lights, each model lit by the nearest; and the
+   * Every model's own lights, each model lit by the best that reach it; and the
    * prioritized, faded scene sets around the focus for surfaces that shade
    * with them (height-bumped, lightmapped, static).
    */
@@ -315,6 +317,7 @@ export class GpuGUI3DView {
       for (const attachment of model.attachments) for (const light of attachment.lights) poolLights.push(light);
     }
     const pool = this.lightPool;
+    pool.switchesRoomLights = ApplicationProfile.GameKey === GameEngineType.TSL;
     pool.update(poolLights, focus, delta);
     const sets = this.renderer.environment.sceneLights;
     stagePooledLights(buffer, pool.room, sets.global);

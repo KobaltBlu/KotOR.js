@@ -358,9 +358,7 @@ export function reserveInventoryUnit(item: Item): Item | undefined {
   if(!item) return undefined;
   const stack = item.getStackSize?.() ?? 1;
   if(stack > 1){
-    const clone = item.clone();
-    item.setStackSize(stack - 1);
-    return clone;
+    return item.split(1);
   }
   GameState.InventoryManager.removeItem(item, stack);
   return item;
@@ -368,32 +366,15 @@ export function reserveInventoryUnit(item: Item): Item | undefined {
 
 export function returnInventoryUnit(item: Item): void {
   if(!item) return;
-  // Avoid merge of differently upgraded items.
-  const existing = GameState.InventoryManager.getItemByTag(item.getTag?.() || '');
-  if(existing && !canStackUpgradeItems(existing, item)){
-    item.setStackSize(item.getStackSize?.() || 1);
-    GameState.InventoryManager.inventory.push(item);
-    item.setPossessor(GameState.PartyManager.Player);
-    return;
-  }
   GameState.InventoryManager.addItem(item);
-}
-
-export function canStackUpgradeItems(a: Item, b: Item): boolean {
-  if(!a || !b) return false;
-  if((a.getTag?.() || '').toLowerCase() !== (b.getTag?.() || '').toLowerCase()) return false;
-  if((a.upgrades || 0) !== (b.upgrades || 0)) return false;
-  if((a.upgradeLevel || 0) !== (b.upgradeLevel || 0)) return false;
-  for(let i = 0; i < 6; i++){
-    if(a.getUpgradeSlot(i) !== b.getUpgradeSlot(i)) return false;
-  }
-  return true;
 }
 
 export function buildSessionSlots(item: Item, category: UpgradeCategory): UpgradeSessionSlot[] {
   const infos = getSlotInfos(category);
   const slots: UpgradeSessionSlot[] = [];
   const table = getUpgradeTable();
+  /** Installed rows already shown by an earlier slot of the same type. */
+  const placedRows = new Set<number>();
 
   for(let i = 0; i < infos.length; i++){
     const info = infos[i];
@@ -430,7 +411,8 @@ export function buildSessionSlots(item: Item, category: UpgradeCategory): Upgrad
           const rowType = getUpgradeRowType(rowIndex);
           if(rowType !== info.upgradeType) continue;
           templateTag = getUpgradeRowTemplate(rowIndex);
-          if(item.hasUpgradeBit(rowIndex)){
+          if(item.hasUpgradeBit(rowIndex) && !placedRows.has(rowIndex)){
+            placedRows.add(rowIndex);
             upgradeRow = rowIndex;
             component = ModuleItemFromTemplate(templateTag);
             break;

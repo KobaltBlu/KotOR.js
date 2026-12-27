@@ -9,7 +9,7 @@
  * @enum
  */
 export enum GameEffectNWScriptEffectType {
-  EffectInvalidEffect =		undefined as any,
+  EffectInvalidEffect =		0,
   EffectDamageResistance =	1,
   //EFFECT_TYPE_ABILITY_BONUS = 2,
   EffectRegenerate =	      3,
@@ -81,10 +81,14 @@ export enum GameEffectNWScriptEffectType {
   EffectDispellMagicBest =	69,
   EffectUltraVision =			70,
   EffectMissChance =			  71,
-  EffectConealment =			  72,
+  EffectConcealment =			  72,
   EffectSpellImmunity =		73,
   EffectAssuredHit =       74,
   EffectVisualEffect =     75,
-  EffectForcePushed =      80,
-  EffectFeat =             83,
+  EffectLightSaberThrow =  76,
+  EffectForceJump =        77,
+  EffectAssuredDeflection = 78,
+  EffectDroidConfused =    79,
+  EffectMindTrick =        80,
+  EffectDroidScramble =    81,
 }

@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -18,9 +19,10 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { TalentSpell } from "@engine/talents";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
-import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { Dice } from "@core/utility/Dice";
 import { ItemProperty } from "@engine/items/ItemProperty";
+import { PoweredItemSound } from "@engine/items/PoweredItemSound";
+import { getWeaponFocusBonus } from "@engine/combat/weaponTraining";
 import { GameState } from "@engine/runtime/GameState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
@@ -29,12 +31,14 @@ import { itemSerializer } from "@engine/module/serialization/ItemSerializer";
 import { ItemPropertySerializer } from "@engine/module/serialization/ItemPropertySerializer";
 import { ItemInstanceOverlay } from "@engine/module/serialization/ItemInstanceOverlay";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ActionParameterType, ActionType, GameEffectDurationType, ModuleCreatureAnimState, SkillType } from "@core/enums";
 import { createEquippedItemEffects } from "@engine/items/equippedItemEffects";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { CombatRoundAction, SpellCastInstance } from "@engine/combat";
 import { castAmmunitionProjectile } from "@engine/combat/CombatProjectile";
-import { isGrenadeItemType } from "@engine/combat/itemCastGrenade";
+import { hasWristLauncher, isGrenadeItemType, isThrownOrLaunchedItemType } from "@engine/combat/itemCastGrenade";
+import { checkForfeitOnItemUse } from "@engine/combat/battleCircle";
 import { resolveItemCastTiming } from "@engine/combat/itemCastTiming";
 import { setClientCombatMode } from "@engine/combat/combatEngagement";
 import {
@@ -50,6 +54,8 @@ import {
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { describedDexLimit } from "@engine/items/armourDexLimit";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
 interface ItemPropertyDescriptionProperty {
   propertyName: number;
@@ -65,10 +71,36 @@ interface ItemPropertyDescriptionProperty {
 interface ItemPropertyDescriptionHost {
   properties: ItemPropertyDescriptionProperty[];
   baseItem: BaseItem;
+  baseItemId?: number;
+  upgrades?: number;
+  maxCharges?: number;
+  getUsedActivePropertyUsesLeft?: (propertyIndex: number) => number;
   getDescription?: () => string;
 }
 
+const STR_ON_HIT = 38583;
+const STR_CHANCE = 38574;
+const STR_SECONDS = 47878;
+const STR_DC_K1 = 49135;
+const STR_DC_TSL = 48756;
+const STR_SINGLE_USE = 783;
+const STR_USES = 41899;
+const STR_UNLIMITED = 41900;
+const STR_SAVES = 41935;
+const STR_SKILLS = 41936;
+const STR_VULNERABILITY = 41898;
+const STR_FORCE_RESIST = 41930;
+const STR_RESTRICTED_TO = 41934;
 const STR_REQUIRED_FEATS = 38536;
+const STR_REQUIRED_ATTRIBUTES = 117597;
+/** "Minimum Strength" to "Minimum Charisma". */
+const STR_MINIMUM_ATTRIBUTE = [117591, 117592, 117593, 117594, 117595, 117596];
+const STR_REQUIRED_GENDER = 47995;
+const STR_REQUIRED_RACE = 48013;
+const STR_USABLE_BY = 48026;
+const STR_CANNOT_EQUIP = 130590;
+const STR_BAO_DUR = 102045;
+const STR_WHEN_UNARMED = 114160;
 /** TLK: Damage (0x7a99) */
 const STR_DAMAGE = 31385;
 /** TLK: Range (0x96a5) */
@@ -103,34 +135,6 @@ const STR_DMG_TYPE_FLAGS: { flag: number; strRef: number }[] = [
   { flag: 0x1000, strRef: 38562 },
   { flag: 0x2000, strRef: 41903 },
 ];
-
-/** Properties already rendered by dedicated Add* sections. */
-const SPECIALIZED_PROPERTY_IDS = new Set<number>([
-  ModuleItemProperty.DamageNone,
-  ModuleItemProperty.Enhancement,
-  ModuleItemProperty.DamagePenalty,
-  ModuleItemProperty.Damage,
-  ModuleItemProperty.DamageAlignmentGroup,
-  ModuleItemProperty.DamageRacialGroup,
-  ModuleItemProperty.DamageReduced,
-  ModuleItemProperty.AttackBonus,
-  ModuleItemProperty.AttackPenalty,
-  ModuleItemProperty.ToHitPenalty,
-  ModuleItemProperty.EnhancementAlignmentGroup,
-  ModuleItemProperty.EnhancementRacialGroup,
-  ModuleItemProperty.AttackBonusAlignmentGroup,
-  ModuleItemProperty.AttackBonusRacialGroup,
-  ModuleItemProperty.Armor,
-  ModuleItemProperty.DecreaseAC,
-  ModuleItemProperty.ArmorAlignmentGroup,
-  ModuleItemProperty.ArmorDamageType,
-  ModuleItemProperty.ArmorRacialGroup,
-  ModuleItemProperty.DamageImmunity,
-  ModuleItemProperty.DamageResist,
-  ModuleItemProperty.Keen,
-  ModuleItemProperty.Massive_Criticals,
-  ModuleItemProperty.Use_Limitation_Feat,
-]);
 
 function tlk(strRef: number): string {
   if(strRef < 0) return '';
@@ -223,11 +227,16 @@ function getPropertyStrings(
     }
   }
 
-  if(param1Value !== 0xff && def && def.param1resref >= 0){
-    // GetIPRPParamTable — param tables are named iprp_param*.2da via iprp_paramtable
+  // On-hit effects each name their own parameter table in their subtype row.
+  const subtypeRow = def?.subtyperesref
+    ? GameState.TwoDAManager?.datatables?.get(def.subtyperesref.toLowerCase())?.rows?.[subtype]
+    : undefined;
+  const paramRef = def?.param1resref >= 0 ? def.param1resref : parseInt(String(subtypeRow?.param1resref ?? ''), 10);
+  if(param1Value !== 0xff && paramRef >= 0){
+    // iprp_paramtable: name is the label's text number, tableresref the table itself
     const paramLookup = GameState.TwoDAManager?.datatables?.get('iprp_paramtable');
-    const paramRow = paramLookup?.rows?.[def.param1resref];
-    const paramTableName = paramRow ? String(paramRow.name || '').toLowerCase() : '';
+    const paramRow = paramLookup?.rows?.[paramRef];
+    const paramTableName = paramRow ? String(paramRow.tableresref || '').toLowerCase() : '';
     if(paramTableName){
       const paramTable = GameState.TwoDAManager?.datatables?.get(paramTableName);
       const row = paramTable?.rows?.[param1Value];
@@ -298,12 +307,59 @@ function addFeatRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
   append(out, '\n');
 }
 
+const GAUNTLETS = 45;
+const NPC_BAO_DUR = 1;
+/** Robes and body armour that leave no room for Bao-Dur's arm. */
+const NOT_FOR_BAO_DUR = [35, 36, 37, 97, 98, 99, 102];
+
+/** A heading and one line for each limit of a kind; nothing without one. */
+function addRequirementLines(out: string[], heading: number, lines: string[]) {
+  if(!lines.length) return;
+  append(out, `${tlk(heading)}:\n`);
+  for(const line of lines) append(out, `${line}\n`);
+  append(out, '\n');
+}
+
+function addAttributeRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
+  const costs = GameState.TwoDAManager?.datatables?.get('iprp_attribcost');
+  addRequirementLines(out, STR_REQUIRED_ATTRIBUTES, propsOfType(item, ModuleItemProperty.UseLimitationAttribute).map((prop) => {
+    const label = STR_MINIMUM_ATTRIBUTE[prop.subType | 0];
+    const minimum = parseInt(String(costs?.rows?.[prop.costValue | 0]?.value ?? ''), 10) || 0;
+    return label ? `${tlk(label)}: ${minimum}` : String(minimum);
+  }));
+}
+
+/** Who may use the item: gender, race, and the player or a companion. */
+function addWearerRequirements(item: ItemPropertyDescriptionHost, out: string[]) {
+  const names = (property: number) => propsOfType(item, property)
+    .map((prop) => getPropertyStrings(property, prop.subType | 0, 0xffff, 0xff).subtype);
+  addRequirementLines(out, STR_REQUIRED_GENDER, names(ModuleItemProperty.UseLimitationGender));
+  addRequirementLines(out, STR_REQUIRED_RACE, names(ModuleItemProperty.UseLimitationSubrace));
+  addRequirementLines(out, STR_USABLE_BY, propsOfType(item, ModuleItemProperty.UseLimitationCharacter).map((prop) =>
+    (prop.subType | 0) === 0
+      ? GameState.PartyManager?.Player?.getName?.() || ''
+      : getPropertyStrings(prop.propertyName, prop.subType | 0, 0xffff, 0xff).subtype));
+}
+
+/** Once he has joined, robes and some armour say that Bao-Dur can't wear them. */
+function addBaoDurRestriction(item: ItemPropertyDescriptionHost, out: string[]) {
+  if(!NOT_FOR_BAO_DUR.includes(item.baseItemId ?? -1)) return;
+  if((GameState.PartyManager?.getInfluence?.(NPC_BAO_DUR) ?? -1) === -1) return;
+  addRequirementLines(out, STR_CANNOT_EQUIP, [tlk(STR_BAO_DUR)]);
+}
+
+/** TSL's gauntlets add to bare-handed blows, so they read like a weapon. */
+function isTSLGauntlets(item: ItemPropertyDescriptionHost): boolean {
+  return GameState.GameKey === GameEngineType.TSL && item.baseItemId === GAUNTLETS;
+}
+
 /** AddDamageProperties — base damage line + bonus damage summaries. */
 function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
-  append(out, `${tlk(STR_DAMAGE)}: `);
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const heading = `${tlk(STR_DAMAGE)}: `;
 
   if(hasProperty(item, ModuleItemProperty.DamageNone)){
-    append(out, '0\n');
+    append(out, `${heading}${isTSL ? 1 : 0}\n`);
     return;
   }
 
@@ -312,11 +368,8 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
   const die = base?.dieToRoll || 0;
   let min = numDice;
   let max = numDice * die;
-  const flags = (base?.damageFlags || 0) || 8;
+  const flags = (base?.damageFlags || 0) || (isTSL ? 1 : 8);
   const typeStr = getDamageTypeString(flags);
-  if(typeStr){
-    append(out, `${typeStr}, `);
-  }
 
   for(const prop of usableProperties(item)){
     const id = prop.propertyName;
@@ -337,7 +390,14 @@ function addDamageProperties(item: ItemPropertyDescriptionHost, out: string[]) {
     }
   }
 
-  append(out, `${min}-${max}\n\n`);
+  if(!isTSL){
+    append(out, `${heading}${typeStr ? `${typeStr}, ` : ''}${min}-${max}\n\n`);
+  }else if(max !== 0){
+    // Gauntlets show what they add; anything without damage shows no line.
+    append(out, isTSLGauntlets(item)
+      ? `${heading}${typeStr ? `${typeStr} ` : ''}+${max}\n\n`
+      : `${heading}${typeStr ? `${typeStr}, ` : ''}${Math.max(min, 1)}-${max}\n\n`);
+  }
 
   // Extra damage (Damage / alignment / racial) not folded into base type.
   addExtraDamageLine(item, out, ModuleItemProperty.DamageAlignmentGroup);
@@ -459,10 +519,11 @@ function addAttackModifierProperties(item: ItemPropertyDescriptionHost, out: str
   }
 
   const label = tlk(STR_ATTACK_BONUS);
+  const unarmed = isTSLGauntlets(item) ? tlk(STR_WHEN_UNARMED) : '';
   if(bonus < 0){
-    append(out, `${label}: -${Math.abs(bonus)}\n`);
+    append(out, `${label}: -${Math.abs(bonus)}${unarmed}\n`);
   }else if(bonus > 0){
-    append(out, `${label}: +${bonus}\n`);
+    append(out, `${label}: +${bonus}${unarmed}\n`);
   }
 
   const hasTyped =
@@ -518,8 +579,8 @@ function addDefenceProperties(item: ItemPropertyDescriptionHost, out: string[]) 
     append(out, `${tlk(STR_DEFENSE)}: ${ac}\n\n`);
   }
 
-  const dex = base?.dexBonus ?? -1;
-  if(base && base.itemType !== 0xf && dex >= 0 && dex !== 0xff){
+  const dex = describedDexLimit(item);
+  if(base && base.itemType !== 0xf && dex !== undefined){
     append(out, `${tlk(STR_MAX_DEX)}: +${dex}\n\n`);
   }
 
@@ -548,59 +609,198 @@ function addDefenceProperties(item: ItemPropertyDescriptionHost, out: string[]) 
   }
 }
 
-/** AddOnHitProperties — simplified GetPropertyStrings line. */
+/** Properties whose upgrade is fitted (or that need none), whatever their Useable flag. */
+function presentProperties(item: ItemPropertyDescriptionHost): ItemPropertyDescriptionProperty[] {
+  const upgrades = item.upgrades || 0;
+  return (item.properties || []).filter((prop) => {
+    if(!prop) return false;
+    const row = prop.upgradeType;
+    return row == null || row < 0 || row === 255 || (upgrades & (1 << row)) !== 0;
+  });
+}
+
+/** The same kind and subtype is on the item again with a higher value. */
+function hasHigherValued(present: ItemPropertyDescriptionProperty[], prop: ItemPropertyDescriptionProperty): boolean {
+  return present.some((other) =>
+    other.propertyName === prop.propertyName &&
+    (other.subType | 0) === (prop.subType | 0) &&
+    (other.costValue | 0) > (prop.costValue | 0)
+  );
+}
+
+function tableNumber(table: string, row: number, column: string): number {
+  const value = parseInt(String(GameState.TwoDAManager?.datatables?.get(table)?.rows?.[row]?.[column] ?? ''), 10);
+  return isNaN(value) ? 0 : value;
+}
+
+/** Chance in percent, duration in seconds and save DC of an on-hit effect. */
+function getChanceDurationDC(prop: ItemPropertyDescriptionProperty): { chance: number; seconds: number; dc: number } {
+  const row = prop.param1Value | 0;
+  return {
+    chance: tableNumber('iprp_onhitdur', row, 'effectchance'),
+    seconds: tableNumber('iprp_onhitdur', row, 'durationrounds') * 3,
+    dc: tableNumber('iprp_onhitdc', prop.costValue | 0, 'value'),
+  };
+}
+
+function propertyStringsOf(prop: ItemPropertyDescriptionProperty) {
+  return getPropertyStrings(
+    prop.propertyName, prop.subType | 0, prop.costValue | 0, prop.param1Value === undefined ? 0xff : (prop.param1Value & 0xff)
+  );
+}
+
+/** AddOnHitProperties */
 function addOnHitProperties(item: ItemPropertyDescriptionHost, out: string[]) {
-  for(const prop of usableProperties(item)){
-    if(
-      prop.propertyName !== ModuleItemProperty.OnHit &&
-      prop.propertyName !== ModuleItemProperty.OnMonsterHit
-    ){
-      continue;
-    }
-    const strings = getPropertyStrings(
-      prop.propertyName,
-      prop.subType | 0,
-      prop.costValue | 0,
-      prop.param1Value | 0,
-    );
-    const bits = [strings.name, strings.subtype, strings.cost, strings.param1].filter(Boolean);
-    if(bits.length){
-      append(out, `${bits.join(' ')}\n\n`);
+  const label = tlk(STR_ON_HIT);
+  const dcLabel = tlk(GameState.GameKey === GameEngineType.TSL ? STR_DC_TSL : STR_DC_K1);
+  for(const prop of presentProperties(item)){
+    if(prop.propertyName !== ModuleItemProperty.OnHit) continue;
+    const strings = propertyStringsOf(prop);
+    const { chance, seconds, dc } = getChanceDurationDC(prop);
+    switch(prop.subType | 0){
+      case 0: case 1: case 2: case 3: case 4: case 5:
+        append(out, `${label}: ${strings.subtype} ${chance}% ${tlk(STR_CHANCE)}, ${seconds} ${tlk(STR_SECONDS)}, ${dcLabel} ${dc}\n\n`);
+        break;
+      case 6: case 8: case 9:
+        append(out, `${label}: ${strings.subtype} ${strings.param1} ${strings.cost}\n\n`);
+        break;
+      case 7:
+        append(out, `${label}: ${strings.param1} ${dcLabel} ${tableNumber('poison', prop.param1Value | 0, 'dc_save')}\n\n`);
+        break;
+      case 10:
+        append(out, `${label}: ${strings.subtype} , ${strings.cost}\n\n`);
+        break;
+      case 11:
+        if(GameState.GameKey === GameEngineType.TSL){
+          append(out, `${label}: ${strings.subtype} ${dcLabel} ${dc}\n\n`);
+        }
+        break;
     }
   }
 }
 
-/**
- * AddMiscellaneousProperties — remaining usable props via GetPropertyStrings.
- * Full cast-spell charge math is approximated as name + subtype + cost labels.
- */
+/** Most uses a cast-spell property allows; 0 = unlimited. */
+function getMaxUses(costValue: number, maxCharges: number): number {
+  switch(costValue){
+    case 2: return Math.trunc(maxCharges / 5);
+    case 3: return Math.trunc(maxCharges / 4);
+    case 4: return Math.trunc(maxCharges / 3);
+    case 5: case 6: return maxCharges;
+    case 8: case 0xe: case 0xf: case 0x10: case 0x11: case 0x12: return 1;
+    case 9: return 2;
+    case 10: return 3;
+    case 0xb: return 4;
+    case 0xc: return 5;
+  }
+  return 0;
+}
+
+/** The number in a cost name such as "Penalty -2" or "Bonus 12". */
+function numberIn(text: string): string {
+  return /\d+/.exec(text)?.[0] ?? '0';
+}
+
+/** AddMiscellaneousProperties */
 function addMiscellaneousProperties(item: ItemPropertyDescriptionHost, out: string[]) {
-  for(const prop of usableProperties(item)){
-    if(SPECIALIZED_PROPERTY_IDS.has(prop.propertyName)) continue;
-    if(
-      prop.propertyName === ModuleItemProperty.OnHit ||
-      prop.propertyName === ModuleItemProperty.OnMonsterHit
-    ){
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const present = presentProperties(item);
+  const ofTypes = (...types: number[]) => present.filter((prop) => types.includes(prop.propertyName));
+  const highest = (props: ItemPropertyDescriptionProperty[]) => props.filter((prop) => !hasHigherValued(present, prop));
+
+  for(const prop of ofTypes(ModuleItemProperty.CastSpell)){
+    const cost = prop.costValue | 0;
+    if(cost === 1){
+      append(out, `${tlk(STR_SINGLE_USE)}\n\n`);
       continue;
     }
+    const max = getMaxUses(cost, item.maxCharges | 0);
+    append(out, max === 0
+      ? `${tlk(STR_USES)}: ${tlk(STR_UNLIMITED)}\n\n`
+      : `${tlk(STR_USES)}: ${item.getUsedActivePropertyUsesLeft?.(item.properties.indexOf(prop)) ?? 0}/${max}\n\n`);
+  }
 
-    const strings = getPropertyStrings(
-      prop.propertyName,
-      prop.subType | 0,
-      prop.costValue | 0,
-      prop.param1Value !== undefined ? (prop.param1Value | 0) : 0xff,
-    );
+  const immunities = ofTypes(ModuleItemProperty.Immunity).map(propertyStringsOf);
+  if(immunities.length){
+    append(out, `${immunities[0].name}: ${immunities.map((strings) => strings.subtype).join(', ')}\n\n`);
+  }
 
-    if(prop.propertyName === ModuleItemProperty.Ability || prop.propertyName === ModuleItemProperty.Skill){
-      const amount = strings.cost || `+${prop.getValue?.() || prop.costValue || 0}`;
-      const target = strings.subtype || strings.name;
-      append(out, `${strings.name}: ${amount} ${target}\n\n`.replace(/  +/g, ' '));
-      continue;
+  const saves = highest(ofTypes(
+    ModuleItemProperty.ImprovedSavingThrows, ModuleItemProperty.ImprovedSavingThrowsSpecific,
+    ModuleItemProperty.ReducedSavingThrows, ModuleItemProperty.ReducedSpecificSavingThrow,
+  ));
+  if(saves.length){
+    append(out, `${tlk(STR_SAVES)}: ${saves.map((prop) => {
+      const strings = propertyStringsOf(prop);
+      const reduced = prop.propertyName === ModuleItemProperty.ReducedSavingThrows ||
+        prop.propertyName === ModuleItemProperty.ReducedSpecificSavingThrow;
+      return reduced ? `${strings.subtype} -${numberIn(strings.cost)}` : `${strings.subtype} +${strings.cost}`;
+    }).join(', ')}\n\n`);
+  }
+
+  // K1's penalty names read "Penalty -2", TSL's just "-2".
+  const penalty = (cost: string) => isTSL ? cost : `-${numberIn(cost)}`;
+
+  const skills = highest(ofTypes(ModuleItemProperty.Skill, ModuleItemProperty.DecreasedSkill));
+  if(skills.length){
+    append(out, `${tlk(STR_SKILLS)}: ${skills.map((prop) => {
+      const strings = propertyStringsOf(prop);
+      return `${strings.subtype} ${prop.propertyName === ModuleItemProperty.Skill ? strings.cost : penalty(strings.cost)}`;
+    }).join(', ')}\n\n`);
+  }
+
+  // The name is stored as "Blaster Bolt Deflection: Increase"; only the first part is shown.
+  const deflectName = (name: string) => name.includes(':') ? `${name.slice(0, name.indexOf(':'))}: ` : name;
+  if(isTSL){
+    const deflect = ofTypes(ModuleItemProperty.Blaster_Bolt_Deflect_Increase, ModuleItemProperty.Blaster_Bolt_Defect_Decrease);
+    if(deflect.length){
+      const total = deflect.reduce((sum, prop) => sum +
+        (prop.propertyName === ModuleItemProperty.Blaster_Bolt_Deflect_Increase ? 1 : -1) * (prop.costValue | 0), 0);
+      append(out, `${deflectName(propertyStringsOf(deflect[0]).name)} ${total > 0 ? '+' : ''}${total}\n\n`);
     }
+  }
 
-    const bits = [strings.name, strings.subtype, strings.cost, strings.param1].filter(Boolean);
-    if(bits.length){
-      append(out, `${bits.join(': ').replace(/: :/g, ':')}\n\n`);
+  for(const prop of present){
+    const strings = propertyStringsOf(prop);
+    switch(prop.propertyName){
+      case ModuleItemProperty.UseLimitationAlignmentGroup:
+      case ModuleItemProperty.UseLimitationClass:
+        append(out, `${tlk(STR_RESTRICTED_TO)}: ${strings.subtype}\n\n`);
+        continue;
+      case ModuleItemProperty.BonusFeats:
+        append(out, `${strings.name}: ${strings.subtype}\n\n`);
+        continue;
+      case ModuleItemProperty.Light:
+      case ModuleItemProperty.True_Seeing:
+      case ModuleItemProperty.Freedom_of_Movement:
+        append(out, `${strings.name}\n\n`);
+        continue;
+    }
+    if(hasHigherValued(present, prop)) continue;
+    switch(prop.propertyName){
+      case ModuleItemProperty.Ability:
+        append(out, `${strings.subtype}: ${strings.cost}\n\n`);
+        break;
+      case ModuleItemProperty.DecreaseAbilityScore:
+        append(out, `${strings.subtype}: ${penalty(strings.cost)}\n\n`);
+        break;
+      case ModuleItemProperty.Damage_Vulnerability: {
+        const { chance, seconds } = getChanceDurationDC(prop);
+        append(out, `${tlk(STR_VULNERABILITY)}: ${chance}% ${tlk(STR_CHANCE)}, ${seconds}${tlk(STR_SECONDS)} ${tlk(STR_VS)} ${strings.subtype}\n\n`);
+        break;
+      }
+      case ModuleItemProperty.ImprovedMagicResist:
+        append(out, `${tlk(STR_FORCE_RESIST)}: +${numberIn(strings.cost)}\n\n`);
+        break;
+      case ModuleItemProperty.Regeneration:
+      case ModuleItemProperty.Regeneration_Force_Points:
+        append(out, `${strings.name}: ${strings.cost}\n\n`);
+        break;
+      case ModuleItemProperty.Blaster_Bolt_Deflect_Increase:
+        if(!isTSL) append(out, `${deflectName(strings.name)}+${prop.costValue | 0}\n\n`);
+        break;
+      case ModuleItemProperty.Blaster_Bolt_Defect_Decrease:
+        if(!isTSL) append(out, `${deflectName(strings.name)} -${numberIn(strings.cost)}\n\n`);
+        break;
     }
   }
 }
@@ -614,13 +814,21 @@ function getItemPropertyDescription(item: ItemPropertyDescriptionHost): string {
   const parts: string[] = [];
   const itemType = item.baseItem?.itemType ?? -1;
 
-  // skips item_type 0x2E and grenades (6).
-  if(itemType !== 0x2e && itemType !== 6){
+  const isTSL = GameState.GameKey === GameEngineType.TSL;
+  const gauntlets = isTSLGauntlets(item);
+
+  // Crystals, grenades and (TSL) rockets show their text alone.
+  if(itemType !== 0x2e && itemType !== 6 && !(isTSL && itemType === 0x31)){
+    if(isTSL) addAttributeRequirements(item, parts);
     addFeatRequirements(item, parts);
-    if((item.baseItem?.weaponType || 0) !== 0){
+    if(isTSL){
+      addWearerRequirements(item, parts);
+      addBaoDurRestriction(item, parts);
+    }
+    if((item.baseItem?.weaponType || 0) !== 0 || gauntlets){
       addDamageProperties(item, parts);
       addRangeProperties(item, parts);
-      addCriticalThreatProperties(item, parts);
+      if(!gauntlets) addCriticalThreatProperties(item, parts);
       addOnHitProperties(item, parts);
       addWeaponSizeProperties(item, parts);
     }
@@ -799,17 +1007,26 @@ export class Item extends GameObject {
 
   }
 
+  /** Take nCount off this stack as an item of its own. */
+  split(nCount = 1): Item {
+    const taken = this.clone();
+    taken.setStackSize(nCount);
+    this.setStackSize(this.getStackSize() - nCount);
+    return taken;
+  }
+
+  /** A single item in the state this one is in now. */
   clone(): Item {
-    // SplitItem: the copy gets its own template, and stays loaded so a later
-    // InventoryManager.addItem can't re-read stack size / upgrades from it.
+    // The copy gets its own template, and stays loaded so that adding it to an
+    // inventory can't re-read its state from there.
     const template = this.template instanceof GFFObject
       ? new GFFObject(this.template.getExportBuffer())
       : this.template;
     const nItem = new Item(template);
     nItem.initProperties();
+    nItem.copyStateFrom(this);
     nItem.stackSize = 1;
-    nItem.copyUpgradeStateFrom(this);
-    nItem.loaded = this.loaded;
+    nItem.loaded = true;
     return nItem;
   }
 
@@ -895,7 +1112,9 @@ export class Item extends GameObject {
   }
 
   getIcon(): string {
-    return 'i'+this.baseItem.itemClass+'_'+("000" + this.getModelVariation()).slice(-3);
+    // Robes, armour and clothing differ by texture, everything else by model.
+    const variation = this.baseItem.modelType ? this.getTextureVariation() : this.getModelVariation();
+    return 'i'+this.baseItem.itemClass+'_'+("000" + variation).slice(-3);
   }
 
   getWeaponWield(): WeaponWield{
@@ -937,13 +1156,13 @@ export class Item extends GameObject {
     return !!this.dropable;
   }
 
+  /** Whether the item has a working property of this kind; upgrades count once fitted. */
+  hasProperty(propertyName: ModuleItemProperty): boolean {
+    return this.properties.some((property) => property.isUseable() && property.is(propertyName));
+  }
+
   hasKeen(): boolean {
-    for(let i = 0, len = this.properties.length; i < len; i++){
-      if(this.properties[i].isUseable() && this.properties[i].is(ModuleItemProperty.Keen)){
-        return true;
-      }
-    }
-    return false;
+    return this.hasProperty(ModuleItemProperty.Keen);
   }
 
   isStolen(){
@@ -1084,48 +1303,7 @@ export class Item extends GameObject {
 
   /** To-hit bonus the holder's weapon feats give with this item. Its own properties work as effects on the wearer. */
   getAttackBonus(): number {
-    let bonus = 0;
-
-    if(isCreature(this.possessor)){
-      switch(this.getWeaponWield()){
-        case WeaponWield.BLASTER_PISTOL:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_RIFLE:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_BLASTER_RIFLE)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.BLASTER_HEAVY:
-          if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_HEAVY_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-        case WeaponWield.ONE_HANDED_SWORD:
-        case WeaponWield.TWO_HANDED_SWORD:
-        case WeaponWield.STUN_BATON:
-          if(this.baseItemId == 8 || this.baseItemId == 9 || this.baseItemId == 10){
-            if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_LIGHTSABER)){
-              bonus += 1;
-            }
-            // TSL Superior Weapon Focus: Lightsaber I/II/III → +1/+2/+3 (stacks with Focus)
-            if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_III)){
-              bonus += 3;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_II)){
-              bonus += 2;
-            }else if(this.possessor.getHasFeat(CombatFeatType.SUPER_WEAPON_FOCUS_LIGHTSABER_I)){
-              bonus += 1;
-            }
-          }else if(this.possessor.getHasFeat(CombatFeatType.WEAPON_FOCUS_MELEE_WEAPONS)){
-            bonus += 1;
-          }
-        break;
-      }
-    }
-
-    return bonus;
+    return isCreature(this.possessor) ? getWeaponFocusBonus(this.possessor, this) : 0;
   }
 
   getBaseDamage(){
@@ -1152,8 +1330,16 @@ export class Item extends GameObject {
     return 0;
   }
 
+  /** Highest roll of the creature weapon damage property. */
+  getMonsterMaxDamage(): number {
+    const property = this.properties.find((p) => p.isUseable() && p.is(ModuleItemProperty.Monster_Damage));
+    const row = property?.getCostTableRow();
+    return (parseInt(row?.numdice, 10) || 0) * (parseInt(row?.die, 10) || 0);
+  }
+
+  /** An item with no damage type of its own, such as gloves, does universal damage in K1 and bludgeons in TSL. */
   getDamageFlags(): number {
-    return this.baseItem.damageFlags;
+    return this.baseItem.damageFlags || (GameState.GameKey === GameEngineType.TSL ? 1 : 8);
   }
 
   getCriticalThreatRangeMin(){
@@ -1177,6 +1363,17 @@ export class Item extends GameObject {
       }
     }
     return bonus;
+  }
+
+  /** What the item takes off an ability score, as a positive number. */
+  getAbilityPenalty(ability: number): number {
+    let penalty = 0;
+    for(const property of this.properties){
+      if(property.isUseable() && property.is(ModuleItemProperty.DecreaseAbilityScore, ability)){
+        penalty -= property.getValue() || 0;
+      }
+    }
+    return penalty;
   }
 
   getSTRBonus(): number {
@@ -1243,6 +1440,39 @@ export class Item extends GameObject {
     return ((this.upgrades || 0) & flag) === flag;
   }
 
+  /**
+   * Everything a copy of an item takes over. Whether it is a plot item, stolen
+   * or new stays behind, and the copy can always be dropped or pickpocketed.
+   */
+  private copyStateFrom(source: Item): void {
+    this.baseItemId = source.baseItemId;
+    this.baseItem = source.baseItem;
+    this.weaponSound = source.weaponSound;
+    this.tag = source.tag;
+    this.localizedName = source.localizedName;
+    this.description = source.description;
+    this.descIdentified = source.descIdentified;
+    this.identified = source.identified;
+    this.infinite = source.infinite;
+    this.nonEquippable = source.nonEquippable;
+    this.addCost = source.addCost;
+    this.cost = source.cost;
+    this.charges = source.charges;
+    this.maxCharges = source.maxCharges;
+    this.modelVariation = source.modelVariation;
+    this.bodyVariation = source.bodyVariation;
+    this.textureVariation = source.textureVariation;
+    this.plot = false;
+    this.stolen = 0;
+    this.newItem = 0;
+    this.dropable = 1;
+    this.pickpocketable = 1;
+    this.copyUpgradeStateFrom(source);
+    this.properties = source.properties.map((prop) =>
+      Object.assign(Object.create(Object.getPrototypeOf(prop)) as ItemProperty, prop, { item: this })
+    );
+  }
+
   copyUpgradeStateFrom(source: Item): void {
     if(!source) return;
     this.upgrades = source.upgrades || 0;
@@ -1301,7 +1531,8 @@ export class Item extends GameObject {
       this.baseItem?.itemType,
       modeltype,
       distanceSq,
-      1500
+      1500,
+      hasWristLauncher(oCaster)
     );
     combatAction.animation = timing.animation;
     combatAction.animationTime = timing.pauseMs;
@@ -1312,7 +1543,7 @@ export class Item extends GameObject {
 
     // Hostile grenade use enables client combat mode so the action-queue UI
     // (ShowActionQueue) paints scheduled ITEM_CAST_SPELL entries.
-    if(isGrenadeItemType(this.baseItem?.itemType)){
+    if(isThrownOrLaunchedItemType(this.baseItem?.itemType)){
       setClientCombatMode(oCaster, true);
     }
 
@@ -1378,11 +1609,13 @@ export class Item extends GameObject {
    */
   private removeFromCasterInventory(oCaster: Creature | undefined, nCount: number = 1): void {
     if(!oCaster) return;
+    const usedUp = this.getStackSize() <= nCount;
     if(oCaster.isPartyMember?.() || oCaster.isPlayer || oCaster.isPM){
       GameState.InventoryManager.removeItem(this, nCount);
-      return;
+    }else{
+      oCaster.removeItem?.(this, nCount);
     }
-    oCaster.removeItem?.(this, nCount);
+    if(usedUp) notifyModuleItemLost(this, oCaster);
   }
 
   /**
@@ -1399,6 +1632,8 @@ export class Item extends GameObject {
       GameState.FeedbackMessageManager?.AddStrRef?.(TLK_ITEM_USE_COMBAT_ROUND);
       return false;
     }
+
+    checkForfeitOnItemUse(oCaster, this, true);
 
     for(let i = 0, len = this.properties.length; i < len; i++){
       const property = this.properties[i];
@@ -1452,6 +1687,10 @@ export class Item extends GameObject {
    * non-CastSpell props keep direct action enqueue.
    */
   useItemOnObject(oCaster: Creature, oTarget: GameObject, options: { isUserAction?: boolean } = {}){
+    if(oCaster?.getCommadable?.() === false) return;
+    if(this.properties.some((property) => property.isUseable())){
+      checkForfeitOnItemUse(oCaster, this, false);
+    }
     for(let i = 0, len = this.properties.length; i < len; i++){
       let property = this.properties[i];
       if(!property.isUseable()){ continue; }
@@ -1485,6 +1724,7 @@ export class Item extends GameObject {
         effect.setCreator(oCaster);
         effect.setInt(0, SkillType.COMPUTER_USE);
         effect.setInt(1, bonus);
+        effect.setInt(2, GameState.SWRuleSet.racialTypeCount);
         effect.setDurationType(GameEffectDurationType.TEMPORARY);
         effect.setDuration(120); // seconds — lasts through typical computer use
         oCaster.addEffect(effect);
@@ -1591,7 +1831,7 @@ export class Item extends GameObject {
         castShadow: true,
         hologram: !!this.possessor?.isHologram,
         // envmap assign — baseitems.2da PartEnvMap flags item parts to receive the
-        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap).
+        // area envmap ("DEFAULT" resolves to the area's DefaultEnvMap, if it has one).
         envMapOverride: this.baseItem.partEnvMap ? 'DEFAULT' : undefined,
       });
       this.model = model;
@@ -1617,13 +1857,24 @@ export class Item extends GameObject {
    * Set the weapon powered state and update the powered animation.
    * PowerItem plays powerup then queues powered (flag 0x20 follow-up).
    * @param powered - Whether the weapon should be powered
+   * @param transition - false switches at once: no blade growing or shrinking,
+   * and no sound for it
    */
-  setPowered(powered: boolean){
-    if(!(this.model instanceof GpuOdysseyModel)){ return; }
+  setPowered(powered: boolean, transition = true){
     this.poweredDesired = powered;
+    this.updatePoweredSound(powered, transition);
+    if(!(this.model instanceof GpuOdysseyModel)){ return; }
     const currentAnimL = this.model.animationManager.currentAnimation || this.model.odysseyAnimationMap.get('off');
     if(!currentAnimL){ return; }
     const name = (currentAnimL.name || '').toLowerCase();
+
+    if(!transition){
+      const alreadyThere = powered ? ['powerup', 'powered'] : ['powerdown', 'off'];
+      if(alreadyThere.includes(name)){ return; }
+      this.pendingPoweredAnim = false;
+      this.model.playAnimation(powered ? 'powered' : 'off', true);
+      return;
+    }
 
     //power up
     if(powered){
@@ -1662,6 +1913,23 @@ export class Item extends GameObject {
     }
   }
 
+  private poweredSound?: PoweredItemSound;
+
+  private updatePoweredSound(powered: boolean, transition: boolean){
+    if(this.baseItem?.poweredItem !== 1){ return; }
+    if(powered){
+      // Nothing is heard while an area loads or in a minigame.
+      if(!(this.model instanceof GpuOdysseyModel)){ return; }
+      if(GameState.Mode === EngineMode.LOADING || GameState.module?.area?.miniGame){ return; }
+      this.poweredSound ??= new PoweredItemSound(this.baseItem);
+    }
+    if(!this.poweredSound){ return; }
+    const at = this.model instanceof GpuOdysseyModel
+      ? this.model.getWorldPosition(new Vector3())
+      : this.possessor?.position ?? this.position;
+    void this.poweredSound.setOn(powered, at, transition);
+  }
+
   /**
    * Advance powerup → powered chain after the item Gob updates.
    * Call each frame from creature updateItems while the model is ticking.
@@ -1689,6 +1957,40 @@ export class Item extends GameObject {
     if(!this.model.odysseyAnimationMap?.has(name)){ return false; }
     this.model.playAnimation(name, false);
     return true;
+  }
+
+  /** The latest special attack's visual; it rides on the weapon until the next one. */
+  private specialAttackModel: GpuOdysseyModel | undefined;
+  private specialAttackCount = 0;
+
+  /**
+   * Play a special attack's visual on this weapon.
+   * @param resRef - Model with an `impact` clip
+   * @param node - Weapon node it hangs from, '' for the weapon itself
+   */
+  async playSpecialAttackVisual(resRef: string, node: string): Promise<void> {
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
+    const count = ++this.specialAttackCount;
+    try{
+      const mdl = await MDLLoader.loader.load(resRef);
+      const visual = await GameModels.create(mdl, { animatedByOwner: true, context: this.context });
+      const weapon = this.model;
+      const superseded = count !== this.specialAttackCount;
+      if(superseded || !(weapon instanceof GpuOdysseyModel) || (node && !weapon.hasNode(node))){
+        visual.dispose();
+        return;
+      }
+      weapon.mount(node, visual);
+      visual.playAnimation('impact');
+      this.specialAttackModel = visual;
+    }catch(e){
+      console.warn('Item.playSpecialAttackVisual', resRef, e);
+    }
+  }
+
+  updateSpecialAttackVisual(delta = 0){
+    this.specialAttackModel?.update(delta);
   }
 
   static FromResRef(resRef: string): Item {
@@ -1760,8 +2062,7 @@ export class Item extends GameObject {
     console.log('Item.onEquip', oCreature, this);
     let equipped: Item = this;
     if((this.getStackSize?.() ?? 1) > 1){
-      this.setStackSize(this.getStackSize() - 1);
-      equipped = this.clone();
+      equipped = this.split(1);
     }else if(GameState.PartyManager.party.indexOf(oCreature) >= 0){
       GameState.InventoryManager.removeItem(this);
     }else{
@@ -1797,6 +2098,7 @@ export class Item extends GameObject {
   onUnEquip(oCreature: Creature){
     console.log('Item.onUnEquip', oCreature, this);
     oCreature.removeEffectsByCreator(this);
+    if(this.poweredDesired){ this.setPowered(false, false); }
     // A destroyed item only leaves its slot; it goes to no inventory.
     if(this.removingFromPossessor){
       this.setPossessor(undefined);
@@ -1812,6 +2114,10 @@ export class Item extends GameObject {
 
   destroy(): void {
     this.removeFromPossessor();
+    this.poweredSound?.dispose();
+    this.poweredSound = undefined;
+    this.specialAttackModel?.dispose();
+    this.specialAttackModel = undefined;
     super.destroy();
     if(this.placedInWorld){
       if(this.area) this.area.detachObject(this);

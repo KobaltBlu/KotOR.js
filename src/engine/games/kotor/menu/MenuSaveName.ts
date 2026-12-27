@@ -80,6 +80,11 @@ export class MenuSaveName extends GameMenu {
     }
   }
 
+  /** Enter is handled by the name box, wherever the focus is. */
+  ownsMenuKey(e: KeyboardEvent): boolean {
+    return e.key === 'Enter';
+  }
+
   show() {
     super.show();
     this.manager.activeGUIElement = this.EDITBOX;

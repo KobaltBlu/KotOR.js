@@ -258,6 +258,8 @@ export class GameObject {
   currentHP: number = 0;
 
   factionId: number = 0;
+  /** On another side for as long as an effect lasts. */
+  changedSides: boolean = false;
   faction: Faction;
 
   effects: GameEffect[] = [];
@@ -426,7 +428,9 @@ export class GameObject {
   trapFlag: boolean;
   /** Pass AL — creature object ids that have detected this trap (DetectedBy lists). */
   trapDetectedByIds: number[] = [];
-  /** Visual / script “detected” latch (triggers); set by SetTrapDetectedBy / detectTrap. */
+  /** Marked for all to see by a successful flag action. */
+  trapFlagged: boolean = false;
+  /** Whether the party knows about this trap; what anyone else has spotted is only in trapDetectedByIds. */
   trapDetected: boolean = false;
   ownerDemolitions: number = -1;
   /** Creature that created/set this trap (GetTrapCreator). */
@@ -1362,7 +1366,7 @@ export class GameObject {
   /**
    * On damaged — virtual lifecycle hook; subtypes override.
    */
-  onDamaged(){
+  onDamaged(_hurt?: boolean): boolean | void {
     //stub
   }
 
@@ -1771,7 +1775,7 @@ export class GameObject {
    * @param oCaster
    * @returns
    */
-  resistForce(oCaster: GameObject, spell?: { userType?: number; inate?: number } | null){
+  resistForce(oCaster: GameObject, spell?: { id?: number; userType?: number; inate?: number } | null){
     return this.effectService.resistForce(oCaster, spell);
   }
 

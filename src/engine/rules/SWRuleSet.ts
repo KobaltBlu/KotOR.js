@@ -527,7 +527,7 @@ export class SWRuleSet {
       SWRuleSet.factionCount = factions.RowCount;
       SWRuleSet.factions = new Array(SWRuleSet.factionCount);
       for(let i = 0; i < factions.RowCount; i++){
-        SWRuleSet.factions[i] = SWFaction.From2DA(factions.rows[i]);
+        SWRuleSet.factions[i] = SWFaction.From2DA(factions.rows[i], factions.columns);
       }
     }
 
@@ -747,7 +747,8 @@ export class SWRuleSet {
    */
   static setIniConfig(iniConfig: INIConfig) {
     if(iniConfig.getProperty('Game Options.Difficulty Level')){
-      const difficulty = iniConfig.getProperty('Game Options.Difficulty Level');
+      // The file holds text; everything that compares the setting expects a number.
+      const difficulty = Number(iniConfig.getProperty('Game Options.Difficulty Level'));
       if(SWRuleSet.difficulty[difficulty]){
         SWRuleSet.currentDifficulty = difficulty;
       }

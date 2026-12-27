@@ -78,6 +78,12 @@ describe('SWPriorityGroup.From2DA', () => {
     expect(group.minvolumedist).toBe(10);
     expect(group.canPreemptSameGroup()).toBe(true);
   });
+
+  test('a group without distances is heard in full up to 10 m and not past 20 m', () => {
+    const group = SWPriorityGroup.From2DA({ __index: 21, maxvolumedist: '****', minvolumedist: '****' });
+    expect(group.maxvolumedist).toBe(10);
+    expect(group.minvolumedist).toBe(20);
+  });
 });
 
 describe('AudioPriorityManager', () => {

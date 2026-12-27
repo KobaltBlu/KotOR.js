@@ -317,7 +317,7 @@ export class CharGenMain extends GameMenu {
     this.CHA_AB_LBL?.setText(String(creature.cha | 0));
 
     this.LBL_VIT?.setText(String(creature.getMaxHP()));
-    this.LBL_DEF?.setText(String(creature.getAC?.() ?? 10));
+    this.LBL_DEF?.setText(String(creature.getDisplayedAC?.() ?? 10));
 
     const { fort, refl, will } = chargenSaves(creature);
     this.NEW_FORT_LBL?.setText(String(fort));
