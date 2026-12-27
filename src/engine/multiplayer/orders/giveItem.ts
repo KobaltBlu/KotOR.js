@@ -22,3 +22,12 @@ export function giveItem(item: Item | undefined, to: Bag | undefined): void {
   }
   withBag(to, () => GameState.InventoryManager.acquireItem(given));
 }
+
+/** Moves credits from the player whose bag is in use to another; the host when undefined. */
+export function giveCredits(amount: number, to: Bag | undefined): void {
+  const { PartyManager } = GameState;
+  if(amount <= 0) throw new OrderRefused('That is nothing to give');
+  if(PartyManager.Gold < amount) throw new OrderRefused('You don\'t have that many credits');
+  PartyManager.AddGold(-amount);
+  withBag(to, () => PartyManager.AddGold(amount));
+}

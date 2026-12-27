@@ -1,6 +1,7 @@
 import { askToPlay, isMultiplayerGuest, isMultiplayerHost, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { isGuestHero, ownHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
+import { openBag } from "@engine/multiplayer/bags/guestBags";
 import { forgetGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -1230,6 +1231,8 @@ export class PartyManager {
       this.Gold = 0;
     }
 
+    // Another player's credits are no news for this one.
+    if(openBag()) return;
     GameState.UINotificationManager.EnableUINotificationIconType(amount > 0 ? UIIconTimerType.CREDITS_RECEIVED : UIIconTimerType.CREDITS_RECEIVED);
   }
 

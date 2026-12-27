@@ -5,7 +5,7 @@ import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { addHero, benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, findHero, forgetGuestHeroes, keepHero, loadGuestHeroes, saveGuestHeroes } from '@engine/multiplayer/hero/guestHeroes';
+import { addHero, benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, findHero, forgetGuestHeroes, keepHero, loadGuestHeroes, saveGuestHeroes, shareOutCredits } from '@engine/multiplayer/hero/guestHeroes';
 import type { GuestHero } from '@engine/multiplayer/hero/guestHeroes';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -69,7 +69,7 @@ beforeEach(() => {
   forgetGuestHeroes();
   files.clear();
   for(const dir of ['save', 'later']) files.set(path.join(dir, INFO), infoAt(40));
-  (GameState as any).PartyManager = { party: [leader], Player: leader, ClaimObjectId: () => {} };
+  (GameState as any).PartyManager = { Gold: 900, party: [leader], Player: leader, ClaimObjectId: () => {} };
   (GameState as any).InventoryManager = { inventory: [] };
   (GameState as any).group = { party: { add: () => {} } };
   (GameState as any).Module = { Area: { Creature: FakeCreature, Item: FakeItem } };
@@ -85,7 +85,7 @@ const written = () => [...files.keys()].map((name) => path.basename(name)).filte
 const nobody = () => false;
 /** As the host does it: who they had before, or someone new. */
 const heroFor = (owner: string, taken: (hero: GuestHero) => boolean, current?: GuestHero) => findHero(owner, taken, current) ?? addHero(owner, templateOf(owner));
-const things = (hero: any) => hero.bag.map((item: any) => item.tag);
+const things = (hero: any) => hero.bag.items.map((item: any) => item.tag);
 
 describe('guests\' heroes', () => {
   it('are given back to the same player', () => {
@@ -164,7 +164,7 @@ describe('guests\' heroes', () => {
 
   it('keep their things out of the host\'s bag and in the one file for multiplayer', async () => {
     const hero = heroFor('Anna', nobody);
-    hero.bag.push(new FakeItem(templateOf('medpac')) as any);
+    hero.bag.items.push(new FakeItem(templateOf('medpac')) as any);
     enterHero(hero);
     expect((GameState as any).InventoryManager.inventory).toEqual([]);
     await saveGuestHeroes('save');
@@ -172,6 +172,27 @@ describe('guests\' heroes', () => {
     await loadGuestHeroes('save');
     const anna = heroFor('Anna', nobody);
     expect(things(anna)).toEqual(['medpac']);
+  });
+
+  it('start without credits, and have the same after loading', async () => {
+    const hero = heroFor('Anna', nobody);
+    shareOutCredits(hero);
+    expect([hero.bag.credits, GameState.PartyManager.Gold]).toEqual([0, 900]);
+    hero.bag.credits = 35;
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect(heroFor('Anna', nobody).bag.credits).toBe(35);
+  });
+
+  it('get the same share once in a game from before they had credits', async () => {
+    heroFor('Anna', nobody).bag.credits = undefined;
+    heroFor('Ben', nobody).bag.credits = undefined;
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    const [anna, ben] = [heroFor('Anna', nobody), heroFor('Ben', nobody)];
+    expect([anna.bag.credits, GameState.PartyManager.Gold]).toEqual([undefined, 900]);
+    for(const hero of [anna, ben, anna]) shareOutCredits(hero);
+    expect([anna.bag.credits, ben.bag.credits, GameState.PartyManager.Gold]).toEqual([300, 300, 300]);
   });
 
   it('are new until a mod has welcomed them, even after loading', async () => {

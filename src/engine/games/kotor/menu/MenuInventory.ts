@@ -2,8 +2,8 @@ import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { Item } from "@engine/module/Item";
 import type { GFFObject } from "@core/resource/GFFObject";
-import { addGiveButtons, giveButtonTexts } from "@engine/games/giveButtons";
-import { giveTo, otherPlayers } from "@engine/multiplayer/multiplayerRole";
+import { addGiveButtons, GIVE_BUTTONS, GIVE_ROW, giveChoices } from "@engine/games/giveButtons";
+import { giveTo } from "@engine/multiplayer/multiplayerRole";
 import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
@@ -20,9 +20,6 @@ import {
   unwrapInventoryListNode,
 } from "@engine/games/inventoryMenu";
 import { TLK_ITEM_USE_COMBAT_ROUND } from "@engine/module/Item";
-
-/** What one button takes from the description's height. */
-const GIVE_ROW = 28;
 
 /** Tutorial window shown when the inventory opens. */
 const TUTORIAL_INVENTORY = 20;
@@ -55,6 +52,8 @@ export class MenuInventory extends GameMenu {
   BTN_EXIT: GUIButton;
   BTN_GIVE1?: GUIButton;
   BTN_GIVE2?: GUIButton;
+  BTN_GIVE3?: GUIButton;
+  BTN_GIVE4?: GUIButton;
 
   selected: InventoryListNode | undefined;
   /** The item just used, so the list keeps it selected after refreshing. */
@@ -73,11 +72,11 @@ export class MenuInventory extends GameMenu {
   }
 
   protected onMenuGFFLoaded(gff: GFFObject): void {
-    addGiveButtons(gff, 'BTN_QUESTITEMS', [{ left: 337, top: 346, width: 219, height: 26 }, { left: 337, top: 318, width: 219, height: 26 }]);
+    addGiveButtons(gff, 'BTN_QUESTITEMS', { left: 337, top: 346, width: 219, height: 26 });
   }
 
   protected giveButtons(): GUIButton[] {
-    return [this.BTN_GIVE1, this.BTN_GIVE2].filter((button): button is GUIButton => !!button);
+    return GIVE_BUTTONS.map((tag) => this[tag]).filter((button): button is GUIButton => !!button);
   }
 
   protected wireGiveButtons(): void {
@@ -86,22 +85,22 @@ export class MenuInventory extends GameMenu {
       button.hide();
       button.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.giveSelectedItem(i);
+        this.give(i);
       });
     });
   }
 
-  /** In multiplayer, one button per other player; alone the screen is as it always was. */
+  /** In multiplayer, buttons to hand things to the others; alone the screen is as it always was. */
   protected updateGiveButtons(): void {
-    const texts = giveButtonTexts();
+    const choices = giveChoices();
     this.giveButtons().forEach((button, i) => {
-      if(texts[i]){
-        button.setText(texts[i]);
+      if(choices[i]){
+        button.setText(choices[i].text);
         button.show();
       }else button.hide();
     });
-    this._button_y = texts[0] ? this.BTN_GIVE1 : undefined;
-    this.makeRoomForGiving(texts.length);
+    this._button_y = choices[0] ? this.BTN_GIVE1 : undefined;
+    this.makeRoomForGiving(choices.length);
   }
 
   /** The buttons stand at the foot of the description. */
@@ -120,11 +119,22 @@ export class MenuInventory extends GameMenu {
     return !!item && !item.plot && !(this.selected instanceof GUIItemEquipped);
   }
 
-  protected giveSelectedItem(button: number): void {
-    const player = otherPlayers()[button];
+  protected give(button: number): void {
+    const choice = giveChoices()[button];
+    if(!choice) return;
+    if(choice.isCredits){
+      if(GameState.PartyManager.Gold > 0) void this.manager.openSendCredits(choice.player);
+      return;
+    }
     const item = unwrapInventoryListNode(this.selected);
-    if(!player || !item || !this.canGiveSelectedItem()) return;
-    giveTo(player.id, item);
+    if(item && this.canGiveSelectedItem()) giveTo(choice.player, item);
+  }
+
+  protected updateGiveStates(): void {
+    const choices = giveChoices();
+    this.giveButtons().forEach((button, i) => {
+      button.disableSelection = choices[i]?.isCredits ? GameState.PartyManager.Gold <= 0 : !this.canGiveSelectedItem();
+    });
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -244,7 +254,7 @@ export class MenuInventory extends GameMenu {
       if(this.BTN_USEITEM){
         this.BTN_USEITEM.disableSelection = true;
       }
-      for(const button of this.giveButtons()) button.disableSelection = true;
+      this.updateGiveStates();
     }else{
       const selectedCtrl = this.LB_ITEMS.children[selectIndex];
       this.selected = (selectedCtrl?.node ?? nodes[selectIndex]) as InventoryListNode;
@@ -309,7 +319,7 @@ export class MenuInventory extends GameMenu {
     if(this.BTN_USEITEM){
       this.BTN_USEITEM.disableSelection = !this.canUseSelectedItem();
     }
-    for(const button of this.giveButtons()) button.disableSelection = !this.canGiveSelectedItem();
+    this.updateGiveStates();
   }
 
   updateCharacterStats(){

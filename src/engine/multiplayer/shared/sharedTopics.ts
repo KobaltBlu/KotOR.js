@@ -54,15 +54,15 @@ function gearTopic(creature: Creature): SharedTopic {
   };
 }
 
-/** What one player carries, with what the party shares. */
-export function stockTopic(inventory: Item[]): SharedTopic {
-  const { Gold, ChemicalCount, ComponentCount } = GameState.PartyManager;
+/** What one player carries and can spend, with what the party shares. */
+export function stockTopic(inventory: Item[], credits: number): SharedTopic {
+  const { ChemicalCount, ComponentCount } = GameState.PartyManager;
   return {
     key: 'stock',
     kind: SharedEvent.Stock,
-    mark: `${Gold}/${ChemicalCount}/${ComponentCount}|${inventory.map((i) => `${i.id}x${i.getStackSize()}:${itemMark(i)}`).join()}`,
+    mark: `${credits}/${ChemicalCount}/${ComponentCount}|${inventory.map((i) => `${i.id}x${i.getStackSize()}:${itemMark(i)}`).join()}`,
     encode: (known) => encodeShared(SharedEvent.Stock, {
-      gold: Gold, chemicals: ChemicalCount, components: ComponentCount,
+      gold: credits, chemicals: ChemicalCount, components: ComponentCount,
       items: inventory.map((i) => shareItem(i, known)),
     }),
   };

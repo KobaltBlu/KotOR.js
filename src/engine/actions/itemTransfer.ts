@@ -80,7 +80,7 @@ function removeGoldFromOwner(owner: GameObject, amount: number): void {
     return;
   }
   if (isPartyCreature(owner)) {
-    GameState.PartyManager.AddGold(-n);
+    withBagOf(owner, () => GameState.PartyManager.AddGold(-n));
   }
 }
 
@@ -90,7 +90,7 @@ function addGoldToOwner(owner: GameObject, amount: number): void {
     return;
   }
   if (isPartyCreature(owner)) {
-    GameState.PartyManager.AddGold(n);
+    withBagOf(owner, () => GameState.PartyManager.AddGold(n));
   }
 }
 

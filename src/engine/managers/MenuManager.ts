@@ -94,6 +94,7 @@ export class MenuManager {
   static MenuPartySelection: KOTOR.MenuPartySelection;
   static MenuPazaakWager: KOTOR.MenuPazaakWager;
   static MenuPazaakGame: KOTOR.MenuPazaakGame;
+  static MenuSendCredits?: KOTOR.MenuSendCredits;
   static MenuPazaakSetup: KOTOR.MenuPazaakSetup;
   static MenuResolutions: KOTOR.MenuResolutions;
   static MenuSaveLoad: KOTOR.MenuSaveLoad;
@@ -591,6 +592,16 @@ export class MenuManager {
       GameState.GameKey == GameEngineType.TSL ? TSL.InGameTalkNotice : KOTOR.InGameTalkNotice
     );
     MenuManager.InGameTalkNotice = await MenuManager.#talkNotice as KOTOR.InGameTalkNotice;
+  }
+
+  static #sendCredits?: Promise<GameMenu>;
+  /** Only multiplayer games need it, so it is loaded when first asked for. */
+  static async openSendCredits(player: number): Promise<void> {
+    MenuManager.#sendCredits ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.MenuSendCredits : KOTOR.MenuSendCredits
+    );
+    MenuManager.MenuSendCredits = await MenuManager.#sendCredits as KOTOR.MenuSendCredits;
+    MenuManager.MenuSendCredits.openFor(player);
   }
 
   static async LoadInGameMenus(){

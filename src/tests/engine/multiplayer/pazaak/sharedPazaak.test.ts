@@ -18,11 +18,12 @@ import { GameState } from '@engine/runtime/GameState';
 const HOST = 0;
 const GUEST = 1;
 const luke: any = { id: 10, getName: () => 'Luke', getGold: () => gold, addGold: (n: number) => { gold += n; } };
-const anna: any = { id: 11, getName: () => 'Anna' };
+const anna: any = { id: 11, getName: () => 'Anna', getGold: () => annaGold, addGold: (n: number) => { annaGold += n; } };
 const niklos: any = { id: 50, getName: () => 'Niklos' };
 const DECK = [0, 0, 1, 1, 2, 2, 3, 3, 4, 4];
 
 let gold: number;
+let annaGold: number;
 let ended: { won: boolean; first: unknown }[];
 let news: { player: number; sound: string; message: number; words: string }[];
 let rolls: number[];
@@ -33,6 +34,7 @@ const menu = () => { const m = { isOpen: false, open: () => { m.isOpen = true; }
 beforeEach(() => {
   jest.spyOn(console, 'log').mockImplementation(() => undefined);
   gold = 100;
+  annaGold = 60;
   ended = [];
   news = [];
   rolls = [80, 20];
@@ -140,7 +142,7 @@ describe('a guest playing one of the game\'s characters', () => {
     settle();
     send(PazaakMove.Quit);
     settle();
-    expect(gold).toBe(75);
+    expect([annaGold, gold]).toEqual([35, 100]);
     expect(ended).toEqual([{ won: false, first: anna }]);
     expect(seen().stage).toBe(PazaakStage.None);
     expect(table.notice()).toBe('');
@@ -153,7 +155,7 @@ describe('a guest playing one of the game\'s characters', () => {
     pick();
     settle();
     table.left(GUEST);
-    expect(gold).toBe(100);
+    expect([annaGold, gold]).toEqual([60, 100]);
     expect(ended).toEqual([{ won: false, first: anna }, { won: false, first: undefined }]);
   });
 
@@ -246,7 +248,7 @@ describe('player versus player', () => {
     PazaakManager.AddForfeitAction();
     settle();
     expect(ended).toEqual([{ won: true, first: anna }]);
-    expect(gold).toBe(100);
+    expect([annaGold, gold]).toEqual([60, 100]);
     expect(news.at(-1)?.words).toBe('Luke has left the match.');
     expect(PazaakManager.IsVersus).toBe(false);
   });

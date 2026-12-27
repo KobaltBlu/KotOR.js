@@ -60,7 +60,7 @@ export class MenuInventory extends K1_MenuInventory {
   }
 
   protected onMenuGFFLoaded(gff: GFFObject): void {
-    addGiveButtons(gff, 'BTN_EXIT', [{ left: 410, top: 407, width: 300, height: 27 }, { left: 410, top: 379, width: 300, height: 27 }]);
+    addGiveButtons(gff, 'BTN_EXIT', { left: 410, top: 407, width: 300, height: 27 });
   }
 
   async menuControlInitializer(skipInit: boolean = false) {

@@ -13,6 +13,8 @@ export const ROBE_FIELD = 'HasRobe';
 export const LIGHTSABER_FIELD = 'HasLightsaber';
 /** The number of the companion who is this hero's player's own. */
 export const COMPANION_FIELD = 'Companion';
+/** What this hero's player can spend. */
+export const CREDITS_FIELD = 'Credits';
 /** Set on a hero whom no multiplayer mod has welcomed yet. */
 export const NEW_FIELD = 'IsNew';
 

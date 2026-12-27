@@ -86,7 +86,7 @@ export class HostPazaak implements PazaakHooks {
     const sides: [Side, Side] = rival === undefined ? [side(starter), { name: nameOf(PazaakManager.Opponent) }]
       : isTurned ? [side(rival), side(starter)] : [side(starter), side(rival)];
     if(rival !== undefined){
-      // Everyone spends the same credits, so there is nothing to win from each other.
+      // Players don't play each other for credits yet.
       PazaakManager.IsVersus = true;
       PazaakManager.MaxWager = PazaakManager.Wager = 0;
     }

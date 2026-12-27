@@ -5,7 +5,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  COMPANION_FIELD, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
+  COMPANION_FIELD, CREDITS_FIELD, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
   setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
@@ -112,6 +112,10 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   const isStandIn = numberOf(party.RootNode, 'PT_CONTROLLED_NPC', -1) >= 0;
   if(!isStandIn) for(const member of structsIn(party.RootNode, 'PT_MEMBERS')) setField(member, GFFDataType.BYTE, 'PT_IS_LEADER', 0);
   if(party.RootNode.hasField('PT_PCNAME')) setText(party.RootNode, 'PT_PCNAME', request.heroName);
+  const hostCredits = numberOf(party.RootNode, 'PT_GOLD');
+  // One that was never shared out stays the same for everyone.
+  const isSharedOut = own.hasField(CREDITS_FIELD);
+  if(isSharedOut) setField(party.RootNode, GFFDataType.DWORD, 'PT_GOLD', numberOf(own, CREDITS_FIELD));
   files.set('PARTYTABLE.res', party.getExportBuffer());
 
   const world = await openArchive(need('SAVEGAME.sav'));
@@ -174,6 +178,7 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   setText(hostEntry, 'Module', textOf(own, 'Module'));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStandIn && !isStoryItem(item)).map(copyOf));
+  if(isSharedOut) setField(hostEntry, GFFDataType.DWORD, CREDITS_FIELD, hostCredits);
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
   // Whoever was neither this guest's nor another's came with the host.
   const claimed = heroes.map((entry) => numberOf(entry, COMPANION_FIELD, -1));

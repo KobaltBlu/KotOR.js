@@ -1,5 +1,6 @@
 import type { Item } from '@engine/module/Item';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { withBagOf } from '@engine/multiplayer/bags/guestBags';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
@@ -88,14 +89,14 @@ export class GameObjectInventoryService {
   }
 
   getGold(): number {
-    return this.host.isPartyMember() ? this.runtime.getGold?.() ?? 0 : 0;
+    return this.host.isPartyMember() ? withBagOf(this.host, () => this.runtime.getGold?.() ?? 0) : 0;
   }
 
   addGold(nGold = 0): void {
-    if(this.host.isPartyMember()) this.runtime.addGold?.(nGold);
+    if(this.host.isPartyMember()) withBagOf(this.host, () => this.runtime.addGold?.(nGold));
   }
 
   removeGold(nGold = 0): void {
-    if(this.host.isPartyMember()) this.runtime.addGold?.(-Math.abs(nGold));
+    if(this.host.isPartyMember()) withBagOf(this.host, () => this.runtime.addGold?.(-Math.abs(nGold)));
   }
 }

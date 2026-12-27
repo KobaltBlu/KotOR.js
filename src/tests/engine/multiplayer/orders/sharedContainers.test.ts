@@ -37,12 +37,13 @@ beforeEach(() => {
   };
   const manager: any = { inventory: hostBag, acquireItems: (items: any[]) => { while(items.length) manager.inventory.push(items.pop()); } };
   (GameState as any).InventoryManager = manager;
+  (GameState as any).PartyManager = { Gold: 0 };
   (GameState as any).MenuManager = { MenuContainer: { bVisible: false } };
   (GameState as any).module = { area };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id, position: at }) as any,
-    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
-    bagOf: (id) => bags[id],
+    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, giveCredits: () => {}, known: () => new Map(),
+    bagOf: (id) => ({ items: bags[id], credits: 0 }),
     share: (guest, kind, data) => {
       const body = decodeShared(SharedEvent.Container, data);
       expect(kind).toBe(SharedEvent.Container);

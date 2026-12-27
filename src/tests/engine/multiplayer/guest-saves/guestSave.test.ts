@@ -171,6 +171,18 @@ describe('a guest\'s own save', () => {
     expect(structsIn(entry, 'ItemList').map((i) => textOf(i, 'Tag'))).toEqual(['host_rifle']);
   });
 
+  it('holds only the credits of the player it is for', async () => {
+    const files = hostSave();
+    const extra = GFFObject.FromStruct(extraIn(files));
+    extra.FileType = 'MPS ';
+    setField(structsIn(extra.RootNode, 'Heroes')[0], GFFDataType.DWORD, 'Credits', 75);
+    files.set('MULTIPLAYER.res', extra.getExportBuffer());
+    const save = await makeGuestSave(files, request);
+    expect(numberOf(rootOf(save.get('PARTYTABLE.res')), 'PT_GOLD')).toBe(75);
+    expect(numberOf(structsIn(extraIn(save), 'Heroes')[0], 'Credits')).toBe(500);
+    expect(numberOf(rootOf(files.get('PARTYTABLE.res')), 'PT_GOLD')).toBe(500);
+  });
+
   it('gives everyone the companion they came with', async () => {
     const files = hostSave();
     const table = rootOf(files.get('PARTYTABLE.res'));

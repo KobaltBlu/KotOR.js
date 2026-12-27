@@ -8,7 +8,7 @@
 import { describe, expect, it, jest, beforeEach } from '@jest/globals';
 
 const state: any = {
-  PartyManager: { party: [] as any[], Player: undefined as any },
+  PartyManager: { Gold: 0, party: [] as any[], Player: undefined as any },
   InventoryManager: {
     inventory: [] as any[],
     acquireItem: (item: any) => { state.InventoryManager.inventory.push(item); return item; },
@@ -135,7 +135,7 @@ describe('GiveItem with a guest\'s hero', () => {
     state.PartyManager.party = [host, hero];
     state.PartyManager.Player = host;
     state.InventoryManager.inventory = [item('sword')];
-    setBagOwners(new Map([[7, bag]]));
+    setBagOwners(new Map([[7, { items: bag, credits: 0 }]]));
   });
 
   it('puts what they carry into a container, for everyone to find', () => {

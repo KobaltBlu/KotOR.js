@@ -57,6 +57,8 @@ interface Desk {
   play(playerId: number, creature: number): void;
   /** Hands something from the bag in use to another player. */
   give(from: number, item: Item | undefined, to: number): void;
+  /** Hands credits of the player whose bag is in use to another. */
+  giveCredits(from: number, amount: number, to: number): void;
 }
 
 /** On the host: carries out what guests ask for, one guest at a time and only for their own character. */
@@ -153,6 +155,7 @@ export class GuestOrders {
       case OrderKind.Give:
         this.desk.give(guest.id, GameState.InventoryManager.inventory.find((i: Item) => i.id === order.item), order.value);
         return;
+      case OrderKind.GiveCredits: this.desk.giveCredits(guest.id, order.extra, order.value); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.PickCompanion: this.desk.pickCompanion(guest.id, order.value); return;
@@ -194,7 +197,7 @@ export class GuestOrders {
         if(order.kind === OrderKind.Buy){
           const item = store.inventory.find((i: Item) => i.id === order.item);
           if(!item) throw new OrderRefused('That has been sold');
-          if(store.buySellFlag === StoreBuySellFlag.SELL_ONLY || !buyFromStore(store, item, request.markUp)) throw new OrderRefused('The party can\'t afford that');
+          if(store.buySellFlag === StoreBuySellFlag.SELL_ONLY || !buyFromStore(store, item, request.markUp)) throw new OrderRefused('You can\'t afford that');
         }else{
           if(store.buySellFlag === StoreBuySellFlag.BUY_ONLY) throw new OrderRefused('This store buys nothing');
           sellToStore(store, carried(), request.markDown);

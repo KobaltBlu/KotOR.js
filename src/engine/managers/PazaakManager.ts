@@ -9,6 +9,7 @@ import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
 import { IPTPazaakCard } from "@core/interface/minigames/IPTPazaakCard";
 import { IPazaakTable } from "@core/interface/minigames/IPazaakTable";
 import { Creature } from "@engine/module/creature/Creature";
+import { bagOf } from "@engine/multiplayer/bags/guestBags";
 import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { PazaakMove } from "@engine/multiplayer/pazaak/PazaakHooks";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
@@ -225,6 +226,8 @@ export class PazaakManager {
 
   static Config: IPazaakConfig = PazaakConfig_TSL;
   static Wager: number = 100;
+  /** Who a script started the game for, when that is a player on another machine. */
+  static #starter?: Creature;
   static MinWager: number = 1;
   static MaxWager: number = 100;
   static EndScript: string = '';
@@ -340,6 +343,7 @@ export class PazaakManager {
    * @param player - who plays, when a script starts it for a player on another machine
    */
   static StartGame(player?: Creature){
+    this.#starter = player;
     /**
      * Set the config based on the game engine
      */
@@ -554,9 +558,14 @@ export class PazaakManager {
     this.runEndScript();
   }
 
-  /** Player character's credits (0 when there is no player). */
+  /** Who bets and gets paid. */
+  static getBettor(): Creature | undefined {
+    return this.#starter ?? GameState.PartyManager?.Player;
+  }
+
+  /** Their credits (0 when there is no player). */
   static getPlayerGold(): number {
-    const player = GameState.PartyManager?.Player;
+    const player = this.getBettor();
     return player ? Math.max(player.getGold() | 0, 0) : 0;
   }
 
@@ -751,12 +760,12 @@ export class PazaakManager {
       // A MaxWager of zero or less leaves the player's credits untouched.
       if(this.MaxWager > 0 && this.Wager > 0){
         // Winning pays the wager; losing costs it, but never below zero credits.
-        const player = GameState.PartyManager.Player;
+        const player = this.getBettor();
         const gold = player ? player.getGold() : 0;
         const winnings = pazaakWinnings(this.Won, this.Wager, gold);
         if(player && winnings !== 0){
           player.addGold(winnings);
-          GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
+          if(!bagOf(player)) GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
         }
         console.log(`PazaakManager: End game ${winner == PazaakTurnMode.PLAYER ? 'Player' : 'Opponent'} wins! | ${winnings} gold`);
       }else{

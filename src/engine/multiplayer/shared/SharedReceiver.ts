@@ -1,3 +1,4 @@
+import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -94,7 +95,7 @@ export class SharedReceiver {
       case SharedEvent.Queue: this.#queue(decodeShared(SharedEvent.Queue, data)); return;
       case SharedEvent.Gear: this.#dress(decodeShared(SharedEvent.Gear, data)); return;
       case SharedEvent.Stock:
-        this.#stock = decodeShared(SharedEvent.Stock, data);
+        this.#take(decodeShared(SharedEvent.Stock, data));
         for(const item of this.#stock.items) this.#item(item);
         if(!this.#dressing) this.#restock();
         return;
@@ -140,6 +141,11 @@ export class SharedReceiver {
       }
       case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
     }
+  }
+
+  #take(stock: SharedBody<SharedEvent.Stock>): void {
+    if(this.#stock && stock.gold > this.#stock.gold) GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
+    this.#stock = stock;
   }
 
   /** The item with the host's number, made from its data if it is new or has changed. */

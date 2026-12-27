@@ -11,19 +11,19 @@ import type { Module } from "@engine/module/Module";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
-import { carriedBy, mainBag, setBagOwners } from "@engine/multiplayer/bags/guestBags";
+import { carriedBy, creditsOf, mainBag, mainCredits, setBagOwners } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setGlobalOwners } from "@engine/multiplayer/private-talks/privateTalk";
 import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { isGuestsOwn, setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
-import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf } from "@engine/multiplayer/hero/guestHeroes";
+import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf, shareOutCredits } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { setFollowers } from "@engine/multiplayer/hero/followers";
 import { checkPick, hasOpenPlace, NO_COMPANION, partyCompanions, travellingCompanions } from "@engine/multiplayer/hero/companionPick";
 import { makeHero } from "@engine/multiplayer/hero/makeHero";
 import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
-import { giveItem } from "@engine/multiplayer/orders/giveItem";
+import { giveCredits, giveItem } from "@engine/multiplayer/orders/giveItem";
 import { clipText } from "@engine/multiplayer/wire/messages";
 import type { HeroChoices } from "@engine/multiplayer/wire/messages";
 import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
@@ -137,6 +137,7 @@ export class HostGame {
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
     bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
     give: (from, item, to) => this.#give(from, item, to),
+    giveCredits: (from, amount, to) => this.#giveCredits(from, amount, to),
     askToSave: (guest) => this.#askToSave(guest),
     pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
     play: (playerId, creature) => this.#play(playerId, creature),
@@ -249,14 +250,8 @@ export class HostGame {
       storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
       credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
       others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
-      give: (item, player) => {
-        try{
-          this.#give(HOST_PLAYER_ID, item, player);
-        }catch(e){
-          if(!(e instanceof OrderRefused)) throw e;
-          GameState.MenuManager.InGameConfirm.fromString(e.message);
-        }
-      },
+      give: (item, player) => this.#hand(() => this.#give(HOST_PLAYER_ID, item, player)),
+      giveCredits: (amount, player) => this.#hand(() => this.#giveCredits(HOST_PLAYER_ID, amount, player)),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
   }
@@ -379,6 +374,7 @@ export class HostGame {
       }
       seat.hero = known ?? addHero(guest.name, makeHero(seat.choices!, GameState.PartyManager.Player.experience));
       seat.isAsked = seat.isMaking = false;
+      shareOutCredits(seat.hero);
       if(isAway) continue;
       enterHero(seat.hero);
       // They go on as the companion they played in the area before.
@@ -585,7 +581,7 @@ export class HostGame {
       const present = [...this.#capture.states].map(([id, s]): [number, ReplicaKind] => [id, s.kind]);
       const shared = new SharedView();
       // Guests know the items in it, but each is told what they carry themselves.
-      const stock = { ...stockTopic(mainBag()), key: 'snapshot' };
+      const stock = { ...stockTopic(mainBag(), mainCredits()), key: 'snapshot' };
       shared.update([...partyTopics(), stock, ...commonTopics()], () => undefined);
       const data = await takeSnapshot();
       if(GameState.module !== module) return;
@@ -749,7 +745,7 @@ export class HostGame {
       const own = this.creatureOf(guest.id);
       const topics = [...shared, this.#pazaak.topicFor(guest.id)];
       this.#seats.get(guest.id)?.shared?.update(
-        own ? [stockTopic(carriedBy(own)), ...topics, queueTopic(own, this.#serials)] : topics,
+        own ? [stockTopic(carriedBy(own), creditsOf(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
     }
   }
@@ -779,22 +775,44 @@ export class HostGame {
   #watchBelongings(): void {
     this.#orders.refreshShops(this.session.playing());
     const { MenuStore, MenuInventory } = GameState.MenuManager;
-    const bag = contentsKey(mainBag());
+    const bag = `${mainCredits()} ${contentsKey(mainBag())}`;
     const store = MenuStore?.isVisible() ? MenuStore.storeObject : undefined;
-    const shop = store ? `${store.id} ${GameState.PartyManager.Gold} ${contentsKey(store.inventory as Item[])} ${bag}` : '';
+    const shop = store ? `${store.id} ${contentsKey(store.inventory as Item[])} ${bag}` : '';
     if(shop && this.#hostShop && shop !== this.#hostShop) MenuStore.refreshLists();
     this.#hostShop = shop;
     if(bag !== this.#hostBag && MenuInventory?.isVisible()) MenuInventory.populateItemListBox();
     this.#hostBag = bag;
   }
 
+  /** The host is told why something can't be handed over. */
+  #hand(give: () => void): void {
+    try{
+      give();
+    }catch(e){
+      if(!(e instanceof OrderRefused)) throw e;
+      GameState.MenuManager.InGameConfirm.fromString(e.message);
+    }
+  }
+
   #give(from: number, item: Item | undefined, to: number): void {
-    const receiver = this.session.guests.find((g) => g.id === to);
+    giveItem(item, this.#receiverBag(from, to));
+    this.#announceGift(from, item?.getName() ?? '', to);
+  }
+
+  #giveCredits(from: number, amount: number, to: number): void {
+    giveCredits(amount, this.#receiverBag(from, to));
+    this.#announceGift(from, `${amount} credits`, to);
+  }
+
+  #receiverBag(from: number, to: number): Bag | undefined {
     const hero = this.#seats.get(to)?.hero;
-    if(from === to || (to !== HOST_PLAYER_ID && (!receiver?.connection || !hero))) throw new OrderRefused('That player isn\'t here');
-    giveItem(item, hero?.bag);
+    if(from === to || (to !== HOST_PLAYER_ID && (!this.session.guests.find((g) => g.id === to)?.connection || !hero))) throw new OrderRefused('That player isn\'t here');
+    return hero?.bag;
+  }
+
+  #announceGift(from: number, name: string, to: number): void {
+    const receiver = this.session.guests.find((g) => g.id === to);
     const giver = from === HOST_PLAYER_ID ? this.session.hostName : this.session.guests.find((g) => g.id === from)?.name ?? '';
-    const name = item?.getName() ?? '';
     if(receiver) this.#tellGift(receiver, giver, name);
     else showGift(giver, name);
   }

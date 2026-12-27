@@ -55,6 +55,7 @@ export { MenuPartySelection } from "@engine/games/tsl/menu/MenuPartySelection";
 export { MenuPazaakGame } from "@engine/games/tsl/menu/MenuPazaakGame";
 export { MenuPazaakSetup } from "@engine/games/tsl/menu/MenuPazaakSetup";
 export { MenuPazaakWager } from "@engine/games/tsl/menu/MenuPazaakWager";
+export { MenuSendCredits } from "@engine/games/tsl/menu/MenuSendCredits";
 export { MenuPowerLevelUp } from "@engine/games/tsl/menu/MenuPowerLevelUp";
 export { MenuResolutions } from "@engine/games/tsl/menu/MenuResolutions";
 export { MenuSaveLoad } from "@engine/games/tsl/menu/MenuSaveLoad";

@@ -11,7 +11,7 @@ import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
-  COMPANION_FIELD, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText,
+  COMPANION_FIELD, CREDITS_FIELD, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText,
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
@@ -81,9 +81,18 @@ export function findHero(owner: string, taken: (hero: GuestHero) => boolean, cur
   return heroes.find((h) => h.owner === owner && !taken(h));
 }
 
+/** In a game from before players had credits of their own, everyone gets the same share once. */
+export function shareOutCredits(hero: GuestHero): void {
+  if(hero.bag.credits !== undefined) return;
+  const waiting = heroes.filter(({ bag }) => bag.credits === undefined).length;
+  const share = Math.floor(GameState.PartyManager.Gold / (waiting + 1));
+  hero.bag.credits = share;
+  GameState.PartyManager.Gold -= share;
+}
+
 /** Takes in a character that was just made. */
 export function addHero(owner: string, template: GFFObject): GuestHero {
-  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: [], globals: new Map(), isNew: true };
+  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: { items: [], credits: 0 }, globals: new Map(), isNew: true };
   heroes.push(hero);
   return hero;
 }
@@ -101,7 +110,8 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     setText(entry, 'Module', hero.live ? GameState.module?.filename ?? '' : hero.module);
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
-    for(const item of hero.bag) items.addChildStruct(item.save());
+    for(const item of hero.bag.items) items.addChildStruct(item.save());
+    if(hero.bag.credits !== undefined) setField(entry, GFFDataType.DWORD, CREDITS_FIELD, hero.bag.credits);
     replaceList(entry, GLOBALS_FIELD, describeGlobals(hero.globals));
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
@@ -130,7 +140,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
     heroes.push({
       owner: textOf(entry, 'Owner'), number: FIRST_HERO_NUMBER + heroes.length, module: textOf(entry, 'Module'),
       template: GFFObject.FromStruct(entry.getFieldByLabel('Character').getChildStructs()[0]),
-      bag: structsIn(entry, 'ItemList').map(itemFrom),
+      bag: { items: structsIn(entry, 'ItemList').map(itemFrom), credits: entry.hasField(CREDITS_FIELD) ? numberOf(entry, CREDITS_FIELD) : undefined },
       companion: entry.hasField(COMPANION_FIELD) ? numberOf(entry, COMPANION_FIELD) : undefined,
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
       isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry),
@@ -167,7 +177,7 @@ export function enterHero(hero: GuestHero): void {
   const creature: Creature = new GameState.Module.Area.Creature(hero.template);
   hero.live = creature;
   // Their things may have missed an area change while they were away.
-  for(const item of hero.bag) GameState.GameObjectManager.RegisterObject(item);
+  for(const item of hero.bag.items) GameState.GameObjectManager.RegisterObject(item);
   creature.isPM = true;
   creature.npcId = hero.number;
   creature.load();

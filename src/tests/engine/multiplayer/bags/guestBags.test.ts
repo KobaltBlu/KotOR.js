@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { InventoryManager } from '@engine/managers/InventoryManager';
-import { bagHolding, carriedBy, mainBag, openBag, setBagOwners, withBag, withBagOf } from '@engine/multiplayer/bags/guestBags';
+import { bagHolding, carriedBy, creditsOf, mainBag, mainCredits, openBag, setBagOwners, withBag, withBagOf } from '@engine/multiplayer/bags/guestBags';
 import { setPrivateThings } from '@engine/multiplayer/private-talks/privateThings';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -25,18 +25,22 @@ const other: any = { id: 8 };
 const host: any = { id: 1 };
 let bag: any[];
 let otherBag: any[];
+let purse: any;
+let otherPurse: any;
 const tags = (items: any[]) => items.map((i) => i.tag);
 const add = (tag: string, plot = false) => InventoryManager.acquireItem(new FakeItem(tag, plot) as any);
 
 beforeEach(() => {
   (GameState as any).InventoryManager = InventoryManager;
-  (GameState as any).PartyManager = { Player: host, party: [host, guest, other] };
+  (GameState as any).PartyManager = { Player: host, party: [host, guest, other], Gold: 500 };
   (GameState as any).Module = { Area: { Item: FakeItem } };
   (GameState as any).UINotificationManager = { EnableUINotificationIconType: jest.fn() };
   InventoryManager.inventory = [new FakeItem('sword'), new FakeItem('passcard', true), new FakeItem('medpac')] as any;
   bag = [new FakeItem('rifle')];
   otherBag = [new FakeItem('robe')];
-  setBagOwners(new Map([[7, bag], [8, otherBag]]));
+  purse = { items: bag, credits: 40 };
+  otherPurse = { items: otherBag, credits: 7 };
+  setBagOwners(new Map([[7, purse], [8, otherPurse]]));
 });
 
 describe('guests\' bags', () => {
@@ -113,10 +117,28 @@ describe('guests\' bags', () => {
     withBagOf(guest, () => expect(carriedBy(host)).toBe(mainBag()));
   });
 
+  it('hold credits of their own', () => {
+    withBagOf(guest, () => {
+      expect([GameState.PartyManager.Gold, mainCredits(), creditsOf(guest), creditsOf(host), creditsOf(other)]).toEqual([40, 500, 40, 500, 7]);
+      GameState.PartyManager.Gold -= 15;
+      expect(creditsOf(guest)).toBe(25);
+      withBagOf(other, () => { GameState.PartyManager.Gold += 3; });
+      withBagOf(host, () => { GameState.PartyManager.Gold += 100; });
+    });
+    expect([GameState.PartyManager.Gold, purse.credits, otherPurse.credits]).toEqual([600, 25, 10]);
+    expect([creditsOf(host), creditsOf(guest), creditsOf(other)]).toEqual([600, 25, 10]);
+  });
+
+  it('give the credits back when the work fails', () => {
+    expect(() => withBagOf(guest, () => { GameState.PartyManager.Gold = 1; throw new Error('no'); })).toThrow('no');
+    expect([GameState.PartyManager.Gold, purse.credits]).toEqual([500, 1]);
+  });
+
   it('change nothing in a game without guests', () => {
     setBagOwners(new Map());
     const before = InventoryManager.inventory;
-    withBagOf(guest, () => { expect(InventoryManager.inventory).toBe(before); add('stim'); });
+    withBagOf(guest, () => { expect(InventoryManager.inventory).toBe(before); add('stim'); GameState.PartyManager.Gold += 5; });
+    expect(GameState.PartyManager.Gold).toBe(505);
     expect(tags(before)).toEqual(['sword', 'passcard', 'medpac', 'stim']);
   });
 });

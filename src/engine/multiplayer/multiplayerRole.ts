@@ -82,6 +82,7 @@ export interface MultiplayerHooks {
   /** The other players this one can hand things to. */
   others?(): Fellow[];
   give?(item: Item, player: number): void;
+  giveCredits?(amount: number, player: number): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
@@ -248,6 +249,11 @@ export function tellPartyPicked(goOn?: () => void): boolean {
 /** Hands one of an item to another player. */
 export function giveTo(player: number, item: Item): void {
   hooks.give?.(item, player);
+}
+
+/** Hands credits to another player. */
+export function giveCreditsTo(player: number, amount: number): void {
+  hooks.giveCredits?.(amount, player);
 }
 
 /** Tells this player what they were handed. */

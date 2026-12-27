@@ -107,6 +107,7 @@ export class GuestGame {
       heroMade: () => { this.#sendHero(); return true; },
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
       give: (item, player) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player })),
+      giveCredits: (amount, player) => this.#send(makeOrder(OrderKind.GiveCredits, { value: player, extra: amount })),
     });
     this.session = new GuestSession(transport, identity, name, {
       ...events,

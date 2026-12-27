@@ -17,6 +17,7 @@ const thing = (id: number, stack = 1): any => ({
 });
 const [anna, ben]: any[] = [{ id: 1 }, { id: 2 }];
 const bags: Record<number, any[]> = {};
+let purses: Record<number, { items: any[]; credits: number }>;
 
 let store: any;
 let sent: { guest: number; open: boolean; stock: string[] }[];
@@ -28,16 +29,17 @@ beforeEach(() => {
   sent = [];
   bags[1] = [];
   bags[2] = [];
+  purses = { 1: { items: bags[1], credits: 25 }, 2: { items: bags[2], credits: 10 } };
   store = { id: 9, markUp: 100, markDown: 50, buySellFlag: 3, inventory: [thing(21, 2), thing(22)], getInventory: () => store.inventory };
   const manager: any = { inventory: [], addItem: (template: any) => manager.inventory.push(thing(template.id + 100)) };
   (GameState as any).InventoryManager = manager;
   (GameState as any).CutsceneManager = { active: false };
   (GameState as any).GameObjectManager = { GetClientObjectById: () => store };
-  (GameState as any).PartyManager = { Gold: 25, AddGold: (n: number) => { (GameState as any).PartyManager.Gold += n; } };
+  (GameState as any).PartyManager = { Gold: 300, AddGold: (n: number) => { (GameState as any).PartyManager.Gold += n; } };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id }) as any,
-    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, known: () => new Map(),
-    bagOf: (id) => bags[id],
+    resend: () => {}, talk: () => {}, pazaak: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, give: () => {}, giveCredits: () => {}, known: () => new Map(),
+    bagOf: (id) => purses[id],
     share: (guest, _kind, data) => {
       const { open, stock, ...rest } = decodeShared(SharedEvent.Screen, data);
       endless = rest.endless;
@@ -58,12 +60,12 @@ describe('a shop two guests are in', () => {
     expect(sent.length).toBe(2);
   });
 
-  it('sells the last one once, and everyone pays from the same purse', () => {
+  it('sells the last one once, and everyone pays from their own purse', () => {
     expect(run(anna, OrderKind.Buy, 22)).toBeUndefined();
     expect(run(ben, OrderKind.Buy, 22)).toBe('That has been sold');
     expect(run(ben, OrderKind.Buy, 21)).toBeUndefined();
-    expect(run(ben, OrderKind.Buy, 21)).toBe('The party can\'t afford that');
-    expect(GameState.PartyManager.Gold).toBe(5);
+    expect(run(ben, OrderKind.Buy, 21)).toBe('You can\'t afford that');
+    expect([purses[1].credits, purses[2].credits, GameState.PartyManager.Gold]).toEqual([15, 0, 300]);
   });
 
   it('says what never runs out', () => {

@@ -28,10 +28,10 @@ beforeEach(() => {
   (GameState as any).TwoDAManager = { datatables: new Map() };
   player = someone(-1, classOf(SOLDIER, 2), classOf(GUARDIAN, 0));
   hero = someone(FIRST_HERO_NUMBER, classOf(SOLDIER, 2));
-  guestHero = { owner: 'Mission', live: hero, bag: [] };
+  guestHero = { owner: 'Mission', live: hero, bag: { items: [], credits: 0 } };
   const state = GameState as any;
   state.GameKey = GameEngineType.KOTOR;
-  state.PartyManager = { Player: player, party: [player, hero] };
+  state.PartyManager = { Gold: 0, Player: player, party: [player, hero] };
   state.SWRuleSet = { expTable: { expList: LEVELS } };
   state.InventoryManager = { inventory: [], acquireItem: (item: any) => { GameState.InventoryManager.inventory.push(item); return item; } };
   state.Module = { Area: { Item: { FromResRef: (name: string) => ({ name, plot: false, load: () => {}, getTag: () => name }) } } };
@@ -102,7 +102,7 @@ describe('a guest\'s hero', () => {
     GameState.InventoryManager.inventory.pop();
     expect(names(takeJediGear(guestHero))).toEqual(['g_w_lghtsbr03']);
     expect(takeJediGear(guestHero)).toEqual([]);
-    expect(names(guestHero.bag)).toEqual(['g_a_jedirobe01', 'g_w_lghtsbr03']);
+    expect(names(guestHero.bag.items)).toEqual(['g_a_jedirobe01', 'g_w_lghtsbr03']);
     expect(GameState.InventoryManager.inventory).toEqual([]);
     expect(hero.equipItem.mock.calls.map(([slot, item]: any) => [slot, item.name])).toEqual([
       [ModuleCreatureArmorSlot.ARMOR, 'g_a_jedirobe01'], [ModuleCreatureArmorSlot.RIGHTHAND, 'g_w_lghtsbr03'],

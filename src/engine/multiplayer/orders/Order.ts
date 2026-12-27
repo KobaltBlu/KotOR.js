@@ -68,6 +68,8 @@ export enum OrderKind {
   PickCompanion = 45,
   /** Play `target`, the other of this player's two characters. */
   Play = 46,
+  /** Hand `extra` credits to player `value`. */
+  GiveCredits = 47,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

@@ -1,5 +1,5 @@
 import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
-import { withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { bagOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
 import { Box3, MathUtils, Vector2, Vector3 } from "@math";
@@ -4901,7 +4901,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [GameObject, number]){
       if(isCreature(args[0])){
         args[0].addGold(args[1] || 0);
-        if(args[0].isPartyMember()){
+        if(args[0].isPartyMember() && !bagOf(args[0])){
           GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, args[1] | 0);
         }
       }
@@ -6707,7 +6707,7 @@ NWScriptDefK1.Actions = {
 
         //Remove nGold from the target
         args[1].removeGold(args[0]);
-        if(args[1].isPartyMember()){
+        if(args[1].isPartyMember() && !bagOf(args[1])){
           GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, -(args[0] | 0));
         }
 
