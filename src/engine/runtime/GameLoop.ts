@@ -494,6 +494,8 @@ export class GameLoop {
   private static updateEnvironmentSim(delta: number, paused: boolean): void {
     const simDelta = paused ? 0 : delta;
     GameState.windManager.update(simDelta);
+    const walker = paused ? undefined : GameState.PartyManager?.getCurrentPlayer?.();
+    if (walker?.position) GameState.windManager.stirAt?.(walker.position);
     GameState.grassManager?.update(simDelta);
   }
 

@@ -55,8 +55,17 @@ export function spawnWorldImpactVfx(
   const row = table?.getByID?.(vfxId);
   const resRef = row?.imp_impact_node;
   if(!resRef || resRef === '****') return;
+  spawnImpactModel(String(resRef), position, context, orientation);
+}
 
-  MDLLoader.loader.load(String(resRef)).then((mdl: OdysseyModel) => {
+/** Play an effect model's `impact` once at a place in the world. */
+export function spawnImpactModel(
+  resRef: string,
+  position: Vector3,
+  context: any = GameState,
+  orientation?: Quaternion
+): void {
+  MDLLoader.loader.load(resRef).then((mdl: OdysseyModel) => {
     GameModels.create(mdl, { context }).then((model: GpuOdysseyModel) => {
       model.position.copy(position);
       if(orientation) model.quaternion.copy(orientation);

@@ -237,6 +237,10 @@ export class CreatureEquipmentService {
     if(this.host.gestureState?.active){
       this.host.gestureState.remaining -= delta;
       if(this.host.gestureState.remaining <= 0){
+        // Still waiting for something longer to finish: it is too late for it now.
+        const { next } = this.host.animationState;
+        const waiting = next?.indexOf(this.host.gestureState.animation) ?? -1;
+        if(waiting >= 0) next!.splice(waiting, 1);
         this.host.resetGestureState();
         if(this.host.combatData.combatState){
           this.host.weaponPowered(true);

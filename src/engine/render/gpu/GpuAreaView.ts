@@ -1594,7 +1594,8 @@ export class GpuAreaView {
     const field = GameState.grassManager?.trample;
     if (field && this.trample) this.trample.sync(field.pixels, field.version);
     if (!this.enhancedGrass()) this.grassLean?.update(GameState.windManager, view.position, area.grass?.quadSize ?? 1, this.worldDelta);
-    this.grassGusts?.update(GameState.windManager?.pointSourceWinds ?? [], view.position);
+    // Enhanced grass parts for the player by being trampled, so only blasts bend it here.
+    this.grassGusts?.update(GameState.windManager?.pointSourceWinds.filter((wind) => !wind.walker) ?? [], view.position);
     const wind = GameState.windManager?.globalWind ?? { x: 0, y: 0, z: 0 };
     const camera = view.position;
     // The graphics options' Grass box, as it is now (it writes the INI as it changes).

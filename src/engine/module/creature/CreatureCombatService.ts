@@ -48,6 +48,9 @@ import { ensureCombatDispatcher } from '@engine/combat/combatDispatcher';
 import { getNearestEnemy } from '@engine/combat/nearestEnemy';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import { getActiveSetStateType } from '@engine/effects/setStateEffect';
+import { isAnimation2DAFlagSet } from '@engine/module/animation/animation2daFlag';
+import { WIELD_GESTURE_LENGTH } from '@engine/module/animation/combatWieldDigit';
+import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { resolveOverlayStopFlags } from '@engine/module/animation/resolvePlaybackMode';
 import { TalentFeat } from '@engine/talents/TalentFeat';
 import { TalentObject } from '@engine/talents/TalentObject';
@@ -359,6 +362,7 @@ export class CreatureCombatService {
     if(changed && this.host.isPartyMember() && GameState.Mode === EngineMode.FREELOOK){
       EngineModeController.SetEngineMode(EngineMode.INGAME);
     }
+    if(changed) this.host.lookAt?.(undefined);
     this.host.combatData.combatState = true;
     this.host.combatStateTimer = COMBAT_STATE_DURATION_MS;
     // : Damage reason (1) sticks; SpellCast (2) does not overwrite it.
@@ -926,7 +930,8 @@ export class CreatureCombatService {
     const combatWield = this.host.animationConstantToAnimation(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
     // Not every weapon has a flourish; without one only the fighting stance shows.
     if(!combatWield) return;
-    const duration = 1.5;
+    const duration = WIELD_GESTURE_LENGTH;
+    if(this.queueWieldGesture(ModuleCreatureAnimState.MELEE_COMBAT_WIELD, combatWield)) return;
     this.host.setAnimationState(ModuleCreatureAnimState.MELEE_COMBAT_WIELD);
     // Ensure clip resolves even if setAnimationState left animation undefined for edge types.
     if(!this.host.animationState.animation && combatWield){
@@ -956,6 +961,26 @@ export class CreatureCombatService {
     };
   }
 
+  /** Let a swing or other one-shot in progress finish before the weapon is shown off. */
+  private queueWieldGesture(serverId: ModuleCreatureAnimState, clip: SWAnimation): boolean {
+    const current = this.host.animationState;
+    const name = current?.animation?.name;
+    if(
+      !current?.started || !name || this.host.isDebilitated() ||
+      !isAnimation2DAFlagSet(current.animation.fireforget) ||
+      !this.host.model?.animationManager?.isLeadingBaseNamed?.(name)
+    ) return false;
+    current.next = [clip];
+    this.host.gestureState = {
+      serverId,
+      animation: clip,
+      started: false,
+      remaining: WIELD_GESTURE_LENGTH,
+      active: true,
+    };
+    return true;
+  }
+
   playDrawAnimation(){
     if(this.host.isSimpleCreature()){ return; }
     const weaponType = this.host.getCombatAnimationWeaponType();
@@ -973,6 +998,7 @@ export class CreatureCombatService {
     const draw = this.host.animationConstantToAnimation(ModuleCreatureAnimState.FLOURISH);
     // PlayDrawAnimation always uses 1500ms (0x5dc), not clip length.
     const duration = 1.5;
+    if(draw && this.queueWieldGesture(ModuleCreatureAnimState.FLOURISH, draw)) return;
     this.host.setAnimationState(ModuleCreatureAnimState.FLOURISH);
     if(!this.host.animationState.animation && draw){
       this.host.animationState.animation = draw;

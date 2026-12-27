@@ -1,3 +1,4 @@
+import { Vector3 } from "@math";
 import { DefensePart, logSavingThrow, type LogPart } from "@engine/combat/combatLog";
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { isFlatFootedByAIState } from "@engine/module/creature/aiState";
@@ -587,12 +588,14 @@ export class CreatureStatsService {
     return 0;
   }
 
+  /** How far above its feet the camera looks at it: at its hook, else its head, else as tall as its appearance says. */
   getCameraHeight(){
-    if(this.host.model && this.host.model.camerahook){
-      return this.host.model.camerahook.position.z;
-    }else{
-      return 1.5;
-    }
+    const { model } = this.host;
+    if(!model) return 1.5;
+    if(model.camerahook) return model.camerahook.position.z;
+    const head = this.host.getModelNodeByName('head_g')?.getWorldPosition(new Vector3());
+    const height = head ? head.z - this.host.position.z : 0;
+    return height > 0 ? height : this.host.creatureAppearance?.height || 0;
   }
 
   /** Defense as the character screen shows it: against no one in particular. */

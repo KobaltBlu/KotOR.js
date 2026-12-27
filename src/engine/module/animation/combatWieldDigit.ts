@@ -203,6 +203,9 @@ export function meleeWieldAnimationRow(weaponType: number, tsl = false): number 
   }
 }
 
+/** Seconds a flourish or weapon draw lasts. */
+export const WIELD_GESTURE_LENGTH = 1.5;
+
 /** FLOURISH → g*w1 fireforget rows. */
 export function flourishAnimationRow(weaponType: number, trainedUnarmed = false): number {
   if(trainedUnarmed && weaponType === 8){ return 534; }

@@ -972,11 +972,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * Start an animation by name or index; returns the clip, or undefined if the
    * model lacks it. At a negative speed it runs from its last frame to its first.
    */
-  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false, speed = 1): OdysseyModelAnimation | undefined {
+  /** @param startAt how far through the clip to begin, from 0 to 1 (clips played forwards) */
+  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false, speed = 1, startAt = 0): OdysseyModelAnimation | undefined {
     const clip = this.resolveAnimation(animation);
     if (!clip) return undefined;
-    const start = speed < 0 ? clip.length : 0;
-    const state = { loop, cFrame: 0, elapsed: start, lastTime: start, delta: 0, lastEvent: -1, events: [] as unknown[], speed };
+    const start = speed < 0 ? clip.length : clip.length * startAt;
+    // Events before the start don't fire until the clip comes round to them.
+    let lastEvent = -1;
+    if (speed >= 0 && start > 0) while (clip.events?.[lastEvent + 1]?.length <= start) lastEvent++;
+    const state = { loop, cFrame: 0, elapsed: start, lastTime: start, delta: 0, lastEvent, events: [] as unknown[], speed };
     this.animationManager.playAnimation(clip, loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET, state as never);
     // The game reads the clip's animations.2da row (flags, looping) off the state.
     const current = this.animationManager.currentAnimation;

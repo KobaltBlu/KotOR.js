@@ -138,12 +138,17 @@ export class GameObjectPresentationService {
         objectCutsceneMode: !!this.host.cutsceneMode,
         hasRoom: !!this.host.room,
         roomModelVisible: !!this.host.room && this.inActiveRoom(),
+        posedInWorld: !!this.host.worldSpaceAnimationPose,
       });
     }
   }
 
+  /** Both games ship with real shadows and never fall back to the painted blob. */
+  static blobShadows = false;
+
   async applyShadowBlob(resref: string): Promise<void> {
     this.host.removeShadowBlob();
+    if(!GameObjectPresentationService.blobShadows) return;
     if(!resref || !(this.host.model instanceof GpuOdysseyModel)) return;
     try{
       // TSL names the Fx_Shadow_* blobs but does not ship them: no blob, no error.
@@ -241,12 +246,11 @@ export class GameObjectPresentationService {
   getReticleNode(): Node | undefined {
     const model = this.host.model;
     if(!model) return undefined;
-    return model.lookathook || model.talkdummy || model.headhook ||
-      model.rootdummy || model.camerahook || this.getMeshBoxCentreNode(model);
+    return model.lookathook || this.getMeshBoxCentreNode(model);
   }
 
   /**
-   * With no hook to aim at, both games put the reticle at the centre of the
+   * With no lookathook to aim at, both games put the reticle at the centre of the
    * model's mesh bounds (built once at load, hidden meshes included), not at
    * the model's origin. An invisible placeable such as the Ebon Hawk galaxy
    * map has only a hidden box mesh, so its reticle sits in that box.

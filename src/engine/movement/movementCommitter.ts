@@ -58,6 +58,7 @@ export function commitMovement(
       signalDoorClicked(creature, door);
     }
     applyContact(creature, result, context);
+    stopMomentum(creature, result);
     creature.speed = 0;
     creature.force = 0;
     state.lastCommitFrame = frame;
@@ -70,6 +71,7 @@ export function commitMovement(
 
   if(result.status === MovementStatus.Blocked && result.actualDistance < 1e-8){
     applyContact(creature, result, context);
+    stopMomentum(creature, result);
     creature.speed = 0;
     creature.force = 0;
     state.lastCommitFrame = frame;
@@ -143,6 +145,14 @@ export function commitMovement(
   if(typeof (creature as Creature & { onPositionChanged?: () => void }).onPositionChanged === "function"){
     (creature as Creature & { onPositionChanged: () => void }).positionChanged = true;
   }
+}
+
+/** The player's run ends dead against a wall: they pick up speed again from nothing. */
+function stopMomentum(creature: Creature, result: MovementResult): void {
+  const control = creature.playerControl;
+  if(result.source !== MovementSource.PlayerControl || !control) return;
+  control.velX = control.velY = 0;
+  control.accelX = control.accelY = 0;
 }
 
 function applyContact(

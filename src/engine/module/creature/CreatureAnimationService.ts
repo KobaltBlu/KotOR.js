@@ -54,6 +54,8 @@ import type { Item } from '@engine/module/Item';
 import { OdysseyModelAnimation } from '@engine/odyssey';
 import { coalesceDriveAnimRun, coalesceDriveAnimWalk } from '@engine/pathfinding/movementRate';
 import { finishForcePushSequence, isForcePushRecovering } from '@engine/pathfinding/forcePushLoco';
+import { isLoopingRun } from '@engine/odyssey/AnimRun';
+import { WIELD_GESTURE_LENGTH } from '@engine/module/animation/combatWieldDigit';
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { GameState } from '@engine/runtime/GameState';
@@ -221,7 +223,13 @@ export class CreatureAnimationService {
           const speed = this.host.animationState.reversed
             ? -Math.abs(this.host.animationState.speed || 1)
             : this.host.animationState.speed || 1;
-          this.host.model.playAnimation(this.host.animationState.animation.name?.toLowerCase(), aLooping, speed);
+          const startAt = aLooping && speed > 0 ? this.getPoseProgress() : 0;
+          const clipName = this.host.animationState.animation.name?.toLowerCase();
+          if(startAt > 0){
+            this.host.model.playAnimation(clipName, aLooping, speed, startAt);
+          }else{
+            this.host.model.playAnimation(clipName, aLooping, speed);
+          }
           this.host.syncAnimationFlagSideEffects(this.host.animationState.animation, this.host.animationState.index);
         }else if(isForcePushRecovering(this.host) && this.host.fp_land_played){
           // Get-up clip finished a frame ahead of the recovery timer.
@@ -229,6 +237,12 @@ export class CreatureAnimationService {
         }else if(this.host.animationState.next?.length){
           this.host.animationState.animation = this.host.animationState.next.shift();
           this.host.animationState.reversed = false;
+          const gesture = this.host.gestureState;
+          if(gesture?.active && gesture.animation === this.host.animationState.animation){
+            // A flourish that had to wait still ends on time.
+            this.host.animationState.index = gesture.serverId;
+            this.host.animationState.speed = WIELD_GESTURE_LENGTH / Math.max(0.05, gesture.remaining);
+          }
           this.host.animationState.started = false;
         }else if(
           this.host.animationState.index == ModuleCreatureAnimState.TURN_LEFT ||
@@ -396,6 +410,14 @@ export class CreatureAnimationService {
     }
   }
 
+  /** How far through its cycle the looping clip on the model is (0 to 1). The next pose picks up from there. */
+  private getPoseProgress(): number {
+    const run = this.host.model?.animationManager?.getActiveBaseRun?.();
+    const length = run?.animation?.length ?? 0;
+    if(!run || run.fadingOut || !isLoopingRun(run) || !(length > 0)) return 0;
+    return Math.min(1, Math.max(0, (run.state?.elapsed ?? 0) / length));
+  }
+
   updateDebilitatedPose(){
     if(!this.host.isDebilitated()) return;
     this.host.force = 0;
@@ -432,11 +454,17 @@ export class CreatureAnimationService {
     }else if(
       !this.host.combatData.combatState &&
       isPauseAnimation(this.host.animationState.animation) &&
-      this.host.isInjured() &&
+      this.looksInjured() &&
       this.host.animationState.index != ModuleCreatureAnimState.PAUSE_INJ
     ){
       this.host.setAnimationState(ModuleCreatureAnimState.PAUSE_INJ);
     }
+  }
+
+  /** The party leader stands up straight in free look, however hurt. */
+  private looksInjured(): boolean {
+    if(!this.host.isInjured()) return false;
+    return getDefaultRuntimeContext().getMode() != EngineMode.FREELOOK || GameState.PartyManager?.party?.[0] !== this.host;
   }
 
   /**
@@ -594,7 +622,7 @@ export class CreatureAnimationService {
     const held = [RIGHTHAND, LEFTHAND].filter((item) => !!item);
     return {
       simple: this.host.isSimpleCreature(),
-      injured: this.host.isInjured(),
+      injured: this.looksInjured(),
       poisoned: this.host.isPoisoned(),
       diseased: this.host.isDiseased(),
       weaponType: this.host.getCombatAnimationWeaponType(),
@@ -1166,6 +1194,8 @@ export class CreatureAnimationService {
   }
 
   lookAt(oObject: GameObject | undefined, range = LOOK_RANGE){
+    // Nobody looks around in a fight.
+    if(this.host.combatData?.combatState) oObject = undefined;
     if(oObject && this.host.position.distanceTo(oObject.position) > range){
       // KotOR looks away from whatever it was watching; TSL keeps watching it.
       if(GameState.GameKey != GameEngineType.TSL){ this.host.lookAtObject = undefined; }

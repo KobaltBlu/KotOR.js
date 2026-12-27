@@ -19,6 +19,7 @@ import { DamageType } from "@core/enums/combat/DamageType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { Creature } from "@engine/module/creature/Creature";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /** Bludgeoning, piercing, slashing and untyped weapon damage. */
 const PHYSICAL_DAMAGE_FLAGS = 0x4007;
@@ -66,6 +67,8 @@ export class EffectDamage extends GameEffect {
 
     const channels = this.getChannelArray();
     const fallen = !!this.object.isDead?.();
+    // Powers, grenades and scripts rattle a closed container, even one they can't hurt. Weapons don't.
+    if(this.getInt(19) !== 1 && isPlaceable(this.object)) this.object.shake?.();
 
     // Plot / immortal: zero damage (zeroes non-negative channels)
     if(this.object.plot){

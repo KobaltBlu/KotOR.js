@@ -469,6 +469,9 @@ export class Placeable extends GameObject {
                 this.setAnimationState(ModulePlaceableAnimState.OPEN);
                 this.triggerEvent(ModulePlaceableEvent.OPEN_END);
               break;
+              case ModulePlaceableAnimState.DAMAGE:
+                this.setAnimationState(ModulePlaceableAnimState.CLOSE);
+              break;
               default:
                 this.setAnimationState(ModulePlaceableAnimState.DEFAULT);
               break;
@@ -721,6 +724,14 @@ export class Placeable extends GameObject {
       return hasClip(from) && hasClip(to) ? ModulePlaceableObjectSound.USED : undefined;
     }
     return undefined;
+  }
+
+  /** Rattle once if it stands closed, on a model that can. */
+  shake(){
+    if(this.animStateInfo.currentAnimState !== ModulePlaceableAnimState.CLOSE) return;
+    const clip = this.animationConstantToAnimation(ModulePlaceableAnimState.DAMAGE)?.name?.toLowerCase();
+    if(!clip || !this.model?.odysseyAnimations?.some((animation) => animation.name.toLowerCase() === clip)) return;
+    this.setAnimationState(ModulePlaceableAnimState.DAMAGE);
   }
 
   setAnimationState(animState: ModulePlaceableAnimState = ModulePlaceableAnimState.DEFAULT){

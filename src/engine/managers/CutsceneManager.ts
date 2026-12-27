@@ -1774,6 +1774,7 @@ export class CutsceneManager {
   /** Note a listed creature's animation. It idles under a cutscene clip, and once that is over. */
   static beginListedAnimation(actor: GameObject, animation: number) {
     if(!isCreature(actor)){ return; }
+    (actor as Creature).lookAt?.(undefined);
     this.listedAnimations.set(actor, { animation, remaining: actor.getAnimationLength?.(animation) || 0 });
     if(animation < 10000 && this.canPlayDialogAnimations(actor)){
       (actor as Creature).setAnimationState(ModuleCreatureAnimState.PAUSE);

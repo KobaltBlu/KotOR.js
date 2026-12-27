@@ -247,6 +247,7 @@ import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
 import { playHitSounds } from "@engine/combat/hitSounds";
 import { updateRollingSound } from "@engine/module/creature/rollingSound";
+import { FootstepVisuals } from "@engine/module/creature/footstepVisuals";
 import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
 import { darkSideFace } from "@engine/rules/SWHead";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
@@ -1603,15 +1604,8 @@ export class Creature extends GameObject {
         this != currentPlayer &&
         !this.facingAnim
       ){
-        if(this.combatData.combatState){
-          // Do not keep staring at the PC once combat starts.
-          if(this.lookAtObject === currentPlayer){
-            this.lookAtObject = undefined;
-          }
-        }else{
-          // With the head only: the body turns as part of following.
-          this.lookAt(currentPlayer, 8);
-        }
+        // With the head only: the body turns as part of following.
+        this.lookAt(currentPlayer, 8);
       }
     }
 
@@ -2264,12 +2258,10 @@ export class Creature extends GameObject {
       return AudioPriorityGroup.PLAYER_FOOTSTEPS;
     }
 
-    // Simple creatures route to creature footstep groups.
-    if(this.isSimpleCreature()){
-      return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS;
-    }
-
-    return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS;
+    const size = this.creatureAppearance?.sizecategory ?? 3;
+    return size >= 1 && size <= 3
+      ? AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS
+      : AudioPriorityGroup.LARGE_CREATURE_FOOTSTEPS;
   }
 
   private getSoundSetPriorityGroup(): AudioPriorityGroup {
@@ -2277,12 +2269,9 @@ export class Creature extends GameObject {
       return AudioPriorityGroup.PLAYER_CHAT;
     }
 
-    // Prefer creature vocal groups for non-humanoid simple creatures.
-    if(this.isSimpleCreature()){
-      return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS;
-    }
-
-    return AudioPriorityGroup.NON_PLAYER_CHAT;
+    return (this.creatureAppearance?.sizecategory ?? 3) >= 4
+      ? AudioPriorityGroup.LARGE_CREATURE_VOCALIZATIONS
+      : AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS;
   }
 
   showLightSaberContactVisual(): void {
@@ -2302,6 +2291,11 @@ export class Creature extends GameObject {
     return rh?.weaponSound ?? GameState.SWRuleSet.weaponSounds?.[0];
   }
 
+  private _footstepVisuals: FootstepVisuals | undefined;
+  private get footstepVisuals(): FootstepVisuals {
+    return this._footstepVisuals ??= new FootstepVisuals(this);
+  }
+
   /** TSL gear that dampens sound keeps a sneaking wearer's steps silent. */
   private hasSilentSteps(): boolean {
     if(!this.stealthMode || GameState.GameKey !== GameEngineType.TSL) return false;
@@ -2315,7 +2309,9 @@ export class Creature extends GameObject {
     
     const appearance = this.creatureAppearance;
     const swingSounds = this.getPlaySwingWeaponSound();
-    const footstepSounds = GameState.SWRuleSet.footSteps[appearance.footsteptype];
+    // Someone sneaking treads as softly as the first row, whatever they wear.
+    const footstepType = this.stealthMode ? 0 : appearance.footsteptype;
+    const footstepSounds = GameState.SWRuleSet.footSteps[footstepType];
 
     let weaponSoundResRef = '';
     let footstepSoundResRef = '';
@@ -2326,8 +2322,14 @@ export class Creature extends GameObject {
     switch(eventName){
       case 'snd_footstep':
         // Whatever rolls or floats hums along instead of stepping.
-        if(footstepSounds && !footstepSounds.isRolling() && !this.hasSilentSteps()){
-          footstepSoundResRef = footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
+        if(footstepSounds && !footstepSounds.isRolling()){
+          if(!this.hasSilentSteps()){
+            footstepSoundResRef = footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
+            if(footstepSounds.pitchOffset){
+              this.footstepEmitter.playbackRateVariation = Math.min(1, Math.max(0, footstepSounds.pitchOffset));
+            }
+          }
+          this.footstepVisuals.step(footstepType);
         }
       break;
       case 'snd_hitground': {

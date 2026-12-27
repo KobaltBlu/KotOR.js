@@ -12,11 +12,17 @@ const DEG2RAD = Math.PI / 180;
  */
 const GUST_FRAME_RATE = 60;
 
+/** The wind of the player walking by. */
+const WALKER_WIND_RADIUS = 1.2;
+const WALKER_WIND_STRENGTH = 2.5;
+
 export interface PointSourceWind {
   position: Vector3;
   radius: number;
   time: number;
   strength: number;
+  /** Stirred by the player walking, not by a blast. */
+  walker?: boolean;
 }
 
 /**
@@ -145,6 +151,16 @@ export class WindManager {
 
   update(delta: number): void {
     this.updateTimer(delta);
+  }
+
+  private readonly walkerPosition = new Vector3();
+
+  /** The player pushes the air aside: for longer the farther they moved since the last frame. */
+  stirAt(position: Vector3): void {
+    const moved = Math.min(1, position.distanceTo(this.walkerPosition));
+    this.walkerPosition.copy(position);
+    this.addPointSourceWind(position, WALKER_WIND_RADIUS, moved, WALKER_WIND_STRENGTH);
+    if(moved > 0) this.pointSourceWinds[this.pointSourceWinds.length - 1].walker = true;
   }
 
   private updateTimer(elapsed: number): void {
