@@ -102,6 +102,9 @@ export class CreatureDeathCorpseService {
     // Kill experience is awarded before the OnDeath script runs.
     applyDeathExperience(this.host);
 
+    // The round ends with its fighter, which lets go of whoever it held in a duel.
+    this.host.combatRound?.endCombatRound({ skipQueueAttackActions: true });
+
     const nwscript = this.host.scripts[ScriptHook.CreatureOnDeath];
     if(nwscript){
       nwscript.run(this.host);

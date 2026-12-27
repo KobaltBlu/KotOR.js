@@ -792,6 +792,9 @@ export class CombatRound {
    * Master releases duel slave — clears infinitePause / engaged link.
    * Shared by endCombatRound and startCombatRound role changes so a stolen
    * master cannot leave a prior slave paused forever.
+   *
+   * By now the slave may be leading a duel of its own. It keeps that role, or
+   * the fighter it holds would never be let go.
    */
   releaseDuelSlave(){
     if(!this.master || !this.duelPartner?.combatRound){
@@ -805,8 +808,7 @@ export class CombatRound {
     slave.pauseTimer = 0;
     slave.engaged = false;
     slave.masterID = undefined;
-    slave.duelPartner = undefined;
-    slave.master = false;
+    if(!slave.master) slave.duelPartner = undefined;
   }
 
   /**
@@ -832,8 +834,12 @@ export class CombatRound {
     // Otherwise becoming someone else's slave clears master first and
     // endCombatRound skips release — orphaning infinitePause on the old slave.
     // Skip when duelPartner already is the new target: either the same duel
-    // restart, or a new master already linked us (and released our old slave).
-    if(this.master && this.duelPartner?.combatRound && this.duelPartner !== target){
+    // restart, or that partner has just taken the lead. A round that neither
+    // leads nor joins a duel lets even that partner go.
+    if(
+      this.master && this.duelPartner?.combatRound &&
+      (this.duelPartner !== target || (!engaged && !master))
+    ){
       this.releaseDuelSlave();
       this.duelPartner = undefined;
     }
@@ -877,13 +883,13 @@ export class CombatRound {
           partnerRound.duelPartner !== owner
         ){
           partnerRound.releaseDuelSlave();
-          partnerRound.duelPartner = undefined;
         }
         this.duelPartner = target;
         if(partnerRound){
           partnerRound.masterID = this.masterID;
-          // Slave's partner is the master (owner), not the slave themselves.
-          partnerRound.duelPartner = owner;
+          // Slave's partner is the master (owner), not the slave themselves. One
+          // still leading (a grenade doesn't change that) has nobody to let go.
+          partnerRound.duelPartner = partnerRound.master ? undefined : owner;
           partnerRound.timer = 0;
         }
       }
