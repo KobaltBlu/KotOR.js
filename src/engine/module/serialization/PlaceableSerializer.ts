@@ -197,7 +197,7 @@ export class PlaceableSerializer implements GameObjectSerializer<Placeable, GFFO
     if (root.hasField('LightState')) target.lightState = readBoolByte(root, 'LightState');
 
     ScriptResRefSerializer.deserialize(target, root, PLACEABLE_SCRIPT_KEYS);
-    SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
+    SwVarTableSerializer.deserialize(target, root);
     NamedVarTableSerializer.deserialize(target, root);
 
     if (target.animState === ModulePlaceableAnimState.DEFAULT && !target.isOpen() && !root.hasField('Animation')) {

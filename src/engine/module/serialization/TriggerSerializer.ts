@@ -117,7 +117,7 @@ export class TriggerSerializer implements GameObjectSerializer<Trigger, GFFObjec
 
     PositionOrientationTransform.deserialize(target, root);
     ScriptResRefSerializer.deserialize(target, root, TRIGGER_SCRIPT_KEYS);
-    SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
+    SwVarTableSerializer.deserialize(target, root);
     NamedVarTableSerializer.deserialize(target, root);
 
     ActionListSerializer.deserializeFromContext(target as any, root, context);

@@ -170,7 +170,7 @@ export class DoorSerializer implements GameObjectSerializer<Door, GFFObject, GFF
     if (root.hasField('Lockable')) target.lockable = readBoolByte(root, 'Lockable');
 
     ScriptResRefSerializer.deserialize(target, root, DOOR_SCRIPT_KEYS, 'default');
-    SwVarTableSerializer.deserialize(target, root, { loadByteArray: false });
+    SwVarTableSerializer.deserialize(target, root);
     NamedVarTableSerializer.deserialize(target, root);
 
     ActionListSerializer.deserializeFromContext(target as any, root, context);
