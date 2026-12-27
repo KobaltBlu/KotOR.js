@@ -156,10 +156,12 @@ export class ActionSetMine extends Action {
         (isDoor(this.target) ||
           isPlaceable(this.target))
       ){
-        this.target.addTrap(trapSubtype, this.owner, check.roll + check.skill);
+        // TSL: a second mine on the same thing is used up, and the first one stays.
+        const mined = GameState.GameKey === GameEngineType.TSL && !!this.target.trapFlag;
+        if(!mined) this.target.addTrap(trapSubtype, this.owner, check.roll + check.skill);
         plantedTrigger = this.target;
         planted = true;
-        if(!shouldTrigger){
+        if(!shouldTrigger && !mined){
           startMineFuse(this.target, this.owner, trapSubtype);
         }
       }else{
