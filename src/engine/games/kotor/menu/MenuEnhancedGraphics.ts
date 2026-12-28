@@ -316,6 +316,9 @@ export class MenuEnhancedGraphics extends GameMenu {
       }
       list.GUIProtoItemClass = GUIEnhancedGraphicsRow;
       list.setLooping(false);
+      // The pad and the keys select rows without pointing at them.
+      list.onSelected = (node: EnhancedGraphicsRowNode) => node?.onHover?.();
+      list.addEventListener('hover', () => (list.selectedItem?.node as EnhancedGraphicsRowNode | undefined)?.onHover?.());
     }
   }
 
