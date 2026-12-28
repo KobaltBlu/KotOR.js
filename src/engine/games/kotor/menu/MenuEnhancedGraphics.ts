@@ -495,7 +495,7 @@ export class MenuEnhancedGraphics extends GameMenu {
       [
         preset?.description ?? 'Your own mix of settings.',
         '',
-        'Choosing one sets every option at once, except the Screen Effects, Film Grain and the strength sliders: Original, Performance, Balanced, High or Ultra.',
+        'Choosing one sets every option at once, except the Screen Effects, Film Grain, Film Glow and the strength sliders: Original, Performance, Balanced, High or Ultra.',
       ],
     );
   }

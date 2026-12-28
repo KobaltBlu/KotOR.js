@@ -2,7 +2,7 @@ import { describe, expect, it } from '@jest/globals';
 import { PICTURE_BLUR_SIGMA, pictureFilterStages, writePictureFilterParams, type PictureFilterState } from '@engine/render/gpu/GpuPictureFilter';
 
 const state = (values: Partial<PictureFilterState['values']> = {}): PictureFilterState => ({
-  values: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0, ...values },
+  values: { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0, halation: 0, diffusion: 0, ...values },
   color: [1, 1, 1], time: 2, videoEffect: null, speedBlur: false, overbrighten: false, effectAmount: 0, luts: [],
 });
 
@@ -11,6 +11,8 @@ describe('picture filter', () => {
     expect(pictureFilterStages(null)).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state())).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state({ blur: 0.5 }))).toEqual({ blur: true, grade: false });
+    // The film glow is drawn on the scene, before tone mapping.
+    expect(pictureFilterStages(state({ halation: 1, diffusion: 1 }))).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state({ saturation: -1 }))).toEqual({ blur: false, grade: true });
   });
 

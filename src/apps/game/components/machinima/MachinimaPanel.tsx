@@ -77,6 +77,7 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
   { id: 'grass', label: 'Grass' },
   { id: 'toneMapping', label: 'Tone mapping' },
   { id: 'filmGrain', label: 'Film grain' },
+  { id: 'filmGlow', label: 'Film glow' },
 ];
 
 const PREFS_KEY = 'machinima.studio';

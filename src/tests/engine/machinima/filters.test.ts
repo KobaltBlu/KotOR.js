@@ -32,6 +32,7 @@ describe('a filter', () => {
     expect(isPlainLook(filterLook({ preset: 'noir', amount: 0 }))).toBe(true);
     expect(isPlainLook(filterLook(undefined))).toBe(true);
     expect(isPlainLook(filterLook({ effect: 'fury_1' }))).toBe(false);
+    expect(isPlainLook(filterLook({ adjust: { halation: 0.5 } }))).toBe(false);
   });
 
   it('has presets that pass its own check', () => {
