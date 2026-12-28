@@ -27,6 +27,7 @@ import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import { AwayReason, decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
+import { showSeenTips, TipQueue } from "@engine/multiplayer/shared/tutorialTips";
 import { ConversationSeat, TalkMove } from "@engine/multiplayer/shared/ConversationSeat";
 import { conversationTable } from "@engine/multiplayer/shared/conversationTable";
 import { SharedReceiver } from "@engine/multiplayer/shared/SharedReceiver";
@@ -93,6 +94,7 @@ export class GuestGame {
   /** Name of the party member this player has; null until the first is known. */
   #playing: string | undefined | null = null;
   #eye = new WatchingEye();
+  #tips = new TipQueue();
   #changedAt = 0;
   /** What was last brought up by itself about becoming a Jedi. */
   #training: 'path' | 'level' | '' = '';
@@ -121,6 +123,7 @@ export class GuestGame {
       characters: () => this.session.self?.characters ?? [],
       picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
+      tipSeen: (id) => this.#send(makeOrder(OrderKind.SawTip, { value: id })),
       leaveQuestion: () => `Leave ${this.session.hostName}'s game? You will return to the main menu.`,
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
       give: (item, player, count) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player, extra: count })),
@@ -146,6 +149,8 @@ export class GuestGame {
         }
         else if(!this.#shared) return;
         else if(type === SharedEvent.Pazaak) this.#pazaak.show(decodeShared(SharedEvent.Pazaak, body));
+        else if(type === SharedEvent.Tip) this.#tips.add(decodeShared(SharedEvent.Tip, body).id);
+        else if(type === SharedEvent.SeenTips) showSeenTips(decodeShared(SharedEvent.SeenTips, body));
         else if(type === SharedEvent.PlayerActions) this.#playerActions = decodeShared(SharedEvent.PlayerActions, body);
         else if(type === SharedEvent.Trade){
           const look = decodeShared(SharedEvent.Trade, body);
@@ -226,6 +231,7 @@ export class GuestGame {
   #leaveStory(): void {
     this.#isOver = false;
     this.session.loadedSnapshot = 0;
+    this.#tips.clear();
     this.#shared?.end();
     this.#shared = undefined;
     GameState.GameOverManager.LeaveGame();
@@ -380,6 +386,7 @@ export class GuestGame {
     }
     this.#requests.update();
     this.#trade.update();
+    this.#tips.update();
     this.#announceCharacter();
     this.#applier.leaveScene();
     this.#continueTraining();

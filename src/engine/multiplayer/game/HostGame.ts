@@ -60,6 +60,7 @@ import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { HostFade } from "@engine/multiplayer/shared/scriptFade";
 import { restrictedTopic, tokensTopic } from "@engine/multiplayer/shared/scriptState";
+import { MOST_TIPS, tipsTopic } from "@engine/multiplayer/shared/tutorialTips";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { partyTopics, standInTopic } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
@@ -168,6 +169,7 @@ export class HostGame {
     trade: (playerId, order) => this.#trade.take(playerId, order),
     answer: (playerId, request, isYes) => this.#requests.answer(playerId, request, isYes),
     challenge: (playerId, rival, wager) => this.#challenge(playerId, rival, wager),
+    sawTip: (playerId, id) => { if(id >= 0 && id < MOST_TIPS) this.#seats.get(playerId)?.hero?.tips.add(id); },
   });
   #pazaak = new HostPazaak({
     self: HOST_PLAYER_ID,
@@ -313,6 +315,7 @@ export class HostGame {
         this.#tellAll(SharedEvent.BarkLine, encodeShared(SharedEvent.BarkLine, { strRef }));
       },
       scriptFaded: () => this.#fade.follow(),
+      tip: (id) => this.#shareTip(id),
       talk: (move, reply) => this.#talk(move, reply),
       conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
       saved: async (dir, slot, name, isLeaving) => {
@@ -358,6 +361,18 @@ export class HostGame {
   #shareTokens(): void {
     for(const guest of this.session.playing()){
       this.#seats.get(guest.id)?.shared?.update(tokensTopic(), (kind, data) => this.session.sendEvent(guest, kind, data));
+    }
+  }
+
+  /** Each player has tutorial messages of their own. Only the host plays the minigames, so guests need no help with them. */
+  #shareTip(id: number): void {
+    if(GameState.module?.area?.miniGame) return;
+    for(const guest of this.session.playing()){
+      const seat = this.#seats.get(guest.id);
+      if(!seat?.shared || seat.hero?.tips.has(id)) continue;
+      const send = (kind: SharedEvent, data: Uint8Array) => this.session.sendEvent(guest, kind, data);
+      if(seat.hero) seat.shared.update([tipsTopic(seat.hero.tips)], send);
+      send(SharedEvent.Tip, encodeShared(SharedEvent.Tip, { id }));
     }
   }
 
@@ -945,6 +960,7 @@ export class HostGame {
     for(const guest of playing){
       const seat = this.#seats.get(guest.id);
       if(seat?.shared) this.#shareParty(guest, seat.shared);
+      if(seat?.hero) seat.shared?.update([tipsTopic(seat.hero.tips)], (kind, data) => this.session.sendEvent(guest, kind, data));
       const view = seat?.view;
       const viewer = (this.creatureOf(guest.id) ?? GameState.PartyManager.party[0]).position;
       for(const records of view?.update(this.#capture, now, viewer) ?? []) this.session.sendWorld(guest, now, records);

@@ -15,6 +15,7 @@ import {
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
+import { readTips, TIPS_FIELD, writeTips } from "@engine/multiplayer/guest-saves/seenTips";
 import { describeHero } from "@engine/multiplayer/hero/describeHero";
 import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { GameState } from "@engine/runtime/GameState";
@@ -38,6 +39,8 @@ export interface GuestHero {
   readonly bag: Bag;
   /** What private talks have set for this player alone. */
   readonly globals: OwnGlobals;
+  /** The tutorial messages this player has seen. */
+  readonly tips: Set<number>;
   /** Has yet to be given what a multiplayer mod has for a new hero. */
   isNew?: boolean;
   /** What they were already given as a Jedi. */
@@ -92,7 +95,7 @@ export function shareOutCredits(hero: GuestHero): void {
 
 /** Takes in a character that was just made. */
 export function addHero(owner: string, template: GFFObject): GuestHero {
-  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: { items: [], credits: 0 }, globals: new Map(), isNew: true };
+  const hero: GuestHero = { owner, number: FIRST_HERO_NUMBER + heroes.length, template, module: '', bag: { items: [], credits: 0 }, globals: new Map(), tips: new Set(), isNew: true };
   heroes.push(hero);
   return hero;
 }
@@ -113,6 +116,7 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     for(const item of hero.bag.items) items.addChildStruct(item.save());
     if(hero.bag.credits !== undefined) setField(entry, GFFDataType.DWORD, CREDITS_FIELD, hero.bag.credits);
     replaceList(entry, GLOBALS_FIELD, describeGlobals(hero.globals));
+    writeTips(entry, TIPS_FIELD, hero.tips);
     for(const [label, isGiven] of [[ROBE_FIELD, hero.hasRobe], [LIGHTSABER_FIELD, hero.hasLightsaber], [NEW_FIELD, hero.isNew]] as const){
       if(isGiven) entry.addField(new GFFField(GFFDataType.BYTE, label)).setValue(1);
     }
@@ -143,7 +147,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       bag: { items: structsIn(entry, 'ItemList').map(itemFrom), credits: entry.hasField(CREDITS_FIELD) ? numberOf(entry, CREDITS_FIELD) : undefined },
       companion: entry.hasField(COMPANION_FIELD) ? numberOf(entry, COMPANION_FIELD) : undefined,
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
-      isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry),
+      isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry), tips: readTips(entry, TIPS_FIELD),
     });
   }
 }

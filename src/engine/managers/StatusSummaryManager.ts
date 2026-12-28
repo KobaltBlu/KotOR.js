@@ -119,7 +119,7 @@ export class StatusSummaryManager {
       panel.setRows(rows);
       const journal = rows.some((r) => r.row === StatusRow.JOURNAL);
       state.reset();
-      if(journal) GameState.TutorialManager?.showWindow?.(14);
+      if(journal) GameState.TutorialManager?.showToEveryone?.(14);
       return;
     }
     this.playPendingSounds();

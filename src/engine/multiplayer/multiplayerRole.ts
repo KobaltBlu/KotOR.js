@@ -80,6 +80,10 @@ export interface MultiplayerHooks {
   barkLine?(strRef: number): void;
   /** Host: a script faded the screen, or has it stay as it is. */
   scriptFaded?(): void;
+  /** Host: a tutorial message is due, whether or not the host has seen it. */
+  tip?(id: number): void;
+  /** Guest: this player has seen a tutorial message. */
+  tipSeen?(id: number): void;
   /** This player answers, skips or leaves. Returns false to leave it to the engine. */
   talk?(move: TalkMove, reply: number): boolean;
   /** What this player is shown about whose turn it is. */
@@ -396,4 +400,12 @@ export function shareBarkLine(strRef: number): void {
 
 export function shareScriptFade(): void {
   if(role === 'host') hooks.scriptFaded?.();
+}
+
+export function shareTip(id: number): void {
+  if(role === 'host') hooks.tip?.(id);
+}
+
+export function tellTipSeen(id: number): void {
+  if(role === 'guest') hooks.tipSeen?.(id);
 }

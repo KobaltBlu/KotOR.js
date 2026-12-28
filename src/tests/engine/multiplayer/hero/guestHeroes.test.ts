@@ -195,6 +195,13 @@ describe('guests\' heroes', () => {
     expect([anna.bag.credits, ben.bag.credits, GameState.PartyManager.Gold]).toEqual([300, 300, 300]);
   });
 
+  it('have seen the same tutorial messages after loading', async () => {
+    heroFor('Anna', nobody).tips.add(42).add(3);
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect([...heroFor('Anna', nobody).tips]).toEqual([3, 42]);
+  });
+
   it('are new until a mod has welcomed them, even after loading', async () => {
     expect(heroFor('Anna', nobody).isNew).toBe(true);
     await saveGuestHeroes('save');

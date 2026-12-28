@@ -3,7 +3,7 @@ import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
 import { ProtocolError, VersionError } from "@engine/multiplayer/wire/ProtocolError";
 
 /** Raised whenever a message changes in a way older builds cannot read. */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** "KJ" */
 const MAGIC = 0x4a4b;

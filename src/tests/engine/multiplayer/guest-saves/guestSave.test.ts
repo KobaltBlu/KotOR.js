@@ -7,6 +7,7 @@ import { GFFStruct } from '@core/resource/GFFStruct';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { makeGuestSave } from '@engine/multiplayer/guest-saves/guestSave';
 import type { GuestSaveRequest, SaveFiles } from '@engine/multiplayer/guest-saves/guestSave';
+import { readTips, writeTips } from '@engine/multiplayer/guest-saves/seenTips';
 import { newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText, structsIn, textOf } from '@engine/multiplayer/guest-saves/multiplayerFile';
 
 const HOST_ID = 0x7ffffff9;
@@ -181,6 +182,23 @@ describe('a guest\'s own save', () => {
     expect(numberOf(rootOf(save.get('PARTYTABLE.res')), 'PT_GOLD')).toBe(75);
     expect(numberOf(structsIn(extraIn(save), 'Heroes')[0], 'Credits')).toBe(500);
     expect(numberOf(rootOf(files.get('PARTYTABLE.res')), 'PT_GOLD')).toBe(500);
+  });
+
+  it('has the tutorial messages its own player has seen', async () => {
+    const files = hostSave();
+    const table = GFFObject.FromStruct(rootOf(files.get('PARTYTABLE.res')));
+    writeTips(table.RootNode, 'PT_TUT_WND_SHOWN', new Set([1, 42]), 6);
+    files.set('PARTYTABLE.res', table.getExportBuffer());
+    const extra = GFFObject.FromStruct(extraIn(files));
+    extra.FileType = 'MPS ';
+    writeTips(structsIn(extra.RootNode, 'Heroes')[0], 'Tips', new Set([9]));
+    files.set('MULTIPLAYER.res', extra.getExportBuffer());
+    const save = await makeGuestSave(files, request);
+    const own = rootOf(save.get('PARTYTABLE.res'));
+    expect([...readTips(own, 'PT_TUT_WND_SHOWN')]).toEqual([9]);
+    expect(own.getFieldByLabel('PT_TUT_WND_SHOWN').getVoid().length).toBe(6);
+    expect([...readTips(structsIn(extraIn(save), 'Heroes')[0], 'Tips')]).toEqual([1, 42]);
+    expect([...readTips(rootOf(files.get('PARTYTABLE.res')), 'PT_TUT_WND_SHOWN')]).toEqual([1, 42]);
   });
 
   it('gives everyone the companion they came with', async () => {

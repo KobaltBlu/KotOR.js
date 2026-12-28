@@ -10,6 +10,7 @@ import {
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
 import { describeGlobals, GLOBALS_FIELD, readGlobals, swapGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
+import { PARTY_TIPS_FIELD, readTips, TIPS_FIELD, writeTips } from "@engine/multiplayer/guest-saves/seenTips";
 import { CRYSTAL_TAG, JEDI_PATHS } from "@engine/multiplayer/hero/jediTraining";
 import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 
@@ -116,6 +117,10 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   // One that was never shared out stays the same for everyone.
   const isSharedOut = own.hasField(CREDITS_FIELD);
   if(isSharedOut) setField(party.RootNode, GFFDataType.DWORD, 'PT_GOLD', numberOf(own, CREDITS_FIELD));
+  const hostTips = readTips(party.RootNode, PARTY_TIPS_FIELD);
+  if(party.RootNode.hasField(PARTY_TIPS_FIELD) && own.hasField(TIPS_FIELD)){
+    writeTips(party.RootNode, PARTY_TIPS_FIELD, readTips(own, TIPS_FIELD), party.RootNode.getFieldByLabel(PARTY_TIPS_FIELD).getVoid().length);
+  }
   files.set('PARTYTABLE.res', party.getExportBuffer());
 
   const world = await openArchive(need('SAVEGAME.sav'));
@@ -179,6 +184,7 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStandIn && !isStoryItem(item)).map(copyOf));
   if(isSharedOut) setField(hostEntry, GFFDataType.DWORD, CREDITS_FIELD, hostCredits);
+  writeTips(hostEntry, TIPS_FIELD, hostTips);
   if(hasJediGear(hostHero, hostItems)) for(const label of [ROBE_FIELD, LIGHTSABER_FIELD]) setField(hostEntry, GFFDataType.BYTE, label, 1);
   // Whoever was neither this guest's nor another's came with the host.
   const claimed = heroes.map((entry) => numberOf(entry, COMPANION_FIELD, -1));

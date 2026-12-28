@@ -78,6 +78,10 @@ export enum SharedEvent {
   Fade = 38,
   /** A line of the talk table that a script put on screen. */
   BarkLine = 39,
+  /** A tutorial message came up. */
+  Tip = 40,
+  /** The tutorial messages this guest has seen. */
+  SeenTips = 41,
 }
 
 export enum FadeKind {
@@ -182,6 +186,8 @@ export const SHARED_CODECS = {
   /** `holds` when only a script's fade in can lift it. */
   [SharedEvent.Fade]: struct({ kind: u8, wait: f32, seconds: f32, r: f32, g: f32, b: f32, holds: bool }),
   [SharedEvent.BarkLine]: struct({ strRef: i32 }),
+  [SharedEvent.Tip]: struct({ id: i32 }),
+  [SharedEvent.SeenTips]: struct({ ids: list(i32, 1024) }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

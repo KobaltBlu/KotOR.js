@@ -4094,7 +4094,7 @@ NWScriptDefK2.Actions = {
     type: NWScriptDataType.VOID,
     args: [ NWScriptDataType.INTEGER ],
     action: function(this: NWScriptInstance, args: [number]){
-      GameState.TutorialManager.showWindow(args[0]);
+      GameState.TutorialManager.showToEveryone(args[0]);
     }
   },
   518: {

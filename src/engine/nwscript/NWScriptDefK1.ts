@@ -7704,13 +7704,13 @@ NWScriptDefK1.Actions = {
       // Default: treat arg as 2DA row (CharGen ShowTutorialWindow(0x12), etc.).
       switch(args[0]){
         case 2: // Movement_Keys - end_m01aa - k_pend_pctut.ncs
-          GameState.TutorialManager.showWindow(42);
+          GameState.TutorialManager.showToEveryone(42);
           break;
         case 0: // Start_Swoop_Race - tar_m03mg - heartbeat.ncs
-          GameState.TutorialManager.showWindow(9);
+          GameState.TutorialManager.showToEveryone(9);
           break;
         default:
-          GameState.TutorialManager.showWindow(args[0]);
+          GameState.TutorialManager.showToEveryone(args[0]);
           break;
       }
     }

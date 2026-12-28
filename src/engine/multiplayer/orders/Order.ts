@@ -82,6 +82,8 @@ export enum OrderKind {
   AskToLeave = 52,
   /** How `target` fights when left alone: `value` is from aiscripts.2da. */
   CombatScript = 53,
+  /** This player has seen tutorial message `value`. */
+  SawTip = 54,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

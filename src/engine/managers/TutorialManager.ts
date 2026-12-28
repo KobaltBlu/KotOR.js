@@ -1,4 +1,5 @@
 import { FeedbackOption } from "@engine/enums/engine/FeedbackOption";
+import { shareTip, tellTipSeen } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -69,6 +70,13 @@ export class TutorialManager {
       GameState.TutorialWindowTracker = [];
     }
     GameState.TutorialWindowTracker[id] = 1;
+    tellTipSeen(id);
+  }
+
+  /** For a message the story or the party's journal brings up, rather than a screen one player opened. */
+  static showToEveryone(id: number): boolean {
+    if(this.windowsEnabled) shareTip(id);
+    return this.showWindow(id);
   }
 
   /**

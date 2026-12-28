@@ -63,6 +63,7 @@ interface Desk {
   trade(playerId: number, order: Order): void;
   answer(playerId: number, request: number, isYes: boolean): void;
   challenge(playerId: number, rival: number, wager: number): void;
+  sawTip(playerId: number, id: number): void;
   /** Hands something from the bag in use to another player. */
   give(from: number, item: Item | undefined, to: number, count: number): void;
   /** Hands credits of the player whose bag is in use to another. */
@@ -168,6 +169,7 @@ export class GuestOrders {
       case OrderKind.Trade: this.desk.trade(guest.id, order); return;
       case OrderKind.Answer: this.desk.answer(guest.id, order.item, order.value === 1); return;
       case OrderKind.Challenge: this.desk.challenge(guest.id, order.value, order.extra); return;
+      case OrderKind.SawTip: this.desk.sawTip(guest.id, order.value); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;
       case OrderKind.AskToSave: this.desk.askToSave(guest); return;
       case OrderKind.AskToLeave: this.desk.askToLeave(guest.id); return;
