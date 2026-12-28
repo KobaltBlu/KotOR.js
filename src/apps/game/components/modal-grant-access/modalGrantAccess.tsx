@@ -16,7 +16,7 @@ import { KOTOR_GAME_NAMES } from "@core/filesystem/gameDetection";
 import { isVirtualGameHandle } from "@core/filesystem/handles/GameHandles";
 
 /** Problems where "Where is my game folder?" helps, so it opens by itself. */
-const FOLDER_HELP_PROBLEMS = new Set<GameFolderProblem['kind']>(['not-install', 'inside-install', 'several-installs', 'not-kotor', 'unavailable']);
+const FOLDER_HELP_PROBLEMS = new Set<GameFolderProblem['kind']>(['not-install', 'app-without-game', 'inside-install', 'several-installs', 'not-kotor', 'unavailable']);
 
 export const ModalGrantAccess = () => {
   const appContext = useApp();

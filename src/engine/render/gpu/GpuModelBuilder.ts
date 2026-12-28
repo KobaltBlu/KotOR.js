@@ -1,12 +1,15 @@
-import { Geometry, Group, Material, Mesh, Node, Skin, type ShaderLibrary } from "@gpu";
+import { BUMP_FRAME_ATTRIBUTES, Geometry, Group, Material, Mesh, Node, Skin, type ShaderLibrary } from "@gpu";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
-import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
+import { BLENDED_ALPHA, type GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 import odysseyWaterSource from "@engine/render/gpu/shaders/odysseyWater.wgsl";
@@ -32,23 +35,33 @@ export interface OdysseyMaterialOptions {
   lighting?: boolean;
   /** The object casts shadows (creatures), which also makes its meshes lit. */
   castShadow?: boolean;
+  /** Set while building a model that casts: the parts marked for it draw into the shadow map. */
+  shadowParts?: boolean;
   /** Static geometry: baked lightmaps / unlit unless lighting is forced. */
   static?: boolean;
-  /** Darken by the frame's shadow maps (rooms, doors). */
+  /** Darken by the frame's shadow map (rooms). */
   receiveShadow?: boolean;
   /** Draw as a hologram (creature Hologram flag); meshes flagged hide-in-holograms are skipped. */
   hologram?: boolean;
   /**
    * Object-level envmap (appearance.2da ENVMAP, baseitems PartEnvMap): wins
    * over the TXI envmap and makes every part's texture alpha a reflection
-   * mask. "DEFAULT" is the area's DefaultEnvMap.
+   * mask. "DEFAULT" is the area's DefaultEnvMap; see resolveObjectEnvMap for
+   * a blank name and for areas without one.
    */
   envMapOverride?: string;
   /**
-   * Door / placeable UseTweakColor: every mesh takes its MDL diffuse colour,
-   * textured or not, instead of white.
+   * Added to the light every mesh takes, -1 to 1 per channel (TSL's coloured
+   * doors and placeables).
    */
-  useTweakColor?: boolean;
+  tint?: readonly [number, number, number];
+  /**
+   * Area rooms: meshes without a lightmap take only their own glow and the
+   * scene's dynamic-only lights, like lightmapped geometry with nothing baked.
+   */
+  roomLighting?: boolean;
+  /** Area rooms: the parts lit as an object standing in the room (see roomObjectNodes). */
+  roomObjects?: ReadonlySet<OdysseyModelNode>;
   /** The MDL header's fogged flag: false draws the meshes without area fog (skyboxes). Default true. */
   fogged?: boolean;
 }
@@ -83,6 +96,42 @@ export function isOdysseyMeshLit(node: Pick<OdysseyModelNodeMesh, 'MDXDataBitmap
   if (node.backgroundGeometry || options.static) return false;
   return ((node.MDXDataBitmap ?? 0) & MDX_TANGENTS) !== 0 || !!node.flagShadow || !!options.castShadow;
 }
+
+/** Models that cast shadows: characters and placeables (weapons and heads are made as one or the other). */
+export function isShadowCastingModel(model: Pick<OdysseyModel, 'modelHeader'>): boolean {
+  return ((model.modelHeader?.classification ?? 0) & (OdysseyModelClass.CREATURE | OdysseyModelClass.PLACEABLE)) !== 0;
+}
+
+/**
+ * Whether a part of a casting model casts: rigid parts marked for shadows,
+ * drawn or not. Characters carry rough ones that are never drawn; their skins
+ * cast nothing.
+ */
+export function castsPartShadow(node: OdysseyModelNode): boolean {
+  const type = node.nodeType;
+  if (!(type & OdysseyModelNodeType.Mesh)) return false;
+  if (type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin | OdysseyModelNodeType.Saber)) return false;
+  const mesh = node as OdysseyModelNodeMesh;
+  return !!mesh.flagShadow && !!mesh.vertices?.length && !!mesh.indices?.length;
+}
+
+/** A part drawn into the shadow map only. */
+export function buildShadowMesh(node: OdysseyModelNodeMesh): Mesh | null {
+  const geometry = new Geometry();
+  geometry.name = node.name ?? '';
+  geometry.setAttribute('position', Float32Array.from(node.vertices), 3);
+  setOdysseyIndex(geometry, node, node.vertices.length / 3, true);
+  const mesh = new Mesh(geometry, SHADOW_ONLY_MATERIAL);
+  mesh.name = node.name ?? '';
+  mesh.shadowOnly = true;
+  mesh.castShadow = true;
+  mesh.pickable = false;
+  return mesh;
+}
+
+const SHADOW_ONLY_MATERIAL = new Material();
+SHADOW_ONLY_MATERIAL.name = 'shadow';
+SHADOW_ONLY_MATERIAL.visible = false;
 
 const UNIT_SCALE = new Vector3(1, 1, 1);
 
@@ -146,6 +195,35 @@ export function interleaveStaticVertices(node: Pick<OdysseyModelNodeMesh, 'verti
   return out;
 }
 
+/** Floats per vertex of the three directions a bump map is read along. */
+export const BUMP_FRAME_FLOATS = 9;
+
+/** Whether the model stores the directions its bump map is read along. */
+export function hasBumpFrame(node: Pick<OdysseyModelNodeMesh, 'vertices' | 'tangent1'>): boolean {
+  return !!node.vertices?.length && node.tangent1?.normals?.length >= node.vertices.length;
+}
+
+/** What decides how a node's bump map is drawn. */
+export function bumpMeshOf(node: OdysseyModelNodeMesh): BumpMesh {
+  return { frame: hasBumpFrame(node) };
+}
+
+/** Give a mesh its stored bump map directions, one after the other per vertex. */
+function setBumpFrame(geometry: Geometry, node: OdysseyModelNodeMesh): void {
+  if (!hasBumpFrame(node)) return;
+  const { tangents, bitangents, normals } = node.tangent1;
+  const count = Math.floor(node.vertices.length / 3);
+  const out = new Float32Array(count * BUMP_FRAME_FLOATS);
+  for (let i = 0; i < count; i++) {
+    for (let c = 0; c < 3; c++) {
+      out[i * BUMP_FRAME_FLOATS + c] = tangents[i * 3 + c];
+      out[i * BUMP_FRAME_FLOATS + 3 + c] = bitangents[i * 3 + c];
+      out[i * BUMP_FRAME_FLOATS + 6 + c] = normals[i * 3 + c];
+    }
+  }
+  BUMP_FRAME_ATTRIBUTES.forEach((name, i) => geometry.setAttribute(name, out, 3, { stride: BUMP_FRAME_FLOATS * 4, offset: i * 12 }));
+}
+
 function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptions, pending: Promise<void>[], world?: Matrix4): Mesh | null {
   const vertices = interleaveStaticVertices(node);
   const geometry = new Geometry();
@@ -154,10 +232,12 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   geometry.setAttribute('normal', vertices, 3, { stride: STRIDE, offset: 12 });
   geometry.setAttribute('uv', vertices, 2, { stride: STRIDE, offset: 24 });
   geometry.setAttribute('uv1', vertices, 2, { stride: STRIDE, offset: 32 });
-  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, !!options.castShadow);
+  const casts = !!options.shadowParts && castsPartShadow(node);
+  setOdysseyIndex(geometry, node, vertices.length / FLOATS_PER_VERTEX, casts);
   const vertexLit = !!(options.static && options.staticLights && world && takesStaticVertexLight(node));
   const staticLight = vertexLit ? bakeStaticVertexLight(node, world!, options.staticLights!) : null;
   if (staticLight) geometry.setAttribute('staticLight', staticLight, 3);
+  setBumpFrame(geometry, node);
   const material = createOdysseyMaterial(node, options.textures, pending, options);
   // Without a static vertex light the mesh takes only the scene's faded
   // dynamic-only lights, like lightmapped geometry with nothing baked.
@@ -165,8 +245,9 @@ function buildStaticMesh(node: OdysseyModelNodeMesh, options: GpuModelBuildOptio
   else if (vertexLit) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
   const mesh = new Mesh(geometry, material);
   mesh.name = node.name ?? '';
-  mesh.static = !!options.static;
-  mesh.castShadow = !!options.castShadow;
+  // A room object's lights change from frame to frame, which a bundle can't follow.
+  mesh.static = !!options.static && !options.roomObjects?.has(node);
+  mesh.castShadow = casts;
   if (options.bundleGroup !== undefined) mesh.bundleGroup = options.bundleGroup;
   return mesh;
 }
@@ -208,17 +289,17 @@ export function buildSkinMesh(node: OdysseyModelNodeSkin, textures: GpuTextureCa
   geometry.setAttribute('uv1', vertices, 2, { stride: SKIN_STRIDE, offset: 32 });
   geometry.setAttribute('skinIndex', vertices, 4, { stride: SKIN_STRIDE, offset: 40 });
   geometry.setAttribute('skinWeight', vertices, 4, { stride: SKIN_STRIDE, offset: 56 });
+  setBumpFrame(geometry, node);
   setOdysseyIndex(geometry, node, vertices.length / SKIN_FLOATS_PER_VERTEX);
   const mesh = new Mesh(geometry, createOdysseyMaterial(node, textures, pending, options));
   mesh.name = node.name ?? '';
   mesh.skin = new Skin(node.bone_parts?.length ?? 0);
-  mesh.castShadow = !!options.castShadow;
   return mesh;
 }
 
 /**
- * Bumped-out force shield shell over a skinned mesh: the same geometry and
- * bone palette, pushed out along the normals, unlit and added to the scene
+ * Bumped-out force shield shell over a mesh, rigid or skinned: the same
+ * geometry, bone palette and sway, pushed out along the normals, unlit and added to the scene
  * with the shield texture.
  */
 export function buildForceShieldMesh(source: Mesh, texture: string, textures: GpuTextureCache): Mesh {
@@ -226,6 +307,7 @@ export function buildForceShieldMesh(source: Mesh, texture: string, textures: Gp
   material.name = `${source.material.name}_forceshield`;
   material.shader = ODYSSEY_STATIC_SHADER;
   material.defines.USE_FORCE_SHIELD = true;
+  // A glow unless its texture's settings say otherwise.
   material.blending = 'additive';
   material.transparent = true;
   material.depthWrite = false;
@@ -237,6 +319,7 @@ export function buildForceShieldMesh(source: Mesh, texture: string, textures: Gp
   const shell = new Mesh(source.geometry, material);
   shell.name = `${source.name}_forceshield`;
   shell.skin = source.skin;
+  shell.dangly = source.dangly;
   shell.position.copy(source.position);
   shell.quaternion.copy(source.quaternion);
   shell.scale.copy(source.scale);
@@ -325,6 +408,11 @@ export function shadowCapIndices(positions: ArrayLike<number>, indices: ArrayLik
   return caps;
 }
 
+/** TSL: Bao-Dur's mechanical arm shows itself whatever he wears. */
+function keepsOwnTexture(map: string): boolean {
+  return map === 'p_baodur_arm' && ApplicationProfile.GameKey === GameEngineType.TSL;
+}
+
 /**
  * Material for an MDL mesh node: diffuse colour when untextured, alpha
  * controller, self-illumination, transparency hint and whether it is lit;
@@ -336,20 +424,35 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
   material.name = node.name ?? '';
   material.shader = ODYSSEY_STATIC_SHADER;
   const mdlMap = (node.textureMap1 || '').toLowerCase();
-  const variation = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
+  const outfit = textureVar && textureVar.indexOf('****') === -1 ? textureVar.toLowerCase() : '';
+  const variation = keepsOwnTexture(mdlMap) ? '' : outfit;
   const map = variation || mdlMap;
   const lightmap = node.hasLightmap ? (node.textureMap2 || '').toLowerCase() : '';
-  if (options.useTweakColor || !isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  // Untextured meshes carry the diffuse colour themselves.
+  if (!isTextureName(map)) material.color.setRGB(node.diffuse.r, node.diffuse.g, node.diffuse.b);
+  else if (node.diffuse) material.params.set([node.diffuse.r, node.diffuse.g, node.diffuse.b], 31);
+  if (node.ambient) material.params.set([node.ambient.r, node.ambient.g, node.ambient.b], 35);
+  if (options.tint) {
+    material.defines.USE_TINT = true;
+    material.params.set(options.tint, 43);
+  }
+  // The first game limits lightmap plus live light to white.
+  if (lightmap && ApplicationProfile.GameKey === GameEngineType.KOTOR) material.defines.USE_LIGHTMAP_CLAMP = true;
+  const roomObject = !!options.roomObjects?.has(node) && !node.backgroundGeometry;
+  if (roomObject && lightmap) material.defines.USE_OBJECT_LIGHTMAP = true;
+  else if (options.roomLighting && !roomObject && takesStaticVertexLight(node)) material.defines.USE_DYNAMIC_ONLY_LIGHTS = true;
 
   const alpha = node.controllers?.get(OdysseyModelControllerType.Alpha)?.data?.[0]?.value;
   if (typeof alpha === 'number') {
     material.opacity = alpha;
-    if (alpha < 1) material.transparent = true;
+    // It still hides what draws behind it later, except where it is fully clear.
+    if (alpha < 1) { material.transparent = true; material.alphaTest = BLENDED_ALPHA; }
   }
   const saber = (node.nodeType & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber;
-  if (isOdysseyMeshLit(node, options) && !saber) material.defines.USE_LIGHTING = true;
+  if ((roomObject || isOdysseyMeshLit(node, options)) && !saber) material.defines.USE_LIGHTING = true;
   if (saber) {
-    // Lightsaber blades: the raw blade texture added to the scene, both sides, unlit.
+    // Lightsaber blades: the raw blade texture added to the scene (unless its
+    // settings don't ask for that), both sides, unlit.
     material.blending = 'additive';
     material.transparent = true;
     material.depthWrite = false;
@@ -357,7 +460,8 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     // Shiny floors reflect the blade (screen-space reflections).
     material.reflectedGlow = true;
   }
-  if (options.receiveShadow) material.defines.USE_SHADOWS = true;
+  // Shadows fall on the room itself: objects standing in it are drawn over them.
+  if (options.receiveShadow && !roomObject) material.defines.USE_SHADOWS = true;
   if (options.fogged === false) {
     material.defines.IGNORE_FOG = true;
     material.backdrop = true;
@@ -383,14 +487,37 @@ export function createOdysseyMaterial(node: OdysseyModelNodeMesh, textures: GpuT
     material.defines.USE_HOLOGRAM = true;
     material.transparent = true;
   }
-  if (material.transparent) material.depthWrite = false;
+  // The second game mixes a skinned body's texture with its reflection; every
+  // other reflective surface, and the first game, adds the reflection.
+  if ((node.nodeType & OdysseyModelNodeType.Skin) === OdysseyModelNodeType.Skin && ApplicationProfile.GameKey === GameEngineType.TSL) material.defines.USE_ENVMAP_MIX = true;
   // Hidden until its textures arrive, so a mesh never flashes untextured.
   material.visible = false;
-  const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride, !!options.static);
+  const textured = applyOdysseyTextures(material, map, lightmap, textures, variation ? mdlMap : '', options.envMapOverride, !!options.static, bumpMeshOf(node));
   const loaded = node.dirtEnabled ? Promise.all([textured, applyDirt(material, node, textures)]).then((): void => undefined) : textured;
-  // Hologram-hidden parts stay invisible.
-  pending.push(options.hologram && node.hideInHolograms ? loaded.then(() => { material.visible = false; }) : loaded);
+  pending.push(options.hologram ? loaded.then(() => applyHologram(material, textures, !!node.hideInHolograms)) : loaded);
   return material;
+}
+
+/** The animated texture every hologram shows through. */
+export const HOLOGRAM_TEXTURE = 'holotex';
+
+/** Draw a loaded material as a hologram; parts hidden in holograms stay invisible. */
+async function applyHologram(material: Material, textures: GpuTextureCache, hidden: boolean): Promise<void> {
+  if (hidden) {
+    material.visible = false;
+    return;
+  }
+  const holo = await textures.load(HOLOGRAM_TEXTURE);
+  if (holo && holo.uploaded.dimension !== 'cube') {
+    material.setTexture('holoMap', { texture: holo.uploaded.texture, dimension: '2d' });
+    material.defines.USE_HOLO_TEXTURE = true;
+    textures.animate(material, holo, 'holoMap');
+  }
+  // Added over a scene dimmed by the hologram, nearer parts hiding farther ones.
+  material.blending = 'premultiplied';
+  material.transparent = true;
+  material.depthWrite = true;
+  material.markStateChanged();
 }
 
 const DIRT_SAMPLER: GPUSamplerDescriptor = {
@@ -427,6 +554,35 @@ export function resolveEnvMapName(name: unknown, defaultEnvMap: string): string 
   return isTextureName(resolved.toLowerCase()) ? resolved.toLowerCase() : '';
 }
 
+/**
+ * What an object's own envmap name does to its textures: a map to use in
+ * place of theirs, '' to take their map away, or undefined to leave them be.
+ * Both "DEFAULT" and a blank name go by the area's DefaultEnvMap, so neither
+ * does anything in an area without one (nearly all of them).
+ */
+export function resolveObjectEnvMap(name: string | undefined, defaultEnvMap: string): string | undefined {
+  if (name === undefined) return undefined;
+  const value = name.trim();
+  if (value && value.toUpperCase() !== 'DEFAULT') return resolveEnvMapName(value, '');
+  const areaMap = resolveEnvMapName('DEFAULT', defaultEnvMap);
+  if (!areaMap) return undefined;
+  return value ? areaMap : '';
+}
+
+/** The sampler of a texture that stops at its edges instead of repeating (TXI clamp); none for one that repeats. */
+export function clampSampler(clamp: number): { sampler?: GPUSamplerDescriptor } {
+  if (!(clamp & 3)) return {};
+  return {
+    sampler: {
+      magFilter: 'linear',
+      minFilter: 'linear',
+      mipmapFilter: 'linear',
+      addressModeU: clamp & 1 ? 'clamp-to-edge' : 'repeat',
+      addressModeV: clamp & 2 ? 'clamp-to-edge' : 'repeat',
+    },
+  };
+}
+
 const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
   magFilter: 'linear',
   minFilter: 'linear',
@@ -436,9 +592,35 @@ const ENVMAP_SAMPLER: GPUSamplerDescriptor = {
   addressModeW: 'clamp-to-edge',
 };
 
+/** What a mesh says about its bump map; previews have no mesh. */
+export interface BumpMesh {
+  /** The model stores the directions the bump map is read along. */
+  frame: boolean;
+}
+
 /**
- * Bind the TXI's bump texture: a TPC is a tangent-space normal map, a TGA a
- * height map scaled by bumpmapscaling.
+ * What a bump map does to a mesh.
+ * - 'light': the scene's bump light shades and shines through it.
+ * - 'reflection': it only bends the reflection, and the lights ignore it.
+ * - 'none': it is not drawn.
+ *
+ * Only meshes with stored directions use one. It bends the reflection of a
+ * texture with its own envmap and lights every other one. Both games follow
+ * the first: the second's later releases draw most bump maps wrong or not at all.
+ */
+export function bumpMapUse(mesh: BumpMesh, reflective: boolean): 'light' | 'reflection' | 'none' {
+  if (!mesh.frame) return 'none';
+  return reflective ? 'reflection' : 'light';
+}
+
+/** Whether a bump texture holds directions: a TPC, or a height map turned into them as it loaded. */
+function holdsNormals(bump: Pick<GpuTextureEntry, 'kind' | 'normalMap'>): boolean {
+  return bump.kind !== 'tga' || !!bump.normalMap;
+}
+
+/**
+ * Bind the TXI's bump texture: a normal map, or (a colour TGA) a height map
+ * scaled by bumpmapscaling.
  */
 export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi'], textures: GpuTextureCache): Promise<GpuTextureEntry | null> {
   const name = typeof txi.bumpMapTexture === 'string' ? txi.bumpMapTexture.trim().toLowerCase() : '';
@@ -447,13 +629,22 @@ export async function applyBumpMap(material: Material, txi: GpuTextureEntry['txi
   if (!bump || bump.uploaded.dimension === 'cube') return null;
   material.setTexture('bumpMap', { texture: bump.uploaded.texture, dimension: '2d' });
   textures.animate(material, bump, 'bumpMap');
-  if (bump.kind === 'tga') {
+  if (holdsNormals(bump)) {
+    material.defines.USE_NORMALMAP = true;
+  } else {
     material.defines.USE_BUMPMAP = true;
     material.params[11] = bumpScaling(bump);
-  } else {
-    material.defines.USE_NORMALMAP = true;
   }
   return bump;
+}
+
+/** Shade a material's bump map with the scene's bump light, as strongly as the bump texture's TXI says. */
+export function applyBumpLight(material: Material, bump: Pick<GpuTextureEntry, 'txi'>): void {
+  const { txi } = bump;
+  material.defines.BUMPED = true;
+  material.params[38] = txi.isDiffuseBumpMap ? txi.diffuseBumpIntensity : 0;
+  const shine = txi.isSpecularBumpMap ? txi.specularBumpIntensity : 0;
+  material.params.set([txi.specularColor.r * shine, txi.specularColor.g * shine, txi.specularColor.b * shine], 39);
 }
 
 function bumpScaling(bump: GpuTextureEntry): number {
@@ -469,20 +660,22 @@ const WATER_BUMP_SAMPLER: GPUSamplerDescriptor = {
 };
 
 /**
- * Water (TXI wateralpha with a bump texture): height bumps only, at a tenth
- * of their scaling and without mips; the envmap is mixed in rather than
- * added; output is premultiplied by wateralpha and blended over the scene.
+ * Water (TXI wateralpha with a bump texture). Below 1 only the rippled
+ * reflection is drawn, wateralpha strong over what lies under it; at 1 the
+ * texture is drawn solid and the reflection added where its alpha is thin.
+ * Both games follow the first, whose later sibling draws its bump maps wrong.
  */
 export function applyWater(material: Material, bump: GpuTextureEntry, waterAlpha: number): void {
   material.defines.USE_WATER = true;
-  delete material.defines.USE_NORMALMAP;
-  if (bump.kind === 'tga') {
-    material.defines.USE_BUMPMAP = true;
+  material.alphaTest = 0;
+  if (holdsNormals(bump)) {
+    // Enhanced Water makes its waves from the heights.
+    if (bump.normalMap) material.defines.BUMP_HEIGHT = material.defines.WATER_HEIGHT = true;
+  } else {
+    material.defines.USE_BUMPMAP = material.defines.WATER_HEIGHT = true;
     material.params[11] = bumpScaling(bump) * 0.1;
     const current = material.textures.get('bumpMap');
     if (current) material.setTexture('bumpMap', { ...current, sampler: WATER_BUMP_SAMPLER });
-  } else {
-    delete material.defines.USE_BUMPMAP;
   }
   material.params[12] = waterAlpha;
   // Alpha-blended over what is behind it (the shader premultiplies by
@@ -504,7 +697,7 @@ export function isTextureName(name: string): boolean {
  * rules (TXI / TPC header), bind the TXI's environment cube map, and show
  * the material once everything is bound.
  */
-export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride = '', staticGeometry = false): Promise<void> {
+export async function applyOdysseyTextures(material: Material, map: string, lightmap: string, textures: GpuTextureCache, fallbackMap = '', envMapOverride?: string, staticGeometry = false, bumpMesh: BumpMesh | null = null): Promise<void> {
   const loadDiffuse = async (): Promise<Awaited<ReturnType<GpuTextureCache['load']>>> => {
     const found = isTextureName(map) ? await textures.load(map) : null;
     return found ?? (isTextureName(fallbackMap) ? textures.load(fallbackMap) : null);
@@ -513,32 +706,78 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
     loadDiffuse(),
     lightmap && lightmap !== 'null' ? textures.loadLightmap(lightmap) : Promise.resolve(null),
   ]);
+  // A material can be given a new texture: start from no bump map.
+  if (material.textures.has('bumpMap')) material.setTexture('bumpMap', null);
+  for (const define of ['USE_BUMPMAP', 'USE_NORMALMAP', 'USE_BUMP_FRAME', 'BUMP_HEIGHT', 'WATER_HEIGHT', 'BUMPED', 'USE_ENVMAP', 'USE_ENVMAP_SPHERE']) delete material.defines[define];
   if (diffuse) {
-    material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d' });
+    material.setTexture('map', { texture: diffuse.uploaded.texture, dimension: diffuse.uploaded.dimension === 'cube' ? 'cube' : '2d', ...clampSampler(diffuse.txi.clamp) });
     textures.animate(material, diffuse);
     const a = diffuse.alpha;
-    // An object envmap turns the texture alpha into its reflection mask.
-    const masked = !!envMapOverride;
+    // An object envmap turns the texture alpha into its reflection mask. One
+    // that isn't in the game files changes nothing.
+    const objectMap = resolveObjectEnvMap(envMapOverride, textures.defaultEnvMap);
+    const objectEnv = objectMap ? await textures.load(objectMap) : null;
+    const masked = objectMap === '' || !!objectEnv;
     material.params[1] = a.ignoreAlpha || masked ? 1 : 0;
     if (a.alphaTest > 0 && !masked) material.alphaTest = a.alphaTest;
-    if (a.transparent && !(masked && !a.decal)) { material.transparent = true; material.depthWrite = false; }
+    // Blended textures (decals too) keep their depth writes: what they show hides whatever
+    // draws behind it afterwards.
+    if (a.transparent && !(masked && !a.decal)) material.transparent = true;
     // Additive meshes draw with the blended pass, after all opaque geometry:
     // they write no depth, so an opaque surface behind one drawn later would
     // paint over its glow.
     if (a.additive) { material.blending = 'additive'; material.transparent = true; material.depthWrite = false; }
+    else if (material.reflectedGlow || material.defines.USE_FORCE_SHIELD) {
+      // A blade or shield shell whose texture asks for no glow is solid, or as clear as its alpha.
+      material.blending = 'normal';
+      material.depthWrite = true;
+      material.reflectedGlow = false;
+    }
     if (a.decal) {
       material.side = 'double';
+      // Decals glow at full white over whatever light reaches them.
+      material.params[34] = 1;
       // Static lighting starts decals at full white: they draw unlit.
       delete material.defines.USE_STATIC_LIGHT;
       delete material.defines.USE_DYNAMIC_ONLY_LIGHTS;
     }
-    const bump = await applyBumpMap(material, diffuse.txi, textures);
-    if (bump && typeof diffuse.txi.waterAlpha === 'number') applyWater(material, bump, diffuse.txi.waterAlpha);
-    const envName = resolveEnvMapName(envMapOverride || diffuse.txi.envMapTexture, textures.defaultEnvMap);
-    const env = envName ? await textures.load(envName) : null;
-    if (env && env.uploaded.dimension === 'cube') {
-      material.setTexture('envMap', { texture: env.uploaded.texture, dimension: 'cube', sampler: ENVMAP_SAMPLER });
+    const loadEnv = async (requested: string | null | undefined) => {
+      const name = resolveEnvMapName(requested, textures.defaultEnvMap);
+      const loaded = name ? await textures.load(name) : null;
+      return loaded;
+    };
+    const water = typeof diffuse.txi.waterAlpha === 'number';
+    const ownEnv = !masked || diffuse.txi.bumpMapTexture ? await loadEnv(diffuse.txi.envMapTexture) : null;
+    // Water and previews always show their bump map.
+    const use = !bumpMesh ? 'light' : water ? 'reflection' : bumpMapUse(bumpMesh, !!ownEnv);
+    const bump = use === 'none' ? null : await applyBumpMap(material, diffuse.txi, textures);
+    if (bump && bumpMesh?.frame && holdsNormals(bump)) material.defines.USE_BUMP_FRAME = true;
+    const bumpLit = !!bump && !!bumpMesh && !water && use === 'light';
+    if (bump && water) applyWater(material, bump, diffuse.txi.waterAlpha);
+    if (bump && bumpLit) {
+      applyBumpLight(material, bump);
+      if (!baked) {
+        material.defines.USE_LIGHTING = true;
+        delete material.defines.USE_STATIC_LIGHT;
+        delete material.defines.USE_DYNAMIC_ONLY_LIGHTS;
+      }
+      // The alpha of a bump-lit texture is its shine, not its opacity.
+      if (!baked && !a.additive && !a.decal) {
+        material.params[1] = 1;
+        material.alphaTest = 0;
+        material.transparent = false;
+        material.depthWrite = true;
+      }
+    }
+    // A bump-lit mesh shines instead of taking the object's envmap.
+    const env = masked && !bumpLit ? objectEnv : ownEnv;
+    if (env) {
+      // A flat picture is wrapped round the view instead of the world.
+      const flat = env.uploaded.dimension !== 'cube';
+      material.setTexture('envMap', { texture: env.uploaded.texture, dimension: flat ? '2d' : 'cube', sampler: ENVMAP_SAMPLER });
+      if (flat) textures.animate(material, env, 'envMap');
       material.defines.USE_ENVMAP = true;
+      if (flat) material.defines.USE_ENVMAP_SPHERE = true;
       material.params[6] = typeof diffuse.txi.envMapAlpha === 'number' ? diffuse.txi.envMapAlpha : 1;
       // Reflective objects are lit (unless baked); static geometry keeps its static vertex light.
       if (!baked && !staticGeometry) material.defines.USE_LIGHTING = true;

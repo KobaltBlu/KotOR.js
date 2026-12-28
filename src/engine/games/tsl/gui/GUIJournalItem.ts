@@ -22,9 +22,8 @@ export class GUIJournalItem extends GUIProtoItem {
 
   createControl(){
     try{
-      const name = this.node?.getName?.() || this.node?.category?.name?.getTLKValue?.() || '';
-      const date = this.node?.getReceivedDateLabel?.() || '';
-      this.setText(date ? `${name}  (${date})` : name);
+      const name = this.node?.getName?.() || '';
+      this.setText(name);
       super.createControl();
     }catch(e){
       console.error(e);

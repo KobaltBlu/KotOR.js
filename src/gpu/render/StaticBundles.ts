@@ -1,11 +1,19 @@
 import { Box3, Sphere, Vector3, type Frustum } from '@math';
-import type { Mesh } from '../scene/Mesh';
-import { worldBoundingSphere } from './Culling';
+import { Geometry } from '../scene/Geometry';
+import { Material } from '../scene/Material';
+import { Mesh } from '../scene/Mesh';
+import { meshBoundingSphere } from './Culling';
 
 /** What a bundle group needs from the renderer to record its draws. */
 export interface BundleRecorder {
   /** Per-mesh draw-state token; a new value means the bundle must be re-recorded. */
   drawToken(mesh: Mesh): object | null;
+  /**
+   * The settings every draw state shares (target formats, shadows): while it
+   * and the meshes stand, so do their tokens. Without it, every token is
+   * asked for every frame.
+   */
+  drawFormat?(): string;
   /** Material storage slot, staging data changes. */
   materialIndex(mesh: Mesh): number;
   /** Keep the mesh's geometry buffers current (in-place data edits). */
@@ -38,6 +46,8 @@ interface BundleGroup {
   key: string | number;
   meshes: Mesh[];
   staticVersions: number[];
+  /** The meshes as the last full pass of sync() saw them. */
+  synced: Mesh[];
   tokens: (object | null)[];
   firstObject: number;
   bundle: GPURenderBundle | null;
@@ -60,7 +70,7 @@ const _max = new Vector3();
  * Render bundles for static opaque meshes, one per `mesh.bundleGroup` (e.g.
  * per VIS room). Static meshes own a persistent prefix of the ObjectData
  * buffer written only when the static set changes, so a frame with no static
- * changes costs one compare per mesh plus one executeBundles call.
+ * changes costs a few compares per mesh plus one executeBundles call.
  *
  * Membership changes reassign the whole prefix and re-record every bundle;
  * static sets are expected to change only at load time.
@@ -77,13 +87,38 @@ export class StaticBundles {
   /** Static draws whose pipeline is still compiling (as of the last record). */
   pendingDraws = 0;
   private recordedWith: unknown[] = [];
+  private meshChanges = -1;
+  private geometryChanges = -1;
+  private materialChanges = -1;
+  private materialDataChanges = -1;
+  /** `listChanges` as of the last time the lists were found to hold the synced meshes (-1: not since a full pass). */
+  private heldChanges = -1;
+  /** drawFormat() as of the last full pass; null while one must follow (new groups, a mesh that can't be drawn). */
+  private syncedFormat: string | null = null;
 
   /**
    * Bring groups in line with this frame's static meshes. Returns true if the
-   * static prefix was reassigned (the caller must upload it).
+   * static prefix was reassigned (the caller must upload it). `listChanges`
+   * counts the changes of the lists, which are then compared only after one
+   * (SceneCollector.staticChanges; -1 compares them every time).
    */
-  sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder): boolean {
+  sync(lists: ReadonlyMap<string | number, readonly Mesh[]>, recorder: BundleRecorder, listChanges = -1): boolean {
+    const format = recorder.drawFormat?.() ?? null;
+    if (format !== null && format === this.syncedFormat && this.meshChanges === Mesh.bundledChanges && this.geometryChanges === Geometry.bundledChanges && this.materialChanges === Material.bundledChanges && ((listChanges >= 0 && listChanges === this.heldChanges) || this.holds(lists))) {
+      this.heldChanges = listChanges;
+      if (this.materialDataChanges !== Material.bundledDataChanges) {
+        this.materialDataChanges = Material.bundledDataChanges;
+        for (const group of this.groups.values()) for (const mesh of group.meshes) recorder.materialIndex(mesh);
+      }
+      return false;
+    }
+    this.heldChanges = -1;
+    this.meshChanges = Mesh.bundledChanges;
+    this.geometryChanges = Geometry.bundledChanges;
+    this.materialChanges = Material.bundledChanges;
+    this.materialDataChanges = Material.bundledDataChanges;
     let changed = lists.size !== this.groups.size;
+    let drawable = true;
     for (const [key, meshes] of lists) {
       const group = this.groups.get(key);
       if (!group || group.meshes.length !== meshes.length) { changed = true; continue; }
@@ -92,11 +127,29 @@ export class StaticBundles {
         recorder.materialIndex(mesh);
         recorder.touchGeometry(mesh);
         if (group.meshes[i] !== mesh || group.staticVersions[i] !== mesh.staticVersion) { changed = true; continue; }
-        if (group.tokens[i] !== recorder.drawToken(mesh)) group.dirty = true;
+        const token = recorder.drawToken(mesh);
+        if (token === null) drawable = false;
+        if (group.tokens[i] !== token) group.dirty = true;
+        // Its changes count from here on.
+        mesh.bundled = mesh.material.bundled = mesh.geometry.bundled = true;
+        group.synced[i] = mesh;
       }
     }
+    // A mesh that can't be drawn is tried again every frame, and so are new groups once.
+    this.syncedFormat = !changed && drawable ? format : null;
     if (!changed) return false;
     this.rebuild(lists, recorder);
+    return true;
+  }
+
+  /** Whether the lists hold the meshes of the last full pass (what each is drawn from is counted: Mesh.bundledChanges). */
+  private holds(lists: ReadonlyMap<string | number, readonly Mesh[]>): boolean {
+    if (lists.size !== this.groups.size) return false;
+    for (const [key, meshes] of lists) {
+      const synced = this.groups.get(key)?.synced;
+      if (!synced || synced.length !== meshes.length) return false;
+      for (let i = 0; i < meshes.length; i++) if (synced[i] !== meshes[i]) return false;
+    }
     return true;
   }
 
@@ -105,7 +158,9 @@ export class StaticBundles {
    * resources (frame bind group, buffer generations, target formats).
    */
   record(recorder: BundleRecorder, dependencies: readonly unknown[]): void {
-    const stale = dependencies.length !== this.recordedWith.length || dependencies.some((d, i) => d !== this.recordedWith[i]);
+    const last = this.recordedWith;
+    let stale = dependencies.length !== last.length;
+    for (let i = 0; !stale && i < dependencies.length; i++) stale = dependencies[i] !== last[i];
     if (stale) this.recordedWith = [...dependencies];
     for (const group of this.groups.values()) {
       if (!stale && !group.dirty && group.bundle) continue;
@@ -195,6 +250,7 @@ export class StaticBundles {
 
   clear(): void {
     this.groups.clear();
+    this.syncedFormat = null;
     this.staticCount = 0;
     this.prefixVersion++;
   }
@@ -208,6 +264,7 @@ export class StaticBundles {
         key,
         meshes: [...meshes],
         staticVersions: meshes.map((m) => m.staticVersion),
+        synced: [],
         tokens: [],
         firstObject: next,
         bundle: null,
@@ -219,7 +276,7 @@ export class StaticBundles {
       };
       _box.makeEmpty();
       for (const mesh of meshes) {
-        const world = worldBoundingSphere(recorder.localSphere(mesh), mesh.matrixWorld, _sphere);
+        const world = meshBoundingSphere(mesh, recorder.localSphere(mesh), _sphere);
         recorder.writeObject(next++, mesh, world, recorder.materialIndex(mesh));
         if (world.radius < 0) continue;
         _box.expandByPoint(_min.copy(world.center).subScalar(world.radius));

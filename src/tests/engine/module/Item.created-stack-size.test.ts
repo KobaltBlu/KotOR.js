@@ -47,7 +47,7 @@ describe("CreateItemOnObject", () => {
     const fs = jest.requireActual<typeof import("fs")>("fs");
     const path = jest.requireActual<typeof import("path")>("path");
     const src = fs.readFileSync(path.join(__dirname, "../../../engine/nwscript/NWScriptDefK1.ts"), "utf8");
-    const action = src.match(/name: "CreateItemOnObject"[\s\S]*?setStackSize\(args\[2\]\)/)?.[0] ?? "";
-    expect(action).toMatch(/item\.load\(\);\s*(\/\/.*\s*)*item\.setStackSize\(args\[2\]\)$/);
+    const action = src.match(/name: "CreateItemOnObject"[\s\S]*?setStackSize\(Math\.min\(args\[2\]/)?.[0] ?? "";
+    expect(action).toMatch(/item\.load\(\);\s*(\/\/.*\s*)*item\.setStackSize\(Math\.min\(args\[2\]$/);
   });
 });

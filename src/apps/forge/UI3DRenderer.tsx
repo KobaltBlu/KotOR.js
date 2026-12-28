@@ -1475,7 +1475,6 @@ export class UI3DRenderer extends EventListenerModel {
       focus: this.lightFocus(),
       knobs: KotOR.OdysseyLightingDebug.values,
       soft: KotOR.OdysseyLightSettings.softShadows,
-      maxShadowLights: KotOR.OdysseyLightSettings.maxShadowLights,
     };
   }
 

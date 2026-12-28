@@ -24,13 +24,13 @@ export class EffectMovementSpeedIncrease extends GameEffect {
 
     if(!this.object) return;
     this.setInt(0, normalizeSpeedIncreasePercent(this.getInt(0)));
-    if(isCreature(this.object)) this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.multiplyMovementRate(this.getInt(0) / 100);
   }
 
   onRemove(){
     super.onRemove();
     if(!this.object) return;
-    if(isCreature(this.object)) this.object.updateMovementSpeed();
+    if(isCreature(this.object)) this.object.rebuildMovementRate(this.id);
   }
 }
 

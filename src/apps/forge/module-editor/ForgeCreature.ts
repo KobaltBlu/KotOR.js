@@ -434,7 +434,7 @@ export class ForgeCreature extends ForgeGameObject {
       ['lhand', this.templateSlots.leftHandItem],
     ] as const).map(async ([hook, item]) => {
       const name = item && itemModelName(items?.getRowByIndex(item.baseItemId), item.modelVariation);
-      const model = name ? await loadForgeModel(this.context, name, { castShadow: true, receiveShadow: true }) : null;
+      const model = name ? await loadForgeModel(this.context, name, { castShadow: true, receiveShadow: false }) : null;
       return { hook, model };
     }));
     const outdated = token !== this.weaponsToken || body !== this.model;
@@ -491,7 +491,7 @@ export class ForgeCreature extends ForgeGameObject {
     try{
       model = await loadForgeModel(this.context, bodyModel, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: bodyTexture,
       });
     }catch(e){
@@ -525,7 +525,7 @@ export class ForgeCreature extends ForgeGameObject {
       const headTexture = headDetails.getTextureGoodEvil(this.goodEvil);
       const head = await loadForgeModel(this.context, headDetails.head, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: headTexture,
       });
       if(!head) return;

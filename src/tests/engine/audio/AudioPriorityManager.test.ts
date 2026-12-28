@@ -78,6 +78,12 @@ describe('SWPriorityGroup.From2DA', () => {
     expect(group.minvolumedist).toBe(10);
     expect(group.canPreemptSameGroup()).toBe(true);
   });
+
+  test('a group without distances is heard in full up to 10 m and not past 20 m', () => {
+    const group = SWPriorityGroup.From2DA({ __index: 21, maxvolumedist: '****', minvolumedist: '****' });
+    expect(group.maxvolumedist).toBe(10);
+    expect(group.minvolumedist).toBe(20);
+  });
 });
 
 describe('AudioPriorityManager', () => {
@@ -196,6 +202,65 @@ describe('AudioPriorityManager', () => {
     expect(second.allowed).toBe(true);
     expect(stolen).toEqual([0]);
     expect(manager.getVoiceCount(AudioPriorityGroup.PLAYER_CHAT)).toBe(1);
+  });
+
+  const FOOTSTEPS = AudioPriorityGroup.PLAYER_FOOTSTEPS;
+  const ask = (manager: AudioPriorityManager, groupId: number, over: Record<string, unknown> = {}) => {
+    const onStolen = jest.fn();
+    return { ...manager.tryAcquire({ owner: {}, groupId, onStolen, ...over }), onStolen };
+  };
+
+  test('a sound that plays once is not cut off by its group', () => {
+    const manager = new AudioPriorityManager();
+    const steps = [1, 2, 3].map(() => ask(manager, FOOTSTEPS, { oneShot: true }));
+    expect(steps.map((step) => step.allowed)).toEqual([true, true, true]);
+    for(const step of steps) expect(step.onStolen).not.toHaveBeenCalled();
+    // It still gives up its voice when all are taken.
+    manager.max2DVoices = 3;
+    expect(ask(manager, AudioPriorityGroup.PLAYER_CHAT).allowed).toBe(true);
+    expect(steps.filter((step) => step.onStolen.mock.calls.length)).toHaveLength(1);
+  });
+
+  test('a waiting loop only takes a free place in its group', () => {
+    const manager = new AudioPriorityManager();
+    const loops = [1, 2].map(() => ask(manager, FOOTSTEPS, { looping: true }));
+    expect(ask(manager, FOOTSTEPS, { looping: true, waiting: true })).toMatchObject({ allowed: false, waits: true });
+    expect(loops[1].onStolen).not.toHaveBeenCalled();
+    manager.release(loops[0].voiceId);
+    expect(ask(manager, FOOTSTEPS, { looping: true, waiting: true }).allowed).toBe(true);
+  });
+
+  test('12 flat sounds, 12 streams and 16 sounds in the world by default', () => {
+    const manager = new AudioPriorityManager();
+    const fits = (over: Record<string, unknown>) => {
+      let n = 0;
+      while(n < 100 && ask(manager, AudioPriorityGroup.MUSIC_STREAMS, over).allowed) n++;
+      return n;
+    };
+    expect([fits({}), fits({ stream: true }), fits({ is3D: true })]).toEqual([12, 12, 16]);
+  });
+
+  test('the voice settings stay within the original limits', () => {
+    const manager = new AudioPriorityManager();
+    const counts = (flat: number, world: number) => {
+      manager.setVoiceCounts(flat, world);
+      return [manager.max2DVoices, manager.maxStreams, manager.max3DVoices];
+    };
+    expect(counts(33, 20)).toEqual([16, 17, 20]);
+    expect(counts(4, 4)).toEqual([12, 12, 16]);
+    expect(counts(200, 200)).toEqual([32, 32, 64]);
+    expect(counts(NaN, NaN)).toEqual([12, 12, 16]);
+  });
+
+  test('when the streams are full only a looping one of worse priority makes way', () => {
+    const manager = new AudioPriorityManager();
+    manager.maxStreams = 2;
+    const line = ask(manager, FOOTSTEPS, { stream: true });
+    const loop = ask(manager, AudioPriorityGroup.COMBAT, { stream: true, looping: true });
+    expect(ask(manager, AudioPriorityGroup.PLAYER_CHAT, { stream: true }).allowed).toBe(true);
+    expect(loop.onStolen).toHaveBeenCalledTimes(1);
+    expect(ask(manager, AudioPriorityGroup.MUSIC_STREAMS, { stream: true }).allowed).toBe(false);
+    expect(line.onStolen).not.toHaveBeenCalled();
   });
 
   test('**** maxplaying never denies under soft 2D budget', () => {

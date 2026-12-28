@@ -154,7 +154,7 @@ describe('the command table', () => {
   });
 
   it('explains one command or lists them all', () => {
-    expect(helpText(commands, 'addxp')).toBe('addexp <points> (also addxp): Give the controlled character experience.');
+    expect(helpText(commands, 'addxp')).toBe('addexp <points> (also addxp): Give the party experience.');
     expect(helpText(commands, 'nope')).toBe('help: no command nope');
     expect(helpText(commands, '').split(' ')).toContain('warp');
   });

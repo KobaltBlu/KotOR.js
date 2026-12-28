@@ -96,6 +96,13 @@ export class GamePad {
     ]){
       input.repeatEnabled = false;
     }
+
+    // A stick held in a menu steps after half a second, then 25 times a second;
+    // the right stick's scrolling starts after a quarter.
+    for(const stick of [this.stick_l_x, this.stick_l_y, this.stick_r_x, this.stick_r_y]){
+      stick.repeatInterval = 0.04;
+    }
+    this.stick_r_y.repeatDelay = 0.25;
   }
 
   /** Every button and axis, for bulk resets. */

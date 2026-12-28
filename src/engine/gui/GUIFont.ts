@@ -1,20 +1,32 @@
 import type { GUITextLayout } from "@engine/gui/GUIDrawState";
 import { Box3 } from "@math";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
-import { asExtentInt, truncDiv } from "@engine/gui/GUICoord";
+import { asExtentInt } from "@engine/gui/GUICoord";
 import { TXI } from "@core/resource/TXI";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { createQuadElements as createIndicies } from "@engine/render/quadIndices";
+import { WINDOWS1252_REPLACEMENT, windows1252Byte } from "@core/binary/windows1252";
 import { GUITextGeometry } from "@engine/gui/GUINode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { GameState } from "@engine/runtime/GameState";
 
 /** Draw UV inset to reduce atlas bleeding. */
 const UV_BIAS = 0.0001;
+
+/** Font files are read at single precision; whole-pixel cut-offs depend on it. */
+const f32 = Math.fround;
 
 interface Line {
   chars: GUIFontChar[];
   width: number;
   y: number;
 }
+
+const SPACE = 0x20;
+const HYPHEN = 0x2d;
+/** Characters below the space are pictures (pad buttons), not letters. */
+const FIRST_BUTTON = 0x10;
+const LAST_BUTTON = 0x16;
 
 export class GUIFont {
 
@@ -25,6 +37,7 @@ export class GUIFont {
   ratio: number;
   height: number;
   bsline: number;
+  /** Gap after each character, in pixels; not rounded. */
   spaceR: number;
   spaceB: number;
   /** Vertical advance between lines: (fontheight + spacingB) * 100 */
@@ -41,15 +54,14 @@ export class GUIFont {
 
     if(this.texture.txi){
       this.txi = this.texture.txi;
-      this.scale = 1;
-
       this.ratio = texture.image.width / texture.image.height;
 
       // GetFontPixelHeight / GetIdealPixelHeight
-      this.height = asExtentInt(this.txi.fontheight     * 100 * this.scale);
-      this.bsline = asExtentInt(this.txi.baselineheight * 100 * this.scale);
-      this.spaceR = asExtentInt(this.txi.spacingr       * 100 * this.scale);
-      this.spaceB = asExtentInt(this.txi.spacingb       * 100 * this.scale);
+      // Rounded to a thousandth first, so 0.19 is 19 pixels and not 18.99.
+      this.height = asExtentInt(Math.round(this.txi.fontheight     * 1e5 * this.scale) / 1000);
+      this.bsline = asExtentInt(Math.round(this.txi.baselineheight * 1e5 * this.scale) / 1000);
+      this.spaceR = f32(this.txi.spacingr) * 100 * this.scale;
+      this.spaceB = asExtentInt(Math.round(this.txi.spacingb       * 1e5 * this.scale) / 1000);
       this.lineStep = this.height + this.spaceB;
       this.charCount = this.txi.numchars;
 
@@ -68,9 +80,15 @@ export class GUIFont {
 
   /**
    * TextOutA / WrapStrings clamp char index to the smaller UV array size.
+   * Symbols sit at the byte the text file holds, so curly quotes, dashes and the
+   * like (bytes 0x80-0x9F) go back from their Unicode code to that byte.
    */
   getChar(charCode: number): GUIFontChar {
     let idx = charCode | 0;
+    if(idx > 0xFF){
+      const byte = windows1252Byte(idx);
+      if(byte !== WINDOWS1252_REPLACEMENT) idx = byte;
+    }
     const ulLen = this.txi?.upperleftcoords?.length ?? 0;
     const lrLen = this.txi?.lowerrightcoords?.length ?? 0;
     if(lrLen > 0 && idx >= lrLen){
@@ -89,18 +107,16 @@ export class GUIFont {
   }
 
   /**
-   * Line / word pixel width: sum(content) + spacingR * (n - 1).
-   * Matches WrapStrings accumulation.
+   * Width used to wrap and align a line: whole pixels a character, the first
+   * cut off and each later one rounded up from three quarters. The glyphs
+   * themselves are drawn at their exact widths.
    */
   getCharsWidth(chars: GUIFontChar[]): number {
     if(!chars || !chars.length) return 0;
 
-    let width = 0;
-    for(let i = 0; i < chars.length; i++){
-      width += chars[i].contentWidth;
-      if(i < chars.length - 1){
-        width += this.spaceR;
-      }
+    let width = chars[0].firstAdvance;
+    for(let i = 1; i < chars.length; i++){
+      width += chars[i].advance;
     }
     return width;
   }
@@ -123,103 +139,85 @@ export class GUIFont {
   }
 
   /**
-   * Wrap a single paragraph to maxWidth using WrapStrings break rules:
-   * spaces, soft hyphen between alpha chars, and forced mid-word splits.
+   * Wrap a single paragraph to maxWidth. A line breaks at its last space, or
+   * after its last hyphen between two letters; a longer word is split.
    */
   private wrapParagraph(paragraph: string, maxWidth: number, startY: number, out: Line[]): number {
     let lineY = startY;
+    const chars = this.getWordChars(paragraph);
 
-    if(!paragraph.length){
-      out.push({chars: [], width: 0, y: lineY});
-      return lineY - this.lineStep;
-    }
-
-    if(!maxWidth){
-      const chars = this.getWordChars(paragraph);
-      out.push({chars, width: this.getCharsWidth(chars), y: lineY});
-      return lineY - this.lineStep;
-    }
-
-    const codes: number[] = new Array(paragraph.length);
-    for(let i = 0; i < paragraph.length; i++){
-      codes[i] = paragraph.charCodeAt(i);
-    }
-
-    let lineStart = 0;
-    let i = 0;
-    let lineWidth = 0;
-    let lastBreak = -1;
-
-    const flushLine = (end: number, nextStart: number) => {
-      const lineChars: GUIFontChar[] = [];
-      for(let c = lineStart; c < end; c++){
-        lineChars.push(this.getChar(codes[c]));
-      }
-      out.push({chars: lineChars, width: this.getCharsWidth(lineChars), y: lineY});
+    const pushLine = (from: number, to: number, width: number) => {
+      out.push({chars: chars.slice(from, to), width, y: lineY});
       lineY -= this.lineStep;
-      lineStart = nextStart;
-      i = nextStart;
-      lineWidth = 0;
-      lastBreak = -1;
-      if(lineStart < codes.length){
-        // First character on a line: content only (no leading spacingR)
-        lineWidth = this.getChar(codes[lineStart]).contentWidth;
-      }
     };
 
-    if(codes.length){
-      lineWidth = this.getChar(codes[0]).contentWidth;
+    if(!chars.length || !maxWidth){
+      pushLine(0, chars.length, this.getCharsWidth(chars));
+      return lineY;
     }
 
-    while(i < codes.length){
-      // Soft hyphen break opportunity: alpha '-' alpha (WrapStrings)
-      if(
-        codes[i] === 0x2d &&
-        i > lineStart &&
-        i + 1 < codes.length &&
-        this.isAlphaCharCode(codes[i - 1]) &&
-        this.isAlphaCharCode(codes[i + 1])
-      ){
-        lastBreak = i;
+    const code = (at: number) => paragraph.charCodeAt(at);
+    const spaceAtLineStart = GameState.GameKey === GameEngineType.TSL;
+
+    let start = 0;
+    while(start < chars.length){
+      let i = start;
+      let width = chars[start].firstAdvance;
+      let breakAt = -1;
+      let breakWidth = 0;
+      if(spaceAtLineStart && code(start) === SPACE){
+        breakAt = start;
+        breakWidth = width;
       }
 
-      if(codes[i] === 0x20){
-        lastBreak = i;
+      while(width < maxWidth && i < chars.length){
+        if(
+          code(i) === HYPHEN && i > start && i + 1 < chars.length &&
+          this.isAlphaCharCode(code(i - 1)) && this.isAlphaCharCode(code(i + 1))
+        ){
+          breakAt = i;
+          breakWidth = width;
+        }
+        i++;
+        if(i >= chars.length) break;
+        width += chars[i].advance;
+        // The space that runs past the edge still ends the line before it.
+        if(code(i) === SPACE){
+          breakAt = i;
+          breakWidth = width;
+        }
       }
 
-      const next = i + 1;
-      if(next >= codes.length){
-        flushLine(codes.length, codes.length);
+      if(i >= chars.length){
+        pushLine(start, chars.length, width);
         break;
       }
-
-      const nextChar = this.getChar(codes[next]);
-      // Subsequent chars: content + spacingR (+0.25 bias in WrapStrings)
-      const advance = Math.floor(nextChar.contentWidth + this.spaceR + 0.25);
-      const nextWidth = lineWidth + advance;
-
-      if(nextWidth < maxWidth){
-        lineWidth = nextWidth;
-        i = next;
-        continue;
-      }
-
-      // Need to break
-      if(lastBreak > lineStart || (lastBreak === lineStart && codes[lastBreak] === 0x20)){
-        if(codes[lastBreak] === 0x20){
-          // Break at space; space itself is omitted from both lines
-          flushLine(lastBreak, lastBreak + 1);
-        }else{
-          // Soft hyphen: keep hyphen on current line
-          flushLine(lastBreak + 1, lastBreak + 1);
-        }
+      if(breakAt >= 0 && code(breakAt) === SPACE){
+        pushLine(start, breakAt, breakAt > start ? breakWidth - chars[breakAt].firstAdvance : 0);
+        start = breakAt + 1;
+      }else if(breakAt >= 0){
+        pushLine(start, breakAt + 1, breakWidth);
+        start = breakAt + 1;
       }else{
-        // Forced mid-word break: keep chars through i on this line, start next at next
-        flushLine(next, next);
+        // One word longer than the line: split it a character early to make room
+        // for a hyphen, keeping at least one character.
+        const end = Math.max(i - 1, start + 1);
+        const part = chars.slice(start, end);
+        if(i - 1 > start) part.push(this.getChar(HYPHEN));
+        out.push({chars: part, width: this.getCharsWidth(part), y: lineY});
+        lineY -= this.lineStep;
+        start = end;
       }
     }
 
     return lineY;
+  }
+
+  /** The glyphs of the built lines from `firstLine` up to, not including, `endLine`. */
+  glyphRange(firstLine: number, endLine: number): { first: number; end: number } {
+    const count = (lines: Line[]) => lines.reduce((sum, line) => sum + line.chars.length, 0);
+    const first = count(this.builtLines.slice(0, firstLine));
+    return { first, end: first + count(this.builtLines.slice(firstLine, endLine)) };
   }
 
   /**
@@ -254,6 +252,12 @@ export class GUIFont {
     const uvs = new Float32Array(textCharCount * 8);
     const horizontal = alignment & GUIControlAlignment.HorizontalMask;
 
+    // K1 always draws the pad buttons in a text. TSL shows them near the start of
+    // a line while a pad is plugged in, and leaves them out otherwise.
+    const buttonsShownBefore = GameState.GameKey !== GameEngineType.TSL ? Infinity
+      : GameState.controls?.gamePad?.gamePad ? 8 : 0;
+    let white: Uint8Array | undefined;
+
     const indices = createIndicies({
       clockwise: true,
       type: 'uint16',
@@ -268,7 +272,7 @@ export class GUIFont {
       if(horizontal == GUIControlAlignment.HorizontalLeft){
         lineX = 0;
       }else if(horizontal == GUIControlAlignment.HorizontalCenter){
-        lineX = truncDiv(maxWidth - line.width, 2);
+        lineX = (maxWidth - line.width) / 2;
       }else if(horizontal == GUIControlAlignment.HorizontalRight){
         lineX = maxWidth - line.width;
       }
@@ -276,7 +280,15 @@ export class GUIFont {
       for(let c = 0; c < line.chars.length; c++){
         const char = line.chars[c];
         const stride = charIndex * 8;
-        const quadW = char.contentWidth;
+        const hidden = char.char >= FIRST_BUTTON && char.char <= LAST_BUTTON && c >= buttonsShownBefore;
+        // The space after a button that is left out goes with it.
+        const afterHidden = c > 0 && char.char === SPACE && c - 1 >= buttonsShownBefore
+          && line.chars[c - 1].char >= FIRST_BUTTON && line.chars[c - 1].char <= LAST_BUTTON;
+        const quadW = hidden || afterHidden ? 0 : char.contentWidth;
+        if(char.char < SPACE){
+          white ??= new Uint8Array(textCharCount);
+          white[charIndex] = 1;
+        }
         // Draw always uses fontheight for quad height; UVs only sample the atlas
         const quadH = this.height;
 
@@ -312,12 +324,12 @@ export class GUIFont {
         uvs[stride + 7] = uly;
 
         // Advance: content + spacingR (trailing spacingR sits past last glyph visual edge)
-        lineX += quadW + this.spaceR;
+        if(!hidden && !afterHidden) lineX += quadW + this.spaceR;
         charIndex++;
       }
     }
 
-    const layout: GUITextLayout = { positions, uvs, indices };
+    const layout: GUITextLayout = { positions, uvs, indices, white };
     geometry?.setLayout(layout);
     return layout;
   }
@@ -330,10 +342,12 @@ export class GUIFontChar {
   ul: {x: number, y: number, z: number};
   lr: {x: number, y: number, z: number};
 
-  /** Textured quad width in GUI pixels: (lr.x - ul.x) * texturewidth * 100 */
+  /** Drawn width in GUI pixels, not rounded: (lr.x - ul.x) * texturewidth * 100. */
   contentWidth: number = 0;
-  /** Advance including spacingR (contentWidth + spaceR). Prefer getCharsWidth for strings. */
-  width: number = 0;
+  /** Whole pixels this character takes at the start of a line. */
+  firstAdvance: number = 0;
+  /** Whole pixels it takes anywhere else, its spacing included. */
+  advance: number = 0;
   /** Quad height — always fontheight * 100 (Draw / TextOutA). */
   height: number = 0;
 
@@ -357,9 +371,9 @@ export class GUIFontChar {
     this.ul = ulArr[idx] || {x: 0, y: 0, z: 0};
     this.lr = lrArr[idx] || {x: 0, y: 0, z: 0};
 
-    // : (lr.x - ul.x) * texturewidth [world] → * 100 for GUI pixels
-    this.contentWidth = asExtentInt(((this.lr.x - this.ul.x) * font.txi.texturewidth) * font.scale * 100);
-    this.width = this.contentWidth + font.spaceR;
+    this.contentWidth = (f32(this.lr.x) - f32(this.ul.x)) * f32(font.txi.texturewidth) * font.scale * 100;
+    this.firstAdvance = asExtentInt(this.contentWidth);
+    this.advance = asExtentInt(this.contentWidth + font.spaceR + 0.25);
     this.height = font.height;
   }
 }

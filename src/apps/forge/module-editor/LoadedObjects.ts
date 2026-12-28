@@ -87,6 +87,7 @@ export class LoadedObjects {
     loaded.position.copy(room.position);
     loaded.setAmbientScale(room.ambientScale);
     loaded.setEnvAudio(room.envAudio);
+    loaded.tslFields = room.tslFields;
     loaded.setLinkedRooms(room.linkedRoomData);
     loaded.linkedRooms.clear();
     return loaded;

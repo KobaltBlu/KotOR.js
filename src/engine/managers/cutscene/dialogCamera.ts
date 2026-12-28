@@ -38,12 +38,17 @@ export interface DialogCameraShotOptions {
   /** Side flip (2 mirrors yaw) */
   side?: number;
   /**
-   * TSL dialog camera appearance overrides (distance / height / yaw).
-   * Only applied when the conversation is not treated as modded.
+   * TSL's own framing for some pairs in "carth": each value that is not 0
+   * replaces the shot's usual one.
    */
-  aspyrDistanceOverride?: number;
-  aspyrHeightOverride?: number;
-  aspyrAngleOverrideDeg?: number;
+  lookFractionOverride?: number;
+  pullBackOverride?: number;
+  yawOverrideDeg?: number;
+  /**
+   * Head heights of a conversation with OldHitCheck, whose `speaker` and
+   * `listener` are the places they stand on. A blocked shot keeps its type.
+   */
+  standingHeights?: { speaker: number; listener: number };
 }
 
 export interface DialogPseudoRandomState {
@@ -183,14 +188,19 @@ export function isLoopingDialogStuntAnimation(animationId: number): boolean {
  * Note: cut029 is missing — offs 28 and 38 map to cut039.
  */
 export function getCameraAnimationName(animationId: number): string {
-  const id = animationId | 0;
-  if(id === 0x2772) return 'none';
+  // The cameras have no cut029: that one uses the cut039 camera.
+  return getCutsceneClipName(animationId === 1028 || animationId === 1228 || animationId === 1428 || animationId === 1628
+    ? animationId + 10
+    : animationId);
+}
 
+/** The clip an actor plays for a cutscene animation id, numbered straight through. */
+export function getCutsceneClipName(animationId: number): string {
+  const id = animationId | 0;
   let base = 0;
   let suffix = '';
   if(id >= 1000 && id <= 0x467){
     base = 1000;
-    suffix = '';
   }else if(id >= 0x4b0 && id <= 0x52f){
     base = 0x4b0;
     suffix = 'w';
@@ -203,19 +213,12 @@ export function getCameraAnimationName(animationId: number): string {
   }else{
     return 'none';
   }
+  return 'cut' + String(id - base + 1).padStart(3, '0') + suffix;
+}
 
-  const off = id - base;
-  // 0..27 → cut001..028; 28 → cut039; 29..37 → cut030..038; 38 → cut039; 39..127 → cut040..128
-  let num: number;
-  if(off <= 27){
-    num = off + 1;
-  }else if(off === 28 || off === 38){
-    num = 39;
-  }else{
-    num = off + 1;
-  }
-
-  return 'cut' + ('000' + num).slice(-3) + suffix;
+/** Whether a shot's two participants are in the same place, so there is no line between them to frame. */
+export function areDialogParticipantsTogether(speaker: Vector3, listener: Vector3): boolean {
+  return speaker.distanceToSquared(listener) < 1e-8;
 }
 
 /**
@@ -232,16 +235,20 @@ export function computeDialogCameraShot(
 ): DialogCameraShotResult {
   const heightBias = opts.heightBias ?? 0;
   const focusHeightBias = opts.focusHeightBias ?? 0;
-  const closeUpExtra = opts.closeUpExtra ?? 0;
+  let closeUpExtra = opts.closeUpExtra ?? 0;
   const side = opts.side ?? 1;
   let type = shotType | 0;
-  if(opts.collided) type = 1;
+  const heights = opts.standingHeights;
+  // A blocked shot is a close-up without the animation's extra distance.
+  if(opts.collided && !heights) type = 1;
 
   let sp = speaker.clone();
   let lp = listener.clone();
 
-  // Coincident participants — nudges listener
-  if(sp.distanceToSquared(lp) < 1e-8){
+  // Participants in the same place are always framed as a close-up.
+  const samePlace = areDialogParticipantsTogether(sp, lp);
+  if(samePlace){
+    if(!heights) type = 1;
     lp.x += 1.5;
     lp.y += 1.5;
     lp.z += 0.1;
@@ -269,14 +276,25 @@ export function computeDialogCameraShot(
     heightAddScale = 0.3;
   }
 
+  lookFrac = opts.lookFractionOverride || lookFrac;
+  pullDist = opts.pullBackOverride || pullDist;
+  yawDeg = opts.yawOverrideDeg || yawDeg;
   if(side === 2) yawDeg = -yawDeg;
 
   const dist = lp.distanceTo(sp);
+  if(heights){
+    // A close-up lifts both by the speaker's height.
+    sp.z += heights.speaker;
+    lp.z += type === 1 ? heights.speaker : heights.listener;
+  }
 
-  if(type === 1 || opts.collided){
-    // Close-up: face speaker, slight pull toward listener, ±30° yaw
+  if(type === 1){
+    // Close-up: face speaker, slight pull toward listener, ±30° yaw. The
+    // listener counts as being at the speaker's height, so the shot is level.
+    if(opts.collided || samePlace || heights) closeUpExtra = 0;
     yawDeg = side === 2 ? -30 : 30;
-    const along = new Vector3(sp.x - lp.x, sp.y - lp.y, 0);
+    // With OldHitCheck it follows the slope between the two instead.
+    const along = new Vector3(sp.x - lp.x, sp.y - lp.y, heights ? sp.z - lp.z : 0);
     if(along.lengthSq() < 1e-8) along.set(1, 0, 0);
     along.normalize();
 
@@ -286,22 +304,18 @@ export function computeDialogCameraShot(
       sp.z - along.z * 0.2 - 0.04 + focusHeightBias
     );
 
-    const toListener = new Vector3().subVectors(sp, lp);
-    const rotated = rotateYaw(toListener, yawDeg);
-    rotated.normalize();
+    // Extra distance for a large gesture moves the camera back and drops the
+    // point it looks at, but not the camera itself.
+    const drop = closeUpExtra * 0.2;
+    outLook.z -= drop;
 
-    let pull = 0.5;
-    if(!opts.collided){
-      pull = closeUpExtra * 0.2 + 0.5;
-      outLook.z -= closeUpExtra * 0.2;
-    }
-
+    const rotated = rotateYaw(along, yawDeg);
+    const pull = closeUpExtra + 0.5;
     outPos.set(
       outLook.x - rotated.x * pull,
       outLook.y - rotated.y * pull,
-      outLook.z - rotated.z * pull
+      outLook.z - rotated.z * pull + heightBias + drop
     );
-    outPos.z += heightBias;
     return { position: outPos, lookAt: outLook };
   }
 
@@ -335,27 +349,6 @@ export function computeDialogCameraShot(
   }
 
   outPos.z += dist * heightAddScale + heightBias;
-
-  // TSL dialog camera appearance overrides (gated when not modded)
-  const distOvr = opts.aspyrDistanceOverride ?? 0;
-  const heightOvr = opts.aspyrHeightOverride ?? 0;
-  const angleOvr = opts.aspyrAngleOverrideDeg ?? 0;
-  if(distOvr || heightOvr || angleOvr){
-    if(angleOvr){
-      const fromLook = new Vector3().subVectors(outPos, outLook);
-      const rotatedOvr = rotateYaw(fromLook, angleOvr);
-      outPos.copy(outLook).add(rotatedOvr);
-    }
-    if(distOvr){
-      const dir = new Vector3().subVectors(outPos, outLook);
-      const len = dir.length();
-      if(len > 1e-6){
-        dir.multiplyScalar((len + distOvr) / len);
-        outPos.copy(outLook).add(dir);
-      }
-    }
-    outPos.z += heightOvr;
-  }
 
   return { position: outPos, lookAt: outLook };
 }
@@ -426,8 +419,10 @@ export function isAspyrCarthDialogCameraHack(resref?: string): boolean {
 }
 
 export interface AspyrDialogCameraOverrides {
-  distance: number;
-  height: number;
+  /** How far from the listener to the speaker the camera looks */
+  lookFraction: number;
+  /** Camera distance, in lengths of the line between the two */
+  pullBack: number;
   angleDeg: number;
 }
 
@@ -442,23 +437,23 @@ export function resolveAspyrAppearanceCameraOverrides(
   gameModded: boolean,
   applyVanillaAspyrHacks: boolean
 ): AspyrDialogCameraOverrides {
-  const empty = { distance: 0, height: 0, angleDeg: 0 };
+  const empty = { lookFraction: 0, pullBack: 0, angleDeg: 0 };
   if(gameModded || !applyVanillaAspyrHacks) return empty;
   const sp = speakerAppearanceId | 0;
   const lp = listenerAppearanceId | 0;
   const type = shotType | 0;
   // 289, 290, 363
   if(sp === 0x121 && lp === 0x122 && type === 3){
-    return { distance: 0, height: 1, angleDeg: 70 };
+    return { lookFraction: 0, pullBack: 1, angleDeg: 70 };
   }
   if(sp === 0x16b && lp === 0x122 && type === 3){
-    return { distance: 0.2, height: 1, angleDeg: 70 };
+    return { lookFraction: 0.2, pullBack: 1, angleDeg: 70 };
   }
   if(sp === 0x122 && lp === 0x16b && type === 2){
-    return { distance: 0.2, height: 1, angleDeg: 70 };
+    return { lookFraction: 0.2, pullBack: 1, angleDeg: 70 };
   }
   if(sp === 0x122 && lp === 0x121 && type === 2){
-    return { distance: 0.8, height: 0.6, angleDeg: 120 };
+    return { lookFraction: 0.8, pullBack: 0.6, angleDeg: 120 };
   }
   return empty;
 }

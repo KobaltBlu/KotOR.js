@@ -16,7 +16,24 @@ if (process.env.BUILD_TARGET === 'web') {
   installFullscreenKeyboard();
 }
 
+let mayClose = false;
+
 window.addEventListener('beforeunload', (e) => {
+  try{
+    if(process.env.BUILD_TARGET === 'electron'){
+      if(!mayClose && KotOR.askBeforeClosing(() => { mayClose = true; window.close(); })){
+        e.preventDefault();
+        e.returnValue = false;
+        return;
+      }
+    }else if(process.env.BUILD_TARGET === 'web' && process.env.NODE_ENV === 'production' && KotOR.isGameUnderWay()){
+      // A tab can only be held open by the browser's own question.
+      e.preventDefault();
+      e.returnValue = true;
+    }
+  }catch(err){
+    console.error(err);
+  }
   try{
     KotOR.GameState.Debugger.close();
   }catch(e){

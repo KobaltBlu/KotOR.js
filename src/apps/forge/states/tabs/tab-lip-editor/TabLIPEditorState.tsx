@@ -327,7 +327,7 @@ export class TabLIPEditorState extends TabState {
         // The tab advances the head itself (playback rate, scrubbing).
         this.ui3DRenderer.createModel(mdl, {
           castShadow: true,
-          receiveShadow: true,
+          receiveShadow: false,
           animatedByOwner: true,
         }).then((model: KotOR.GpuOdysseyModel) => {
 

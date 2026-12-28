@@ -4242,6 +4242,7 @@ export class TabModuleEditorState extends TabState {
     await room.copyFrom(from, { files, walkmesh: wok ? { buffer: wok, origin: source.walkmeshSpot() } : undefined });
     room.setAmbientScale(source.ambientScale);
     room.setEnvAudio(source.envAudio);
+    room.tslFields = [...source.tslFields];
     room.position.copy(source.position);
     if(this.module?.area !== area) return undefined;
     area.attachObject(room);

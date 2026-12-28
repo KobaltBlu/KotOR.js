@@ -1,3 +1,5 @@
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { CombatRound } from "@engine/combat/CombatRound";
 import {
   desiredAttackRange,
@@ -7,6 +9,13 @@ import {
   hasCombatLineOfSight,
   maxAttackRange,
 } from "@engine/combat/attackRange";
+import {
+  canFixedAttackerSwing,
+  canUseFeatInHand,
+  getAttackRangeMargin,
+  holdsAttackPosition,
+  isFixedAttacker,
+} from "@engine/combat/attackStance";
 import { pauseDuelMasterForSlaveSwing, resolveDuelRoundFlags } from "@engine/combat/combatDueling";
 import { resolveAttackPauseMs } from "@engine/combat/combatRoundPause";
 import { duelLog, duelWho } from "@engine/combat/duelDebug";
@@ -189,6 +198,7 @@ export class ActionPhysicalAttacks extends Action {
   update(delta: number = 0): ActionStatus {
     
     this.target = this.getParameter<GameObject>(1);
+    if(isCreature(this.owner)) this.owner.attackApproach = undefined;
 
     if(!isGameObject(this.target)){
       return ActionStatus.FAILED;
@@ -199,7 +209,9 @@ export class ActionPhysicalAttacks extends Action {
     }
 
 
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
     this.owner.resetExcitedDuration();
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
 
     // Dazed creatures (e.g. just after Force Push) give up the attack.
     if(!canAttackByAIState(this.owner)){
@@ -251,7 +263,8 @@ export class ActionPhysicalAttacks extends Action {
       : this.target.position;
     const dist = Utility.Distance2D(this.owner.position, rangePoint);
     const distSq = dist * dist;
-    const maxSq = max * max;
+    const reach = max + getAttackRangeMargin();
+    const maxSq = reach * reach;
     const desiredSq = desired * desired;
 
     // Too far, NPC melee too close (hysteresis), or no LOS → approach/backoff.
@@ -266,11 +279,18 @@ export class ActionPhysicalAttacks extends Action {
       backoff = check.backoff;
       this.meleeBackoffActive = tooClose;
     }
-    const hasLos = hasCombatLineOfSight(this.owner, this.target, max, rangePoint);
-    const needCloseOrBack =
+    const fixed = isFixedAttacker(this.owner);
+    const hasLos = hasCombatLineOfSight(this.owner, this.target, fixed ? dist + 1 : reach, rangePoint);
+    if(fixed && !hasLos){
+      const result = tryStuckLosRetarget(this.owner, this.target, this);
+      if(result === 'cancelled') return ActionStatus.COMPLETE;
+      if(result === 'retargeted') return ActionStatus.IN_PROGRESS;
+    }
+    const needCloseOrBack = !fixed && (
       tooFar ||
       (tooClose && !isPartyMember && !this.owner.isRangedEquipped()) ||
-      !hasLos;
+      !hasLos
+    );
 
     if(needCloseOrBack){
       // Stuck-LOS retarget only when standing still with blocked LOS (before move).
@@ -304,6 +324,7 @@ export class ActionPhysicalAttacks extends Action {
           this.setParameter(6, ActionParameterType.INT, featOut.featId);
           if(combatRound?.action){
             combatRound.action.featId = featOut.featId;
+            combatRound.action.feat = this.owner.getFeat(featOut.featId);
           }
           forceJumped = true;
         }
@@ -332,6 +353,7 @@ export class ActionPhysicalAttacks extends Action {
             this.owner.pathFindIgnoreObjectId = this.target.id;
             this.owner.pathFindApproachPersonalSpace = 0;
           }
+          this.owner.attackApproach = { target: this.target, range: desired };
         }
 
         // Front-queue order → execute: Move → Facing → Check → PhysicalAttacks
@@ -345,7 +367,8 @@ export class ActionPhysicalAttacks extends Action {
         requeue.isUserAction = this.isUserAction;
         this.owner.actionQueue.addFront(requeue);
 
-        if(!isBackoff){
+        const holdsPosition = !isBackoff && holdsAttackPosition(this.owner);
+        if(!isBackoff && !holdsPosition){
           const ranged = this.owner.isRangedEquipped() ? 1 : 0;
           const check = new GameState.ActionFactory.ActionCheckMoveToObjectRadius(undefined, this.groupId);
           check.setParameter(0, ActionParameterType.DWORD, this.target.id);
@@ -356,10 +379,15 @@ export class ActionPhysicalAttacks extends Action {
           check.setParameter(5, ActionParameterType.INT, 0);
           check.setParameter(6, ActionParameterType.INT, ranged);
           this.owner.actionQueue.addFront(check);
+        }
 
+        if(!isBackoff){
           const face = new GameState.ActionFactory.ActionChangeFacingObject(undefined, this.groupId);
           face.setParameter(0, ActionParameterType.DWORD, this.target.id);
           this.owner.actionQueue.addFront(face);
+        }
+        if(holdsPosition){
+          return ActionStatus.COMPLETE;
         }
 
         const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint(undefined, this.groupId);
@@ -375,13 +403,14 @@ export class ActionPhysicalAttacks extends Action {
         // jumping or teleporting to the goal.
         actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 0);
         this.owner.actionQueue.addFront(actionMoveToTarget);
+        noteCombatApproach(this.owner, target_position);
 
         return ActionStatus.COMPLETE;
       }
       // Force jump applied — fall through to start combat round with stamped feat.
     }
 
-    if(this.owner.combatRound){
+    if(this.owner.combatRound && !(fixed && !hasLos)){
       this.owner.combatRound.losStuckPosition = undefined;
     }
     this.owner.pathFindApproachPersonalSpace = 0;
@@ -471,6 +500,7 @@ export class ActionPhysicalAttacks extends Action {
 
     if(combatRound.roundStarted){
       combatRound.actionsBegun++;
+      this.owner.combatData.lastAttemptedAttackTarget = this.target;
 
       if(isGameObject(combatRound.newAttackTarget)){
         const retarget = combatRound.newAttackTarget;
@@ -484,6 +514,14 @@ export class ActionPhysicalAttacks extends Action {
         target: duelWho(this.target),
         cutscene: !!combatRound.action?.resultsCalculated,
       });
+      if(fixed && !canFixedAttackerSwing(this.owner, dist, max)){
+        return ActionStatus.COMPLETE;
+      }
+      // The feat has already set how many swings the round has.
+      const roundFeat = combatRound.action?.feat;
+      if(roundFeat && !canUseFeatInHand(this.owner, roundFeat.id)){
+        combatRound.action.setFeat(undefined);
+      }
       combatRound.calculateAttackDamage(this.owner, combatRound.action);
 
       this.owner.setFacing(
@@ -495,7 +533,9 @@ export class ActionPhysicalAttacks extends Action {
         TURN_SPEED_FAST
       );
 
-      const attack_sound = MathUtils.randInt(0, 2);
+      // The player's own character shouts with every attack, anyone else with one in five.
+      const shouts = this.owner === GameState.PartyManager.Player || MathUtils.randInt(0, 4) === 0;
+      const attack_sound = shouts ? MathUtils.randInt(0, 2) : -1;
       switch(attack_sound){
         case 1:
           this.owner.playSoundSet(SSFType.ATTACK_2);

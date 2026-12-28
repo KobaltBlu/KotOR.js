@@ -27,7 +27,7 @@ export function createDefaultPartyFollowInfoDto(): PartyFollowInfoDto {
     stickToPos: 0,
     result: 2,
     timeElapsed: 0,
-    inSafetyRange: 0,
+    inSafetyRange: 1,
   };
 }
 

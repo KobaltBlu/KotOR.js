@@ -2,6 +2,7 @@ import { GameMenu, LBL_3DView } from "@engine/gui";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { GUILabel } from "@engine/gui";
+import { applyLevelUpTitle } from "@engine/games/kotor/menu/levelUpTitle";
 import { TextureLoader } from "@engine/loaders";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { charGenClasses } from "@engine/games/CharGenClasses";
@@ -10,9 +11,12 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import { chargenSaves } from "@engine/rules/chargenSaves";
 import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
+import { CharGenCustomStep } from "@engine/managers/CharGenManager";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 
 /** MAIN_TITLE_LBL SetStrRef */
-const TLK_LEVEL_UP_TITLE = 0x42f; // 1071
+/** "Level: " */
+const TLK_LEVEL_PREFIX_TSL = 74696;
 
 /**
  * CharGenMain class.
@@ -177,10 +181,6 @@ export class CharGenMain extends GameMenu {
     if(!creature) return;
     this.levelUpMode = true;
     this.childMenu = this.manager.MenuLevelUp;
-    const title = GameState.TLKManager.GetStringById(TLK_LEVEL_UP_TITLE)?.Value;
-    if(title){
-      this.MAIN_TITLE_LBL?.setText(title);
-    }
     this.open();
   }
 
@@ -273,6 +273,7 @@ export class CharGenMain extends GameMenu {
 
   show() {
     super.show();
+    applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     this.hideUnusedLabels();
     if(this.levelUpMode){
       this.LBL_LEVEL?.show();
@@ -305,10 +306,7 @@ export class CharGenMain extends GameMenu {
     this.updateAttributes();
   }
 
-  updateAttributes() {
-    const creature = this.getDisplayCreature();
-    if(!creature) return;
-
+  private updateNumbers(creature: Creature) {
     this.STR_AB_LBL?.setText(String(creature.str | 0));
     this.DEX_AB_LBL?.setText(String(creature.dex | 0));
     this.CON_AB_LBL?.setText(String(creature.con | 0));
@@ -317,14 +315,44 @@ export class CharGenMain extends GameMenu {
     this.CHA_AB_LBL?.setText(String(creature.cha | 0));
 
     this.LBL_VIT?.setText(String(creature.getMaxHP()));
-    this.LBL_DEF?.setText(String(creature.getAC?.() ?? 10));
+    this.LBL_DEF?.setText(String(creature.getDisplayedAC?.() ?? 10));
 
     const { fort, refl, will } = chargenSaves(creature);
     this.NEW_FORT_LBL?.setText(String(fort));
     this.NEW_REFL_LBL?.setText(String(refl));
     this.NEW_WILL_LBL?.setText(String(will));
+  }
 
-    this.LBL_NAME?.setText(creature.getName() || '');
+  /** A new character has no numbers to show until its abilities are settled. */
+  private abilitiesSettled(): boolean {
+    if(this.levelUpMode) return true;
+    if(!this.childMenu) return false;
+    if(this.childMenu === this.manager.CharGenQuickPanel) return true;
+    return this.childMenu === this.manager.CharGenCustomPanel &&
+      GameState.CharGenManager.customStep > CharGenCustomStep.ABILITIES;
+  }
+
+  private clearNumbers() {
+    for(const label of [
+      this.STR_AB_LBL, this.DEX_AB_LBL, this.CON_AB_LBL, this.INT_AB_LBL, this.WIS_AB_LBL, this.CHA_AB_LBL,
+      this.LBL_VIT, this.LBL_DEF, this.NEW_FORT_LBL, this.NEW_REFL_LBL, this.NEW_WILL_LBL,
+    ]){
+      label?.setText('');
+    }
+  }
+
+  updateAttributes() {
+    const creature = this.getDisplayCreature();
+    if(!creature) return;
+
+    // While levelling up the numbers are those of the new level.
+    if(this.levelUpMode) LevelUpManager.withDraftApplied(creature, () => this.updateNumbers(creature));
+    else if(this.abilitiesSettled()) this.updateNumbers(creature);
+    else this.clearNumbers();
+
+    // A new character's random name stays hidden until the name step is done.
+    const named = this.levelUpMode || GameState.CharGenManager.nameChosen;
+    this.LBL_NAME?.setText(named ? creature.getName() || '' : '');
 
     if(this.levelUpMode){
       const draft = LevelUpManager.draft;
@@ -332,8 +360,11 @@ export class CharGenMain extends GameMenu {
         ? creature.classes?.find((c) => c.id === draft.classId)
         : undefined) ?? creature.classes?.[creature.classes.length - 1];
       this.LBL_CLASS?.setText(cls?.getName?.() || '');
-      const levelVal = draft?.newClassLevel ?? ((cls?.level | 0) + 1);
-      this.LBL_LEVEL_VAL?.setText(String(levelVal));
+      // The character's level, whatever class it is taken in.
+      const levelVal = draft?.newTotalLevel ?? (creature.getTotalClassLevel() + 1);
+      const prefix = GameState.GameKey === GameEngineType.TSL
+        ? GameState.TLKManager.GetStringById(TLK_LEVEL_PREFIX_TSL)?.Value ?? '' : '';
+      this.LBL_LEVEL_VAL?.setText(prefix + levelVal);
     }else{
       this.LBL_CLASS?.setText(
         GameState.TLKManager.TLKStrings[charGenClasses()[GameState.CharGenManager.selectedClass].strings.name].Value

@@ -494,7 +494,8 @@ export class TabLYTEditorState extends TabState {
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    return new TextEncoder().encode(this.code);
+    // The text as written, comments and all; both games need CR LF line ends.
+    return new TextEncoder().encode(this.code.replace(/\r?\n/g, "\r\n"));
   }
 
   async extractLayoutAssets(): Promise<void> {

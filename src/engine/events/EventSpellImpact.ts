@@ -1,6 +1,7 @@
 import { GameState } from "@engine/runtime/GameState";
 import { GameEvent } from "@engine/events/GameEvent";
 import { GameEventType } from "@core/enums/events/GameEventType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -26,6 +27,8 @@ export class EventSpellImpact extends GameEvent {
   targetId: number = GameObjectConstant.OBJECT_INVALID;
   itemId: number = GameObjectConstant.OBJECT_INVALID;
   impactPosition: Vector3 = new Vector3();
+  /** Force points the cast cost. TSL keeps it in the save. */
+  finalForceCost: number = 0;
 
   constructor(){
     super();
@@ -46,6 +49,7 @@ export class EventSpellImpact extends GameEvent {
     this.impactScript = str('Script') || str('ImpactScript');
     this.targetId = num('TargetId', GameObjectConstant.OBJECT_INVALID);
     this.itemId = num('ItemId', GameObjectConstant.OBJECT_INVALID);
+    this.finalForceCost = num('FinalForceCost');
     // Saves made before the field names matched the original games use PosX/PosY/PosZ
     this.impactPosition.set(
       num('TargetPosX', num('PosX')), num('TargetPosY', num('PosY')), num('TargetPosZ', num('PosZ'))
@@ -76,6 +80,9 @@ export class EventSpellImpact extends GameEvent {
         const target = GameState.GameObjectManager.GetObjectById(this.targetId);
         if(isGameObject(target)){
           spell.oTarget = target as GameObject;
+          if(caster.combatData) caster.combatData.lastSpellTarget = target;
+          // A target that moved meanwhile is hit where it is now
+          if(target.area === caster.area) caster.spellTargetPosition.copy(target.position);
         }
       }else{
         spell.oTarget = undefined;
@@ -103,6 +110,9 @@ export class EventSpellImpact extends GameEvent {
     data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosX')).setValue(this.impactPosition.x);
     data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosY')).setValue(this.impactPosition.y);
     data.addField(new GFFField(GFFDataType.FLOAT, 'TargetPosZ')).setValue(this.impactPosition.z);
+    if(GameState.GameKey === GameEngineType.TSL){
+      data.addField(new GFFField(GFFDataType.INT, 'FinalForceCost')).setValue(this.finalForceCost);
+    }
     eventData.addChildStruct(data);
     struct.addField(new GFFField(GFFDataType.DWORD, 'EventId')).setValue(this.type);
     struct.addField(new GFFField(GFFDataType.DWORD, 'ObjectId')).setValue(this.exportObjectId());
@@ -112,19 +122,20 @@ export class EventSpellImpact extends GameEvent {
 }
 
 /**
- * Schedule SpellCastAndImpact delayed impactscript (event type 0x08).
+ * The waiting impact of a power on its way, as saved games hold it. While the
+ * game runs, the cast itself keeps the time (SpellCastInstance).
  */
-export function scheduleSpellImpactEvent(opts: {
+export function createSpellImpactEvent(opts: {
   caster: GameObject;
   spell: TalentSpell | undefined;
   target?: GameObject;
   itemId?: number;
   impactPosition: Vector3;
   delayMs: number;
-}): void {
-  if(!GameState.module?.timeManager) return;
+}): EventSpellImpact | undefined {
+  if(!GameState.module?.timeManager) return undefined;
   const script = String(opts.spell?.impactscript || '').trim();
-  if(!script || script === '****') return;
+  if(!script || script === '****') return undefined;
 
   const delaySec = Math.max(0, (opts.delayMs | 0) / 1000);
   const future = GameState.module.timeManager.getFutureTimeFromSeconds(delaySec);
@@ -136,7 +147,8 @@ export function scheduleSpellImpactEvent(opts: {
   evt.spellId = opts.spell?.id ?? -1;
   evt.impactScript = script;
   evt.targetId = opts.target?.id ?? GameObjectConstant.OBJECT_INVALID;
+  evt.finalForceCost = opts.spell && isCreature(opts.caster) ? opts.caster.getAdjustedForcePointCost(opts.spell) : 0;
   evt.itemId = opts.itemId ?? GameObjectConstant.OBJECT_INVALID;
   evt.impactPosition.copy(opts.impactPosition);
-  GameState.module.addEvent(evt);
+  return evt;
 }

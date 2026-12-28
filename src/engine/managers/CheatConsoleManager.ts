@@ -2,10 +2,10 @@ import { GameState } from "@engine/runtime/GameState";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import { Item } from "@engine/module/Item";
 import { GFFObject } from "@core/resource/GFFObject";
+import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { KEYManager } from "@core/managers/KEYManager";
-import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import {
   OdysseyLightingDebug,
@@ -146,7 +146,7 @@ export class CheatConsoleManager {
   }
 
   /**
-   * givemed/giverepair/spikes: 0 or >99 → 99.
+   * givemed/giverepair/spikes: 0 or >99 → 99; a negative count gives nothing.
    */
   static clampGiveItemCount(raw: string | undefined): number {
     let n = CheatConsoleManager.parseIntParam(raw, 0);
@@ -178,21 +178,20 @@ export class CheatConsoleManager {
     }
   }
 
-  //Gives your character the amount of experience points you want
+  /** addexp: the whole party earns the experience, as from a quest. */
   static addEXP(points: number = 0){
     const n = Math.trunc(points);
     if(n <= 0){ return; }
-    const player = GameState.PartyManager.getCurrentPlayer();
-    if(player){
-      player.addXP(n, ExperienceType.PLOT);
-    }
+    GameState.PartyManager.GiveXP(n);
   }
 
   /**
-   * addlevel — XP needed for next level; L15 cap unless Jedi; L20 hard cap.
+   * addlevel: gives the party the full experience total of the player's next
+   * level, not just what is missing. Nothing at level 20, or at 15 without a
+   * Jedi class.
    */
   static addLevel(){
-    const player = GameState.PartyManager.getCurrentPlayer();
+    const player = GameState.PartyManager.Player ?? GameState.PartyManager.getCurrentPlayer();
     if(!player){ return; }
 
     const level = player.getTotalClassLevel();
@@ -208,10 +207,7 @@ export class CheatConsoleManager {
 
     const threshold = GameState.SWRuleSet?.expTable?.expList?.[level];
     if(typeof threshold !== 'number' || !Number.isFinite(threshold)){ return; }
-    const needed = threshold - player.getXP();
-    if(needed > 0){
-      player.addXP(needed, ExperienceType.PLOT);
-    }
+    GameState.PartyManager.GiveXP(threshold);
   }
 
   /**
@@ -224,28 +220,28 @@ export class CheatConsoleManager {
   static giveMedPacks(amount?: number){
     const n = amount == null || !Number.isFinite(amount)
       ? CheatConsoleManager.clampGiveItemCount(undefined)
-      : Math.max(1, Math.abs(Math.trunc(amount)));
+      : Math.trunc(amount);
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_MEDPAC, n);
   }
 
   static giveRepairKits(amount?: number){
     const n = amount == null || !Number.isFinite(amount)
       ? CheatConsoleManager.clampGiveItemCount(undefined)
-      : Math.max(1, Math.abs(Math.trunc(amount)));
+      : Math.trunc(amount);
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_REPAIR, n);
   }
 
   static giveComputerSpikes(amount?: number){
     const n = amount == null || !Number.isFinite(amount)
       ? CheatConsoleManager.clampGiveItemCount(undefined)
-      : Math.max(1, Math.abs(Math.trunc(amount)));
+      : Math.trunc(amount);
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_COM_SPIKE, n);
   }
 
   static giveSecuritySpikes(amount?: number){
     const n = amount == null || !Number.isFinite(amount)
       ? CheatConsoleManager.clampGiveItemCount(undefined)
-      : Math.max(1, Math.abs(Math.trunc(amount)));
+      : Math.trunc(amount);
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_SEC_SPIKE, n);
   }
 
@@ -256,11 +252,11 @@ export class CheatConsoleManager {
     let n = Math.trunc(amount);
     if(n <= 0){ return; }
     if(n < 100){ n = 99; }
-    GameState.PartyManager.AddGold(n);
+    GameState.PartyManager.AddGold(n, false);
   }
 
   static giveItem(resref: string = '', amount: number = 1){
-    amount = Math.abs(Math.trunc(amount));
+    amount = Math.trunc(amount);
     if(!resref || amount <= 0){ return undefined; }
     const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], resref);
     if(buffer){
@@ -277,11 +273,21 @@ export class CheatConsoleManager {
     CheatConsoleManager.giveItem(CheatConsoleManager.RESREF_SITH_ARMOR, 1);
   }
 
-  /** heal — full vitals on controlled PC. */
+  /**
+   * heal: gets the controlled character up, which also drops its orders and
+   * gives control back, then restores all vitality and Force points.
+   */
   static heal(){
     const player = GameState.PartyManager.getCurrentPlayer();
     if(player){
-      player.setHP(player.getMaxHP());
+      const instant = GameEffectDurationType.INSTANT;
+      const resurrection = new GameState.GameEffectFactory.EffectResurrection();
+      resurrection.setDurationType(instant);
+      player.addEffect(resurrection, instant);
+      const heal = new GameState.GameEffectFactory.EffectHeal();
+      heal.setDurationType(instant);
+      heal.setInt(0, player.getMaxHP());
+      player.addEffect(heal, instant);
       player.setFP(player.getMaxFP());
     }
   }
@@ -295,8 +301,17 @@ export class CheatConsoleManager {
     GameState.turboEnabled = !GameState.turboEnabled;
   }
 
+  /**
+   * invulnerability: everyone in the party now gets the plot flag, or loses it
+   * when the player's own character has it. Later recruits are not covered.
+   */
   static invulnerability(){
-    GameState.cheatInvulnerable = !GameState.cheatInvulnerable;
+    const player = GameState.PartyManager.Player;
+    if(!player) return;
+    const plot = !player.plot;
+    for(const member of GameState.PartyManager.party){
+      if(member) member.plot = plot;
+    }
   }
 
   static infiniteUses(){
@@ -528,6 +543,25 @@ export class CheatConsoleManager {
   /** Sorted console command names (and aliases). */
   static getCommandNames(): string[] {
     return CheatConsoleManager.interpreter.names;
+  }
+
+  /**
+   * Run the console commands in config.txt and then startup.txt, where a
+   * player or mod has added them. They need no cheats switch.
+   */
+  static async runStartupFiles(){
+    for(const name of ['config', 'startup']){
+      const data = await ResourceLoader.loadResource(ResourceTypes.txt, name).catch((): undefined => undefined);
+      if(data?.length) CheatConsoleManager.runCommandFile(new TextDecoder().decode(data));
+    }
+  }
+
+  /** Run each line of a command file; empty lines and lines starting with # are left out. */
+  static runCommandFile(text: string){
+    for(const line of text.split('\n')){
+      const command = line.trim();
+      if(command && !command.startsWith('#')) CheatConsoleManager.interpreter.run(command);
+    }
   }
 
   /** Run a line as if typed at the console; its result is posted where the game shows it. */

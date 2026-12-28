@@ -5,6 +5,7 @@ import type { GUIButton } from "@engine/gui";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { Creature } from "@engine/module/creature/Creature";
+import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 
 export { clearAllCombatActions } from "@engine/combat/combatOrders";
 
@@ -323,10 +324,31 @@ export function clearActionIcon(guiControl: GUIButton | undefined): void {
   guiControl?.clearFillTexture();
 }
 
+/** The portrait (1 to 3) of party member `index`: a lone companion takes the third. */
+export function partyPortraitFor(index: number, partySize: number): number {
+  return index === 1 && partySize < 3 ? 3 : index + 1;
+}
+
+/** The first queued order until its round has begun. */
+const WAITING_ORDER_OPACITY = 0.25;
+
+/** Whether the first icon of the action queue is what the creature is doing now. */
+export function hasCurrentOrder(pc: Creature): boolean {
+  return !!pc.combatRound.action || pc.stance === CreatureStance.TOTAL_DEFENSE;
+}
+
+/** The orders the action queue shows: the current one, if any, then those waiting. */
+export function getQueuedOrders(pc: Creature): { icon: string; opacity: number }[] {
+  const { action, scheduledActionList, roundStarted } = pc.combatRound;
+  const icons = scheduledActionList.map((order) => order.iconResRef);
+  if (hasCurrentOrder(pc)) icons.unshift(action ? action.iconResRef : 'i_stancedef');
+  const underway = roundStarted && hasCurrentOrder(pc);
+  return icons.slice(0, 4).map((icon, i) => ({ icon, opacity: i === 0 && !underway ? WAITING_ORDER_OPACITY : 1 }));
+}
+
 export function applyActionIconEnabled(
   guiControl: GUIButton | undefined,
   enabled: boolean,
-  keepSelectable: boolean = false,
 ): void {
   if (!guiControl) return;
   const alpha = enabled ? 1.0 : 0.25;
@@ -335,6 +357,6 @@ export function applyActionIconEnabled(
   } catch (_e) {
     /* chrome may be unavailable during teardown */
   }
-  // Personal slots stay clickable while greyed so a click can say why.
-  guiControl.disableSelection = keepSelectable ? false : !enabled;
+  // A greyed slot can still be clicked; it answers with the error sound.
+  guiControl.disableSelection = false;
 }

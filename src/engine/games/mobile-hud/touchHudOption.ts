@@ -50,8 +50,8 @@ export function isTouchScreen(): boolean {
 }
 
 /** Whether the touch HUD should be showing now. */
-export function touchHudWanted(mode: TouchHudMode = getTouchHudMode(), touch: boolean = isTouchScreen()): boolean {
+export function touchHudWanted(mode: TouchHudMode = getTouchHudMode(), touch?: boolean): boolean {
   if(mode === TouchHudMode.On) return true;
   if(mode === TouchHudMode.Off) return false;
-  return touch;
+  return touch ?? isTouchScreen();
 }

@@ -20,6 +20,7 @@ import { ForgeStore } from "@apps/forge/module-editor/ForgeStore";
 import { ForgeTrigger } from "@apps/forge/module-editor/ForgeTrigger";
 import { ForgeWaypoint } from "@apps/forge/module-editor/ForgeWaypoint";
 import type { ForgeAreaPath } from "@apps/forge/module-editor/ForgeAreaPath";
+import { pickFields, TSL_AREA_FIELDS, TSL_ROOM_FIELDS } from "@apps/forge/module-editor/tslAreaFields";
 import { matchAreaRoomList } from "@apps/forge/module-editor/room/areaRoomList";
 import { linkRooms, type RoomLinkResult } from "@apps/forge/module-editor/room/roomLinks";
 import { computeRoomVisibility, type RoomVisibilityOptions, type VisDoorway } from "@apps/forge/module-editor/room/roomVisibility";
@@ -356,6 +357,7 @@ export class ForgeArea extends ForgeGameObject{
       const room = new ForgeRoom(roomName);
       room.setAmbientScale(ambientScale);
       room.setEnvAudio(envAudio);
+      room.tslFields = pickFields(strt, TSL_ROOM_FIELDS);
       this.rooms.push(room);
     }
 
@@ -1244,6 +1246,8 @@ export class ForgeArea extends ForgeGameObject{
     // Grass_TexName
     are.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'Grass_TexName', this.grassTexName));
 
+    pickFields(this.are?.RootNode, TSL_AREA_FIELDS).forEach((field) => are.RootNode.addField(field));
+
     // ID
     are.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.INT, 'ID', this.id));
 
@@ -1333,6 +1337,7 @@ export class ForgeArea extends ForgeGameObject{
       roomStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.CEXOSTRING, 'RoomName', this.rooms[i].roomName));
       roomStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.INT, 'EnvAudio', this.rooms[i].envAudio));
       roomStruct.addField(new KotOR.GFFField(KotOR.GFFDataType.FLOAT, 'AmbientScale', this.rooms[i].ambientScale));
+      this.rooms[i].tslFields.forEach((field) => roomStruct.addField(field));
       roomsField.addChildStruct(roomStruct);
     }
     are.RootNode.addField(roomsField);

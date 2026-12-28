@@ -26,6 +26,8 @@ export class ForgeRoom extends ForgeGameObject {
 
   ambientScale: number = 0;
   envAudio: number = 0;
+  /** TSL's own room settings, as read from the area file. */
+  tslFields: KotOR.GFFField[] = [];
   roomName: string;
 
   model: KotOR.GpuOdysseyModel | undefined;

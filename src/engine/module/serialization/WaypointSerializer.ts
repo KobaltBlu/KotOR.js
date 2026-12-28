@@ -41,7 +41,7 @@ export class WaypointSerializer implements GameObjectSerializer<Waypoint, GFFObj
     }
 
     if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable', true);
-    if (root.hasField('HasMapNote')) target.hasMapNote = readBoolByte(root, 'HasMapNote');
+    if (root.hasField('HasMapNote')) target.hasMapNote = readBoolByte(root, 'HasMapNote') && root.hasField('MapNote');
     if (root.hasField('MapNoteEnabled')) target.mapNoteEnabled = readBoolByte(root, 'MapNoteEnabled');
     if (root.hasField('MapNote')) target.mapNote = readLocString(root, 'MapNote') as any;
     if (root.hasField('LocalizedName')) target.localizedName = readLocString(root, 'LocalizedName') as any;

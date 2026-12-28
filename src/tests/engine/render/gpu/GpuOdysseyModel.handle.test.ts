@@ -124,8 +124,10 @@ describe("SpellCastInstance projectile hook", () => {
     expect(hookFor('head', [])).toBeUndefined();
   });
 
-  it("hand casts prefer handconjure", () => {
+  it("hand casts prefer handconjure, thrown ones the right hand", () => {
     expect(hookFor('hand', ['handconjure'])?.[0]).toBe('handconjure');
-    expect(hookFor('****', ['rhand'])).toContain('rhand');
+    expect(hookFor('throw', ['rhand', 'handconjure'])?.[0]).toBe('rhand');
+    // No spawn point: from the caster's own position, not a hand.
+    expect(hookFor('****', ['rhand'])).toBeUndefined();
   });
 });

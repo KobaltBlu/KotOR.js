@@ -24,15 +24,7 @@ export class InGameBark extends K1_InGameBark {
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
-    return new Promise<void>((resolve, reject) => {
-      this.LBL_BARKTEXT.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.bHasAudio = false;
-        this.bAudioPlayed = true;
-        this.barkTimer = 0;
-      });
-      resolve();
-    });
+    this.rememberLayout();
   }
   
 }

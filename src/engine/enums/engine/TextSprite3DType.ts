@@ -13,4 +13,5 @@ export enum TextSprite3DType {
   HOSTILE = 1,
   FRIENDLY = 2,
   INFORMATION = 3,
+  LEVEL = 4,
 }

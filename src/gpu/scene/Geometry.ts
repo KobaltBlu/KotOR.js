@@ -1,3 +1,5 @@
+import { restingChanges } from './restingChanges';
+import type { GeometryAllocation } from '../render/GeometryPool';
 import { Box3, Sphere, Vector3 } from '@math';
 import type { VertexAttributeSource } from '../render/VertexLayout';
 
@@ -35,18 +37,39 @@ export class Geometry {
    * crate) that would otherwise let light through a solid object.
    */
   shadowCapCount = 0;
+  /** Drawn from a render bundle (set by StaticBundles): its changes are counted below. */
+  bundled = false;
+  /** Bumped by every change of a bundled geometry's layout or data: while it stands, none of them has an upload due. */
+  static bundledChanges = 0;
+  private _total = 0;
+  private _verticesOf = -1;
+  private _vertices = 0;
+  private _totalOf = -1;
   boundingSphere: Sphere | null = null;
   boundingBox: Box3 | null = null;
   revision = 0;
   version = 0;
+  /** Drawn by a mesh at rest (RestingObjects): a change of its bounds is counted, here too. */
+  resting = false;
+  restless = 0;
   name = '';
+  /** Its ranges in the pool that drew it last (kept by GeometryPool). */
+  allocation: GeometryAllocation | null = null;
 
   setAttribute(name: string, array: VertexArray, itemSize: number, options: Partial<Omit<GeometryAttribute, 'array' | 'itemSize'>> = {}): this {
     this.attributes.set(name, { array, itemSize, ...options });
     this.revision++;
+    if (this.bundled) Geometry.bundledChanges++;
+    if (this.resting) this.woke();
     this.boundingSphere = null;
     this.boundingBox = null;
     return this;
+  }
+
+  private woke(): void {
+    this.resting = false;
+    this.restless++;
+    restingChanges.count++;
   }
 
   getAttribute(name: string): GeometryAttribute | undefined {
@@ -58,7 +81,10 @@ export class Geometry {
   }
 
   deleteAttribute(name: string): this {
-    if (this.attributes.delete(name)) this.revision++;
+    if (this.attributes.delete(name)) {
+      this.revision++;
+      if (this.bundled) Geometry.bundledChanges++;
+    }
     return this;
   }
 
@@ -69,17 +95,41 @@ export class Geometry {
     }
     this.index = index;
     this.revision++;
+    if (this.bundled) Geometry.bundledChanges++;
     return this;
   }
 
-  /** Call after editing attribute or index arrays in place. */
-  markDataChanged(): void {
+  /** Whether the skinning pass can read its streams, as of revision `skinnableOf` (kept by isSkinnable). */
+  skinnable = false;
+  skinnableOf = -1;
+
+  /** The version every array was last taken to have changed in, and those of arrays changed alone since. */
+  wholeVersion = 0;
+  arrayVersions: Map<VertexArray, number> | null = null;
+
+  /**
+   * Call after editing attribute or index arrays in place. With `array`, only
+   * that attribute's array changed and only it is uploaded again.
+   */
+  markDataChanged(array?: VertexArray): void {
     this.version++;
+    if (array) (this.arrayVersions ??= new Map()).set(array, this.version);
+    else this.wholeVersion = this.version;
+    if (this.bundled) Geometry.bundledChanges++;
+    if (this.resting) this.woke();
     this.boundingSphere = null;
     this.boundingBox = null;
   }
 
   get vertexCount(): number {
+    if (this._verticesOf !== this.revision) {
+      this._verticesOf = this.revision;
+      this._vertices = this.countVertices();
+    }
+    return this._vertices;
+  }
+
+  private countVertices(): number {
     const position = this.attributes.get('position');
     if (!position) return 0;
     const stride = position.stride ? position.stride / position.array.BYTES_PER_ELEMENT : position.itemSize;
@@ -95,8 +145,12 @@ export class Geometry {
 
   /** Indices or vertices the colour passes may draw: all but the shadow caps. */
   get drawableCount(): number {
-    const total = this.index ? this.index.length : this.vertexCount;
-    return Math.max(0, total - this.shadowCapCount);
+    // Asked twice a draw: the arrays only change through a new revision.
+    if (this._totalOf !== this.revision) {
+      this._totalOf = this.revision;
+      this._total = this.index ? this.index.length : this.vertexCount;
+    }
+    return Math.max(0, this._total - this.shadowCapCount);
   }
 
   /** What the shadow pass draws: the draw range, plus the caps when it reaches the end. */
@@ -126,16 +180,32 @@ export class Geometry {
   /** Sphere centred on the box centre with the tightest radius over all vertices. */
   computeBoundingSphere(): Sphere {
     const sphere = this.boundingSphere ??= new Sphere();
-    _box.makeEmpty();
-    this.forEachPosition((v) => { _box.expandByPoint(v); });
-    if (_box.isEmpty()) {
+    // Plain loops: meshes rebuilt every frame (saber trails) come through here each time.
+    const position = this.attributes.get('position');
+    const array = position?.array;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    let step = 0, offset = 0;
+    if (position && array instanceof Float32Array) {
+      step = position.stride ? position.stride / 4 : position.itemSize;
+      offset = (position.offset ?? 0) / 4;
+      for (let i = offset; i + 2 < array.length; i += step) {
+        const x = array[i], y = array[i + 1], z = array[i + 2];
+        x0 = Math.min(x0, x); y0 = Math.min(y0, y); z0 = Math.min(z0, z);
+        x1 = Math.max(x1, x); y1 = Math.max(y1, y); z1 = Math.max(z1, z);
+      }
+    }
+    if (!step || x1 < x0 || y1 < y0 || z1 < z0) {
       sphere.center.set(0, 0, 0);
       sphere.radius = -1;
       return sphere;
     }
-    _box.getCenter(sphere.center);
+    const cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5, cz = (z0 + z1) * 0.5;
     let maxSq = 0;
-    this.forEachPosition((v) => { maxSq = Math.max(maxSq, sphere.center.distanceToSquared(v)); });
+    for (let i = offset; i + 2 < array!.length; i += step) {
+      const dx = cx - (array![i] as number), dy = cy - (array![i + 1] as number), dz = cz - (array![i + 2] as number);
+      maxSq = Math.max(maxSq, dx * dx + dy * dy + dz * dz);
+    }
+    sphere.center.set(cx, cy, cz);
     sphere.radius = Math.sqrt(maxSq);
     return sphere;
   }

@@ -3,16 +3,14 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameState } from "@engine/runtime/GameState";
-import { AttackSummaryStrRef } from "@engine/combat/attackSummaryFeedback";
-import { FeebackMessageColor } from "@engine/enums/engine/FeedbackMessageColor";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
  * EffectForceResisted — onApply.
- * Spawns temporary VFX 0xFC5 on the target and status-summary
- * "<CUSTOM0> Force Resisted!" (TLK 38598). Scripts also call
+ * Spawns temporary VFX 0xFC5 on the target. The "Force Resisted!" line of the
+ * Messages screen comes from the ResistForce roll; scripts also call
  * DisplayFeedBackText for the short Resisted/Immune/Saved floaty.
  *
  * @file EffectForceResisted.ts
@@ -37,25 +35,19 @@ export class EffectForceResisted extends GameEffect {
 
     try{
       const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
-      vfx.setCreator(this.getCreator() || this.creator);
+      vfx.setCreator(this.object);
       vfx.setInt(0, 0xFC5);
+      // The flash faces whoever used the power.
+      vfx.setObject(0, this.getObject(0));
       this.object.addEffect(vfx, GameEffectDurationType.INSTANT);
     }catch(_e){
       // VFX table may not have 0xFC5 in all contexts
     }
 
     // The resisting creature throws up a Force block.
-    if(isCreature(this.object) && !this.object.isDead() && !(this.object as any).isDebilitated?.()){
+    if(isCreature(this.object) && !this.object.isDead()){
       (this.object as any).setAnimationState?.(ModuleCreatureAnimState.FBLOCK);
     }
-
-    const target = this.getObject(0) || this.object;
-    const name = target?.getName?.() || '';
-    GameState.FeedbackMessageManager.AddStrRef(
-      AttackSummaryStrRef.FORCE_RESISTED,
-      [name],
-      FeebackMessageColor.INFO,
-    );
 
     // GetWasForcePowerSuccessful — clear on caster (effect creator)
     const creator = this.getCreator?.() || this.creator;

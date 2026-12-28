@@ -1,3 +1,7 @@
+import { getForceBodyCostSplit } from "@engine/effects/EffectForceBody";
+import { logPowerUsed, sendFeedbackTo } from "@engine/combat/combatLog";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
+import { CombatMessage, noteCombatApproach, setMemberCombatMessage } from "@engine/combat/combatMessages";
 import { Vector3 } from "@math";
 import { canUseForcePowersByAIState } from "@engine/module/creature/aiState";
 import { Action } from "@engine/actions/Action";
@@ -8,9 +12,11 @@ import {
   INSTANT_CAST_ANIM,
   INSTANT_CAST_PAUSE_MS,
 } from "@engine/combat/spellCastAnims";
-import { passesSpellKnownGate, canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
+import { passesSpellKnownGate, canTargetSpellCastByPerception, endActivitiesForCast } from "@engine/combat/spellCastGates";
+import { SPECIAL_ABILITY_CLASS } from "@engine/module/creature/specialAbilities";
 import { shouldBindSpellCastToCaster } from "@engine/combat/spellSelfTarget";
 import { ExcitedDurationRow } from "@engine/combat/combatEngagement";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -20,6 +26,8 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
+import type { Placeable } from "@engine/module/Placeable";
 
 /** Parse spells.2da conjure/cast/catch time to milliseconds. */
 function spellTimeMs(value: unknown, fallback: number = 0): number {
@@ -31,6 +39,8 @@ function spellTimeMs(value: unknown, fallback: number = 0): number {
 
 /** packs bInstantSpell in bit 30 of the projectile-path dword. */
 const INSTANT_CAST_FLAG = 0x40000000;
+/** Held fast, the caster can't finish the power. */
+const FEEDBACK_ENTANGLED = 0x41;
 
 /**
  * ActionCastSpell class.
@@ -50,6 +60,8 @@ export class ActionCastSpell extends Action {
   private castStarted = false;
   /** True once force points for this cast have been spent. */
   private forceSpent = false;
+  /** What is left of the catch at the end, once it has begun. */
+  private catchLeftMs: number | undefined;
 
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
@@ -89,6 +101,11 @@ export class ActionCastSpell extends Action {
     return this.getParameter<number>(1) === -1;
   }
 
+  /** The power comes from the caster's special abilities, not from a class. */
+  get isSpecialAbility(): boolean {
+    return this.getParameter<number>(1) === SPECIAL_ABILITY_CLASS;
+  }
+
   dispose(){
     // SpellCastAndImpact is fire-and-forget — after castStarted the
     // area.spellInstances flight must not be interrupted by action dispose.
@@ -126,7 +143,7 @@ export class ActionCastSpell extends Action {
 
   private isCasterBlocked(owner: Creature): boolean {
     // A dazed AI state (e.g. just after Force Push) also locks out Force powers.
-    return !!(owner.isDead() || owner.isDebilitated() || owner.plot || owner.silenced) ||
+    return !!(owner.isDead() || owner.isDebilitated() || owner.silenced) ||
       !canUseForcePowersByAIState(owner);
   }
 
@@ -179,7 +196,7 @@ export class ActionCastSpell extends Action {
     if(!isCreature(this.target)){
       return false;
     }
-    return !!(this.target.isDead?.() || this.target.plot);
+    return !!this.target.isDead?.();
   }
 
   private failCast(owner: Creature, status: ActionStatus): ActionStatus {
@@ -227,8 +244,9 @@ export class ActionCastSpell extends Action {
     // AddCastSpellActions queues ChangeFacingObject / FacingPoint —
     // animate turn (FacePoint snaps every tick).
     if(this.target){
-      owner.setFacingObject(this.target);
+      owner.setFacingLock(this.target);
     }else{
+      owner.releaseFacingLock(false);
       owner.setFacing(
         Math.atan2(
           owner.position.y - this.targetPosition.y,
@@ -240,12 +258,11 @@ export class ActionCastSpell extends Action {
   }
 
   /**
-   * hostilesetting → ActivityManager(1)+SetCombatState /
-   * ActivityManager(2) for non-hostile (mirrors item-cast action).
+   * Every cast ends stealth; a hostile one also puts the caster in combat.
    */
   private applyHostileActivity(owner: Creature, castSpell: any){
     const hostile = (castSpell?.hostilesetting | 0) === 1;
-    owner.activityManager?.(hostile ? 1 : 2);
+    endActivitiesForCast(owner, castSpell?.id);
     if(hostile){
       owner.setCombatState?.(true, ExcitedDurationRow.SpellCast);
       owner.broadcastCombatStateToParty?.(owner);
@@ -254,18 +271,50 @@ export class ActionCastSpell extends Action {
     }
   }
 
+  /**
+   * The power is ready to go: only now are the Force points spent, and only
+   * now does being held fast stop it. Returns false when it fizzles.
+   */
+  private finishConjuring(caster: Creature, castSpell: any): boolean {
+    if(this.isSpecialAbility && !this.forceSpent){
+      if(!caster.statsService.spendSpecialAbility(castSpell.id)) return false;
+      this.forceSpent = true;
+    }
+    if(!this.isCheat && !this.forceSpent){
+      if(!caster.unreadySpell(castSpell)) return false;
+      this.forceSpent = true;
+      const split = getForceBodyCostSplit(caster.statsService.getForceBodyLevel(), caster.getAdjustedForcePointCost(castSpell));
+      logPowerUsed(caster, castSpell, { baseCost: castSpell.forcepoints | 0, cost: split.fp, vitality: split.hp });
+    }
+    if(this.isEntangled(caster)){
+      caster.setAnimationState(ModuleCreatureAnimState.READY);
+      sendFeedbackTo(caster, FEEDBACK_ENTANGLED);
+      return false;
+    }
+    return true;
+  }
+
+  /** The caster puts a hand out for what comes back to it. True while it does. */
+  private catchThrown(owner: Creature, delta: number): boolean {
+    const spell = this.spellCastInstance?.spell || this.spell;
+    if(this.isFake || String(spell?.catchanim ?? '').toLowerCase() !== 'catch') return false;
+    this.catchLeftMs ??= spellTimeMs(spell.getCatchTime?.() ?? spell.catchtime, 0);
+    if(this.catchLeftMs <= 0) return false;
+    this.catchLeftMs -= delta * 1000;
+    owner.setAnimationState(ModuleCreatureAnimState.CATCH_SABER);
+    return true;
+  }
+
   private startSpellInstance(castTarget: GameObject | undefined, castSpell: any, fake: boolean): boolean {
     if(!isCreature(this.owner)){
       return false;
     }
-    // DecrementSpellReadyCount / UnReadySpell at cast-start gate
-    if(!fake && !this.isCheat && !this.forceSpent){
-      if(!this.owner.unreadySpell(castSpell)){
-        return false;
-      }
-      this.forceSpent = true;
-    }
     const spellCastInstance = new SpellCastInstance(this.owner, castTarget as GameObject, castSpell);
+    if(!fake){
+      const caster = this.owner;
+      caster.abilityCasterLevel = undefined;
+      spellCastInstance.onConjured = () => this.finishConjuring(caster, castSpell);
+    }
     if(!castTarget){
       spellCastInstance.targetLocation.copy(this.targetPosition);
       spellCastInstance.projectileTarget.copy(this.targetPosition);
@@ -283,29 +332,55 @@ export class ActionCastSpell extends Action {
     return true;
   }
 
+  /**
+   * A placeable has no stance, Force points or range to mind: the power leaves
+   * it at once. An instant cast is only for show.
+   */
+  private castFromPlaceable(owner: Placeable): ActionStatus {
+    if(!owner.plot && owner.isDead()) return ActionStatus.ERROR;
+    this.spell = new GameState.TalentSpell(this.getParameter<number>(0));
+    if(!this.resolveTarget() || !this.spell) return ActionStatus.ERROR;
+
+    const cast = new SpellCastInstance(owner, this.target as GameObject, this.spell);
+    if(!this.target) cast.targetLocation.copy(this.targetPosition);
+    const path = (this.getParameter<number>(9) || 0) & ~INSTANT_CAST_FLAG;
+    if(path > 0) cast.projectilePathOverride = path;
+    cast.applySpellData({ fake: this.isFake || this.isInstant });
+    cast.conjureTime = 0;
+    cast.castTime = 0;
+    owner.area.attachSpellInstance(cast);
+    cast.init();
+    return ActionStatus.COMPLETE;
+  }
+
   update(delta: number = 0): ActionStatus {
+    if(isPlaceable(this.owner)){
+      return this.castFromPlaceable(this.owner);
+    }
     if(!isCreature(this.owner)){
       return ActionStatus.FAILED;
     }
 
-    // : dead / plot / debilitated → RemoveSpellActionFromRound + ERROR
+    this.owner.endRoundScriptTimer = END_ROUND_SCRIPT_INTERVAL_MS;
+
+    // : dead / debilitated → RemoveSpellActionFromRound + ERROR
     if(this.isCasterBlocked(this.owner)){
       return this.failCast(this.owner, ActionStatus.ERROR);
     }
 
+    setMemberCombatMessage(this.owner, CombatMessage.Engaged);
+
     if(this.spellCastInstance){
-      // : ENTANGLED during cast gate aborts
-      if(this.isEntangled(this.owner)){
-        return this.failCast(this.owner, ActionStatus.ERROR);
-      }
       if(this.spellCastInstance.interrupted){
         this.spellCastInstance = undefined;
         this.owner.combatRound?.removeSpellActionFromRound();
+        this.owner.combatRound?.processPendingCombatActions?.();
         this.castStarted = false;
         this.forceSpent = false;
         return ActionStatus.FAILED;
       }
       if(this.spellCastInstance.completed){
+        if(this.catchThrown(this.owner, delta)) return ActionStatus.IN_PROGRESS;
         this.spellCastInstance = undefined;
         this.owner.combatRound?.removeSpellActionFromRound();
         this.owner.combatRound?.processPendingCombatActions?.();
@@ -348,7 +423,11 @@ export class ActionCastSpell extends Action {
     }
 
     // known-spell gate (skipped for cheat / fake)
-    if(!this.isCheat && !this.isFake && !passesSpellKnownGate(this.owner, this.spell?.id ?? this.getParameter<number>(0))){
+    const spellId = this.spell?.id ?? this.getParameter<number>(0);
+    const known = this.isSpecialAbility
+      ? !!this.owner.statsService.getReadySpecialAbility(spellId)
+      : passesSpellKnownGate(this.owner, spellId);
+    if(!this.isCheat && !this.isFake && !known){
       return this.failCast(this.owner, ActionStatus.FAILED);
     }
 
@@ -375,10 +454,11 @@ export class ActionCastSpell extends Action {
       actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target?.area?.id ?? 0);
       actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target ? this.target.id : GameObjectConstant.OBJECT_INVALID);
       actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange() );
+      actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, this.spell.getCastRange(this.owner, this.target) );
       actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
       actionMoveToTarget.setParameter(8, ActionParameterType.FLOAT, 30.0);
       this.owner.actionQueue.addFront(actionMoveToTarget);
+      noteCombatApproach(this.owner, this.targetPosition);
 
       return ActionStatus.IN_PROGRESS;
     }
@@ -409,6 +489,8 @@ export class ActionCastSpell extends Action {
     }
 
     const combatRound = this.owner.combatRound;
+    // Outside a fight, a power being used is not taken back by new orders.
+    if(this.clearable) this.clearable = !!combatRound.engaged;
     if(combatRound.roundPaused && this.castStarted){
       // Switch to cast-phase anim once conjure elapses
       if(this.spellCastInstance && !this.spellCastInstance.conjuring){
@@ -417,15 +499,10 @@ export class ActionCastSpell extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
-    // : cannot start cast while entangled
-    if(this.isEntangled(this.owner)){
-      return this.failCast(this.owner, ActionStatus.ERROR);
-    }
-
     // instant-cast bit path — 1500ms ATTACK anim, immediate SpellCastAndImpact
     if(this.isInstant){
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       if(!combatRound.roundStarted){
         combatRound.beginCombatRound();
       }
@@ -448,6 +525,9 @@ export class ActionCastSpell extends Action {
           this.spellCastInstance.update(0);
         }
       }
+      if(this.spellCastInstance?.interrupted){
+        return this.failCast(this.owner, ActionStatus.FAILED);
+      }
       if(this.spellCastInstance?.completed){
         this.spellCastInstance = undefined;
         combatRound.removeSpellActionFromRound();
@@ -460,8 +540,8 @@ export class ActionCastSpell extends Action {
     }
 
     if(!combatRound.roundPaused) {
-      const castTarget = combatRound.action?.target || this.target;
-      const castSpell = combatRound.action?.spell || this.spell;
+      const castTarget = this.target;
+      const castSpell = this.spell;
       const pauseMs = this.spellPauseMs(castSpell);
 
       if(!combatRound.roundStarted){

@@ -24,8 +24,7 @@ export function createDefaultPartyFollowInfo(): CreaturePartyFollowInfo {
     stickToPos: 0,
     result: 2,
     timeElapsed: 0,
-    // party-member defaults 0 after place/reset; only saved
-    // FollowInfo.InSafetyRange=1 should hold chase until leader ≥7.
-    inSafetyRange: 0,
+    // A new member counts as being with the leader already.
+    inSafetyRange: 1,
   };
 }

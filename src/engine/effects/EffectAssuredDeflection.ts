@@ -1,5 +1,7 @@
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
+import { isCreature } from "@engine/module/guards/isCreature";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * EffectAssuredDeflection class.
@@ -21,7 +23,14 @@ export class EffectAssuredDeflection extends GameEffect {
   onApply(){
     if(this.applied)
       return;
-      
+
+    // Only creatures take it, and a second one does nothing.
+    const creature = this.object as Creature;
+    if(!isCreature(creature) || creature.effects?.some((e) => e !== this && e?.applied && e.type === this.type)){
+      this.refuse();
+      return;
+    }
+
     super.onApply();
   }
 

@@ -24,21 +24,26 @@ export class ScaleController extends OdysseyController {
 
   setFrame(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, data: IOdysseyControllerFrameGeneric){
     if(manager.modelNode && manager.model){
-      let offsetScale = 0;
-      if(typeof manager.modelNode.controllers.get(OdysseyModelControllerType.Scale) != 'undefined'){
-        offsetScale = manager.modelNode.controllers.get(OdysseyModelControllerType.Scale).data[0].value || 0.000000000001; //0 scale causes warnings
-      }
-      //manager.modelNode.scale.setScalar(((data.value + offsetScale) * manager.model.Scale) || 0.00000001);
-      manager.modelNode.scale.setScalar( ( (data.value) * manager.model.Scale ) || 0.00000001 );
+      manager.modelNode.scale.setScalar(this.sampleScale(manager, data, data, 0));
       manager.markNodeTransformDirty();
     }
   }
 
   animate(manager: OdysseyModelAnimationManager, anim: OdysseyModelAnimation, last: IOdysseyControllerFrameGeneric, next: IOdysseyControllerFrameGeneric, fl: number = 0){
-    if(manager && manager.modelNode){
-      manager.modelNode.scale.lerp( manager._vec3.setScalar( ( (next.value) * manager.model.Scale) || 0.000000001 ), fl);
+    if(manager.modelNode && manager.model){
+      manager.modelNode.scale.setScalar(this.sampleScale(manager, last, next, fl));
       manager.markNodeTransformDirty();
     }
+  }
+
+  /** The part's size between two keys. Never quite 0, which would leave a matrix without an inverse. */
+  sampleScale(
+    manager: OdysseyModelAnimationManager,
+    last: IOdysseyControllerFrameGeneric,
+    next: IOdysseyControllerFrameGeneric,
+    fl: number
+  ): number {
+    return (OdysseyController.lerp1(last, next, fl) * (manager.model.Scale ?? 1)) || 0.00000001;
   }
 
 }

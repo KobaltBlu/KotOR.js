@@ -1,267 +1,113 @@
 /**
- * Shared fixtures for pathing checkpoint / over-time suites.
- * Keep mocks thin — prefer exercising real SM + ring + grid path code.
+ * A flat floor with walls and round creatures for the party follow tests.
+ * Only the geometry is made up here; the trail and the follow order are real.
  *
  * @file pathingHarness.ts
  */
 import { jest } from "@jest/globals";
 import { Vector3 } from "@math";
-import type { Creature } from "@engine/module/creature/Creature";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
 import type { Area } from "@engine/module/area/Area";
-import {
-  PartyFollowPath,
-  partyFollowPath,
-} from "@engine/pathfinding/PartyFollowPath";
-import {
-  createFollowRuntime,
-  PartyFollowState,
-  type PartyFollowRuntime,
-} from "@engine/pathfinding/partyFollow";
-import { stepPartyFollowState } from "@engine/pathfinding/partyFollowStateMachine";
+import type { Creature } from "@engine/module/creature/Creature";
 
-export const DT = 1 / 60;
+export const DT = 1 / 30;
+/** Room each creature needs. */
+export const SPACE = 0.4;
 
-export type PathingCreature = Creature & {
-  position: Vector3;
-  setPosition: (v: Vector3 | number, y?: number, z?: number) => void;
-  setComputedPath: jest.Mock;
-  getComputedPath: jest.Mock;
-  setAnimationState: jest.Mock;
-  pathBlockFailCount: number;
-  blockingTimer: number;
-  collisionTimer: number;
-  walkSpeedFactor: number;
-  force: number;
-  speed: number;
-  walk: boolean;
-};
+export type Wall = { minX: number; maxX: number; minY: number; maxY: number; id?: number };
+export type TestArea = Area & { walls: Wall[]; creatures: Creature[] };
 
-export type FrameTrace = {
-  frame: number;
-  state: PartyFollowState;
-  x: number;
-  y: number;
-  distLeader: number;
-  distOffset: number;
-  offsetStepped: boolean;
-  stuckTimer: number;
-  stuckCounter: number;
-  animCalls: number;
-};
-
-/**
- * Minimal open-floor area — everything walkable, optional L-wall strip.
- */
-export function makeOpenArea(options: {
-  wall?: { minX: number; maxX: number; minY: number; maxY: number };
-} = {}): Area {
-  const wall = options.wall;
-  return {
-    id: 1,
-    rooms: [],
-    creatures: [],
-    doors: [],
-    placeables: [],
-    isPointWalkable: (p: Vector3) => {
-      if(!wall) return true;
-      if(
-        p.x > wall.minX && p.x < wall.maxX &&
-        p.y > wall.minY && p.y < wall.maxY
-      ){
-        return false;
-      }
-      return true;
-    },
-    getNearestWalkablePoint: (p: Vector3) => p.clone(),
-    path: {
-      traverseToPoint: (
-        _o: unknown,
-        from: Vector3,
-        to: Vector3
-      ) => ({
-        points: [{ vector: from.clone() }, { vector: to.clone() }],
-        fixWalkEdges: () => {},
-        setColor: () => {},
-        realtime: true,
-        timer: 20,
-        pop(){
-          this.points.shift();
-        },
-      }),
-    },
-  } as unknown as Area;
+export function makeArea(walls: Wall[] = []): TestArea {
+  return { id: 1, rooms: [], doors: [], placeables: [], creatures: [], walls } as unknown as TestArea;
 }
 
-export function makeCreature(
-  x: number,
-  y: number,
-  z = 0,
-  extras: Partial<PathingCreature> = {}
-): PathingCreature {
+export function makeCreature(area: TestArea, id: number, x: number, y: number, extra: Record<string, unknown> = {}): Creature {
+  const queue: any[] = [];
   const creature: any = {
-    id: extras.id ?? Math.floor(Math.random() * 100000),
-    position: new Vector3(x, y, z),
+    id,
+    objectType: GameObjectType.Creature,
+    position: new Vector3(x, y, 0),
     rotation: { z: 0 },
-    area: extras.area,
-    partyFollowInfo: { inSafetyRange: 0 },
-    pathBlockFailCount: 0,
-    blockingTimer: 0,
-    collisionTimer: 0,
-    walkSpeedFactor: 0.8,
-    locomotionScale: 1,
+    area,
+    movementSpeed: 1,
     force: 0,
     speed: 0,
     walk: false,
-    moveDirOverride: undefined,
-    helperColor: 0,
+    headMaxHorizontalAngle: 1.2,
     forceVector: new Vector3(),
-    getComputedPath: jest.fn(() => undefined),
-    setComputedPath: jest.fn(),
-    setAnimationState: jest.fn(),
-    setFacing: jest.fn(),
-    setPosition(v: Vector3 | number, yy = 0, zz = 0){
-      if(typeof v === "object"){
-        creature.position.copy(v);
-      }else{
-        creature.position.set(v, yy, zz);
-      }
-    },
+    actionQueue: Object.assign(queue, {
+      add: (a: any) => { queue.push(a); },
+      addFront: (a: any) => { queue.unshift(a); },
+    }),
+    combatRound: { roundPaused: false },
+    getReputation: () => 50,
     getWalkSpeed: () => 1.7,
     getRunSpeed: () => 5.4,
     isDead: () => false,
-    isDebilitated: () => false,
-    isPartyMember: () => true,
-    ...extras,
+    isPartyMember: () => false,
+    lookAt: jest.fn(),
+    setFacing: jest.fn((z: number) => { creature.rotation.z = z; }),
+    setAnimationState: jest.fn(),
+    clearLocomotionAnimation: jest.fn(),
+    setComputedPath: jest.fn(),
+    getComputedPath: (): undefined => undefined,
+    clearAllActions: jest.fn(() => { queue.length = 0; }),
+    onBlocked: jest.fn(),
+    setPosition: (v: Vector3) => { creature.position.copy(v); },
+    ...extra,
   };
-  return creature as unknown as PathingCreature;
+  area.creatures.push(creature);
+  return creature as Creature;
 }
 
-export function seedRing(ring: PartyFollowPath, count: number, step = 0.6){
-  const leader = makeCreature(0, 0, 0);
-  for(let i = 0; i < count; i++){
-    leader.position.set(i * step, 0, 0);
-    ring.processPoint(leader, undefined);
+function wallAt(area: TestArea, x: number, y: number, space: number): Wall | undefined {
+  return area.walls.find((w) =>
+    x > w.minX - space && x < w.maxX + space && y > w.minY - space && y < w.maxY + space);
+}
+
+function* along(from: Vector3, to: Vector3): Generator<{ x: number; y: number }> {
+  const steps = Math.max(1, Math.ceil(Math.hypot(to.x - from.x, to.y - from.y) / 0.05));
+  for(let i = 0; i <= steps; i++){
+    yield { x: from.x + (to.x - from.x) * i / steps, y: from.y + (to.y - from.y) * i / steps };
   }
 }
 
-/**
- * Run FollowLeader SM for N frames; returns a position/state trace.
- * Mirrors ActionFollowLeader's inner while (continueInner) per frame.
- */
-export function simulateFollowFrames(options: {
-  frames: number;
-  delta?: number;
-  runtime: PartyFollowRuntime;
-  companion: PathingCreature;
-  leader: PathingCreature;
-  /** Live offset each frame (defaults to GetFollowPosition-like lateral). */
-  getOffset?: (frame: number) => Vector3;
-  /** Optional leader motion each frame before the SM step. */
-  moveLeader?: (leader: PathingCreature, frame: number, dt: number) => void;
-  maxInner?: number;
-}): FrameTrace[] {
-  const dt = options.delta ?? DT;
-  const maxInner = options.maxInner ?? 50;
-  const traces: FrameTrace[] = [];
-  const animBefore = () =>
-    (options.companion.setAnimationState as jest.Mock).mock.calls.length;
+/** Stand-in for probeDriveStepClear. */
+export function solidLine(area: TestArea, from: Vector3, to: Vector3, options: { personalSpace?: number } = {}){
+  for(const p of along(from, to)){
+    const wall = wallAt(area, p.x, p.y, options.personalSpace ?? SPACE);
+    if(wall) return { clear: false, blockingObjectId: wall.id };
+  }
+  return { clear: true };
+}
 
-  for(let frame = 0; frame < options.frames; frame++){
-    options.moveLeader?.(options.leader, frame, dt);
-    // Keep ring warm when leader moves
-    if(options.moveLeader){
-      partyFollowPath.processPoint(options.leader, undefined);
-      partyFollowPath.recalculateFollowPoints?.();
+/** Stand-in for isCreatureCapsuleClear; who is touched at the start doesn't count. */
+export function creatureLine(party: unknown[]){
+  return (area: TestArea, from: Vector3, to: Vector3, options: { owner?: Creature; allowPartyCreatures?: boolean } = {}) => {
+    for(const other of area.creatures){
+      if(other === options.owner) continue;
+      if(options.allowPartyCreatures && party.includes(other)) continue;
+      const near = (p: { x: number; y: number }) => Math.hypot(p.x - other.position.x, p.y - other.position.y) < 2 * SPACE;
+      if(near(from)) continue;
+      for(const p of along(from, to)) if(near(p)) return { clear: false, blockingCreatureId: other.id };
     }
-
-    const offset = options.getOffset
-      ? options.getOffset(frame)
-      : options.companion.position.clone().set(
-          options.leader.position.x - 1.5,
-          options.leader.position.y - 0.7,
-          options.leader.position.z
-        );
-
-    let inner = 0;
-    while(inner < maxInner){
-      inner++;
-      const step = stepPartyFollowState(
-        options.runtime,
-        options.companion,
-        options.leader,
-        offset,
-        dt
-      );
-      if(step.teleport || !step.continueInner) break;
-    }
-
-    const distLeader = Math.hypot(
-      options.companion.position.x - options.leader.position.x,
-      options.companion.position.y - options.leader.position.y
-    );
-    const distOffset = Math.hypot(
-      options.companion.position.x - offset.x,
-      options.companion.position.y - offset.y
-    );
-
-    traces.push({
-      frame,
-      state: options.runtime.state,
-      x: options.companion.position.x,
-      y: options.companion.position.y,
-      distLeader,
-      distOffset,
-      offsetStepped: !!options.runtime.offsetStepped,
-      stuckTimer: options.runtime.stuckTimer,
-      stuckCounter: options.runtime.stuckCounter,
-      animCalls: animBefore(),
-    });
-  }
-
-  return traces;
+    return { clear: true };
+  };
 }
 
-export function totalDisplacement(trace: FrameTrace[]): number {
-  if(trace.length < 2) return 0;
-  const a = trace[0];
-  const b = trace[trace.length - 1];
-  return Math.hypot(b.x - a.x, b.y - a.y);
+/** Stand-in for isSafeWalkPoint. */
+export function safePoint(area: TestArea, p: Vector3, owner?: Creature): boolean {
+  if(wallAt(area, p.x, p.y, SPACE)) return false;
+  return !area.creatures.some((c) => c !== owner && Math.hypot(p.x - c.position.x, p.y - c.position.y) < 2 * SPACE);
 }
 
-export function countStateTransitions(trace: FrameTrace[]): number {
-  let n = 0;
-  for(let i = 1; i < trace.length; i++){
-    if(trace[i].state !== trace[i - 1].state) n++;
-  }
-  return n;
-}
-
-export function uniqueStates(trace: FrameTrace[]): PartyFollowState[] {
-  const seen = new Set<PartyFollowState>();
-  const out: PartyFollowState[] = [];
-  for(const t of trace){
-    if(!seen.has(t.state)){
-      seen.add(t.state);
-      out.push(t.state);
+/** Stand-in for findOpenWalkLocation: the nearest safe point on a few circles. */
+export function openSpot(area: TestArea, center: Vector3, out: Vector3, options: { radius?: number; owner?: Creature } = {}): boolean {
+  for(let r = 0; r <= (options.radius ?? 0); r += 0.25){
+    for(let a = 0; a < 16; a++){
+      out.set(center.x + Math.cos(a * Math.PI / 8) * r, center.y + Math.sin(a * Math.PI / 8) * r, center.z);
+      if(safePoint(area, out, options.owner)) return true;
     }
   }
-  return out;
-}
-
-export function createFollowParty(options?: {
-  leaderXY?: [number, number];
-  companionXY?: [number, number];
-  ringCount?: number;
-  area?: Area;
-}){
-  const area = options?.area ?? makeOpenArea();
-  const [lx, ly] = options?.leaderXY ?? [0, 0];
-  const [cx, cy] = options?.companionXY ?? [3, 0];
-  const leader = makeCreature(lx, ly, 0, { id: 1, area });
-  const companion = makeCreature(cx, cy, 0, { id: 2, area });
-  const runtime = createFollowRuntime();
-  partyFollowPath.reset(leader.position, 0);
-  seedRing(partyFollowPath, options?.ringCount ?? 20);
-  partyFollowPath.recalculateFollowPoints?.();
-  return { area, leader, companion, runtime };
+  return false;
 }

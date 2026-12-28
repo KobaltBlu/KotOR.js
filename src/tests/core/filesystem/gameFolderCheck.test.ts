@@ -165,9 +165,23 @@ describe('Mac installs inside a .app', () => {
     expect(result.otherGameName).toBe(tslApp);
   });
 
+  test('the Steam layouts, and the shortcut Steam makes beside them', async () => {
+    const common = {
+      swkotor: { 'Knights of the Old Republic.app': { Contents: { Assets: k1Install() } } },
+      'Knights of the Old Republic II': { 'KOTOR2.app': { Contents: { GameData: tslInstall() } } },
+    };
+    expect((await checkGameFolder(dir('common', common), 'kotor')).root?.name).toBe('Assets');
+    expect((await checkGameFolder(dir('common', common), 'tsl')).root?.name).toBe('GameData');
+
+    const shortcut = 'STAR WARS™ Knights of the Old Republic™.app';
+    const { problem } = await checkGameFolder(dir(shortcut, { Contents: { 'Info.plist': 'x', MacOS: { 'run.sh': 'x' } } }), 'kotor');
+    expect(problem).toEqual({ kind: 'app-without-game', folder: shortcut });
+    expect(describeGameFolderProblem(problem!)).toContain('Browse local files');
+  });
+
   test('an unrelated .app', async () => {
-    expect((await checkGameFolder(dir('Safari.app', { Contents: { MacOS: {} } }), 'kotor')).problem).toEqual({ kind: 'not-install', folder: 'Safari.app' });
-    expect((await checkGameFolder(dir('Broken.app', {}), 'kotor')).problem?.kind).toBe('not-install');
+    expect((await checkGameFolder(dir('Safari.app', { Contents: { MacOS: {} } }), 'kotor')).problem).toEqual({ kind: 'app-without-game', folder: 'Safari.app' });
+    expect((await checkGameFolder(dir('Broken.app', {}), 'kotor')).problem?.kind).toBe('app-without-game');
   });
 });
 

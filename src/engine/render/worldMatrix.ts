@@ -63,6 +63,22 @@ export function flushWorldMatrices(): void {
   _dirty.clear();
 }
 
+/**
+ * {@link flushWorldMatrices} for the dirty roots alone. Their descendants
+ * follow when they are prepared or drawn (a recomposed parent makes them
+ * stale), or when a reader updates them through their parents, so most of a
+ * moving creature's bones are composed once a frame. The roots stay queued
+ * when `keep` is set, for the flush before the draw.
+ */
+export function flushWorldRoots(keep = false): void {
+  if(_dirty.size === 0) return;
+  for(const obj of _dirty){
+    obj.updateMatrix();
+    obj.updateWorldMatrix(true, false, true);
+  }
+  if(!keep) _dirty.clear();
+}
+
 /** Test helper — number of nodes waiting for a world flush. */
 export function getWorldMatrixDirtyCount(): number {
   return _dirty.size;

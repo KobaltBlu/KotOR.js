@@ -101,6 +101,7 @@ import { GameState } from '@engine/runtime/GameState';
 import { MiniGameObstacle } from '@engine/module/minigame/MiniGameObstacle';
 import { MiniGame } from '@engine/module/minigame/MiniGame';
 import { MiniGameTrack } from '@engine/module/minigame/MiniGameTrack';
+import { MDLLoader } from '@engine/loaders';
 
 describe('swoop obstacle / enemy rendering attach', () => {
   beforeEach(() => {
@@ -171,7 +172,17 @@ describe('swoop obstacle / enemy rendering attach', () => {
     expect(obstacle.scriptResRefs.OnHitFollower).toBe('spec_obst_hit');
   });
 
-  it('bindFollowerTrack returns false and leaves creatures empty when Track missing', async () => {
+  it('bindFollowerTrack puts a track the layout does not list at the origin', async () => {
+    const mg = Object.create(MiniGame.prototype) as MiniGame;
+    mg.tracks = [];
+    const follower = { trackName: 'Unlisted_Track', setTrack: jest.fn() };
+    expect(await mg.bindFollowerTrack(follower, 0)).toBe(true);
+    expect(follower.setTrack).toHaveBeenCalledWith(creaturesGroup.children[0], true, 0);
+    expect(creaturesGroup.children[0].position.toArray()).toEqual([0, 0, 0]);
+  });
+
+  it('bindFollowerTrack returns false and leaves creatures empty when the track model is missing', async () => {
+    (MDLLoader.loader.load as any).mockRejectedValueOnce(new Error('no such model'));
     const mg = Object.create(MiniGame.prototype) as MiniGame;
     mg.tracks = [];
 
@@ -217,7 +228,8 @@ describe('swoop obstacle / enemy rendering attach', () => {
     );
   });
 
-  it('loadMGEnemies drops enemies whose Track has no LYT proto', async () => {
+  it('loadMGEnemies keeps an enemy whose track is missing and drops one with no track name or models', async () => {
+    (MDLLoader.loader.load as any).mockRejectedValueOnce(new Error('no such model'));
     const mg = Object.create(MiniGame.prototype) as MiniGame;
     mg.tracks = [
       {
@@ -233,19 +245,29 @@ describe('swoop obstacle / enemy rendering attach', () => {
     ];
 
     const disposed: string[] = [];
-    const bad = {
-      trackName: 'no_such_track',
+    const unnamed = {
+      trackName: '', modelProps: [{}],
+      load: jest.fn(async () => {}),
+      disposeFollower: () => { disposed.push('unnamed'); },
+    };
+    const empty = {
+      trackName: 'good_track', modelProps: [] as any[],
+      load: jest.fn(async () => {}),
+      disposeFollower: () => { disposed.push('empty'); },
+    };
+    const lost = {
+      trackName: 'no_such_track', modelProps: [{}],
       load: jest.fn(async () => {}),
       loadModel: jest.fn(async () => {}),
       loadGunBanks: jest.fn(async () => {}),
-      disposeFollower: () => { disposed.push('bad'); },
+      disposeFollower: () => { disposed.push('lost'); },
       computeBoundingBox: jest.fn(),
       getCurrentRoom: jest.fn(),
       setTrack: jest.fn(),
     };
     // Track is on the ARE template — empty until load/initProperties.
     const good = {
-      trackName: '',
+      trackName: '', modelProps: [{}],
       load: jest.fn(async function (this: { trackName: string }) {
         this.trackName = 'GOOD_TRACK';
       }),
@@ -256,14 +278,13 @@ describe('swoop obstacle / enemy rendering attach', () => {
       getCurrentRoom: jest.fn(),
       setTrack: jest.fn(),
     };
-    mg.enemies = [bad, good] as any;
+    mg.enemies = [empty, lost, unnamed, good] as any;
 
     await mg.loadMGEnemies();
 
-    expect(disposed).toEqual(['bad']);
-    expect(mg.enemies).toHaveLength(1);
-    expect(mg.enemies[0]).toBe(good);
-    expect(bad.load).toHaveBeenCalled();
+    expect(disposed).toEqual(['unnamed', 'empty']);
+    expect(mg.enemies).toEqual([lost, good]);
+    expect(lost.setTrack).not.toHaveBeenCalled();
     expect(good.load).toHaveBeenCalled();
     expect(MiniGameTrack.normalizeName(good.trackName)).toBe('good_track');
   });

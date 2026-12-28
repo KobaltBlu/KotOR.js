@@ -9,6 +9,7 @@ describe('resolveMiniGameAspectMaskPass', () => {
       resolveMiniGameAspectMaskPass({
         engineMode: EngineMode.MINIGAME,
         hasMiniGame: true,
+        barsOn: true,
         miniGameType: MiniGameType.SWOOPRACE,
       })
     ).toBe(true);
@@ -19,9 +20,17 @@ describe('resolveMiniGameAspectMaskPass', () => {
       resolveMiniGameAspectMaskPass({
         engineMode: EngineMode.MINIGAME,
         hasMiniGame: true,
+        barsOn: true,
         miniGameType: MiniGameType.TURRET,
       })
     ).toBe(true);
+  });
+
+  test('switching the option off fills the screen in races and turret fights', () => {
+    const bars = (miniGameType: MiniGameType) => resolveMiniGameAspectMaskPass({
+      engineMode: EngineMode.MINIGAME, hasMiniGame: true, miniGameType, barsOn: false,
+    });
+    expect([bars(MiniGameType.SWOOPRACE), bars(MiniGameType.TURRET)]).toEqual([false, false]);
   });
 
   test('disables outside MINIGAME mode', () => {
@@ -29,6 +38,7 @@ describe('resolveMiniGameAspectMaskPass', () => {
       resolveMiniGameAspectMaskPass({
         engineMode: EngineMode.INGAME,
         hasMiniGame: true,
+        barsOn: true,
         miniGameType: MiniGameType.SWOOPRACE,
       })
     ).toBe(false);
@@ -39,6 +49,7 @@ describe('resolveMiniGameAspectMaskPass', () => {
       resolveMiniGameAspectMaskPass({
         engineMode: EngineMode.MINIGAME,
         hasMiniGame: false,
+        barsOn: true,
       })
     ).toBe(false);
   });

@@ -266,7 +266,7 @@ export function readNfoFields(gff: GFFObject): SaveNfoFields {
   fields.saveGameName = fieldString(root, "SAVEGAMENAME");
   fields.pcName = fieldString(root, "PCNAME");
   fields.timePlayed = fieldNumber(root, "TIMEPLAYED");
-  fields.cheatUsed = !!fieldNumber(root, "CHEATUSED");
+  fields.cheatUsed = !!(fieldNumber(root, "CHEATUSED") & 1);
   fields.portrait0 = fieldString(root, "PORTRAIT0");
   fields.portrait1 = fieldString(root, "PORTRAIT1");
   fields.portrait2 = fieldString(root, "PORTRAIT2");
@@ -295,7 +295,7 @@ export function applyNfoFields(gff: GFFObject, fields: SaveNfoFields): void {
   setOrCreate(root, GFFDataType.CEXOSTRING, "SAVEGAMENAME", fields.saveGameName);
   setOrCreate(root, GFFDataType.CEXOSTRING, "PCNAME", fields.pcName);
   setOrCreate(root, GFFDataType.DWORD, "TIMEPLAYED", fitNumber(GFFDataType.DWORD, fields.timePlayed));
-  setOrCreate(root, GFFDataType.BYTE, "CHEATUSED", fields.cheatUsed ? 1 : 0);
+  setOrCreate(root, GFFDataType.BYTE, "CHEATUSED", (fieldNumber(root, "CHEATUSED") & 2) | (fields.cheatUsed ? 1 : 0));
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT0", fields.portrait0);
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT1", fields.portrait1);
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT2", fields.portrait2);

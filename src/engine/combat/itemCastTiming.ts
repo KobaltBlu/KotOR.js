@@ -3,7 +3,7 @@ import { ItemTypeCategory } from "@engine/menu/actionMenuItemRules";
 import {
   GRENADE_PAUSE_MS,
   canPlayGrenadeThrowAnim,
-  isGrenadeItemType,
+  isThrownOrLaunchedItemType,
   resolveGrenadeGateMs,
   resolveGrenadeThrowAnim,
 } from "@engine/combat/itemCastGrenade";
@@ -61,14 +61,15 @@ export function canPlayItemCastBodyAnim(modeltype: string | undefined): boolean 
 }
 
 /**
- * `(-(bVar3) & 0x45) + 0x2711` → INJECT when B/F, else READY.
+ * INJECT when B/F, else READY. TSL has another pose for medicine used on
+ * someone else.
  */
 export function resolveMedicalInjectAnim(
-  modeltype: string | undefined
+  modeltype: string | undefined,
+  onSomeoneElse: boolean = false
 ): ModuleCreatureAnimState {
-  return canPlayItemCastBodyAnim(modeltype)
-    ? ModuleCreatureAnimState.INJECT
-    : ModuleCreatureAnimState.READY;
+  if(!canPlayItemCastBodyAnim(modeltype)) return ModuleCreatureAnimState.READY;
+  return onSomeoneElse ? ModuleCreatureAnimState.THROW_SABER_LP : ModuleCreatureAnimState.INJECT;
 }
 
 /**
@@ -99,15 +100,18 @@ export function itemCastAnimPlaysOnTarget(itemType: number | undefined): boolean
  * Resolve anim / gate / pause for an ItemCastSpell by baseitems ItemType.
  *
  * @param spellCastTimeMs - spells.2da casttime (+1 in default case)
+ * @param onSomeoneElse - TSL: the user is not the one it is used on
  */
 export function resolveItemCastTiming(
   itemType: number | undefined,
   modeltype: string | undefined,
   distanceSq: number,
-  spellCastTimeMs: number
+  spellCastTimeMs: number,
+  wristLauncher: boolean = false,
+  onSomeoneElse: boolean = false
 ): ItemCastTimingResolved {
-  if(isGrenadeItemType(itemType)){
-    const animation = resolveGrenadeThrowAnim(modeltype, distanceSq);
+  if(isThrownOrLaunchedItemType(itemType)){
+    const animation = resolveGrenadeThrowAnim(modeltype, distanceSq, wristLauncher);
     return {
       grenade: true,
       animOnTarget: false,
@@ -143,7 +147,7 @@ export function resolveItemCastTiming(
       return {
         grenade: false,
         animOnTarget: itemCastAnimPlaysOnTarget(t),
-        animation: resolveMedicalInjectAnim(modeltype),
+        animation: resolveMedicalInjectAnim(modeltype, onSomeoneElse),
         gateMs: ITEM_CAST_MEDICAL_GATE_MS,
         pauseMs: ITEM_CAST_MEDICAL_PAUSE_MS,
       };

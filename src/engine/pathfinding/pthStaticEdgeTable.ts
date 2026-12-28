@@ -10,14 +10,20 @@ import type { Area } from "@engine/module/area/Area";
 
 export type PTHStaticEdgeTable = Map<string, boolean>;
 
-const _tables = new WeakMap<Area, PTHStaticEdgeTable>();
+/** One table per width of walker: a wide one may not fit where a narrow one does. */
+const _tables = new WeakMap<Area, Map<number, PTHStaticEdgeTable>>();
 
-export function getPthStaticEdgeTable(area: Area): PTHStaticEdgeTable | undefined {
-  return _tables.get(area);
+export function getPthStaticEdgeTable(area: Area, personalSpace: number): PTHStaticEdgeTable | undefined {
+  return _tables.get(area)?.get(personalSpace);
 }
 
-export function setPthStaticEdgeTable(area: Area, table: PTHStaticEdgeTable): void {
-  _tables.set(area, table);
+export function setPthStaticEdgeTable(area: Area, personalSpace: number, table: PTHStaticEdgeTable): void {
+  let tables = _tables.get(area);
+  if(!tables){
+    tables = new Map();
+    _tables.set(area, tables);
+  }
+  tables.set(personalSpace, table);
 }
 
 /** Drop precomputed PTH static bits (doors / placeables changed). */

@@ -11,8 +11,9 @@ jest.mock("@engine/runtime/GameState", () => ({
   },
 }));
 
+let mockReaches: (a: Vector3, b: Vector3) => boolean = () => true;
 jest.mock("@engine/pathfinding/walkLineClear", () => ({
-  hasClearWalkLine: () => true,
+  hasClearWalkLine: (_area: unknown, a: Vector3, b: Vector3) => mockReaches(a, b),
 }));
 
 import {
@@ -67,6 +68,28 @@ describe("densifyPathPointsRestartable", () => {
     for(let i = 0; i < full.length; i++){
       expect(second.points[i].distanceTo(full[i])).toBeLessThan(1e-6);
     }
+  });
+});
+
+describe("smoothing round a corner", () => {
+  it("splits a leg back from its far end, so the odd piece comes first", () => {
+    const xs = densifyPathPoints([new Vector3(0, 0, 0), new Vector3(5.5, 0, 0)], 1, 5).map((p) => p.x);
+    expect(xs.map((x) => +x.toFixed(6))).toEqual([0, 0.5, 1.5, 2.5, 3.5, 4.5, 5.5]);
+  });
+
+  it("cuts the corner once past the wall, without walking to the corner point", () => {
+    // A wall at x = 4 that ends at y = 6: sight lines may not cross it below that.
+    mockReaches = (a, b) => {
+      if((a.x - 4) * (b.x - 4) >= 0) return true;
+      const t = (4 - a.x) / (b.x - a.x);
+      return a.y + (b.y - a.y) * t > 6;
+    };
+    const route = [new Vector3(0, 0, 0), new Vector3(0, 10, 0), new Vector3(8, 10, 0)];
+    const points = smoothSelectionRestartable({} as any, route).points;
+    mockReaches = () => true;
+    const length = points.slice(1).reduce((sum, p, i) => sum + p.distanceTo(points[i]), 0);
+    expect(points[points.length - 1].x).toBe(8);
+    expect(length).toBeLessThan(16);
   });
 });
 

@@ -4,7 +4,7 @@ import { Box3, Color, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { ModelNodeName, IModelHandle } from "@engine/interface/odyssey/IModelHandle";
 import type { OdysseyWalkMesh } from "@engine/odyssey/OdysseyWalkMesh";
-import { Dangly, Geometry, Mesh, Node } from "@gpu";
+import { Dangly, DrawLayer, Geometry, Mesh, Node, type DrawOrder } from "@gpu";
 import { SaberTrailRibbon } from "@engine/odyssey/SaberTrailRibbon";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
@@ -19,17 +19,19 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLigh
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import { HeldPose } from "@engine/odyssey/HeldPose";
+import { isLoopingRun } from "@engine/odyssey/AnimRun";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import { synchronizeAnimationToModel } from "@engine/odyssey/OdysseyNodeIdSync";
+import { createAnimationSyncReference, synchronizeAnimationToModel, type AnimationSyncReference } from "@engine/odyssey/OdysseyNodeIdSync";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
 import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlayer";
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
-import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildSkinMesh, isModelFogged, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { BLENDED_ALPHA, type GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
+import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/gpuEditorMeshes";
@@ -41,12 +43,13 @@ function removeWhere<T>(list: T[], test: (item: T) => boolean): void {
   for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) list.splice(i, 1);
 }
 
+/** Lightsaber blades and their trails draw last of all, always at full strength. */
+const BLADE_ORDER: DrawOrder = Object.freeze({ layer: DrawLayer.BLADES, fade: 1, late: false, group: null, rank: 0 });
+
+const isBlade = (mesh: Mesh): boolean => mesh.order === BLADE_ORDER;
+
 const _skinInverse = new Matrix4();
 const _bone = new Matrix4();
-const _worldPos = new Vector3();
-const _worldQuat = new Quaternion();
-const _worldScale = new Vector3();
-const _invQuat = new Quaternion();
 const _deltaQuat = new Quaternion();
 const _parentDelta = new Vector3();
 const _localWind = new Vector3();
@@ -76,7 +79,7 @@ interface MeshAlpha {
   own: number;
   fade: number;
   /** Set while the fade made an opaque mesh blend; the state to restore. */
-  forced: { transparent: boolean; depthWrite: boolean } | null;
+  forced: { transparent: boolean; alphaTest: number } | null;
 }
 
 const meshAlphas = new WeakMap<MeshMaterial, MeshAlpha>();
@@ -98,17 +101,24 @@ function applyMeshAlpha(material: MeshMaterial, alpha: MeshAlpha): void {
   }
   if (value < 1 && !material.transparent) {
     // An animated alpha keeps blending once it has dipped; a model fade lets go at 1.
-    if (alpha.fade < 1) alpha.forced = { transparent: material.transparent, depthWrite: material.depthWrite };
+    if (alpha.fade < 1) alpha.forced = { transparent: material.transparent, alphaTest: material.alphaTest };
     material.transparent = true;
-    material.depthWrite = false;
+    // It keeps its depth writes: a part already drawn hides what draws behind
+    // it later (the inside of a fading head), except where it is fully clear.
+    material.alphaTest ||= BLENDED_ALPHA;
     material.markStateChanged();
   } else if (value >= 1 && alpha.forced) {
     material.transparent = alpha.forced.transparent;
-    material.depthWrite = alpha.forced.depthWrite;
+    material.alphaTest = alpha.forced.alphaTest;
     alpha.forced = null;
     material.markStateChanged();
   }
 }
+
+/** Where a mesh's self-illumination, and its diffuse to ambient colours, sit in its material's numbers. */
+const SELF_ILLUM_AT = 3;
+const DIFFUSE_AT = 31;
+const HIGHLIGHT_END = 38;
 
 /** Alpha / self-illum controller target for a node's mesh. */
 export class GpuAnimatedMaterial implements IAnimatedMaterial {
@@ -153,6 +163,8 @@ export class GpuOdysseyLight implements IAnimatedLight {
   readonly dynamicType: number;
   readonly affectDynamic: boolean;
   readonly isFading: boolean;
+  /** Marked in the MDL to cast shadows. */
+  readonly castsShadow: boolean;
   /** MDL lens flare (elements, radius), when the light has flare colour shifts. */
   readonly flare: IOdysseyModelFlare | null;
   /** Lens flare occlusion fade 0–1, stepped by the flare pass's line-of-sight check. */
@@ -167,6 +179,7 @@ export class GpuOdysseyLight implements IAnimatedLight {
     this.dynamicType = source.dynamicFlag | 0;
     this.affectDynamic = !!source.affectDynamicFlag;
     this.isFading = !!source.fadingLightFlag;
+    this.castsShadow = !!source.shadowFlag;
     this.flare = source.flare?.colorShifts?.length ? source.flare : null;
     // Constant controllers carry the authored values.
     const first = (type: number) => source.controllers?.get(type)?.data?.[0];
@@ -197,6 +210,8 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   odysseyModelNode?: OdysseyModelNode;
   /** The mesh built for this node, if any. */
   mesh?: Mesh;
+  /** A part that is never seen, only its shadow. */
+  shadowMesh?: Mesh;
   animatedMaterial?: GpuAnimatedMaterial;
   light?: GpuOdysseyLight;
   emitter?: OdysseyParticleEmitter;
@@ -251,9 +266,18 @@ const MAX_REFERENCE_DEPTH = 4;
 interface DanglyBinding {
   mesh: Mesh;
   dangly: Dangly;
+  pose: HeldPose;
   lastPosition: Vector3;
   lastQuaternion: Quaternion;
   initialized: boolean;
+  /** The world version `pose` was read at. */
+  worldVersion: number;
+  /** The last step was made standing still, so its turn and shift hold until the mesh moves. */
+  still: boolean;
+  /** Turns the world into the mesh's space (as of the last step). */
+  inverse: Quaternion;
+  /** The wind where the mesh stands still, for Dangly.stepAgain. */
+  windHere: ((out: Vector3) => void) | null;
 }
 
 interface SkinBinding {
@@ -306,6 +330,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   readonly animations: OdysseyModelAnimation[] = [];
   readonly animationMap = new Map<string, OdysseyModelAnimation>();
   animLoops: OdysseyModelAnimation[] = [];
+  /** Loose cloth on it keeps moving, slowly, while the game is paused (rooms). */
+  swaysWhilePaused = false;
   bonesInitialized = false;
   /**
    * Update world matrices for visible subtrees only (room animators whose
@@ -340,6 +366,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
+  /** The parts that cast shadows, seen or not. */
+  private readonly shadowMeshes: Mesh[] = [];
   /** Models its Reference nodes hang (built and released with it). */
   private readonly references: GpuOdysseyModel[] = [];
   /** Wind for dangly meshes; none when unset. */
@@ -374,9 +402,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private textures: GpuTextureCache | null = null;
   private buildOptions: GpuOdysseyModelOptions = {};
   private readonly shieldShells: Mesh[] = [];
+  /** Nodes the clips leave as they were placed (a room's fixed parts). */
+  private stillNodes: ReadonlySet<IAnimatedNode> | null = null;
+  /** The last model of the supermodel chain, whose "default" stands in for a missing clip. */
+  private chainEnd: OdysseyModel | null = null;
   private shieldTexture = '';
   /** The attached head model, if any. Its nodes now live in this model's tables. */
   head?: GpuOdysseyModel;
+  /** The attached head's nodes. */
+  private readonly headNodes = new Set<IAnimatedNode>();
+  /** Names of the clips in this model's own file, as against those borrowed from its supermodels. */
+  private readonly ownClips = new Set<string>();
   /** Nodes no clip on this model may move (a head's copies of the body's headhook ancestors). */
   pinnedNodes: Set<IAnimatedNode> | null = null;
   private skinsDirty = true;
@@ -491,7 +527,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    */
   static async create(model: OdysseyModel, textures: GpuTextureCache, options: GpuOdysseyModelOptions = {}): Promise<GpuOdysseyModel> {
     const instance = new GpuOdysseyModel(model);
-    options = { ...options, fogged: options.fogged ?? isModelFogged(model) };
+    options = { ...options, fogged: options.fogged ?? isModelFogged(model), shadowParts: !!options.castShadow && isShadowCastingModel(model) };
     instance.textures = textures;
     instance.buildOptions = options;
     const pending: Promise<void>[] = [];
@@ -606,6 +642,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     // The head keeps its own clips (facial overlays) on its own nodes.
     const head = this.head;
     if (head) {
+      this.playHeadClip(head);
       head.posedThisFrame = false;
       head.animateFrame = posingNow;
       head.animationManager.update(delta);
@@ -627,10 +664,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Lip sync and head look composed onto the pose just sampled. */
   private poseLookAndLips(hturn: GpuOdysseyNode | undefined): void {
     if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-    if (hturn) {
-      applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch);
-      this.skinsDirty = true;
-    }
+    if (hturn && applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch)) this.skinsDirty = true;
   }
 
   /** Pose now if an update deferred it (clips at their current time). */
@@ -673,6 +707,29 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.forceSightDirty = true;
   }
 
+  /** Mesh light settings a red highlight took the place of. */
+  private readonly unlitByHighlight = new Map<Mesh, Float32Array>();
+
+  /** Light the model in pure red, whatever light it stands in, or put its own lighting back. */
+  setRedHighlight(enabled: boolean): void {
+    for (const mesh of this.meshes) {
+      const material = mesh.material;
+      const saved = this.unlitByHighlight.get(mesh);
+      if (enabled === !!saved) continue;
+      if (enabled) {
+        this.unlitByHighlight.set(mesh, material.params.slice(SELF_ILLUM_AT, HIGHLIGHT_END));
+        material.params.fill(0, DIFFUSE_AT, HIGHLIGHT_END);
+        material.params.set([1, 0, 0], SELF_ILLUM_AT);
+      } else {
+        this.unlitByHighlight.delete(mesh);
+        material.params.set(saved!.subarray(0, 3), SELF_ILLUM_AT);
+        material.params.set(saved!.subarray(DIFFUSE_AT - SELF_ILLUM_AT), DIFFUSE_AT);
+      }
+      material.markDataChanged();
+    }
+    for (const child of this.attachments) child.setRedHighlight(enabled);
+  }
+
   /**
    * Let screen-space reflections replace this model's envmap or not; its
    * attachments (equipment, references) follow.
@@ -699,7 +756,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const flags = sight | (this.screenReflections ? 0 : NO_SCREEN_REFLECTIONS_FLAG);
     const blending = this.forceGlow ? 'premultiplied' : 'normal';
     const c = this.forceGlowColor;
-    for (const mesh of this.meshes) {
+    const draw = (mesh: Mesh, flags: number, after: boolean): void => {
       const material = mesh.material;
       const params = material.params;
       if (params[2] !== flags || params[15] !== c[0] || params[16] !== c[1] || params[17] !== c[2] || params[18] !== c[3]) {
@@ -708,7 +765,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         material.markDataChanged();
       }
       const saved = this.forceSightSaved.get(mesh);
-      if (after) {
+      // Holograms keep their own blending, whose shader knows Force Sight.
+      if (after && !material.defines.USE_HOLOGRAM) {
         if (!saved) this.forceSightSaved.set(mesh, { transparent: material.transparent, blending: material.blending, depthWrite: material.depthWrite });
         if (!material.transparent || material.blending !== blending) {
           material.transparent = true;
@@ -724,6 +782,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         material.depthWrite = fading ? false : saved.depthWrite;
         material.markStateChanged();
       }
+    };
+    for (const mesh of this.meshes) draw(mesh, flags, after);
+    // The energy shell of a glowing creature glows with it; any other only turns grey.
+    for (const shell of this.shieldShells) {
+      // Its texture settles its blending as it loads.
+      if (shell.material.visible) draw(shell, this.forceGlow ? 1 : 0, active && this.forceGlow);
+      else this.forceSightDirty = true;
     }
   }
 
@@ -758,19 +823,20 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const held = this.poseOwed && !this.posedSinceFrame;
     if (held) {
       this.heldPrepareDelta += delta;
+      // It may still have moved as a whole, carrying its lights and emitters.
+      if (this.isWorldStale()) this.settleMatrixWorld();
     } else if (this.animateFrame || this.posedSinceFrame) {
       const step = delta + this.heldPrepareDelta;
       this.heldPrepareDelta = 0;
       this.posedSinceFrame = false;
       if (this.worldVisibleOnly) this.updateVisibleMatrixWorld();
-      else this.updateMatrixWorld();
+      else this.settleMatrixWorld();
       if (this.skinsDirty) this.updateSkins();
       if (this.danglies.length) this.updateDanglies(step);
       if (this.saberTrails.length) this.updateSaberTrails(step);
     }
     this.syncMeshDistortion();
     if (this.emitters.length) {
-      const rootZ = this.matrixWorld.elements[14];
       const distorting = this.isForceDistortionActive();
       for (const { node, emitter, reference } of this.emitters) {
         const material = emitter.mesh.material;
@@ -779,7 +845,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.markStateChanged();
         }
         const target = this.emitterTarget ?? reference;
-        emitter.update(delta, node.matrixWorld, rootZ, target ? target.matrixWorld : null, this.opacity);
+        // One a hidden room keeps back waits as it is.
+        if (!emitter.mesh.visible) continue;
+        emitter.update(delta, node.matrixWorld, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
       }
     }
     for (const child of this.attachments) child.prepareFrame(delta);
@@ -845,6 +913,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const target = this.nodes.get(object.parent?.name ?? '');
       if (target && target !== object.parent) moves.push([object, target]);
     });
+    root.traverse((object) => { this.headNodes.add(object as unknown as IAnimatedNode); });
     for (const [node, target] of moves) target.add(node);
     headhook.add(root);
 
@@ -900,6 +969,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.add(child);
     if (!this.attachments.includes(child)) this.attachments.push(child);
     child.mountedOn = this;
+    // A weapon drawn (or loaded) in stealth ripples like the hand holding it.
+    child.setDistortion(this.distortion);
     child.setScreenReflections(this.screenReflections);
     return true;
   }
@@ -908,6 +979,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const index = this.attachments.indexOf(child);
     if (index >= 0) this.attachments.splice(index, 1);
     if (child.mountedOn === this) child.mountedOn = null;
+    child.setDistortion(false);
     child.removeFromParent();
   }
 
@@ -929,11 +1001,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.headLook = null;
   }
 
-  /** Start an animation by name or index; returns the clip, or undefined if the model lacks it. */
-  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false): OdysseyModelAnimation | undefined {
+  /**
+   * Start an animation by name or index; returns the clip, or undefined if the
+   * model lacks it. At a negative speed it runs from its last frame to its first.
+   */
+  /** @param startAt how far through the clip to begin, from 0 to 1 (clips played forwards) */
+  playAnimation(animation: OdysseyModelAnimation | string | number, loop = false, speed = 1, startAt = 0): OdysseyModelAnimation | undefined {
     const clip = this.resolveAnimation(animation);
     if (!clip) return undefined;
-    const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
+    const start = speed < 0 ? clip.length : clip.length * startAt;
+    // Events before the start don't fire until the clip comes round to them.
+    let lastEvent = -1;
+    if (speed >= 0 && start > 0) while (clip.events?.[lastEvent + 1]?.length <= start) lastEvent++;
+    const state = { loop, cFrame: 0, elapsed: start, lastTime: start, delta: 0, lastEvent, events: [] as unknown[], speed };
     this.animationManager.playAnimation(clip, loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET, state as never);
     // The game reads the clip's animations.2da row (flags, looping) off the state.
     const current = this.animationManager.currentAnimation;
@@ -948,6 +1028,30 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   stopAnimation(): void {
     this.animationManager.stopAnimation();
+  }
+
+  /**
+   * A head with its own version of the body's current clip plays that on its
+   * own nodes (a companion's blinking and jaw while standing idle). Without
+   * one, the body's clip drives the head.
+   */
+  private playHeadClip(head: GpuOdysseyModel): void {
+    const base = this.animationManager.getActiveBaseRun();
+    const name = base?.animation?.name ?? '';
+    const clip = head.ownClips.has(name) ? head.animationMap.get(name) : undefined;
+    const playing = head.animationManager.getActiveBaseRun();
+    if (!base || !clip) {
+      if (playing) head.animationManager.clearBaseRuns(true);
+      return;
+    }
+    if (playing?.animation !== clip) head.playAnimation(clip, isLoopingRun(base), base.state.speed ?? 1);
+    else playing.state.speed = base.state.speed;
+  }
+
+  /** How far a clip moves a node: the attached head's own size on its nodes, else the body's. */
+  positionScaleFor(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number {
+    if (this.head && node && this.headNodes.has(node)) return this.head.animationMap.get(animation.name)?.positionScale ?? 1;
+    return animation.positionScale;
   }
 
   /** Name of the newest overlay clip on this model, if any. */
@@ -982,16 +1086,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     return this.animationManager.currentAnimation?.name;
   }
 
-  /** 'detonate' fires the index-th explosion emitter; other events go to game logic as 'playEvent'. */
-  playEvent(name: string, index: number): void {
+  /** 'detonate' fires every explosion emitter of the model; other events go to game logic as 'playEvent'. */
+  playEvent(name: string): void {
     if (name !== 'detonate') {
       this.dispatchEvent({ type: 'playEvent', event: name } as never);
       return;
     }
-    let i = 0;
     for (const { emitter } of this.emitters) {
-      if (emitter.control.updateMode !== 'Explosion') continue;
-      if (i++ === index) emitter.control.detonate();
+      if (emitter.control.updateMode === 'Explosion') emitter.control.detonate();
     }
   }
 
@@ -1021,6 +1123,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     return (classification & OdysseyModelClass.TILE) !== 0;
   }
 
+  /**
+   * The model's scene is about to be drawn for the first time: its emitters
+   * (and its attachments') that have not run yet start with their smoke and
+   * flames already full.
+   */
+  warmEmitters(): void {
+    for (const { emitter } of this.emitters) emitter.warm();
+    for (const child of this.attachments) child.warmEmitters();
+    for (const rider of this.riders) rider.warmEmitters();
+    this.head?.warmEmitters();
+  }
+
   /** Stop simulating this model's emitters (and its attachments'); call when it is removed. */
   disposeEmitters(): void {
     for (const { emitter } of this.emitters) emitter.dispose();
@@ -1032,11 +1146,28 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   /** Transforms everywhere; material controllers on meshes; light and emitter controllers where they exist. */
   appliesControllerKind(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean {
+    if (node && this.stillNodes?.has(node)) return false;
     if (isTransformKind(kind)) return !(node && this.pinnedNodes?.has(node));
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
     if (kind === BoundControllerKind.Light) return !!node?.light;
     if (kind === BoundControllerKind.Emitter) return !!node?.emitter;
     return false;
+  }
+
+  /** Let the clips move only the nodes `moves` picks; the rest stay as they were placed. */
+  holdStill(moves: (source: OdysseyModelNode) => boolean): void {
+    const still = new Set<IAnimatedNode>();
+    this.traverse((object) => {
+      const source = (object as GpuOdysseyNode).odysseyModelNode;
+      if (object !== this && source && !moves(source)) still.add(object as GpuOdysseyNode);
+    });
+    this.stillNodes = still.size ? still : null;
+    this.animationManager.invalidateBoundAnimations();
+  }
+
+  /** Rank this model's lights against the scene's others: the lowest number is kept first. */
+  setLightPriority(priority: number): void {
+    for (const light of this.lights) light.priority = priority;
   }
 
   /**
@@ -1046,14 +1177,22 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   setForceShield(texture: string): void {
     if (texture !== this.shieldTexture) {
       this.shieldTexture = texture;
-      for (const shell of this.shieldShells) shell.parent?.remove(shell);
+      for (const shell of this.shieldShells) {
+        shell.parent?.remove(shell);
+        this.forceSightSaved.delete(shell);
+      }
       this.shieldShells.length = 0;
+      this.forceSightDirty = true;
       if (texture && this.textures) {
-        for (const binding of this.skins) {
-          const parent = binding.mesh.parent;
-          if (!parent) continue;
-          const shell = buildForceShieldMesh(binding.mesh, texture, this.textures);
-          shell.lights = binding.mesh.lights;
+        for (const mesh of this.meshes) {
+          const parent = mesh.parent;
+          const source = mesh.userData.odysseyModelNode as OdysseyModelNode | undefined;
+          if (!parent || ((source?.nodeType ?? 0) & OdysseyModelNodeType.Saber) === OdysseyModelNodeType.Saber) continue;
+          const shell = buildForceShieldMesh(mesh, texture, this.textures);
+          shell.lights = mesh.lights;
+          shell.order = mesh.order;
+          // Over the body it covers.
+          shell.sortBias = 1e-3;
           parent.add(shell);
           this.shieldShells.push(shell);
         }
@@ -1062,11 +1201,40 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     for (const child of this.attachments) child.setForceShield(texture);
   }
 
+  /**
+   * setLights with a list the caller reuses: copied, and only when it differs
+   * from the last one, so most frames hand the meshes the list they have.
+   */
+  setLightList(indices: readonly number[]): void {
+    const own = this.lightList;
+    let same = own.length === indices.length;
+    for (let i = 0; same && i < own.length; i++) same = own[i] === indices[i];
+    // A new array: the light buffer knows lists by their array.
+    if (!same) this.lightList = indices.slice();
+    this.setLights(indices.length ? this.lightList : null);
+  }
+
+  private lightList: number[] = [];
+
   /** Point every mesh of this model, its head and its attachments at these renderer light indices. */
+  /** Whether the model, and what it carries, casts shadows this frame. */
+  setShadowCasting(on: boolean): void {
+    for (const mesh of this.shadowMeshes) mesh.castShadow = on;
+    for (const child of this.attachments) child.setShadowCasting(on);
+    for (const rider of this.riders) rider.setShadowCasting(on);
+  }
+
   setLights(indices: number[] | null): void {
-    for (const mesh of this.meshes) mesh.lights = indices;
+    const meshes = this.meshes;
+    for (let i = 0; i < meshes.length; i++) if (meshes[i].lights !== indices) meshes[i].lights = indices;
+    for (const { emitter } of this.emitters) emitter.setLights(indices);
     for (const child of this.attachments) child.setLights(indices);
     for (const rider of this.riders) rider.setLights(indices);
+  }
+
+  /** Whether the model, or one it carries, has lights or particles that show beyond its own meshes. */
+  get shinesOffScreen(): boolean {
+    return this.emitters.length > 0 || this.lights.some((light) => light.affectsDynamicObjects) || this.attachments.some((child) => child.shinesOffScreen);
   }
 
   onNodesPosed(): void {
@@ -1085,10 +1253,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   get hturn_g(): GpuOdysseyNode | undefined { return this.hturn ?? this.nodes.get('hturn_g'); }
   set hturn_g(node: GpuOdysseyNode | undefined) { this.hturn = node; }
 
-  /** Fade every mesh (an attached head's too) and the emitters by `opacity`. */
+  /**
+   * Fade every mesh (an attached head's too) and the emitters by `opacity`,
+   * and with them the models hung on this one (weapons, effects). A lit
+   * blade stays bright.
+   */
   setOpacity(opacity: number): void {
     this.opacity = opacity;
+    for (const child of this.attachments) child.setOpacity(opacity);
+    for (const rider of this.riders) rider.setOpacity(opacity);
     for (const mesh of this.meshes) {
+      if (isBlade(mesh)) continue;
+      if (mesh.order) mesh.order.fade = opacity;
       const alpha = meshAlpha(mesh.material);
       if (alpha.fade === opacity) continue;
       alpha.fade = opacity;
@@ -1195,6 +1371,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.releaseMaterials();
     this.unmount();
     this.removeFromParent();
+    delete this.userData.remount;
   }
 
   /** Stop the texture cache animating this model's materials (and its reference models'). */
@@ -1203,6 +1380,18 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       for (const mesh of this.meshes) this.textures.release?.(mesh.material);
     }
     for (const child of this.references) child.releaseMaterials();
+  }
+
+  /**
+   * playAnimation for a clip the model may lack: both games then play the
+   * "default" clip of the last model in the supermodel chain, if it has one.
+   */
+  playAnimationOrDefault(name: string, loop = false, speed = 1): OdysseyModelAnimation | undefined {
+    const played = this.playAnimation(name, loop, speed);
+    if (played) return played;
+    const end = this.chainEnd ?? this.sourceModel;
+    const fallback = end.animations?.some((clip) => (clip.name ?? '').toLowerCase() === 'default');
+    return fallback ? this.playAnimation('default', loop, speed) : undefined;
   }
 
   resolveAnimation(animation: OdysseyModelAnimation | string | number): OdysseyModelAnimation | undefined {
@@ -1237,6 +1426,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         : (source as OdysseyModelNodeMesh).vertices?.length && (source as OdysseyModelNodeMesh).indices?.length
           ? buildDynamicMesh(source as OdysseyModelNodeMesh, textures, pending, options)
           : null;
+      // A room's own parts are plain scenery.
+      if (mesh && !options.roomObjects) mesh.order = (type & OdysseyModelNodeType.Saber) ? BLADE_ORDER : this.drawOrder();
       if (mesh && (type & OdysseyModelNodeType.Dangly)) this.addDangly(mesh, source as OdysseyModelNodeDangly);
       if (mesh && (type & OdysseyModelNodeType.Saber)) this.addSaberTrail(mesh, source as OdysseyModelNodeMesh);
       if (mesh) {
@@ -1247,6 +1438,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         node.animatedMaterial = new GpuAnimatedMaterial(mesh);
       }
     }
+    if (!node.mesh && options.shadowParts && castsPartShadow(source)) {
+      const mesh = buildShadowMesh(source as OdysseyModelNodeMesh);
+      if (mesh) node.add(mesh);
+      node.shadowMesh = mesh ?? undefined;
+    }
+    const caster = node.shadowMesh ?? (node.mesh?.castShadow ? node.mesh : undefined);
+    if (caster) this.shadowMeshes.push(caster);
     if (!isMesh && options.hiddenMeshes && (type & OdysseyModelNodeType.Mesh)
       && !(type & (OdysseyModelNodeType.AABB | OdysseyModelNodeType.Skin))) {
       const mesh = buildHiddenMesh(source as OdysseyModelNodeMesh);
@@ -1268,6 +1466,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       ? createGpuEmitter(options.particles, source as OdysseyModelNodeEmitter, textures, pending, { fogged: options.fogged })
       : null;
     if (emitter) {
+      emitter.order.group = options.roomObjects ? null : this;
       node.add(emitter.mesh);
       node.emitter = emitter.control;
     }
@@ -1281,6 +1480,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Take down what buildNodeContent made for `node`: its mesh (with its dangly, trail and skin bindings), emitter and light. */
   private clearNodeContent(node: GpuOdysseyNode): void {
     const mesh = node.mesh;
+    removeWhere(this.shadowMeshes, (m) => m === mesh || m === node.shadowMesh);
+    if (node.shadowMesh) node.remove(node.shadowMesh);
+    node.shadowMesh = undefined;
     if (mesh) {
       removeWhere(this.meshes, (m) => m === mesh);
       removeWhere(this.danglies, (d) => d.mesh === mesh);
@@ -1521,7 +1723,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const rest = mesh.geometry.boundingSphere ?? mesh.geometry.computeBoundingSphere();
     mesh.dangly = new Dangly(vertices, normals, danglyWeights(source, count),
       source.danglyDisplacement ?? 0, source.danglyTightness ?? 0, source.danglyPeriod ?? 0, rest);
-    this.danglies.push({ mesh, dangly: mesh.dangly, lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false });
+    this.danglies.push({ mesh, dangly: mesh.dangly, pose: new HeldPose(), lastPosition: new Vector3(), lastQuaternion: new Quaternion(), initialized: false, worldVersion: -1, still: false, inverse: new Quaternion(), windHere: null });
   }
 
   /**
@@ -1530,24 +1732,47 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * jumped more than 5 units (teleport) snaps back to rest.
    */
   private updateDanglies(delta: number): void {
-    const dt = Math.max(0.0125, Math.min(delta || 0.025, 0.035));
+    // Cloth and hair stop with the body in a pause; a room's drift on slowly.
+    if (delta === 0 && !this.swaysWhilePaused) return;
+    const dt = Math.max(0.0125, Math.min(delta, 0.035));
     for (const binding of this.danglies) {
-      binding.mesh.matrixWorld.decompose(_worldPos, _worldQuat, _worldScale);
-      if (!binding.initialized || binding.lastPosition.distanceTo(_worldPos) > 5) {
-        binding.initialized = true;
-        binding.dangly.reset();
-      } else {
-        _invQuat.copy(_worldQuat).invert();
-        _deltaQuat.copy(binding.lastQuaternion).invert().multiply(_worldQuat);
-        const wind = this.wind?.(_worldPos, dt);
-        if (wind) _localWind.set(wind.x, wind.y, wind.z).applyQuaternion(_invQuat).multiplyScalar(20);
-        else _localWind.set(0, 0, 0);
-        _parentDelta.copy(binding.lastPosition).sub(_worldPos).applyQuaternion(_invQuat);
-        binding.dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
+      const mesh = binding.mesh, dangly = binding.dangly;
+      const worldPos = binding.pose.position, worldQuat = binding.pose.rotation;
+      // A matrix written by hand flags nothing, so it is read each time.
+      let moved = false;
+      if (binding.worldVersion !== mesh.worldVersion || mesh.matrixWorldAutoUpdate !== true) {
+        moved = binding.pose.follow(mesh.matrixWorld);
+        binding.worldVersion = mesh.worldVersion;
       }
-      binding.lastPosition.copy(_worldPos);
-      binding.lastQuaternion.copy(_worldQuat);
+      if (binding.still && !moved) {
+        dangly.stepAgain(dt, binding.windHere!);
+        continue;
+      }
+      binding.still = false;
+      if (!binding.initialized || binding.lastPosition.distanceTo(worldPos) > 5) {
+        binding.initialized = true;
+        dangly.reset();
+      } else {
+        const inverse = binding.inverse.copy(worldQuat).invert();
+        // A vertex keeps its place in the world as the mesh turns, so it turns the other way in the mesh's space.
+        _deltaQuat.copy(inverse).multiply(binding.lastQuaternion);
+        this.windOn(worldPos, dt, inverse, _localWind);
+        _parentDelta.copy(binding.lastPosition).sub(worldPos).applyQuaternion(inverse);
+        dangly.step(dt, _deltaQuat, _parentDelta, _localWind);
+        // From where it already stood, so the next step from here is the same.
+        binding.still = !moved;
+        if (binding.still) binding.windHere = (out) => this.windOn(worldPos, dangly.dt, inverse, out);
+      }
+      binding.lastPosition.copy(worldPos);
+      binding.lastQuaternion.copy(worldQuat);
     }
+  }
+
+  /** The wind at a place, in the space `inverse` turns the world into. */
+  private windOn(position: Vector3, dt: number, inverse: Quaternion, out: Vector3): void {
+    const wind = this.wind?.(position, dt);
+    if (wind) out.set(wind.x, wind.y, wind.z).applyQuaternion(inverse).multiplyScalar(20);
+    else out.set(0, 0, 0);
   }
 
   /** Name, node-number and root lookups the animation manager binds against. */
@@ -1567,38 +1792,76 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.hturn = this.nodes.get('hturn_g');
   }
 
-  private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false): void {
+  /**
+   * Take on a model's clips, own ones first. `positionScale` is what a
+   * borrowed clip's movements are multiplied by to suit this body.
+   */
+  private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false, positionScale = 1): void {
+    // Both depend on this model alone, so work them out once for the whole list.
+    const cache = fromSuperModel ? superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length) : null;
+    let reference: AnimationSyncReference | undefined;
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
-      // Supermodel node ids are remapped onto this model's id space. The
-      // remapped nodes depend only on the MDL's hierarchy, so every instance
-      // of it shares one read-only set (per-instance lookups are keyed by uuid).
-      if (fromSuperModel) {
-        const cache = superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length);
-        const synced = cache.get(source);
-        if (synced) {
-          animation.nodes = synced.nodes;
-          animation.rootNode = synced.rootNode;
-        } else {
-          synchronizeAnimationToModel(animation, this.nodes, this.nodesById);
-          cache.set(source, { nodes: animation.nodes, rootNode: animation.rootNode });
-        }
-      }
+      animation.positionScale = positionScale;
+      if (!fromSuperModel) this.ownClips.add(animation.name);
+      if (cache) this.deferSync(animation, source, cache, reference ??= createAnimationSyncReference(this.nodes, this.nodesById));
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
   }
 
+  /**
+   * Supermodel node ids are remapped onto this model's id space, when the
+   * animation's nodes are first read: a creature inherits hundreds of
+   * animations and plays a few. The remapped nodes depend only on the MDL's
+   * hierarchy, so every instance of it shares one read-only set (per-instance
+   * lookups are keyed by uuid).
+   */
+  private deferSync(
+    animation: OdysseyModelAnimation, source: OdysseyModelAnimation,
+    cache: WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>, reference: AnimationSyncReference,
+  ): void {
+    const settle = (nodes: OdysseyModelAnimation['nodes'], rootNode: OdysseyModelAnimation['rootNode']): void => {
+      const data = { writable: true, enumerable: true, configurable: true };
+      Object.defineProperties(animation, { nodes: { ...data, value: nodes }, rootNode: { ...data, value: rootNode } });
+    };
+    const sync = (): void => {
+      let synced = cache.get(source);
+      if (!synced) {
+        const own: SyncedAnimationNodes = { nodes: source.nodes, rootNode: source.rootNode };
+        synchronizeAnimationToModel(own, this.nodes, this.nodesById, reference);
+        cache.set(source, synced = own);
+      }
+      settle(synced.nodes, synced.rootNode);
+    };
+    const lazy = <K extends 'nodes' | 'rootNode'>(key: K): PropertyDescriptor => ({
+      enumerable: true,
+      configurable: true,
+      get: () => { sync(); return animation[key]; },
+      set: (value: OdysseyModelAnimation[K]) => { sync(); animation[key] = value; },
+    });
+    Object.defineProperties(animation, { nodes: lazy('nodes'), rootNode: lazy('rootNode') });
+  }
+
   private async loadSuperModels(name: string): Promise<void> {
+    let positionScale = this.sourceModel.modelHeader?.scale ?? 1;
     for (let depth = 0; name && depth < 8; depth++) {
       const superModel: OdysseyModel | undefined = await MDLLoader.loader.load(name).catch((): undefined => undefined);
       if (!superModel) return;
-      this.addAnimations(superModel.animations ?? [], true);
+      this.chainEnd = superModel;
+      this.addAnimations(superModel.animations ?? [], true, positionScale);
+      positionScale *= superModel.modelHeader?.scale ?? 1;
       const next = (superModel.modelHeader?.superModelName ?? '').toLowerCase();
       name = next && next.indexOf('null') === -1 ? next : '';
     }
+  }
+
+  /** Where a mesh of this model draws: effect models come after the solid scene, and after other see-through objects. */
+  private drawOrder(): DrawOrder {
+    const effect = (Number(this.sourceModel.modelHeader?.classification ?? 0) & OdysseyModelClass.EFFECT) !== 0;
+    return { layer: DrawLayer.SCENE, fade: this.opacity, late: effect, group: null, rank: 0 };
   }
 
   /** A swing ribbon under a lightsaber blade, sharing its material. */
@@ -1611,6 +1874,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     geometry.setIndex(ribbon.indices);
     const trail = new Mesh(geometry, blade.material);
     trail.name = geometry.name;
+    trail.order = blade.order;
     trail.visible = false;
     trail.drawRange = { start: 0, count: 0 };
     blade.add(trail);
@@ -1635,7 +1899,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private updateSaberTrails(delta: number): void {
     for (const { blade, trail, ribbon } of this.saberTrails) {
       if (!ribbon.update(delta, blade.matrixWorld)) continue;
-      trail.geometry.markDataChanged();
+      trail.geometry.markDataChanged(ribbon.positions);
+      if (ribbon.uvsChanged) trail.geometry.markDataChanged(ribbon.uvs);
       trail.drawRange = { start: 0, count: ribbon.indexCount };
       trail.visible = ribbon.active && ribbon.indexCount > 0;
       blade.drawRange = trail.visible ? { start: 0, count: 0 } : null;
@@ -1672,17 +1937,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.skinsDirty = false;
     for (const binding of this.skins) {
       const skin = binding.mesh.skin!;
-      _skinInverse.copy(binding.mesh.matrixWorld).invert();
-      let reach = 0;
-      for (let slot = 0; slot < binding.bones.length; slot++) {
-        const bone = binding.bones[slot];
+      const toSkin = _skinInverse.copy(binding.mesh.matrixWorld).invert().elements;
+      const { bones, inverses } = binding;
+      let reachSq = 0;
+      for (let slot = 0; slot < bones.length; slot++) {
+        const bone = bones[slot];
         if (!bone) { skin.setBone(slot, _bone.identity().elements); continue; }
-        _bone.multiplyMatrices(_skinInverse, bone.matrixWorld).multiply(binding.inverses[slot]);
-        skin.setBone(slot, _bone.elements);
         // Bound the posed shape: rest sphere moved by the furthest bone offset.
-        const e = _bone.elements;
-        reach = Math.max(reach, Math.hypot(e[12], e[13], e[14]));
+        const offsetSq = skin.setBoneProduct(slot, toSkin, bone.matrixWorld.elements, inverses[slot].elements);
+        if (offsetSq > reachSq) reachSq = offsetSq;
       }
+      const reach = Math.sqrt(reachSq);
       const sphere = skin.boundingSphere ??= new Sphere();
       sphere.center.copy(binding.restSphere.center);
       sphere.radius = binding.restSphere.radius * 1.25 + reach;

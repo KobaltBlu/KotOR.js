@@ -27,7 +27,9 @@ export function assignHostileActor(
     self.combatData.lastHostileActor = undefined;
     return;
   }
-  if(!hostileActor || hostileActor === self){
+  // Harm from nobody, or from something already gone, leaves the last enemy in place.
+  if(!hostileActor || typeof hostileActor !== 'object') return;
+  if(hostileActor === self){
     self.combatData.lastHostileActor = undefined;
     return;
   }

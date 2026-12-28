@@ -76,7 +76,9 @@ describe('TriggerSerializer', () => {
     expect(trig.vertices[0].y).toBeCloseTo(1, 5);
     expect(trig.vertices[0].z).toBeCloseTo(2, 5);
     expect(trig.scriptResRefs[ScriptHook.TriggerOnEnter]).toBe('tr_enter');
-    expect(trig.trapDetectDC).toBe(12);
+    // A mine's DCs come from traps.2da, never from the template.
+    expect(trig.trapDetectDC).not.toBe(12);
+    expect(trig.trapDisarmDC).not.toBe(18);
     expect(trig.position.x).toBeCloseTo(1.5, 5);
   });
 
@@ -101,5 +103,13 @@ describe('TriggerSerializer', () => {
     expect(verts[0].getFieldByLabel('PointY').getValue()).toBeCloseTo(8, 5);
     expect(verts[0].getFieldByLabel('PointZ').getValue()).toBeCloseTo(7, 5);
     expect(out.RootNode.getFieldByLabel(ScriptHook.TriggerOnEnter).getValue()).toBe('tr_enter2');
+  });
+
+  it.each([[0, 0.1], [-1, 0.1], [3, 3]])('reads a highlight height of %d as %d', (stored, height) => {
+    const template = makeTemplate();
+    template.RootNode.addField(new GFFField(GFFDataType.FLOAT, 'HighlightHeight')).setValue(stored);
+    const trig = new Trigger(template);
+    triggerSerializer.deserialize(trig, template);
+    expect(trig.highlightHeight).toBeCloseTo(height, 5);
   });
 });

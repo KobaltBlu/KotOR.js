@@ -39,7 +39,7 @@ export class EffectForceJump extends GameEffect {
 
     super.onApply();
 
-    jumper.setFacingObject?.(target);
+    jumper.setFacingLock?.(target);
 
     const delayed = new GameState.GameEffectFactory.EffectForceJumpDelayed();
     delayed.setDurationType(GameEffectDurationType.TEMPORARY);

@@ -404,16 +404,19 @@ export class BIKObject {
     this.audio_nodes.push(node);
   }
 
+  /** Show the movie without its own sound. */
+  silent: boolean = false;
+
   /** Where the movie's sound goes: the movie channel, through its own volume once one is set. */
   private audioDestination(): AudioNode {
     const channel = AudioEngine.movieChannel.getGainNode();
-    if (this.volume === 1 && !this.volumeNode) return channel;
+    if (this.volume === 1 && !this.silent && !this.volumeNode) return channel;
     if (!this.volumeNode || this.volumeNode.context !== channel.context) {
       this.volumeNode?.disconnect();
       this.volumeNode = channel.context.createGain();
       this.volumeNode.connect(channel);
     }
-    this.volumeNode.gain.value = this.volume;
+    this.volumeNode.gain.value = this.silent ? 0 : this.volume;
     return this.volumeNode;
   }
 

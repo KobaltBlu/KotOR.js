@@ -1,3 +1,4 @@
+import { applyBlood } from "@engine/effects/bloodEffect";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -9,7 +10,7 @@ import { isCreature } from "@engine/module/guards/isCreature";
 /**
  * EffectHitPointChangeWhenDying — OnApply / OnRemove.
  *
- * Instant + |float0| ≥ 0.1 → temporary lasting |6 / float0| seconds.
+ * Instant + float0 ≥ 0.1 → temporary lasting 6 / float0 seconds; an instant loss does nothing.
  * On expiry: ±1 HP; negative also applies blood VFX (BLOODCOLR).
  * K1 `GetPlayerIsDying` is stubbed to always-false, so the engine does **not**
  * re-chain this effect (scripts may re-apply via OnPlayerDying).
@@ -41,12 +42,12 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       return;
     }
 
-    // Instant apply with |rate| ≥ 0.1: become temporary |6/rate|
+    // Instant apply with rate ≥ 0.1: become temporary 6/rate
     if(this.getDurationType() === GameEffectDurationType.INSTANT){
-      if(Math.abs(rate) < 0.1){
+      if(rate < 0.1){
         return;
       }
-      const period = Math.abs(6.0 / rate);
+      const period = 6.0 / rate;
       this.setDurationType(GameEffectDurationType.TEMPORARY);
       this.setDuration(period);
       const future = GameState.module.timeManager.getFutureTimeFromSeconds(period);
@@ -75,7 +76,7 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       creature.addHP(1);
     }else if(rate < 0){
       creature.addHP(-1);
-      this.applyBloodVfx(creature);
+      applyBlood(creature, this.getCreator());
     }
 
     // K1 GetPlayerIsDying always 0 → no reapply. Death if already dead.
@@ -86,20 +87,5 @@ export class EffectHitPointChangeWhenDying extends GameEffect {
       death.setInt(1, 1);
       creature.addEffect(death, GameEffectDurationType.INSTANT);
     }
-  }
-
-  private applyBloodVfx(creature: Creature){
-    const color = String(creature.getAppearance()?.bloodcolr || '').toUpperCase();
-    let vfxId = 0;
-    if(color === 'R') vfxId = 0x9e;
-    else if(color === 'G') vfxId = 0x9f;
-    else if(color === 'Y') vfxId = 0xa0;
-    if(!vfxId) return;
-
-    const vfx = new GameState.GameEffectFactory.EffectVisualEffect();
-    vfx.setCreator(this.getCreator());
-    vfx.setDurationType(GameEffectDurationType.INSTANT);
-    vfx.setInt(0, vfxId);
-    creature.addEffect(vfx, GameEffectDurationType.INSTANT);
   }
 }

@@ -56,7 +56,19 @@ describe('damaged GFF files', () => {
   it('notices a list longer than the file', () => {
     const buffer = sample();
     set32(buffer, u32(buffer, 48), 0x7FFFFFFF);
-    expectDamaged(buffer);
+    // What can be read stays readable, as in the games, but an editor is told.
+    const gff = new GFFObject(buffer);
+    expect(gff.error).toBeInstanceOf(Error);
+    expect(gff.RootNode.getFieldByLabel('List')?.getChildStructs()).toHaveLength(3);
+  });
+
+  it('leaves out a field whose value runs past its block, and says so', () => {
+    const buffer = sample();
+    set32(buffer, 36, 0);
+    const gff = new GFFObject(buffer);
+    expect(gff.error).toBeInstanceOf(Error);
+    expect(gff.RootNode.getFieldByLabel('B')?.getValue()).toBe(1);
+    expect(gff.RootNode.getFieldByLabel('List')?.getChildStructs()[0].hasField('Tag')).toBe(false);
   });
 
   it('notices a list whose struct holds the list itself', () => {

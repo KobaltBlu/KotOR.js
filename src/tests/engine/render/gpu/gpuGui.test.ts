@@ -69,6 +69,23 @@ describe('GpuGUIDrawList', () => {
     expect(list.vertices[list.batches[2].first * GUI_VERTEX_FLOATS + 3]).toBe(0);
   });
 
+  it('writes every piece whole wherever it lands in the draw order', () => {
+    const list = new GpuGUIDrawList();
+    const fills = [7, 2, 3, 9, 1, 4, 5, 8, 6].map((order) => control(order, chromeState({ fillDiffuse: v({ r: order, g: 0, b: 0 }) }), 0, undefined, [
+      { minX: order * 100, maxX: order * 100 + 10, minY: 0, maxY: 5, rotateZ: 0, region: 2 },
+    ]));
+    list.build({ children: fills }, identity);
+    expect(list.vertexCount).toBe(54);
+    for (let i = 0; i < 9; i++) {
+      const order = i + 1, left = order * 100, right = left + 10;
+      const vertices = Array.from({ length: 6 }, (_, k) => Array.from(list.vertices.slice((i * 6 + k) * GUI_VERTEX_FLOATS, (i * 6 + k + 1) * GUI_VERTEX_FLOATS)));
+      expect(vertices.map((x) => [x[0], x[1]])).toEqual([[left, 5], [left, 0], [right, 5], [left, 0], [right, 0], [right, 5]]);
+      expect(vertices.map((x) => x[4])).toEqual(Array(6).fill(order));
+      expect(vertices[3]).toEqual(vertices[1]);
+      expect(vertices[5]).toEqual(vertices[2]);
+    }
+  });
+
   it('emits text glyphs through the GUI camera and skips hidden subtrees', () => {
     const list = new GpuGUIDrawList();
     const text = {
@@ -87,6 +104,33 @@ describe('GpuGUIDrawList', () => {
     expect(d[0]).toBeCloseTo(0.04);
     expect(d[1]).toBeCloseTo(0.04);
     expect(Array.from(d.slice(4, 8))).toEqual([0.5, 0.5, 1, 0.75]);
+  });
+
+  it('follows a control whose pieces are replaced', () => {
+    const list = new GpuGUIDrawList();
+    const mesh = control(1, chromeState({ enableFrame: v(0) }));
+    const chrome = mesh.children![0].userData!.guiChrome!;
+    list.build({ children: [mesh] }, identity);
+    expect(list.vertices[0]).toBe(-10);
+    chrome.quads = [{ minX: 30, maxX: 40, minY: 0, maxY: 5, rotateZ: 0, region: 2 }];
+    list.build({ children: [mesh] }, identity);
+    expect([list.vertexCount, list.vertices[0]]).toEqual([6, 30]);
+  });
+
+  it('draws outlined text in black off each corner before the text itself', () => {
+    const list = new GpuGUIDrawList();
+    const text = {
+      mesh: { renderOrder: 5, matrixWorld: translate(0, 0) } as GUISceneNode,
+      outline: true,
+      layout: { positions: new Float32Array([0, 0, 0, -8, 8, -8, 8, 0]), uvs: new Float32Array(8), indices: new Uint16Array([0, 1, 2, 0, 2, 3]) },
+      material: { uniforms: { map: v({ name: 'fnt_d16x16' }), diffuse: v({ r: 0.5, g: 0.5, b: 1 }), opacity: v(1) } },
+    };
+    list.build({ children: [control(1, chromeState({ enableFrame: v(0), enableFill: v(0) }), 0, text)] }, identity);
+    const first = [0, 1, 2, 3, 4].map((pass) => {
+      const at = pass * 6 * GUI_VERTEX_FLOATS;
+      return [list.vertices[at], list.vertices[at + 1], ...list.vertices.slice(at + 4, at + 7)];
+    });
+    expect(first).toEqual([[-1, 1, 0, 0, 0], [1, 1, 0, 0, 0], [1, -1, 0, 0, 0], [-1, -1, 0, 0, 0], [0, 0, 0.5, 0.5, 1]]);
   });
 
   it('takes a single fill piece and its uv override (progress bars)', () => {
@@ -164,6 +208,26 @@ describe('GpuGUIDrawList sprites', () => {
     const d = list.vertices;
     // TL: uv (0, 4) tiled, mask uv (0, 0), mode 3
     expect([d[2], d[3], d[8], d[9], d[12]]).toEqual([0, 4, 0, 0, 3]);
+  });
+
+  it('draws a copy at each set grid point, centred on it, and none for those outside the target', () => {
+    const list = new GpuGUIDrawList();
+    // Three by three points over the target: the top left, the middle and the bottom right one.
+    const cells = { data: Uint8Array.from([255, 0, 0, 0, 255, 0, 0, 0, 255]), columns: 3, rows: 3, span: 1 };
+    const sprite = { texture: 'blackdot', color: white, opacity: 1, minX: -1, maxX: 1, minY: -1, maxY: 1, cells };
+    const centres = (x: number) => {
+      list.build({ children: [{ matrixWorld: translate(x, 0), userData: { guiSprite: sprite } as any }] }, identity);
+      const found: number[][] = [];
+      for(let v = 0; v < list.vertexCount; v += 6){
+        const at = [...Array(6).keys()].map((i) => list.vertices.subarray((v + i) * GUI_VERTEX_FLOATS, (v + i) * GUI_VERTEX_FLOATS + 2));
+        const mid = (axis: number) => (Math.min(...at.map((p) => p[axis])) + Math.max(...at.map((p) => p[axis]))) / 2;
+        found.push([mid(0), mid(1)]);
+      }
+      return found;
+    };
+    expect(centres(0)).toEqual([[-1, 1], [0, 0], [1, -1]]);
+    expect(centres(1)).toEqual([[0, 1], [1, 0]]);
+    expect(list.batches).toEqual([{ border: 'blackdot', highlight: null, first: 0, count: 12, clip: null, pixelated: false }]);
   });
 
   it('keeps a pixelated sprite (the cursor) in a batch of its own', () => {

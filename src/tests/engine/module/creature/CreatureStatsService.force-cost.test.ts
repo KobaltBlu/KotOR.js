@@ -31,6 +31,7 @@ function bandon(fp: number, spells: TalentSpell[], armband: TalentSpell[] = []){
     classes: [{ getSpells: () => spells }],
     equipment: armband.length ? { RIGHTARMBAND: { getSpells: () => armband } } : {},
     getFP: () => fp,
+    isDead: () => false,
     getAdjustedForcePointCost: (s: any) => s.forcepoints,
     getTalents(){ return [...spells]; },
   };
@@ -67,8 +68,10 @@ describe('Force power cost gates', () => {
 
   it('non-cheat script casts and talent casts check the cost before queueing', () => {
     const defs = fs.readFileSync(srcPath('engine', 'nwscript', 'NWScriptDefK1.ts'), 'utf8');
-    const gate = /if\(!bCheat && isCreature\(this\.caller\) && !\(this\.caller as Creature\)\.hasForcePointsFor\(new GameState\.TalentSpell\(args\[0\]\)\)\)\{\s*return;/g;
+    const gate = /if\(!bCheat && isCreature\(this\.caller\) && !canCastForScript\(this\.caller, args\[0\]\)\)\{\s*return;/g;
     expect(defs.match(gate)?.length).toBe(2);
+    const checks = fs.readFileSync(srcPath('engine', 'nwscript', 'creatureChecks.ts'), 'utf8');
+    expect(checks).toMatch(/creature\.hasForcePointsFor\(new GameState\.TalentSpell\(spellId\)\)/);
     const talent = fs.readFileSync(srcPath('engine', 'talents', 'TalentSpell.ts'), 'utf8');
     expect(talent).toMatch(/useTalentOnObject\([^)]*\)\{\s*\/\/[^\n]*\n\s*if\(\(oCaster as any\)\?\.canAffordSpell && !\(oCaster as any\)\.canAffordSpell\(this\)\)\{\s*return;/);
   });

@@ -74,7 +74,9 @@ describe("rooms", () => {
     const loaded = new LoadedObjects(area([], [hall, lab, yard]),
       { git, models: { lab: { mdl: file(1), mdx: file(1) } }, woks: { hall: file(1), yard: file(1) } },
       { git, models: { lab: { mdl: file(2), mdx: file(1) } }, woks: { hall: file(2) } });
-    expect(loaded.takeRoom({ ...room("HALL", 4), ambientScale: 0.5 })).toBe(hall);
+    const weather = [new GFFField(GFFDataType.BYTE, "DisableWeather", 1)];
+    expect(loaded.takeRoom({ ...room("HALL", 4), ambientScale: 0.5, tslFields: weather })).toBe(hall);
+    expect(hall.tslFields).toBe(weather);
     expect([hall.position.x, hall.ambientScale, hall.linkedRooms.size]).toEqual([4, 0.5, 0]);
     expect(loaded.has(hall)).toBe(true);
     // Turned meanwhile; and back to the game's own walkmesh.

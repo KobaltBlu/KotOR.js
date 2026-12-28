@@ -74,9 +74,16 @@ function hostileAt(x: number, id = 302) {
 }
 
 describe('maxCleaveRange melee findNearestEnemy override', () => {
-  it('returns 22 for a melee short-sword attacker (override 20 + 2)', () => {
+  it('looks no further than arm\'s length plus 2 with a melee weapon', () => {
     const pc = meleePc();
-    expect(maxAttackRange(pc as any, pc as any, false, true)).toBe(20);
+    expect(maxAttackRange(pc as any, pc as any, false, true)).toBeCloseTo(2.6, 5);
+    expect(maxCleaveRange(pc as any)).toBeCloseTo(4.6, 5);
+  });
+
+  it('looks 22 m around with a ranged weapon', () => {
+    const pc = meleePc({
+      equipment: { RIGHTHAND: { isRangedWeapon: () => true, getBaseItem: () => ({ maxAttackRange: 28 }) } },
+    });
     expect(maxCleaveRange(pc as any)).toBe(22);
   });
 
@@ -141,5 +148,16 @@ describe('getNearestEnemy gap vs raw LOS edge case', () => {
     const explain = explainNearestEnemyMiss(pc as any, 4.6);
     expect(explain.inRange).toBe(0);
     expect(explain.los).toBe(0);
+  });
+});
+
+describe('getNearestEnemy through the eyes of someone else', () => {
+  it('finds an enemy only the fallen one had seen', () => {
+    mockHasCombatLineOfSight.mockImplementation(() => true);
+    const enemy = hostileAt(3);
+    const pc = meleePc({ area: { creatures: [enemy] } });
+    const fallen = { ...hostileAt(1, 400), perceptionList: [{ object: enemy, objectId: enemy.id, data: PerceptionMask.SEEN }] };
+    expect(getNearestEnemy(pc as any, 4.6)).toBeUndefined();
+    expect(getNearestEnemy(pc as any, 4.6, { searcher: fallen as any })).toBe(enemy);
   });
 });

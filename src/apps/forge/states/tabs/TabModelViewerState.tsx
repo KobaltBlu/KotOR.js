@@ -240,6 +240,8 @@ export class TabModelViewerState extends TabState {
     super(options);
     // this.singleInstance = true;
     this.isClosable = true;
+    // Keys and rest poses are edited in place here, while they play.
+    KotOR.OdysseyModelAnimationManager.keysMayChange = true;
 
     if(this.file){
       this.tabName = this.file.getFilename();
@@ -1480,8 +1482,6 @@ export class TabModelViewerState extends TabState {
       b: copyFrom?.b ?? new Vector3(),
       c: copyFrom?.c ?? new Vector3(),
       isBezier: copyFrom?.isBezier ?? false,
-      isLinearBezier: copyFrom?.isLinearBezier ?? false,
-      bezier: copyFrom?.bezier as any,
       lastFrame: false,
     };
     track.controller.data.push(frame);

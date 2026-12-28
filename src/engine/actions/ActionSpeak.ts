@@ -1,8 +1,8 @@
-import { GameState } from "@engine/runtime/GameState";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { TalkVolume } from "@engine/enums/engine/TalkVolume";
 import { Action } from "@engine/actions/Action";
+import { endStealthToSpeak } from "@engine/actions/endStealthToSpeak";
 
 /**
  * ActionSpeak class.
@@ -32,12 +32,9 @@ export class ActionSpeak extends Action {
 
     const text = this.getParameter<string>(0) || '';
     const volume = this.getParameter<TalkVolume>(1) ?? TalkVolume.TALK;
+    endStealthToSpeak(this.owner);
+    // Heard by whoever is listening; neither game puts the words on screen.
     this.owner.speakString(text, volume);
-
-    // Visible bark for non-silent volumes (hear pipeline already handled above).
-    if(text && volume !== TalkVolume.SILENT_TALK && volume !== TalkVolume.SILENT_SHOUT){
-      GameState.MenuManager.InGameBark.barkFromString(text);
-    }
 
     return ActionStatus.COMPLETE;
   }

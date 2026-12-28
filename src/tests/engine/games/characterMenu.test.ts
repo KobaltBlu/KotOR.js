@@ -2,8 +2,10 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import {
   forceMasteryStrRef,
   formatCharacterModifier,
+  nextLevelExperience,
   statBonusColour,
 } from "@engine/games/characterMenu";
+import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { K1_TEXT_PALETTE, TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 
 describe("character screen helpers", () => {
@@ -23,6 +25,14 @@ describe("character screen helpers", () => {
     expect(statBonusColour(1, GameEngineType.TSL)).toEqual({ r: 0.95, g: 0.66, b: 0.3 });
     expect(statBonusColour(-1, GameEngineType.TSL)).toEqual({ r: 0.74, g: 0.11, b: 0 });
     expect(statBonusColour(0, GameEngineType.TSL)).toBe(TSL_TEXT_PALETTE.standard);
+  });
+
+  it("has no next level to show at the cap", () => {
+    const xp = ["171000", "190000", "0xFFFFFFFF"].map((v) => TwoDAObject.normalizeValue(v, "number", 0));
+    expect(nextLevelExperience(1, xp)).toBe(190000);
+    expect(nextLevelExperience(2, xp)).toBe(-1);
+    expect(nextLevelExperience(3, xp)).toBe(-1);
+    expect(nextLevelExperience(1, undefined)).toBe(-1);
   });
 
   it("picks the mastery text by Jedi class and side", () => {

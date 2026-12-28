@@ -139,7 +139,8 @@ export class RIMObject {
       typeMap = new Map();
       this.resourceMap.set(res.resType, typeMap);
     }
-    typeMap.set(res.resRef, res);
+    // Of two entries alike, the first is the one that counts.
+    if(!typeMap.has(res.resRef)) typeMap.set(res.resRef, res);
     this.resources.push(res);
   }
 

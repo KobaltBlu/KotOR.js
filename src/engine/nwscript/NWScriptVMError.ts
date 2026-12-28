@@ -8,6 +8,14 @@ export type NWScriptVMErrorCode =
   | 'INVALID_INSTRUCTION_TYPE'
   | 'UNKNOWN_INSTRUCTION'
   | 'TOO_MANY_INSTRUCTIONS'
+  /** A script started inside too many others. */
+  | 'TOO_MANY_SCRIPTS'
+  /** A command number the game doesn't have. */
+  | 'COMMAND_NOT_FOUND'
+  /** Too many nested function calls. */
+  | 'STACK_PUSH_ERROR'
+  /** More was asked of the stack than it holds. */
+  | 'STACK_POP_ERROR'
   /** INT_MIN / -1, which faults the processor in the retail game. */
   | 'INTEGER_DIVIDE_FAULT';
 

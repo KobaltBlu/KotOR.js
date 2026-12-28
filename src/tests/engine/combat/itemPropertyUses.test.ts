@@ -9,6 +9,7 @@ import {
   canTargetItemCastByPerception,
   getUsedActivePropertyUsesLeft,
   isUnlimitedCastSpellCostValue,
+  settleChargePowers,
   shouldFailItemCastForNoUses,
 } from '@engine/combat/itemPropertyUses';
 import { ModuleItemProperty } from '@core/enums/module/ModuleItemProperty';
@@ -140,6 +141,28 @@ describe('applyDecrementUses', () => {
     });
     expect(r.useable).toBe(0);
     expect(r.destroyItem).toBe(true);
+  });
+});
+
+describe('settleChargePowers', () => {
+  const power = (costValue: number, spell = true): any => ({
+    costValue, useable: 1, is: () => spell, isUseable(){ return this.useable !== 0; },
+  });
+
+  it('leaves the item while a cheaper power can still be used', () => {
+    const dear = power(2), cheap = power(6);
+    expect(settleChargePowers([dear, cheap], 3, 3)).toBe(false);
+    expect([dear.useable, cheap.useable]).toEqual([0, 1]);
+  });
+
+  it('uses the item up with its last charge, whatever is left that takes none', () => {
+    const daily = power(8), bonus = power(6, false);
+    expect(settleChargePowers([power(2), power(6), daily, bonus], 0, 3)).toBe(true);
+    expect([daily.useable, bonus.useable]).toEqual([1, 1]);
+  });
+
+  it('uses medical items up at once', () => {
+    expect(settleChargePowers([power(2), power(6)], 3, ItemTypeCategory.MEDICAL_A)).toBe(true);
   });
 });
 

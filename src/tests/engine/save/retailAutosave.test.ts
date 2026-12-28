@@ -23,6 +23,8 @@ jest.mock('@core/filesystem/GameFileSystem', () => {
       readdir: jest.fn(async () => [] as string[]),
       unlink: jest.fn(async () => true),
       readFile: jest.fn(async () => { throw named('NotFoundError'); }),
+      getFreeSpace: jest.fn(async () => undefined as number | undefined),
+      getFileSize: jest.fn(async () => 1000),
     },
   };
 });
@@ -38,6 +40,8 @@ import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GFFObject } from '@core/resource/GFFObject';
 import { TextureLoader } from '@engine/loaders';
+import { SaveSpace } from '@engine/save/SaveSpace';
+import { StatusSummaryState, StatusUpdate } from '@engine/rules/StatusSummary';
 
 const member = (hp: number) => ({ getHP: () => hp, area: {}, getPortraitResRef: () => 'po_p', getName: () => 'Exile' });
 
@@ -46,7 +50,9 @@ beforeEach(() => {
   G = GameState as any;
   G.GameKey = GameEngineType.TSL;
   G.module = { area: {}, filename: '001ebo', save: jest.fn(async () => undefined) };
-  G.PartyManager = { party: [member(30)], Export: jest.fn(async () => undefined), StoryHints: [], CheatUsed: false, GameplayHint: 0, StoryHint: 0, Player: member(30) };
+  G.PartyManager = { party: [member(30)], Export: jest.fn(async () => undefined), StoryHints: [], CheatUsed: false, GameplayHint: 0, StoryHint: 0, Player: member(30), GetPlayerName: () => 'Exile', GetPlayedSeconds: () => 4321 };
+  G.StatusSummaryManager = { state: new StatusSummaryState() };
+  G.Flags = {};
   G.isLoadingSave = false;
   G.loadingModule = false;
   ModuleLoadCoordinator.skipAutoSave = false;
@@ -126,6 +132,8 @@ describe('writeSaveFolder', () => {
     expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, transition, '002ebo');
     expect(pifo).toHaveBeenCalledTimes(1);
     expect(shot).not.toHaveBeenCalled();
+    // The module being left was stored on the way out, and may since have been dropped.
+    expect(G.module.save).not.toHaveBeenCalled();
   });
 
   it('a normal save takes a screenshot and has no pifo', async () => {
@@ -136,6 +144,7 @@ describe('writeSaveFolder', () => {
     expect(nfo).toHaveBeenCalledWith('Saves/000001 - AUTOSAVE', '', 1, false, undefined);
     expect(pifo).not.toHaveBeenCalled();
     expect(shot).toHaveBeenCalledTimes(1);
+    expect(G.module.save).toHaveBeenCalledWith(true);
   });
 });
 
@@ -151,6 +160,57 @@ describe('savenfo', () => {
     const get = (l: string) => written!.RootNode.getFieldByLabel(l)?.getValue();
     return { labels, get, nfo: written! };
   }
+
+  it('a normal save is named after its area, a PC autosave after the module being entered', async () => {
+    G.TLKManager = { GetStringById: (id: number) => ({ Value: id === 77 ? 'Peragus' : '' }) };
+    expect((await exportNfo(false)).get('AREANAME')).toBe('Ebon Hawk');
+    expect((await exportNfo(true)).get('AREANAME')).toBe('');
+    jest.spyOn(ModuleSaveTable, 'getAreaNameStrRef').mockImplementation((name) => name === '002ebo' ? 77 : -1);
+    expect((await exportNfo(true)).get('AREANAME')).toBe('Peragus');
+    expect((await exportNfo(false)).get('AREANAME')).toBe('Ebon Hawk');
+    expect((await exportNfo(false)).get('TIMEPLAYED')).toBe(4321);
+  });
+
+  it('TSL marks saves made with override files apart from cheats, K1 does not', async () => {
+    const flags = async (game: GameEngineType, cheat: boolean, modded: boolean) => {
+      G.GameKey = game;
+      G.PartyManager.CheatUsed = cheat;
+      G.Flags.EnableOverride = modded;
+      return [(await exportNfo(false)).get('CHEATUSED'), (await exportNfo(true)).get('CHEATUSED')];
+    };
+    expect(await flags(GameEngineType.TSL, false, true)).toEqual([2, 2]);
+    expect(await flags(GameEngineType.TSL, true, true)).toEqual([3, 3]);
+    expect(await flags(GameEngineType.TSL, true, false)).toEqual([1, 1]);
+    expect(await flags(GameEngineType.KOTOR, true, true)).toEqual([1, 1]);
+
+    G.GameKey = GameEngineType.TSL;
+    G.Flags.EnableOverride = true;
+    G.PartyManager.CheatUsed = false;
+    const { nfo } = await exportNfo(false);
+    (GameFileSystem.readFile as any).mockResolvedValueOnce(nfo.getExportBuffer());
+    const save = new SaveGame('000002 - Game1');
+    await save.loadNFO();
+    expect([save.CHEATUSED, save.MODDED]).toEqual([false, true]);
+  });
+
+  it.each([['K1', GameEngineType.KOTOR], ['TSL', GameEngineType.TSL]] as const)('%s: the PC autosave keeps what the status summary was waiting to show', async (_n, game) => {
+    G.GameKey = game;
+    G.StatusSummaryManager.state.update(StatusUpdate.CREDITS, 250);
+    G.StatusSummaryManager.state.update(StatusUpdate.XP, 40);
+    const { nfo } = await exportNfo({ waypoint: '', movies: [] });
+    const summary = SaveGame.readAutoSaveParams(nfo)!.statusSummary!;
+    expect([summary.hasField('CREDITSNET'), summary.hasField('INFGAIN'), summary.hasField('DARKALIGNSOUND')])
+      .toEqual([true, game === GameEngineType.TSL, game === GameEngineType.TSL]);
+
+    G.StatusSummaryManager.state = new StatusSummaryState();
+    jest.spyOn(ModuleLoadCoordinator, 'LoadModule').mockResolvedValue(undefined as any);
+    G.Module = {};
+    const save = Object.create(SaveGame.prototype) as SaveGame;
+    Object.assign(save, { savenfo: nfo, LASTMODULE: '002EBO', loadInventory: async (): Promise<void> => {} });
+    await save.enterPCAutoSaveModule();
+    expect([G.StatusSummaryManager.state.credits, G.StatusSummaryManager.state.xp]).toEqual([250, 40]);
+    expect(G.StatusSummaryManager.state.pending).toBeTruthy();
+  });
 
   it('the PC autosave names its load screen and sets PCAUTOSAVE', async () => {
     const { labels, get } = await exportNfo(true);
@@ -181,12 +241,77 @@ describe('savenfo', () => {
     expect([get('TIME_PAUSEDAY'), get('TIME_PAUSETIME')]).toEqual([1234, 5678]);
     expect(struct.hasField('STATUSSUMMARY')).toBe(true);
 
-    expect(SaveGame.readAutoSaveParams(nfo)).toEqual({
+    expect(SaveGame.readAutoSaveParams(nfo)).toMatchObject({
       waypoint: 'From_001ebo',
       movies: ['ObsidianEnt', '', '', '', '', ''],
       pauseDay: 1234,
       pauseTime: 5678,
     });
+  });
+});
+
+describe('room on the drive', () => {
+  const free = (bytes?: number) => (GameFileSystem.getFreeSpace as any).mockResolvedValue(bytes);
+  afterEach(() => { free(undefined); SaveSpace.estimatedSize = 0; });
+
+  it('a save that would not fit is refused before the old one is touched', async () => {
+    const write = jest.spyOn(SaveGame, 'writeSaveFolder').mockResolvedValue(undefined);
+    SaveSpace.estimatedSize = 50_000_000;
+    free(49_999_500);
+    await SaveGame.QuickSave();
+    expect(write).not.toHaveBeenCalled();
+    // The quick save it replaces gives its own space back.
+    (GameFileSystem.readdir as any).mockResolvedValueOnce(['Saves/000000 - QUICKSAVE/savenfo.res']);
+    await SaveGame.QuickSave();
+    expect(write).toHaveBeenCalledTimes(1);
+    free(undefined);
+    await SaveGame.QuickSave();
+    expect(write).toHaveBeenCalledTimes(2);
+  });
+
+  it('an autosave a script asks for needs more than 1600 blocks of 16 KB', async () => {
+    const write = jest.spyOn(SaveGame, 'writeSaveFolder').mockResolvedValue(undefined);
+    free(1600 * 0x4000);
+    await SaveGame.WriteAutoSave();
+    expect(write).not.toHaveBeenCalled();
+    free(1601 * 0x4000);
+    await SaveGame.WriteAutoSave();
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('the save screen says how much to free', async () => {
+    free(1500 * 0x4000);
+    expect(await SaveSpace.missingMegabytes()).toBeCloseTo(1.6384);
+    free(1600 * 0x4000);
+    expect(await SaveSpace.missingMegabytes()).toBe(0);
+  });
+
+  it('the size expected follows what the game has stored', async () => {
+    free(1);
+    await SaveSpace.updateEstimate('001ebo');
+    expect(SaveSpace.estimatedSize).toBe(4166666);
+    (GameFileSystem.readdir as any).mockResolvedValue(['gameinprogress/001ebo.sav', 'gameinprogress/inventory.res']);
+    await SaveSpace.updateEstimate('001ebo');
+    expect(SaveSpace.estimatedSize).toBe(2222);
+    await SaveSpace.updateEstimate('002ebo');
+    expect(SaveSpace.estimatedSize).toBe(2780000);
+    (GameFileSystem.readdir as any).mockResolvedValue([]);
+  });
+});
+
+describe('coming back from a save', () => {
+  it.each([[false, 1], [true, 0]])('fades in from black, unless a conversation is up (%s)', async (talking, fades) => {
+    for(const name of ['ExportGlobalVars', 'ExportSaveNFO', 'cleanSaveFolder'] as const) jest.spyOn(SaveGame, name).mockResolvedValue(undefined);
+    jest.spyOn(CurrentGame, 'ExportToSaveFolder').mockResolvedValue(undefined);
+    jest.spyOn(SaveLoadAudit, 'logExportSnapshot').mockImplementation(() => {});
+    jest.spyOn(GameplayCapture, 'GetScreenShot').mockResolvedValue({ export: async (): Promise<void> => {} } as any);
+    const FadeIn = jest.fn();
+    G.CutsceneManager = { active: talking };
+    G.FadeOverlayManager = { WORLD_FADE_IN_LENGTH: 1, WORLD_FADE_IN_WAIT: 0.5, FadeIn };
+    G.MenuManager = { LoadScreen: { open: () => {}, close: () => {}, setProgress: () => {}, showSavingMessage: async () => {} } };
+    await SaveGame.writeSaveFolder('Saves/x', '000002 - Game1', '', 2, true);
+    expect(FadeIn).toHaveBeenCalledTimes(fades);
+    if(fades) expect(FadeIn).toHaveBeenCalledWith(1, 0, 0, 0, 0.5);
   });
 });
 

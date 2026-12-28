@@ -3,7 +3,7 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { miniGameGunBulletSerializer } from "@engine/module/serialization/MiniGameGunBulletSerializer";
 import { GFFObject } from "@core/resource/GFFObject";
-import { Line3, Vector3 } from "@math";
+import { Line3, Quaternion, Vector3 } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 
@@ -15,6 +15,23 @@ import type { MiniGamePlayer } from "@engine/module/minigame/MiniGamePlayer";
 import type { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle";
 import { hitCheckPart, type MGHitCheckOut } from "@engine/module/minigame/MGHitCheck";
 import type { MGBulletHitInfo } from "@engine/module/minigame/MGBulletHit";
+import { MiniGameType } from "@engine/enums/engine/MiniGameType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { EventUserDefined } from "@engine/nwscript/events";
+import { AREA_BULLET_MODULE, findShotTarget, shotHitsWalkmesh } from "@engine/module/minigame/areaBulletHit";
+
+const _normal = new Vector3();
+const _up = new Vector3(0, 0, 1);
+const _quarterTurn = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2);
+
+/** The turn that points a bolt's nose (+Y) along the normal of the surface it struck. */
+export function explosionTurn(normal: Vector3, out: Quaternion): Quaternion {
+  if(normal.lengthSq() === 0){ return out; }
+  _normal.copy(normal).normalize();
+  if(_normal.z < -0.999999){ out.set(1, 0, 0, 0); }
+  else { out.setFromUnitVectors(_up, _normal); }
+  return out.multiply(_quarterTurn);
+}
 
 /**
 * MiniGameGunBullet class.
@@ -134,9 +151,44 @@ export class MiniGameGunBullet extends GameObject {
       const obstacle = mg.obstacles[i];
       if(this.hitsObstacle(obstacle)){
         this.applyHitObstacle(obstacle);
+        // In TSL the obstacle is hit a second time and goes with the shot.
+        if(GameState.GameKey == GameEngineType.TSL){
+          obstacle.onHitBullet?.(this, false);
+          mg.destroyMiniGameObject(obstacle);
+        }
         return;
       }
     }
+    if(mg.type === MiniGameType.TURRET && GameState.module?.filename?.toLowerCase() === AREA_BULLET_MODULE){
+      this.doAreaHitCheck();
+    }
+  }
+
+  /**
+   * A shot that hit nothing in the minigame ends at the area's walls or floor,
+   * or at an ordinary creature or placeable, whose user-defined script is run
+   * with the shot's damage as the event number.
+   */
+  private doAreaHitCheck(){
+    const area = GameState.module.area;
+    const { start, end } = this.directionLine;
+    if(shotHitsWalkmesh(area, start, end)){
+      this.hit = true;
+      return;
+    }
+    const target = findShotTarget(area, start, end);
+    if(!target){ return; }
+    this.hit = true;
+    const event = new EventUserDefined();
+    event.setInt(0, this.damage_amt | 0);
+    const queued = new GameState.GameEventFactory.EventSignalEvent();
+    queued.setCaller(target);
+    queued.setObject(target);
+    queued.setEvent(event);
+    const { timeManager } = GameState.module;
+    queued.setDay(timeManager?.pauseDay ?? 0);
+    queued.setTime(timeManager?.pauseTime ?? 0);
+    GameState.module.addEvent(queued);
   }
 
   /**
@@ -249,6 +301,8 @@ export class MiniGameGunBullet extends GameObject {
    * HitCheckBullet explode path — play "explode" if present, else dispose next frame.
    */
   playExplodeThenCull(){
+    // In Onderon's turret fight shots just vanish.
+    if(GameState.GameKey == GameEngineType.TSL && ['505ond', 'module000'].includes(GameState.module?.filename?.toLowerCase())){ return; }
     const model = this.model as GpuOdysseyModel | undefined;
     const anim = model?.odysseyAnimationMap?.get?.('explode');
     if(!anim || !model){
@@ -256,6 +310,9 @@ export class MiniGameGunBullet extends GameObject {
     }
     this.exploding = true;
     this.hit = false;
+    // The blast sits at the point of impact and points away from the surface.
+    model.position.copy(this.lastHitPoint);
+    explosionTurn(this.lastHitNormal, model.quaternion);
     model.playAnimation(anim, false);
     const duration = typeof (anim as any).length === 'number' ? (anim as any).length : 0.5;
     this.lifespan = this.life + Math.max(0.05, duration);
@@ -274,8 +331,18 @@ export class MiniGameGunBullet extends GameObject {
     
   }
 
-  load(){
+  /** @param settings the bank's own bullet, which scripts may have changed. */
+  load(settings?: MiniGameGunBullet){
     this.initProperties();
+    if(settings){
+      this.model_name = settings.model_name;
+      this.collision_sound = settings.collision_sound;
+      this.damage_amt = settings.damage_amt;
+      this.lifespan = settings.lifespan;
+      this.rate_of_fire = settings.rate_of_fire;
+      this.speed = settings.speed;
+      this.target_type = settings.target_type;
+    }
     return new Promise<void>( (resolve, reject) => {
       this.loadModel().then( () => {
         resolve();

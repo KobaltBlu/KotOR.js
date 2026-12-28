@@ -12,6 +12,11 @@ export const AREA_MAP_LOGICAL_SIZE_K1 = { width: 440, height: 256 } as const;
 /** TSL logical map size (588 x 294). */
 export const AREA_MAP_LOGICAL_SIZE_TSL = { width: 588, height: 294 } as const;
 
+/** Finest fog grid the games use, and the one an area without a resolution gets. */
+const MAX_MAP_RESOLUTION = 88;
+/** Party members whose place on the map is kept. */
+const MAP_PARTY_SIZE = 3;
+
 export interface AreaMapPixelResult {
   x: number;
   y: number;
@@ -48,6 +53,13 @@ export class AreaMap {
   mapPt2Y: number;
   mapZoom: number;
   dataSize: number;
+
+  /** Whether the area came with a map the game can show; see prepareForPlay. */
+  hasMap = false;
+  /** Set when the area's map picture isn't in the game files. */
+  pictureMissing = false;
+  /** Last map pixel each party member stood on, or undefined if they were never on the map. */
+  private partyPixels: ({ x: number, y: number } | undefined)[] = [];
 
   fogAlphaPixelData: Uint8Array;
   /** Bumped whenever fogAlphaPixelData changes (renderers re-upload their copy). */
@@ -117,6 +129,43 @@ export class AreaMap {
     }
   }
 
+  /** Whether the area has a map to show. */
+  get available(): boolean {
+    return this.hasMap && !this.pictureMissing;
+  }
+
+  /** Settle the fog grid for a running game. An area with no resolution has no map, and saves its fog at the largest grid. */
+  prepareForPlay(){
+    this.hasMap = this.mapResX > 0;
+    if(!(this.mapResX > 0) || this.mapResX > MAX_MAP_RESOLUTION) this.mapResX = MAX_MAP_RESOLUTION;
+    this.init();
+  }
+
+  /** Clear the fog round everyone in the party, and note where they are on the map. */
+  updateParty(party: ArrayLike<{ position: { x: number, y: number } } | undefined>){
+    for(let i = 0; i < party.length; i++){
+      const member = party[i];
+      if(!member) continue;
+      this.revealPosition(member.position.x, member.position.y, 1);
+      if(i >= MAP_PARTY_SIZE) continue;
+      const pixel = this.toMapPixels(member.position.x, member.position.y);
+      if(!pixel.valid) continue;
+      const kept = this.partyPixels[i] ??= { x: 0, y: 0 };
+      kept.x = pixel.x;
+      kept.y = pixel.y;
+    }
+  }
+
+  /** Map UV of a party member's last place on the map; undefined if they were never on it. */
+  getPartyMapCoordinates(index: number): Vector2 | undefined {
+    const pixel = this.partyPixels[index];
+    if(!pixel) return undefined;
+    const { width, height } = AreaMap.getLogicalMapSize();
+    this._mapCoordinates.x = pixel.x / width;
+    this._mapCoordinates.y = 1 - (pixel.y / height);
+    return this._mapCoordinates;
+  }
+
   init(){
     this.generateResY();
     this.generateMapData();
@@ -134,7 +183,8 @@ export class AreaMap {
   }
 
   generateMapData(){
-    this.dataSize = (Math.ceil(((this.mapResX+1) * (this.mapResY+1)) / 32) * 32) / 8;
+    // Whole 32-bit words, with one to spare when the cells fill the last exactly.
+    this.dataSize = (Math.floor(((this.mapResX+1) * (this.mapResY+1)) / 32) + 1) * 4;
     this.data = new Uint8Array(this.dataSize);
     this.generateAlphaTexture();
   }
@@ -160,14 +210,17 @@ export class AreaMap {
     }
   }
 
+  /** Take the explored cells of a save, unless they were saved for a map of another size. */
   loadDataStruct( struct: GFFStruct ){
-    if(struct instanceof GFFStruct){
-      this.data = struct.getFieldByLabel('AreaMapData').getVoid();
-      this.dataSize = struct.getFieldByLabel('AreaMapDataSize').getValue();
-      this.mapResX = struct.getFieldByLabel('AreaMapResX').getValue();
-      this.mapResY = struct.getFieldByLabel('AreaMapResY').getValue();
-      this.generateAlphaTexture();      
-    }
+    if(!(struct instanceof GFFStruct)) return;
+    if(struct.getFieldByLabel('AreaMapResX')?.getValue() !== this.mapResX) return;
+    if(struct.getFieldByLabel('AreaMapResY')?.getValue() !== this.mapResY) return;
+    const saved = struct.getFieldByLabel('AreaMapData')?.getVoid();
+    if(!saved) return;
+    // Older saves can be a word shorter.
+    this.data.fill(0);
+    this.data.set(saved.subarray(0, this.data.length));
+    this.generateAlphaTexture();
   }
 
   addMapNote(note: Waypoint){
@@ -194,10 +247,10 @@ export class AreaMap {
    */
   toMapPixels(x: number = 0, y: number = 0, gridSize: { width: number, height: number } = AreaMap.getLogicalMapSize()): AreaMapPixelResult {
     const { width, height } = gridSize;
-    const mapPt1Xpx = Math.trunc(this.mapPt1X * width);
-    const mapPt1Ypx = Math.trunc(this.mapPt1Y * height);
-    const mapPt2Xpx = Math.trunc(this.mapPt2X * width);
-    const mapPt2Ypx = Math.trunc(this.mapPt2Y * height);
+    const mapPt1Xpx = Math.floor(this.mapPt1X * width + 0.5);
+    const mapPt1Ypx = Math.floor(this.mapPt1Y * height + 0.5);
+    const mapPt2Xpx = Math.floor(this.mapPt2X * width + 0.5);
+    const mapPt2Ypx = Math.floor(this.mapPt2Y * height + 0.5);
 
     const w1 = AreaMap.transformWorldByNorthAxis(this.worldPt1X, this.worldPt1Y, this.northAxis);
     const w2 = AreaMap.transformWorldByNorthAxis(this.worldPt2X, this.worldPt2Y, this.northAxis);
@@ -265,10 +318,14 @@ export class AreaMap {
     return { x: gridX, y: gridY, valid: true };
   }
 
-  getRevealedMapNotes(){
+  /**
+   * The notes the player can step through, from east to west: switched on, and
+   * in a part of the map already seen unless `anywhere`.
+   */
+  getRevealedMapNotes(anywhere = false){
     return this.mapNotes.filter( (note) => {
-      return this.isMapPositionExplored(note.position.x, note.position.y);
-    })
+      return note.mapNoteEnabled && (anywhere || this.isMapPositionExplored(note.position.x, note.position.y));
+    }).sort((a, b) => a.position.x - b.position.x).reverse();
   }
 
   isMapPositionExplored(x: number = 0, y: number = 0){

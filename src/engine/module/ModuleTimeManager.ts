@@ -1,6 +1,7 @@
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { ModuleDayPhase } from "@core/enums/module/ModuleDayPhase";
 import { GFFObject } from "@core/resource/GFFObject";
+import { readInt } from "@engine/module/serialization/gffFields";
 
 /**
 * ModuleTimeManager class.
@@ -249,49 +250,27 @@ export class ModuleTimeManager {
         this.pauseTime = ifo.getFieldByLabel('Mod_PauseTime').getValue();
       }
 
-      if(ifo.RootNode.hasField('Mod_DawnHour')){
-        this.dawnHour = ifo.getFieldByLabel('Mod_DawnHour').getValue();
-      }
+      this.dawnHour = readInt(ifo.RootNode, 'Mod_DawnHour', 0);
 
-      if(ifo.RootNode.hasField('Mod_DuskHour')){
-        this.duskHour = ifo.getFieldByLabel('Mod_DuskHour').getValue();
-      }
+      this.duskHour = readInt(ifo.RootNode, 'Mod_DuskHour', 0);
 
-      if(ifo.RootNode.hasField('Mod_MinPerHour')){
-        this.setMinutesPerHour(ifo.getFieldByLabel('Mod_MinPerHour').getValue());
-      }
+      this.setMinutesPerHour(readInt(ifo.RootNode, 'Mod_MinPerHour'));
 
-      if(ifo.RootNode.hasField('Mod_StartYear')){
-        this.year = ifo.getFieldByLabel('Mod_StartYear').getValue();
-      }
+      this.year = readInt(ifo.RootNode, 'Mod_StartYear', ModuleCalendar.DEFAULT_YEAR);
 
-      if(ifo.RootNode.hasField('Mod_StartMonth')){
-        this.month = ifo.getFieldByLabel('Mod_StartMonth').getValue();
-      }
+      this.month = readInt(ifo.RootNode, 'Mod_StartMonth', ModuleCalendar.DEFAULT_MONTH);
 
-      if(ifo.RootNode.hasField('Mod_StartDay')){
-        this.day = ifo.getFieldByLabel('Mod_StartDay').getValue();
-      }
+      this.day = readInt(ifo.RootNode, 'Mod_StartDay', 1);
 
-      if(ifo.RootNode.hasField('Mod_StartHour')){
-        this.hour = ifo.getFieldByLabel('Mod_StartHour').getValue();
-      }
+      this.hour = readInt(ifo.RootNode, 'Mod_StartHour', 23);
 
-      if(ifo.RootNode.hasField('Mod_StartMinute')){
-        this.minute = ifo.getFieldByLabel('Mod_StartMinute').getValue();
-      }
+      this.minute = readInt(ifo.RootNode, 'Mod_StartMinute', 0);
 
-      if(ifo.RootNode.hasField('Mod_StartSecond')){
-        this.second = ifo.getFieldByLabel('Mod_StartSecond').getValue();
-      }
+      this.second = readInt(ifo.RootNode, 'Mod_StartSecond', 0);
 
-      if(ifo.RootNode.hasField('Mod_StartMiliSec')){
-        this.milisecond = ifo.getFieldByLabel('Mod_StartMiliSec').getValue();
-      }
+      this.milisecond = readInt(ifo.RootNode, 'Mod_StartMiliSec', 0);
 
-      if(ifo.RootNode.hasField('Mod_Transition')){
-        this.transition = ifo.getFieldByLabel('Mod_Transition').getValue() | 0;
-      }
+      this.transition = readInt(ifo.RootNode, 'Mod_Transition');
 
       if(isLoadingSave && ifo.RootNode.hasField('Mod_PauseDay') && ifo.RootNode.hasField('Mod_PauseTime')){
         this.calendar.updateCalendarDateTime();

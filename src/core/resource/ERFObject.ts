@@ -123,7 +123,9 @@ export class ERFObject {
     this._resourceIndex = new Map();
     for(let i = 0; i < this.keyList.length; i++){
       const key = this.keyList[i];
-      this._resourceIndex.set(`${key.resRef}:${key.resType}`, this.resources[key.resId]);
+      const ref = `${key.resRef}:${key.resType}`;
+      // Of two entries alike, the first is the one that counts.
+      if(!this._resourceIndex.has(ref)) this._resourceIndex.set(ref, this.resources[key.resId]);
     }
   }
 

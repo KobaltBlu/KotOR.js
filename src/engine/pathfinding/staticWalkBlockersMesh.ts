@@ -9,12 +9,8 @@ import {
 import { isWalkCheckBlockingFace } from "@engine/pathfinding/walkCheckMaterialMask";
 
 /**
- * Approximate static walk blockers
- * static walk blockers (room).
- *
- * : personal-space stadium corridor vs walk-check
- * faces — IntersectLineSegments2d × stadium edges, IntersectCircle2d ends,
- * interior containment.
+ * Walkmesh faces standing in the way of a move: a corridor one personal space
+ * to either side, flat at the start and round at the destination.
  *
  * @file staticWalkBlockersMesh.ts
  */
@@ -118,34 +114,69 @@ export function intersectCircle2d(
   return n;
 }
 
-/** Distance from point P to segment AB in 2D. */
-function distPointSeg2D(
-  px: number, py: number,
+/**
+ * True when segment va→vb enters the corridor swept from (ax, ay) over `len`
+ * along (dirX, dirY): flat at the start, `radius` to either side.
+ */
+function segmentEntersCorridor(
   ax: number, ay: number,
-  bx: number, by: number
-): number {
-  const abx = bx - ax;
-  const aby = by - ay;
-  const apx = px - ax;
-  const apy = py - ay;
-  const abLenSq = abx * abx + aby * aby;
-  if(abLenSq < 1e-12) return Math.hypot(apx, apy);
-  let t = (apx * abx + apy * aby) / abLenSq;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (ax + abx * t), py - (ay + aby * t));
+  dirX: number, dirY: number, len: number,
+  radius: number,
+  va: Vector3, vb: Vector3
+): boolean {
+  const along = (va.x - ax) * dirX + (va.y - ay) * dirY;
+  const side = (va.y - ay) * dirX - (va.x - ax) * dirY;
+  const dAlong = (vb.x - va.x) * dirX + (vb.y - va.y) * dirY;
+  const dSide = (vb.y - va.y) * dirX - (vb.x - va.x) * dirY;
+  let enter = 0;
+  let leave = 1;
+  const within = (start: number, delta: number, low: number, high: number): boolean => {
+    if(Math.abs(delta) < 1e-9) return start > low && start < high;
+    const t0 = (low - start) / delta;
+    const t1 = (high - start) / delta;
+    enter = Math.max(enter, Math.min(t0, t1));
+    leave = Math.min(leave, Math.max(t0, t1));
+    return enter < leave;
+  };
+  return within(along, dAlong, 0, len) && within(side, dSide, -radius, radius);
 }
 
-/** Closest distance between segments AB and CD in 2D. */
-function distSegSeg2D(
-  ax: number, ay: number, bx: number, by: number,
-  cx: number, cy: number, dx: number, dy: number
+/** Room left between a mover and the edge it stops at. */
+const EDGE_STANDOFF = 0.03;
+
+/**
+ * How far a mover `radius` wide gets along the move before it meets edge
+ * va→vb, or the end of it when it passes the edge itself by.
+ */
+function contactDistance(
+  ax: number, ay: number,
+  dirX: number, dirY: number, len: number,
+  radius: number,
+  va: Vector3, vb: Vector3
 ): number {
-  let best = distPointSeg2D(ax, ay, cx, cy, dx, dy);
-  best = Math.min(best, distPointSeg2D(bx, by, cx, cy, dx, dy));
-  best = Math.min(best, distPointSeg2D(cx, cy, ax, ay, bx, by));
-  best = Math.min(best, distPointSeg2D(dx, dy, ax, ay, bx, by));
-  if(intersectLineSegments2d(ax, ay, bx, by, cx, cy, dx, dy)) return 0;
-  return best;
+  const ex = vb.x - va.x;
+  const ey = vb.y - va.y;
+  const edgeLen = Math.hypot(ex, ey);
+  let distance = 0;
+  if(edgeLen > 1e-8){
+    let nx = -ey / edgeLen;
+    let ny = ex / edgeLen;
+    let gap = (ax - va.x) * nx + (ay - va.y) * ny;
+    if(gap < 0){
+      nx = -nx; ny = -ny; gap = -gap;
+    }
+    const closing = -(dirX * nx + dirY * ny);
+    // Moving along the edge: no way forward at all.
+    if(closing < 1e-6) return 0;
+    distance = (gap - radius) / closing;
+    const t = (
+      (ax + dirX * distance - va.x) * ex + (ay + dirY * distance - va.y) * ey
+    ) / (edgeLen * edgeLen);
+    if(t >= 0 && t <= 1) return Math.max(0, Math.min(len, distance - EDGE_STANDOFF));
+    const end = t < 0 ? va : vb;
+    distance = (end.x - ax) * dirX + (end.y - ay) * dirY + 0.001 - radius;
+  }
+  return Math.max(0, Math.min(len, distance));
 }
 
 /**
@@ -189,7 +220,7 @@ function startInteriorOnFace(
 /**
  * True when the start personal-space circle intersects any face edge.
  * Used with softClearStartOverlap so a capsule already wedged against a PWK
- * can leave via dest-only tests (corridor distSegSeg would otherwise clearT=0).
+ * can leave via dest-only tests (the corridor test would otherwise never clear).
  * Uses a small graze pad so near-contacts (gap ≈ 2*r) still soft-clear.
  */
 function startCircleTouchesFace(
@@ -326,87 +357,66 @@ function destOnlyHitsFace(
   return false;
 }
 
+/** Distance along the move to the contact held in the caller's hit info. */
+type NearestContact = { distance: number };
+
+/**
+ * True when a face stands in the corridor from→to. The corridor is flat at the
+ * start, so something behind the mover does not stop it walking away, and
+ * round at the destination. With `hit`, the contact is written there when it
+ * comes before the one in `nearest`.
+ */
 function corridorHitsFace(
   face: OdysseyFace3,
   ax: number, ay: number, bx: number, by: number,
   az: number, bz: number,
   radius: number,
-  hit?: WalkHitInfo,
+  hit: WalkHitInfo | undefined,
+  nearest: NearestContact,
   softClearStartOverlap = false
 ): boolean {
   const verts = faceVerts(face);
   if(!verts) return false;
-  const [v0, v1, v2] = verts;
-  const edges: [Vector3, Vector3][] = [
-    [v0, v1], [v1, v2], [v2, v0],
-  ];
+  const len = Math.hypot(bx - ax, by - ay);
+  const dirX = (bx - ax) / len;
+  const dirY = (by - ay) / len;
+  let blocked = false;
 
-  const startR = radius;
-  const destR = radius + 0.001;
-
+  // An edge crossed on the way into the face comes before its inside.
   for(let e = 0; e < 3; e++){
-    const va = edges[e][0];
-    const vb = edges[e][1];
-    // Soft start-circle: already in contact can still probe slide/leave steps.
-    // Dest + stadium still hard-block so placeables remain solid.
-    if(!softClearStartOverlap){
-      if(circleTouchesSegment2d(ax, ay, startR, va.x, va.y, vb.x, vb.y)){
-        if(hit){
-          hit.kind = WalkHitKind.Edge;
-          hit.hitPoint.set(ax, ay, az);
-          hit.edgeA = va.clone();
-          hit.edgeB = vb.clone();
-          fillEdgeHitNormal(hit, face, va, vb, ax, ay);
-        }
-        return true;
-      }
-    }
-    if(circleTouchesSegment2d(bx, by, destR, va.x, va.y, vb.x, vb.y)){
-      if(hit){
-        hit.kind = WalkHitKind.Edge;
-        hit.hitPoint.set(bx, by, bz);
-        hit.edgeA = va.clone();
-        hit.edgeB = vb.clone();
-        fillEdgeHitNormal(hit, face, va, vb, ax, ay);
-      }
-      return true;
-    }
+    const va = verts[e];
+    const vb = verts[(e + 1) % 3];
+    if(
+      !segmentEntersCorridor(ax, ay, dirX, dirY, len, radius, va, vb) &&
+      !circleTouchesSegment2d(bx, by, radius + 0.001, va.x, va.y, vb.x, vb.y)
+    ) continue;
+    if(!hit) return true;
+    blocked = true;
+    const distance = contactDistance(ax, ay, dirX, dirY, len, radius, va, vb);
+    if(distance >= nearest.distance) continue;
+    nearest.distance = distance;
+    hit.kind = WalkHitKind.Edge;
+    hit.edgeA = va.clone();
+    hit.edgeB = vb.clone();
+    hit.hitPoint.set(ax + dirX * distance, ay + dirY * distance, az + (bz - az) * distance / len);
+    fillEdgeHitNormal(hit, face, va, vb, hit.hitPoint.x, hit.hitPoint.y);
   }
-
-  for(let e = 0; e < 3; e++){
-    const va = edges[e][0];
-    const vb = edges[e][1];
-    // Exact swept-circle (capsule) test. A rectangle "stadium" extended by
-    // radius past both ends was used here before; its corners reach
-    // radius·√2, so short per-frame steps behaved like a square collider and
-    // caught early (and direction-dependently) on diagonal geometry.
-    if(distSegSeg2D(ax, ay, bx, by, va.x, va.y, vb.x, vb.y) < radius){
-      if(hit){
-        hit.kind = WalkHitKind.Edge;
-        hit.edgeA = va.clone();
-        hit.edgeB = vb.clone();
-        hit.hitPoint.set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
-        fillEdgeHitNormal(hit, face, va, vb, ax, ay);
-      }
-      return true;
-    }
-  }
+  if(blocked) return true;
 
   const steps = 4;
   for(let i = softClearStartOverlap ? 1 : 0; i <= steps; i++){
     const t = i / steps;
     _sample.set(ax + (bx - ax) * t, ay + (by - ay) * t, az + (bz - az) * t);
-    if(face.pointInFace2d(_sample)){
-      if(hit){
-        hit.kind = WalkHitKind.Interior;
-        face.triangle.closestPointToPoint(_sample, hit.hitPoint);
-        if(face.normal) hit.normal.copy(face.normal);
-        else hit.normal.set(0, 0, 1);
-      }
-      return true;
+    if(!face.pointInFace2d(_sample)) continue;
+    if(hit){
+      nearest.distance = -1;
+      hit.kind = WalkHitKind.Interior;
+      face.triangle.closestPointToPoint(_sample, hit.hitPoint);
+      if(face.normal) hit.normal.copy(face.normal);
+      else hit.normal.set(0, 0, 1);
     }
+    return true;
   }
-
   return false;
 }
 
@@ -481,7 +491,8 @@ export function walkMeshHasStartOverlap(
  * `faceStartIndex`: skip faces below walkable/adjacency count (collision mesh
  * non-walk face range). Doors with adjacency 0 still test all Nonwalk faces.
  *
- * `blockAllFaces`: optional override to ignore walk-check bits (legacy).
+ * `blockAllFaces`: every face blocks, whatever its material. Doors and
+ * placeables work this way; only room meshes go by the walk-check material.
  */
 export function isStaticWalkClearOnWalkMesh(
   wok: OdysseyWalkMesh | undefined,
@@ -532,7 +543,7 @@ export function isStaticWalkClearOnWalkMesh(
   const softStart = !!options.softClearStartOverlap;
 
   // Soft-start escape: if start is interior OR the capsule already touches a
-  // blocking edge, only require dest clear. Otherwise distSegSeg / stadium keep
+  // blocking edge, only require dest clear. Otherwise the corridor test would keep
   // clearT=0 forever when wedged between placeables (gap < 2*radius).
   // forceDestOnly: sibling placeable already overlaps — treat this mesh the same.
   let startOverlapping = !!options.forceDestOnly;
@@ -550,25 +561,28 @@ export function isStaticWalkClearOnWalkMesh(
     }
   }
 
+  const nearest: NearestContact = { distance: Infinity };
+  let clear = true;
   for(let i = start, len = faces.length; i < len; i++){
     const face = faces[i];
     if(!blockAll && !isBlockingFace(face)) continue;
     if(!faceOverlapsCorridorAabb(face, minX, maxX, minY, maxY)) continue;
     const blocked = startOverlapping
       ? destOnlyHitsFace(face, bx, by, bz, radius, hit)
-      : corridorHitsFace(face, ax, ay, bx, by, az, bz, radius, hit, softStart);
-    if(blocked){
-      // Hit point / normal are in local space — map back to world for callers
-      if(hit && mw){
-        if(hit.hitPoint) hit.hitPoint.applyMatrix4(mw);
-        hit.normal.transformDirection(mw);
-        if(hit.edgeA) hit.edgeA.applyMatrix4(mw);
-        if(hit.edgeB) hit.edgeB.applyMatrix4(mw);
-      }
-      return { clear: false };
-    }
+      : corridorHitsFace(face, ax, ay, bx, by, az, bz, radius, hit, nearest, softStart);
+    if(!blocked) continue;
+    clear = false;
+    // Only a contact report needs the rest: the nearest one counts.
+    if(!hit || startOverlapping || nearest.distance < 0) break;
   }
-  return { clear: true };
+  // Hit point / normal are in local space — map back to world for callers
+  if(!clear && hit && mw){
+    if(hit.hitPoint) hit.hitPoint.applyMatrix4(mw);
+    hit.normal.transformDirection(mw);
+    if(hit.edgeA) hit.edgeA.applyMatrix4(mw);
+    if(hit.edgeB) hit.edgeB.applyMatrix4(mw);
+  }
+  return { clear };
 }
 
 /**
@@ -634,6 +648,9 @@ export function isStaticWalkClearOnAreaMesh(
   const maxX = Math.max(from.x, to.x) + expand;
   const minY = Math.min(from.y, to.y) - expand;
   const maxY = Math.max(from.y, to.y) + expand;
+  if(typeof area.hasBlockingWalkFaceNear === "function" && !area.hasBlockingWalkFaceNear(minX, minY, maxX, maxY)){
+    return { clear: true };
+  }
 
   const queryBox = _queryBox.set(
     _queryMin.set(minX, minY, Math.min(from.z, to.z) - expand),
@@ -653,13 +670,15 @@ export function isStaticWalkClearOnAreaMesh(
   }
 
   // Soft-start escape: capsule already on a Nonwalk skirt — dest-only so
-  // stadium/distSegSeg cannot clearT=0 forever (m36aa perimeter graze).
+  // the corridor test cannot hold it there forever (m36aa perimeter graze).
   let startOverlapping = !!options.forceDestOnly;
   if(softStart && !startOverlapping && faces?.length){
     startOverlapping = areaBlockingFacesHaveStartOverlap(faces, from, perspace);
   }
 
+  let clear = true;
   if(faces?.length){
+    const nearest: NearestContact = { distance: Infinity };
     for(let i = 0, len = faces.length; i < len; i++){
       const face = faces[i];
       if(!isBlockingFace(face)) continue;
@@ -667,11 +686,11 @@ export function isStaticWalkClearOnAreaMesh(
       const blocked = startOverlapping
         ? destOnlyHitsFace(face, to.x, to.y, to.z, radius, hit)
         : corridorHitsFace(
-          face, from.x, from.y, to.x, to.y, from.z, to.z, radius, hit, softStart
+          face, from.x, from.y, to.x, to.y, from.z, to.z, radius, hit, nearest, softStart
         );
-      if(blocked){
-        return { clear: false };
-      }
+      if(!blocked) continue;
+      clear = false;
+      if(!hit || startOverlapping || nearest.distance < 0) break;
     }
   }
 
@@ -679,5 +698,5 @@ export function isStaticWalkClearOnAreaMesh(
   // matrix + blocker grid). Their wok vertices are local-space, so they must
   // not be compared against this world-space corridor.
 
-  return { clear: true };
+  return { clear };
 }

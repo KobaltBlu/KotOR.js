@@ -10,6 +10,7 @@ import {
   PAZAAK_TUT_SETUP,
   PAZAAK_TUT_STAND_HELP,
   PAZAAK_TUT_STAND_LOW,
+  PAZAAK_TUT_TWENTY,
   PazaakTutorialAction,
   PazaakTutorialDriver,
 } from '@engine/minigames/PazaakTutorial';
@@ -19,73 +20,65 @@ describe('PazaakTutorialDriver (tutorial UI)', () => {
 
   beforeEach(() => {
     tut = new PazaakTutorialDriver();
+    tut.setEnabled(true);
   });
 
-  it('disabled: beginSetup / beginGame return 0', () => {
+  it('shows nothing when disabled', () => {
     tut.setEnabled(false);
-    expect(tut.beginSetup()).toBe(0);
-    expect(tut.beginGameIfNeeded()).toBe(0);
-    expect(tut.beginDrawnCardHelpIfNeeded()).toBe(0);
+    expect([
+      tut.beginSetup(), tut.beginGameIfNeeded(), tut.beginDrawnCardHelpIfNeeded(), tut.beginEnemyTurnHelpIfNeeded(),
+      tut.beginPlayerTotalHelp(25), tut.beginNextSetHelp(), tut.beginMatchOverHelp(),
+    ]).toEqual(new Array(7).fill(undefined));
   });
 
-  it('setup queues 0x96e3..0x96e5 and advances on close', () => {
-    tut.setEnabled(true);
-    expect(tut.beginSetup()).toBe(PAZAAK_TUT_SETUP[0]);
-    expect(tut.queue).toEqual([PAZAAK_TUT_SETUP[1], PAZAAK_TUT_SETUP[2]]);
-
-    let r = tut.onHelpClosed(PAZAAK_TUT_SETUP[0]);
-    expect(r.action).toBe(PazaakTutorialAction.NONE);
-    expect(r.nextStrRef).toBe(PAZAAK_TUT_SETUP[1]);
-
-    r = tut.onHelpClosed(PAZAAK_TUT_SETUP[1]);
-    expect(r.nextStrRef).toBe(PAZAAK_TUT_SETUP[2]);
-
-    r = tut.onHelpClosed(PAZAAK_TUT_SETUP[2]);
-    expect(r.nextStrRef).toBe(0);
+  it('shows the setup and game start pages, the latter once', () => {
+    const setup = tut.beginSetup()!;
+    expect(setup.pages).toEqual(PAZAAK_TUT_SETUP);
+    expect(tut.onHelpClosed(setup, true)).toEqual({ action: PazaakTutorialAction.NONE });
+    expect(tut.beginGameIfNeeded()!.pages).toEqual(PAZAAK_TUT_GAME_START);
+    expect(tut.beginGameIfNeeded()).toBeUndefined();
   });
 
-  it('game start queues once then stays silent', () => {
-    tut.setEnabled(true);
-    expect(tut.beginGameIfNeeded()).toBe(PAZAAK_TUT_GAME_START[0]);
-    expect(tut.beginGameIfNeeded()).toBe(0);
-    const r = tut.onHelpClosed(PAZAAK_TUT_GAME_START[0]);
-    expect(r.nextStrRef).toBe(PAZAAK_TUT_GAME_START[1]);
+  it('follows the first draw with the hand help, then the stand help', () => {
+    const drawn = tut.beginDrawnCardHelpIfNeeded()!;
+    expect(drawn.pages).toEqual([PAZAAK_TUT_DRAWN_CARD]);
+    const hand = tut.onHelpClosed(drawn, true).next!;
+    expect(hand.pages).toEqual(PAZAAK_TUT_HAND_HELP);
+    const stand = tut.onHelpClosed(hand, true).next!;
+    expect(stand.pages).toEqual(PAZAAK_TUT_STAND_HELP);
+    expect(tut.onHelpClosed(stand, true).next).toBeUndefined();
   });
 
-  it('close 0x96e9 enqueues hand help + SET_HAND_HINT', () => {
-    tut.setEnabled(true);
-    expect(tut.beginDrawnCardHelpIfNeeded()).toBe(PAZAAK_TUT_DRAWN_CARD);
-    const r = tut.onHelpClosed(PAZAAK_TUT_DRAWN_CARD);
-    expect(r.action).toBe(PazaakTutorialAction.SET_HAND_HINT);
-    expect(r.nextStrRef).toBe(PAZAAK_TUT_HAND_HELP[0]);
-    expect(tut.queue).toEqual([...PAZAAK_TUT_HAND_HELP.slice(1)]);
+  it('asks before a risky move and drops it on cancel', () => {
+    const stand = tut.beginStandLowWarn()!, end = tut.beginContinueHighWarn()!, play = tut.beginPlaySideLowWarn(2)!;
+    expect([stand.pages, end.pages]).toEqual([[PAZAAK_TUT_STAND_LOW], [PAZAAK_TUT_CONTINUE_HIGH]]);
+    expect([stand, end, play].map((help) => help.okText)).toEqual([32333, 32332, 32330]);
+    expect([stand, end, play].map((help) => help.cancelText)).toEqual([38626, 38626, 38626]);
+    expect([stand, end, play].map((help) => tut.onHelpClosed(help, true).action)).toEqual([
+      PazaakTutorialAction.STAND, PazaakTutorialAction.END_TURN, PazaakTutorialAction.PLAY_SIDE,
+    ]);
+    expect([stand, end, play].map((help) => tut.onHelpClosed(help, false).action)).toEqual(new Array(3).fill(PazaakTutorialAction.NONE));
   });
 
-  it('close 0x96ec enqueues stand help', () => {
-    tut.setEnabled(true);
-    tut.queue = [];
-    tut.current = 0x96ec;
-    const r = tut.onHelpClosed(0x96ec);
-    expect(r.action).toBe(PazaakTutorialAction.NONE);
-    expect(r.nextStrRef).toBe(PAZAAK_TUT_STAND_HELP[0]);
-    expect(tut.queue).toEqual([...PAZAAK_TUT_STAND_HELP.slice(1)]);
+  it('offers a way out between sets', () => {
+    const help = tut.beginNextSetHelp()!;
+    expect(help.cancelText).toBe(38625);
+    expect(tut.onHelpClosed(help, true).action).toBe(PazaakTutorialAction.NONE);
+    expect(tut.onHelpClosed(help, false).action).toBe(PazaakTutorialAction.END_GAME);
   });
 
-  it('close stand/continue warnings return FORCE_STAND', () => {
-    tut.setEnabled(true);
-    expect(tut.beginStandLowWarn()).toBe(PAZAAK_TUT_STAND_LOW);
-    expect(tut.onHelpClosed(PAZAAK_TUT_STAND_LOW).action).toBe(PazaakTutorialAction.FORCE_STAND);
-    expect(tut.beginContinueHighWarn()).toBe(PAZAAK_TUT_CONTINUE_HIGH);
-    expect(tut.onHelpClosed(PAZAAK_TUT_CONTINUE_HIGH).action).toBe(PazaakTutorialAction.FORCE_STAND);
+  it('explains 20 once a set, whoever reaches it', () => {
+    expect(tut.beginTwentyHelp(20)!.pages).toEqual([PAZAAK_TUT_TWENTY]);
+    expect(tut.beginPlayerTotalHelp(20)).toBeUndefined();
+    tut.beginSet();
+    expect(tut.beginPlayerTotalHelp(20)!.pages).toEqual([PAZAAK_TUT_TWENTY]);
   });
 
   it('reset clears session bits', () => {
-    tut.setEnabled(true);
     tut.beginGameIfNeeded();
     tut.beginDrawnCardHelpIfNeeded();
     tut.reset();
     expect(tut.gameStartShown).toBe(false);
     expect(tut.drawnCardHelpShown).toBe(false);
-    expect(tut.queue).toEqual([]);
   });
 });

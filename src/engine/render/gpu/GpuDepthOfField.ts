@@ -44,7 +44,6 @@ export class GpuDepthOfField implements PostEffect {
   private readonly params: GPUBuffer;
   private readonly data = new Float32Array(8);
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private copy: Texture | null = null;
   private half: Texture | null = null;
   /** Far and near, as gathered and then as filled. */
   private layers: Texture[] = [];
@@ -67,20 +66,20 @@ export class GpuDepthOfField implements PostEffect {
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
     if (!this.current || !target.depth) return;
     const { width, height } = target.color;
-    this.ensureTargets(width, height, target.format);
+    this.ensureTargets(width, height);
     writeDepthOfFieldParams(this.data, this.current, this.projection, height);
     this.device.queue.writeBuffer(this.params, 0, this.data);
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy!.handle }, [width, height]);
+    const scene = target.replace();
 
     const params: GPUBindGroupEntry = { binding: 0, resource: { buffer: this.params } };
     const sampler: GPUBindGroupEntry = { binding: 1, resource: this.sampler };
     const view = (binding: number, texture: Texture): GPUBindGroupEntry => ({ binding, resource: texture.createView() });
     const [far, near, farFilled, nearFilled] = this.layers;
     const layers = [LAYER_FORMAT, LAYER_FORMAT];
-    this.draw(encoder, 'prepare', [LAYER_FORMAT], [this.half!], [params, view(2, target.depth), view(3, this.copy!)]);
+    this.draw(encoder, 'prepare', [LAYER_FORMAT], [this.half!], [params, view(2, target.depth), view(3, scene)]);
     this.draw(encoder, 'gather', layers, [far, near], [params, sampler, view(3, this.half!)]);
     this.draw(encoder, 'fill', layers, [farFilled, nearFilled], [params, sampler, view(4, far), view(5, near)]);
-    this.draw(encoder, 'composite', [target.format], [target.color], [params, sampler, view(2, target.depth), view(3, this.copy!), view(4, farFilled), view(5, nearFilled)]);
+    this.draw(encoder, 'composite', [target.format], [target.color], [params, sampler, view(2, target.depth), view(3, scene), view(4, farFilled), view(5, nearFilled)]);
   }
 
   dispose(): void {
@@ -100,20 +99,20 @@ export class GpuDepthOfField implements PostEffect {
     pass.end();
   }
 
-  private ensureTargets(width: number, height: number, format: GPUTextureFormat): void {
-    if (this.copy && this.copy.width === width && this.copy.height === height && this.copy.handle.format === format) return;
+  private ensureTargets(width: number, height: number): void {
+    const halfWidth = Math.max(1, Math.ceil(width / 2)), halfHeight = Math.max(1, Math.ceil(height / 2));
+    if (this.half && this.half.width === halfWidth && this.half.height === halfHeight) return;
     this.disposeTargets();
-    this.copy = new Texture(this.device, { label: 'dof-scene', size: [width, height], format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
     const half = (label: string) => new Texture(this.device, {
-      label, size: [Math.max(1, Math.ceil(width / 2)), Math.max(1, Math.ceil(height / 2))], format: LAYER_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT,
+      label, size: [halfWidth, halfHeight], format: LAYER_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.RENDER_ATTACHMENT,
     });
     this.half = half('dof-half');
     this.layers = ['dof-far', 'dof-near', 'dof-far-filled', 'dof-near-filled'].map(half);
   }
 
   private disposeTargets(): void {
-    for (const texture of [this.copy, this.half, ...this.layers]) texture?.dispose();
-    this.copy = this.half = null;
+    for (const texture of [this.half, ...this.layers]) texture?.dispose();
+    this.half = null;
     this.layers = [];
   }
 

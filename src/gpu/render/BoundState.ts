@@ -22,17 +22,25 @@ interface State {
 export class BoundState {
   private readonly states = new WeakMap<Encoder, State>();
 
+  /** The encoder used last and its state: draws come in runs on one encoder. */
+  private lastEncoder: Encoder | null = null;
+  private lastState: State | null = null;
+
   private state(encoder: Encoder): State {
+    if (encoder === this.lastEncoder) return this.lastState!;
     let state = this.states.get(encoder);
     if (!state) {
       state = { pipeline: null, groups: [], vertexBuffers: [], vertexOffsets: [], index: null, indexFormat: null };
       this.states.set(encoder, state);
     }
+    this.lastEncoder = encoder;
+    this.lastState = state;
     return state;
   }
 
   forget(encoder: Encoder): void {
     this.states.delete(encoder);
+    if (encoder === this.lastEncoder) this.lastEncoder = this.lastState = null;
   }
 
   setPipeline(encoder: Encoder, pipeline: GPURenderPipeline): void {

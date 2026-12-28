@@ -2,6 +2,7 @@ import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { GameState } from "@engine/runtime/GameState";
 import { Action } from "@engine/actions/Action";
+import { isOwnerDown } from "@engine/actions/ownerDown";
 
 /**
  * ActionPauseDialog class.
@@ -20,15 +21,14 @@ export class ActionPauseDialog extends Action {
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionPauseDialog;
-    // Keep with ActionResumeDialog — see ClearAllActions skipUnclearable path.
-    this.clearable = false;
 
     //PARAMS
     // none
   }
 
   update(delta: number = 0): ActionStatus {
-    GameState.CutsceneManager.pauseConversation();
+    if(isOwnerDown(this.owner)) return ActionStatus.FAILED;
+    GameState.CutsceneManager.pauseConversation(this.owner);
     return ActionStatus.COMPLETE;
   }
 

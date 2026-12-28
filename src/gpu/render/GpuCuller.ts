@@ -69,11 +69,14 @@ export class GpuCuller {
     return i;
   }
 
+  private readonly params = new Uint32Array(4);
+
   /** Upload this frame's draws and record the cull dispatch. */
   encode(encoder: GPUCommandEncoder, frameBindGroup: GPUBindGroup, timestampWrites?: GPUComputePassTimestampWrites): void {
     if (this.count === 0) return;
     const queue = this.device.queue;
-    queue.writeBuffer(this.paramsBuffer.handle, 0, new Uint32Array([this.count, 0, 0, 0]));
+    this.params[0] = this.count;
+    queue.writeBuffer(this.paramsBuffer.handle, 0, this.params);
     queue.writeBuffer(this.objectsBuffer.handle, 0, this.drawObjects.buffer, 0, this.count * 4);
     queue.writeBuffer(this.argsBuffer.handle, 0, this.drawArgs.buffer, 0, this.count * INDIRECT_ARGS_BYTES);
     const pass = encoder.beginComputePass({ label: 'cull', timestampWrites });

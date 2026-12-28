@@ -92,6 +92,20 @@ describe('AudioEngine environment (EAX)', () => {
     expect(loadPreset).not.toHaveBeenCalled();
   });
 
+  test('TSL keeps the room number but plays no room echo', () => {
+    const { GameState } = jest.requireMock('@engine/runtime/GameState') as any;
+    GameState.GameKey = 'TSL';
+    try{
+      engine.setDesiredEnvironment(7);
+      engine.applyDesiredEnvironment();
+      expect(engine.currentEnvironment).toBe(7);
+      expect(loadPreset).not.toHaveBeenCalled();
+      expect(engine.reverbEnabled).toBe(false);
+    }finally{
+      GameState.GameKey = undefined;
+    }
+  });
+
   test('setReverbProfile applies immediately (tools path)', () => {
     engine.setReverbProfile(7);
     expect(engine.desiredEnvironment).toBe(7);

@@ -150,7 +150,7 @@ describe('input inspector', () => {
     expect(buttons.get(0)).toMatch(/Confirm/);
     expect(buttons.get(3)).toMatch(/Quick menu/);
     expect(buttons.get(6)).toBe('Previous target');
-    expect(buttons.get(9)).toBe('Options menu');
+    expect(buttons.get(9)).toBe('Pause');
     expect(buttons.get(12)).toMatch(/D-pad up/);
     expect(buttons.get(15)).toMatch(/D-pad right/);
     expect(buttons.has(16)).toBe(false);

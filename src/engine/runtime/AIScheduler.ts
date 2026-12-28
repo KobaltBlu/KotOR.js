@@ -1,9 +1,9 @@
 import { AILevel } from "@core/enums/module/AILevel";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import type { GameEvent } from "@engine/events/GameEvent";
 import type { Creature } from "@engine/module/creature/Creature";
 import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -23,6 +23,8 @@ const AI_BUDGET_US = 10000;
 const AI_LEVEL_BUDGET_FRACTION = 0.6;
 /** Warn when a single aiUpdate exceeds this (microseconds). */
 const AI_OVERFLOW_US = 75000;
+/** Objects other than creatures that may run between clock reads. */
+const AI_UNTIMED_OBJECTS = 8;
 
 /**
  * Priority AI scheduler for Module.tick — budgeted `aiUpdate`, every-frame
@@ -42,10 +44,10 @@ export class AIScheduler {
   listIndex: number[] = [0, 0, 0, 0, 0];
   /** Frame delta passed into update (seconds). */
   frameDelta: number = 0;
-  /** Objects reached so far in the current level pass. */
-  private levelVisited = new Set<GameObject>();
-  /** Objects whose aiUpdate already ran this frame, at any level. */
-  private frameRan = new Set<GameObject>();
+  /** Number of the current level pass; each object keeps the last that reached it. */
+  private static levelPass = 0;
+  /** Number of the current frame; each object keeps the last its aiUpdate ran in, at any level. */
+  private static framePass = 0;
 
   reset(){
     this.lists = [[], [], [], [], []];
@@ -134,14 +136,13 @@ export class AIScheduler {
     }
   }
 
-  /** Creatures, AoEs, triggers, transition doors, non-static placeables. */
+  /** Creatures, AoEs, triggers, non-static placeables, and non-static doors with a heartbeat script. */
   shouldPromoteOnAreaEntry(obj: GameObject): boolean {
     if(isCreature(obj)) return true;
     if(isAreaOfEffect(obj)) return true;
     if(isTrigger(obj)) return true;
     if(isDoor(obj)){
-      const door = obj as any;
-      return !!(door.getLinkedToModule?.() || door.linkedToModule);
+      return !obj.static && !!obj.scripts?.[ScriptHook.DoorOnHeartbeat];
     }
     if(isPlaceable(obj)){
       return !(obj as any).static;
@@ -164,7 +165,7 @@ export class AIScheduler {
 
     let remainingUs = AI_BUDGET_US;
     const frameStart = performance.now();
-    this.frameRan.clear();
+    const framePass = ++AIScheduler.framePass;
 
     for(let level = AILevel.VERY_HIGH; level >= AILevel.VERY_LOW; level--){
       const list = this.lists[level];
@@ -189,17 +190,18 @@ export class AIScheduler {
       // Objects can leave or join this list during the pass (combat moves a
       // creature to another level at the end of its aiUpdate), so a wrap is
       // any object already run this pass, not just the first one.
-      const visited = this.levelVisited;
-      visited.clear();
+      const levelPass = ++AIScheduler.levelPass;
       let wrapped = false;
       let budgetExhausted = false;
       let ranThisLevel = 0;
-      // One clock read per object: the end of one aiUpdate is the start of the
+      // One clock read per creature, or per few of the rest (doors, placeables,
+      // triggers do next to nothing): the end of one aiUpdate is the start of the
       // next unless events ran in between (the clock is slow to read in some browsers).
       let now = levelStart;
+      let untimed = 0;
 
       while(!budgetExhausted && !wrapped){
-        if(this.drainDueEvents()) now = performance.now();
+        if(this.drainDueEvents()){ now = performance.now(); untimed = 0; }
 
         const elapsedUs = (now - levelStart) * 1000;
         if(ranThisLevel > 0 && elapsedUs >= levelBudgetUs){
@@ -213,14 +215,14 @@ export class AIScheduler {
           break;
         }
 
-        if(visited.has(obj)){
+        if(obj._aiLevelPass === levelPass){
           wrapped = true;
           break;
         }
-        visited.add(obj);
+        obj._aiLevelPass = levelPass;
         // Ran at a higher level before moving down to this one.
-        if(this.frameRan.has(obj)) continue;
-        this.frameRan.add(obj);
+        if(obj._aiFramePass === framePass) continue;
+        obj._aiFramePass = framePass;
 
         ranThisLevel++;
         const aiStart = now;
@@ -230,6 +232,8 @@ export class AIScheduler {
         }catch(e){
           console.error('AIScheduler.aiUpdate', obj, e);
         }
+        if(++untimed < AI_UNTIMED_OBJECTS && !isCreature(obj)) continue;
+        untimed = 0;
         now = performance.now();
         const aiElapsedUs = (now - aiStart) * 1000;
         if(aiElapsedUs > AI_OVERFLOW_US){
@@ -301,7 +305,8 @@ export class AIScheduler {
     const tm = GameState.module?.timeManager;
     if(!tm) return performance.now();
     // pauseTime is the in-module millisecond clock used by event scheduling
-    return (tm.pauseDay ?? 0) * 86400000 + (tm.pauseTime ?? 0);
+    // (which starts over with each game day, however long the module makes it)
+    return (tm.pauseDay ?? 0) * tm.MAX_DAY_TIME + (tm.pauseTime ?? 0);
   }
 
   /**
@@ -315,31 +320,24 @@ export class AIScheduler {
     const tm = module.timeManager;
     if(!tm) return false;
 
-    // Due events run oldest first, so commands assigned one after another
-    // reach their subject's queue in the order the script gave them. Events
-    // added while these run wait for the next drain.
+    // The queue is in order of time, so due events run oldest first and
+    // commands assigned one after another reach their subject in the order the
+    // script gave them. One queued without a delay by an event that is running
+    // still runs now.
     const queue = module.eventQueue;
-    const due: GameEvent[] = [];
-    for(let i = 0; i < queue.length;){
-      const event = queue[i];
-      if(event && tm.getMilisecondsElapsed(event.day, event.time) >= 0){
-        due.push(event);
-        queue.splice(i, 1);
-      }else{
-        i++;
-      }
-    }
-    for(let i = 0; i < due.length; i++){
-      if(GameState.module !== module){ break; }
+    let ran = false;
+    while(queue.length && GameState.module === module && tm.getMilisecondsElapsed(queue[0].day, queue[0].time) >= 0){
+      const event = queue.shift();
+      ran = true;
       // An event whose object has since been removed is dropped unrun.
-      if(due[i].isObjectRemoved()){ continue; }
+      if(event.isObjectRemoved()){ continue; }
       try{
-        due[i].execute();
+        event.execute();
       }catch(e){
         console.error('AIScheduler.drainDueEvents', e);
       }
     }
-    return due.length > 0;
+    return ran;
   }
 
   /**

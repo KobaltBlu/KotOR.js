@@ -77,6 +77,30 @@ export class GameFileSystem {
     GameFileSystem.ioStats = { opens: 0, reads: 0, bytes: 0 };
   }
 
+  /**
+   * Bytes free on the drive the game folder is on; undefined where that can't
+   * be known (browsers don't say).
+   */
+  static async getFreeSpace(): Promise<number | undefined> {
+    if(ApplicationProfile.ENV != ApplicationEnvironment.ELECTRON) return undefined;
+    try{
+      const stats = await fs.promises.statfs(ApplicationProfile.directory);
+      return stats.bavail * stats.bsize;
+    }catch(e){
+      return undefined;
+    }
+  }
+
+  /** The size of a file in bytes; undefined where it can't be read, or in a browser. */
+  static async getFileSize(filepath: string): Promise<number | undefined> {
+    if(ApplicationProfile.ENV != ApplicationEnvironment.ELECTRON) return undefined;
+    try{
+      return (await fs.promises.stat(path.join(ApplicationProfile.directory, filepath))).size;
+    }catch(e){
+      return undefined;
+    }
+  }
+
   private static normalizePath(filepath: string){
     filepath = String(filepath ?? '').trim();
     filepath = filepath.replace(/\\/g, '/');

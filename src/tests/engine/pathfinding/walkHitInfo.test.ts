@@ -7,6 +7,7 @@ import { Vector3 } from "@math";
 import {
   createWalkHitInfo,
   setHitInfoForAabb,
+  setHitInfoForCreature,
   WalkHitKind,
 } from "@engine/pathfinding/walkHitInfo";
 
@@ -29,5 +30,25 @@ describe("setHitInfoForAabb (G11)", () => {
     expect(hit.objectId).toBe(42);
     expect(hit.hitPoint.x).toBeGreaterThanOrEqual(1);
     expect(hit.hitPoint.x).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("setHitInfoForCreature", () => {
+  const centre = new Vector3(5, 0, 0);
+
+  it("touches the near side of the circle, with the normal facing the mover", () => {
+    const hit = createWalkHitInfo();
+    expect(setHitInfoForCreature(centre, 1, new Vector3(0, 0, 0), new Vector3(10, 0, 0), hit)).toBe(true);
+    expect(hit.hitPoint.x).toBeCloseTo(4);
+    expect(hit.normal.x).toBeCloseTo(-1);
+    expect(hit.normal.y).toBeCloseTo(0);
+  });
+
+  it("off centre, takes the first of the two crossings", () => {
+    const hit = createWalkHitInfo();
+    setHitInfoForCreature(centre, 1, new Vector3(0, 0.6, 0), new Vector3(10, 0.6, 0), hit);
+    expect(hit.hitPoint.x).toBeCloseTo(4.2);
+    expect(hit.hitPoint.y).toBeCloseTo(0.6);
+    expect(hit.normal.x).toBeCloseTo(-0.8);
   });
 });

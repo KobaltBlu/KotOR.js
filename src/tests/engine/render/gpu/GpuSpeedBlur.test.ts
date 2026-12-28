@@ -22,19 +22,22 @@ function stubDevice() {
 
 function recorder() {
   const log: string[] = [];
+  const into: unknown[] = [];
   const encoder = {
     copyTextureToTexture: () => log.push('copy'),
     beginRenderPass: (desc: any) => ({
       setPipeline() {}, setBindGroup() {}, draw() {}, end() {},
-      label: log.push(desc.label),
+      label: into.push(desc.colorAttachments[0].view) && log.push(desc.label),
     }),
   } as any;
-  return { log, encoder };
+  return { log, into, encoder };
 }
 
 const target = () => {
-  const color = { width: 640, height: 480, handle: { format: 'rgba16float' }, createView: () => ({}) } as any;
-  return { color, format: 'rgba16float' as GPUTextureFormat, generation: 1 };
+  const texture = (name: string) => { const view = { name }; return { width: 640, height: 480, handle: { format: 'rgba16float' }, createView: () => view } as any; };
+  const scenes = [texture('scene'), texture('next')];
+  let at = 0;
+  return { get color() { return scenes[at]; }, replace: () => { const from = scenes[at]; at = 1 - at; return from; }, format: 'rgba16float' as GPUTextureFormat, generation: 1 };
 };
 
 describe('GpuSpeedBlur', () => {
@@ -46,8 +49,12 @@ describe('GpuSpeedBlur', () => {
     blur.encode(first.encoder, t);
     expect(first.log).toEqual(['speed-blur-copy_frame']);
     const second = recorder();
+    const scene = t.color;
     blur.encode(second.encoder, t);
-    expect(second.log).toEqual(['copy', 'speed-blur-mix_frames', 'speed-blur-copy_frame']);
+    // The mixed frame is where the scene is from then on; nothing is copied.
+    expect(t.color).not.toBe(scene);
+    expect(second.into[0]).toBe(t.color.createView());
+    expect(second.log).toEqual(['speed-blur-mix_frames', 'speed-blur-copy_frame']);
   });
 
   it('forgets the history when disabled', () => {

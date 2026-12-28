@@ -1,8 +1,10 @@
 import { Action } from "@engine/actions/Action";
 import { ActionStatus, ActionType } from "@core/enums";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
+import { layItemOnGround } from "@engine/module/groundItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 
 import { isCreature } from "@engine/module/guards/isCreature";
 import { isItem } from "@engine/module/guards/isItem";
@@ -46,7 +48,7 @@ export class ActionDropItem extends Action {
     this.owner.speed = 0;
 
     let dropped: Item;
-    if(GameState.PartyManager.party.indexOf(this.owner) >= 0){
+    if(GameState.PartyManager.party.indexOf(this.owner) >= 0 && GameState.InventoryManager.inventory.includes(oItem)){
       dropped = GameState.InventoryManager.removeItem(oItem, 1);
     }else{
       dropped = this.owner.removeItem(oItem, 1);
@@ -55,23 +57,17 @@ export class ActionDropItem extends Action {
     if(!dropped){
       return ActionStatus.FAILED;
     }
+    notifyModuleItemLost(dropped, this.owner);
 
+    dropped.setPossessor(undefined);
     dropped.placedInWorld = true;
     dropped.position.copy(this.owner.position);
     dropped.position.x += Math.cos(this.owner.getFacing()) * 0.5;
     dropped.position.y += Math.sin(this.owner.getFacing()) * 0.5;
     dropped.load();
-    dropped.loadModel().then( (model: any) => {
-      if(!model){ return; }
-      model.userData.gameObject = dropped;
-      model.name = dropped.getTag();
-      GameState.group.placeables.add(model);
-      const area = this.owner.area;
-      if(area){
-        area.attachObject(dropped);
-        dropped.getCurrentRoom();
-      }
-    });
+    if(this.owner.area){
+      void layItemOnGround(dropped, this.owner.area);
+    }
 
     return ActionStatus.COMPLETE;
   }

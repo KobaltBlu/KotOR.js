@@ -2,16 +2,17 @@ import { Camera, PerspectiveCamera } from "@gpu/scene/Camera";
 import { Node, Scene } from "@gpu/scene/Node";
 import type { GUISprite } from "@engine/gui/GUIDrawState";
 
-import { Box3, Raycaster, Vector3 } from "@math";
+import { Raycaster, Sphere, Vector3 } from "@math";
 import { Mouse } from "@engine/controls/Mouse";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { Placeable } from "@engine/module/Placeable";
-import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import type { Trigger } from "@engine/module/Trigger";
 import { GameEngineType } from "@core/enums/engine";
 import { EngineMode } from "@engine/enums/engine";
 import type { MenuManager } from "@engine/managers/MenuManager";
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
@@ -23,8 +24,12 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { rayHitFloorPolygon } from "@engine/module/triggerPick";
+import { rayHitModel } from "@engine/module/modelPick";
+import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 import { GUINode } from "@engine/gui/GUINode";
+
+/** The overlay's buttons for what can be done to the target. */
+const TARGET_ACTION_CONTROL = /^(LBL|BTN)_TARGET/;
 
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
@@ -137,9 +142,8 @@ export class CursorManager {
 	static visibleObjects: GameObject[];
 
 	static #tmpWorld = new Vector3();
-	static #tmpHit = new Vector3();
 	static #tmpNdc = new Vector3();
-	static #tmpBox = new Box3();
+	static #tmpSphere = new Sphere();
 
 	/**
 	 * GetStickyMouseThreshhold / Android
@@ -189,17 +193,19 @@ export class CursorManager {
 	/**
 	 * pixel size from distance².
 	 * Creatures shrink with ×48 toward min 16; doors/placeables/triggers ×32 toward min 32.
+	 * Both get there at 30 m, but in TSL objects are already at their smallest from 10 m.
 	 */
 	static getReticlePixelSize(distSq: number, kind: ReticleKind): number {
 		const base = 0x40;
-		if(distSq >= RETICLE_MAX_DISTANCE_SQ){
+		const nearObject = kind === 'object' && GameState.GameKey === GameEngineType.TSL;
+		if(distSq >= (nearObject ? 100 : RETICLE_MAX_DISTANCE_SQ)){
 			return kind === 'creature' ? 0x10 : 0x20;
 		}
 		if(distSq > 25){
 			const shrink = kind === 'creature' ? 48 : 32;
 			return Math.max(
 				kind === 'creature' ? 0x10 : 0x20,
-				base - Math.floor((Math.sqrt(distSq) - 5) * 0.04 * shrink)
+				base - Math.floor((Math.sqrt(distSq) - 5) * (nearObject ? 0.2 : 0.04) * shrink)
 			);
 		}
 		return base;
@@ -227,9 +233,9 @@ export class CursorManager {
 	/**
 	 * Hostile for reticle fill.
 	 * Creatures: live hostile only (dead → friendly loot).
-	 * Placeables: locked + useable + non-plot (dual-flag bash path).
-	 * Doors: UpdateStickyTarget dual-flag — object-update 0x10 bits
-	 * is_hostile (rep < 90 + faction≠) AND hasTrap (trap visible). Locked/Plot unused.
+	 * Doors and placeables: a trap the viewer can see, set by someone who is not
+	 * friendly. Locks and plot flags play no part.
+	 * Placeables whose appearance is marked hostile also count while they dislike the viewer.
 	 */
 	static isReticleHostile(object: GameObject | undefined, observer?: GameObject): boolean {
 		if(!object) return false;
@@ -244,28 +250,33 @@ export class CursorManager {
 
 		if(isPlaceable(object)){
 			const plc = object as Placeable;
-			if(!plc.isUseable()) return false;
-			if(plc.plot || plc.isBodyBag || plc.isCorpse) return false;
-			return !!plc.locked;
+			if(CursorManager.hasVisibleHostileTrap(plc, viewer)) return true;
+			return !!plc.placeableAppearance?.hostile && GameState.FactionManager.GetReputation(plc, viewer) < 11;
 		}
 
 		if(isDoor(object)){
-			const door = object as Door;
-			if(!door.trapFlag) return false;
-			// Trap visible: global latch or DetectedBy list (WriteGameObjUpdate hasTrap bit)
-			if(!door.trapDetected && !door.isTrapDetectedBy(viewer)) return false;
-			const rep = GameState.FactionManager.GetReputation(door, viewer);
-			if(rep >= 90) return false;
-			const doorFac = door.faction?.id ?? door.factionId ?? 0;
-			const viewFac = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;
-			return doorFac !== viewFac;
+			return CursorManager.hasVisibleHostileTrap(object as Door, viewer);
 		}
 
 		if(isTrigger(object)){
-			return !!object.isHostile?.(viewer);
+			return object.type == ModuleTriggerType.TRAP && CursorManager.isUnfriendlyTrap(object, viewer);
 		}
 
 		return false;
+	}
+
+	/** A trap the viewer can see, on an object that is neither friendly nor of the viewer's faction. */
+	private static hasVisibleHostileTrap(object: Door | Placeable, viewer: GameObject): boolean {
+		if(!object.trapFlag) return false;
+		if(!object.trapDetected && !object.isTrapDetectedBy(viewer as Creature)) return false;
+		return CursorManager.isUnfriendlyTrap(object, viewer);
+	}
+
+	private static isUnfriendlyTrap(object: GameObject, viewer: GameObject): boolean {
+		if(GameState.FactionManager.GetReputation(object, viewer) >= 90) return false;
+		const objectFaction = object.faction?.id ?? object.factionId ?? 0;
+		const viewerFaction = viewer.faction?.id ?? (viewer as Creature).factionId ?? 0;
+		return objectFaction !== viewerFaction;
 	}
 
 	/** Hover reticle (UpdateStickyTarget): friendlyreticle / hostilereticle */
@@ -298,7 +309,6 @@ export class CursorManager {
 	 * Initializes cursor/reticle materials and sprites, and loads textures.
 	 */
 	static async init(){
-		const tsl = ApplicationProfile.GameKey == GameEngineType.TSL;
 		const looks: [string, string][] = [
 			['default', 'gui_mp_defaultU'], ['defaultD', 'gui_mp_defaultD'],
 			['select', 'gui_mp_selectU'], ['selectD', 'gui_mp_selectD'],
@@ -306,7 +316,8 @@ export class CursorManager {
 			['use', 'gui_mp_useU'], ['useD', 'gui_mp_useD'],
 			['talk', 'gui_mp_talkU'], ['talkD', 'gui_mp_talkD'],
 			['trap', 'gui_mp_dismineU'], ['trapD', 'gui_mp_dismineD'],
-			['attack', tsl ? 'gui_mp_killU' : 'gui_mp_attackU'], ['attackD', tsl ? 'gui_mp_killD' : 'gui_mp_attackD'],
+			['recover', 'gui_mp_recmineU'], ['recoverD', 'gui_mp_recmineD'],
+			['attack', 'gui_mp_killU'], ['attackD', 'gui_mp_killD'],
 			['reticleF', 'friendlyreticle'], ['reticleF2', 'friendlyreticle2'],
 			['reticleH', 'hostilereticle'], ['reticleH2', 'hostilereticle2'],
 			['reticleCombat', 'combatreticle'],
@@ -479,36 +490,44 @@ export class CursorManager {
 		}
 
 		if(BitWise.InstanceOf(object?.objectType, GameObjectType.Door)){
-			CursorManager.setCursor(canChangeCursor ? 'door' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Placeable)){
 			if(!object.isUseable()){
 				return;
 			}
-			CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Trigger)){
 			if(!object.isUseable()){
 				return;
 			}
-			CursorManager.setCursor(canChangeCursor ? 'trap' : 'select');
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
 			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}else if(BitWise.InstanceOf(object?.objectType, GameObjectType.Creature)){
-			const player = GameState.PartyManager.getCurrentPlayer();
-			const creature = object as Creature;
-			const style = CursorManager.getHoverReticleStyle(creature);
-
-			if(style.hostile){
-				CursorManager.setCursor(canChangeCursor ? 'attack' : 'select');
-			}else if(creature.isDead() && creature.canLootAsCorpse(player)){
-				CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
-			}else if(creature.isDead()){
-				CursorManager.setCursor(canChangeCursor ? 'use' : 'select');
-			}else{
-				CursorManager.setCursor(canChangeCursor ? 'talk' : 'select');
-			}
-			CursorManager.setReticle(style.material);
+			CursorManager.setCursor(canChangeCursor ? CursorManager.getActionCursor(object) : 'select');
+			CursorManager.setReticle(CursorManager.getHoverReticleStyle(object).material);
 		}
+	}
+
+	/** The cursor for what clicking the current target would do; the plain arrow when it does nothing. */
+	static getActionCursor(object: GameObject): string {
+		const player = GameState.PartyManager.getCurrentPlayer();
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Door)){
+			return (object as Door).isOpen() ? 'default' : 'door';
+		}
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Trigger)){
+			const mine = object as Trigger;
+			if(!mine.canBeWorkedOnBy(player)) return 'default';
+			return mine.isHostile(player) ? 'trap' : 'recover';
+		}
+		if(BitWise.InstanceOf(object.objectType, GameObjectType.Creature)){
+			if(CursorManager.getHoverReticleStyle(object).hostile){
+				return player?.area?.restrictMode ? 'default' : 'attack';
+			}
+			return object.isDead() ? 'use' : 'talk';
+		}
+		return 'use';
 	}
 
 	/**
@@ -570,13 +589,17 @@ export class CursorManager {
 			// (GetIsSelectable). Decorative labels under the cursor are skipped.
 			if(!guiHoverCaptured && control.receivesGuiMouseHover()){
 				let cMenu = control.menu;
-				cMenu.setWidgetHoverActive(control, true);
+				if(!cMenu.isMouseAtRest()) cMenu.setWidgetHoverActive(control, true);
 				guiHoverCaptured = true;
 			}
 
 			if(typeof control.isClickable == 'function'){
 				if(control.isClickable()){
-					CursorManager.setCursor('select');
+					// The arrow stays plain over the interface, except over the target's actions.
+					const target = CursorManager.selectedObject;
+					if(target && TARGET_ACTION_CONTROL.test(control.name)){
+						CursorManager.setCursor(CursorManager.getActionCursor(target));
+					}
 					cursorCaptured = true;
 				}
 			}
@@ -671,59 +694,65 @@ export class CursorManager {
 	/** Shared raycaster for interactable hit-testing */
 	static raycaster = new Raycaster();
 
+	/** Distance along the current ray to the nearest room walkmesh, or Infinity. */
+	static findNearestRoomHit(): number {
+		const rooms = GameState.module?.area?.rooms || [];
+		let nearest = Infinity;
+		for(let i = 0; i < rooms.length; i++){
+			const wok = rooms[i]?.collisionManager?.walkmesh;
+			if(!wok?.faces?.length) continue;
+			const hits = wok.raycast(CursorManager.raycaster, wok.faces) || [];
+			for(let h = 0; h < hits.length; h++){
+				nearest = Math.min(nearest, hits[h].distance);
+			}
+		}
+		return nearest;
+	}
+
 	/**
-	 * Nearest walkmesh occlusion along the current raycaster ray.
-	 * Approximates SceneHitCheck room CheckAABBAll + closed-door DWKs.
+	 * The first object whose model the current ray hits, in front of any wall.
+	 * Everything standing in the area can be hit, usable or not. A few
+	 * see-through placeables (cages, force cages, floor panels) let the ray on
+	 * when they can't be used.
 	 */
-	static findNearestSceneOccluder(): { distance: number; door?: GameObject } | undefined {
+	static findFirstModelHit(player: GameObject): GameObject | undefined {
 		const area = GameState.module?.area;
 		if(!area) return undefined;
+		const ray = CursorManager.raycaster.ray;
+		const party = GameState.PartyManager.party || [];
+		const lists: readonly GameObject[][] = [party, area.creatures || [], area.placeables || [], area.doors || [], area.triggers || []];
 
-		const raycaster = CursorManager.raycaster;
-		let bestDist = Infinity;
-		let bestDoor: GameObject | undefined;
-
-		const rooms = area.rooms || [];
-		for(let i = 0; i < rooms.length; i++){
-			const room: any = rooms[i];
-			const wok = room?.collisionManager?.walkmesh;
-			if(!wok?.faces?.length) continue;
-			const hits = wok.raycast(raycaster, wok.faces) || [];
-			for(let h = 0; h < hits.length; h++){
-				if(hits[h].distance < bestDist){
-					bestDist = hits[h].distance;
-					bestDoor = undefined;
+		// The walls only matter once the ray comes near an object: most frames it comes near none.
+		let nearest = -1;
+		let first: GameObject | undefined;
+		for(let l = 0; l < lists.length; l++){
+			for(let i = 0; i < lists[l].length; i++){
+				const obj = lists[l][i];
+				if(obj === player || !CursorManager.rayPassesNear(obj)) continue;
+				if(l === 1 && (party as GameObject[]).includes(obj)) continue;
+				const model = isTrigger(obj)
+					? (isTrapModelShown(obj, GameState.PartyManager.party) ? obj.trapModel : undefined)
+					: obj.model;
+				if(!isSceneNode(model)) continue;
+				if(isPlaceable(obj) && !obj.isUseable() && obj.placeableAppearance?.ignorestatichitcheck) continue;
+				if(nearest < 0) nearest = CursorManager.findNearestRoomHit();
+				const distance = rayHitModel(ray, model, nearest);
+				if(distance < nearest){
+					nearest = distance;
+					first = obj;
 				}
 			}
 		}
+		return first;
+	}
 
-		const doorWoks = area.doorWalkmeshes;
-		if(doorWoks?.length){
-			for(let i = 0; i < doorWoks.length; i++){
-				const wok = doorWoks[i];
-				if(!wok?.faces?.length) continue;
-				const door = wok.gameObject;
-				if(
-					door &&
-					BitWise.InstanceOf(door.objectType, GameObjectType.Door) &&
-					(door as Door).isOpen()
-				){
-					continue;
-				}
-				const hits = wok.raycast(raycaster) || [];
-				for(let h = 0; h < hits.length; h++){
-					if(hits[h].distance < bestDist){
-						bestDist = hits[h].distance;
-						bestDoor = BitWise.InstanceOf(door?.objectType, GameObjectType.Door)
-							? (door as Door)
-							: undefined;
-					}
-				}
-			}
-		}
-
-		if(!Number.isFinite(bestDist) || bestDist === Infinity) return undefined;
-		return { distance: bestDist, door: bestDoor };
+	/** Quick reject: whether the ray comes near an object at all. Poses reach past the resting bounds. */
+	private static rayPassesNear(obj: GameObject): boolean {
+		const box = obj.box;
+		if(!box || box.isEmpty() || isTrigger(obj)) return true;
+		const sphere = box.getBoundingSphere(CursorManager.#tmpSphere);
+		const reach = sphere.radius * 1.5 + 0.5;
+		return CursorManager.raycaster.ray.distanceSqToPoint(sphere.center) <= reach * reach;
 	}
 
 	/**
@@ -756,11 +785,11 @@ export class CursorManager {
 	}
 
 	/**
-	 * ProcessInput mouse pick / Android:
-	 * 1) Camera HitCheck-style AABB ray against selectable objects (SceneHitCheck
-	 * walkmesh occluders reject hits behind geometry)
-	 * 2) Sticky fallback — nearest CanSee GetReticlePoint within
-	 * GetStickyMouseThreshhold `(w/10)²+(h/10)²`
+	 * The object under the mouse:
+	 * 1) the first model the ray hits, when it can be selected. A living
+	 *    creature that can't be selected still takes the mouse.
+	 * 2) otherwise the visible object whose target marker is nearest the
+	 *    pointer, within `(w/10)²+(h/10)²`
 	 */
 	public static onMouseHitInteractive(): GameObject | undefined {
 		const player = GameState.PartyManager.getCurrentPlayer();
@@ -782,83 +811,16 @@ export class CursorManager {
 		);
 		CursorManager.raycaster.setFromCamera(Mouse.position, camera);
 
-		const occluder = CursorManager.findNearestSceneOccluder();
-		const ray = CursorManager.raycaster.ray;
-
-		let bestObj: GameObject | undefined;
-		let bestDist = Infinity;
-
-		for(let i = 0; i < objCount; i++){
-			const obj = objects[i];
-			if(!CursorManager.passesMousePickGates(player.position, camera.position, obj.position, MOUSE_PICK_RANGE_SQ)){
-				continue;
+		const hit = CursorManager.findFirstModelHit(player);
+		CursorManager.raycaster.far = farCache;
+		if(hit){
+			if(objects.includes(hit)){
+				const inReach = CursorManager.passesMousePickGates(player.position, camera.position, hit.position, MOUSE_PICK_RANGE_SQ);
+				return inReach ? hit : undefined;
 			}
-
-			// A trigger (a detected trap) is hit on its floor polygon, as in both
-			// games. Its box is stretched far up and down for containment tests and
-			// would hide everything behind it on screen.
-			if(isTrigger(obj) && obj.worldVertices.length >= 3){
-				if(!rayHitFloorPolygon(ray, obj.worldVertices, obj.pickTriangles, CursorManager.#tmpHit)){
-					continue;
-				}
-				const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-				if(occluder && dist > occluder.distance){
-					continue;
-				}
-				if(dist < bestDist){
-					bestDist = dist;
-					bestObj = obj;
-				}
-				continue;
+			if(isCreature(hit) && !hit.isDead()){
+				return undefined;
 			}
-
-			// Prefer cached model AABB (Gob bounding volume). Rebuild only if empty.
-			let box = obj.box;
-			if(!box || box.isEmpty()){
-				if(typeof obj.computeBoundingBox === 'function'){
-					obj.computeBoundingBox();
-					box = obj.box;
-				}
-			}
-			if(!box || box.isEmpty()){
-				const radius = typeof obj.getHitDistance === 'function'
-					? Math.max(0.25, obj.getHitDistance())
-					: 0.5;
-				CursorManager.#tmpBox.min.set(
-					obj.position.x - radius,
-					obj.position.y - radius,
-					obj.position.z,
-				);
-				CursorManager.#tmpBox.max.set(
-					obj.position.x + radius,
-					obj.position.y + radius,
-					obj.position.z + radius * 2,
-				);
-				box = CursorManager.#tmpBox;
-			}
-			// The game tests the ray against the model's own mesh. A camera inside a
-			// box (a follower standing where the camera sits) is outside the mesh,
-			// so that object can't catch the click.
-			if(box.containsPoint(ray.origin)){
-				continue;
-			}
-			if(!ray.intersectBox(box, CursorManager.#tmpHit)){
-				continue;
-			}
-
-			const dist = ray.origin.distanceTo(CursorManager.#tmpHit);
-			if(occluder && dist > occluder.distance && occluder.door !== obj){
-				continue;
-			}
-			if(dist < bestDist){
-				bestDist = dist;
-				bestObj = obj;
-			}
-		}
-
-		if(bestObj){
-			CursorManager.raycaster.far = farCache;
-			return bestObj;
 		}
 
 		// Sticky fallback — GetStickyMouseThreshhold + GetReticlePoint
@@ -869,14 +831,10 @@ export class CursorManager {
 		const mouseX = Mouse.positionViewport.x;
 		const mouseY = Mouse.positionViewport.y;
 		const screen = { x: 0, y: 0 };
-		let bestSticky: GameObject | undefined;
-		let bestStickyDist = Infinity;
+		const near: GameObject[] = [], nearDist: number[] = [];
 
 		for(let i = 0; i < objCount; i++){
 			const obj = objects[i];
-			if(!GameState.GameObjectManager.canSeeObject(player, obj)){
-				continue;
-			}
 			if(!CursorManager.passesMousePickGates(player.position, camera.position, obj.position, MOUSE_PICK_RANGE_SQ)){
 				continue;
 			}
@@ -884,15 +842,25 @@ export class CursorManager {
 				continue;
 			}
 			const distSq = CursorManager.screenDistanceSq(mouseX, mouseY, screen.x, screen.y);
-			if(distSq > threshSq || distSq >= bestStickyDist){
+			if(distSq > threshSq){
 				continue;
 			}
-			bestStickyDist = distSq;
-			bestSticky = obj;
+			near.push(obj);
+			nearDist.push(distSq);
 		}
 
-		CursorManager.raycaster.far = farCache;
-		return bestSticky;
+		// The nearest one in sight. The sight line is the dearest test, so it is
+		// asked from the nearest out (the earlier of two as near) and stops there.
+		for(let left = near.length; left > 0; left--){
+			let next = -1;
+			for(let i = 0; i < near.length; i++){
+				if(nearDist[i] < (next < 0 ? Infinity : nearDist[next])) next = i;
+			}
+			if(next < 0) break;
+			if(GameState.GameObjectManager.canSeeObject(player, near[next])) return near[next];
+			nearDist[next] = Infinity;
+		}
+		return undefined;
 	}
 
 }

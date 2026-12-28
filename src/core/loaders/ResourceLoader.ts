@@ -1,5 +1,6 @@
 import * as path from "path";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { toResRef } from "@core/resource/resourceNames";
 import { ERFObject } from "@core/resource/ERFObject";
 import { RIMObject } from "@core/resource/RIMObject";
 import { CacheScope } from "@core/enums/resource/CacheScope";
@@ -51,6 +52,15 @@ export function isResourceNotFoundError(e: unknown): e is ResourceNotFoundError 
   return e instanceof ResourceNotFoundError;
 }
 
+/** Where a file was found. Of a picture's two formats, the one from the lower number is used. */
+export enum ResourceSource {
+  OVERRIDE = 0,
+  RIM = 1,
+  ERF = 2,
+  KEY = 3,
+  NONE = 4,
+}
+
 export class ResourceLoader {
 
   static Resources: any = {};
@@ -71,14 +81,89 @@ export class ResourceLoader {
     ResourceTypes['utm'], ResourceTypes['dlg'], ResourceTypes['ssf'],
   ];
 
+  static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['dds'], ResourceTypes['4pc'], ResourceTypes['tga']];
+
   /** Override files known by name but not read yet: resType -> resref -> path. */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();
+
+  /** patch.erf and the like, first one first: their files come after Override and before everything else. */
+  static PatchArchives: ERFObject[] = [];
+  static PatchFiles: Map<number, Map<string, Uint8Array>> = new Map();
+
+  /** Pictures are read from the archives when asked for; the rest is small and kept. */
+  static async setPatchArchives(archives: ERFObject[]): Promise<void> {
+    ResourceLoader.PatchArchives = archives;
+    ResourceLoader.PatchFiles = new Map();
+    for(const archive of archives){
+      for(const key of archive.keyList){
+        if(ResourceLoader.PictureTypes.includes(key.resType)) continue;
+        let byRef = ResourceLoader.PatchFiles.get(key.resType);
+        if(!byRef){ byRef = new Map(); ResourceLoader.PatchFiles.set(key.resType, byRef); }
+        const resRef = toResRef(key.resRef);
+        if(byRef.has(resRef)) continue;
+        byRef.set(resRef, await archive.getResourceBufferByResRef(key.resRef, key.resType));
+      }
+    }
+  }
+
+  /** A picture from the patch archives. */
+  static async readPatchPicture(resId: number, resRef: string): Promise<Uint8Array | undefined> {
+    resRef = toResRef(resRef);
+    for(const archive of ResourceLoader.PatchArchives){
+      const info = archive.getResourceInfo(resRef, resId);
+      if(info) return archive.getResourceBuffer(info);
+    }
+    return undefined;
+  }
+
+  /** A file from the Override folder. Pictures are read when asked for; the rest is kept. */
+  static async readOverrideFile(resId: number, resRef: string): Promise<Uint8Array | undefined> {
+    resRef = toResRef(resRef);
+    const cached = ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.get(resRef);
+    if(cached) return cached;
+    const file = ResourceLoader.OverrideFiles.get(resId)?.get(resRef);
+    if(!file) return undefined;
+    let data: Uint8Array | undefined;
+    try{
+      data = await GameFileSystem.readFile(file);
+    }catch(e){
+      console.error('ResourceLoader: failed to read override file', file, e);
+    }
+    if(!data?.length) return undefined;
+    if(!ResourceLoader.PictureTypes.includes(resId)){
+      ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
+      ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
+    }
+    return data;
+  }
+
+  static hasOverrideFile(resId: number, resRef: string): boolean {
+    resRef = toResRef(resRef);
+    return !!ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.has(resRef)
+      || !!ResourceLoader.OverrideFiles.get(resId)?.has(resRef);
+  }
+
+  /** Where loadResource would take a file from. */
+  static findSource(resId: number, resRef: string): ResourceSource {
+    resRef = toResRef(resRef);
+    if(ResourceLoader.hasOverrideFile(resId, resRef)) return ResourceSource.OVERRIDE;
+    if(ResourceLoader.PatchArchives.some((archive) => archive.hasResource(resRef, resId))) return ResourceSource.ERF;
+    const archive = ResourceLoader.ModuleArchives.find((archive) => archive.hasResource(resRef, resId));
+    if(archive) return isRIMArchive(archive) ? ResourceSource.RIM : ResourceSource.ERF;
+    return KEYManager.Key?.getFileKey(resRef, resId) ? ResourceSource.KEY : ResourceSource.NONE;
+  }
+
+  static getPatchFile(resId: number, resRef: string): Uint8Array | undefined {
+    resRef = toResRef(resRef);
+    if(ResourceLoader.OverrideFiles.get(resId)?.has(resRef)) return undefined;
+    return ResourceLoader.PatchFiles.get(resId)?.get(resRef);
+  }
 
   /** Note an override file so loadResource reads it on first request. */
   static registerOverrideFile(resId: number, resRef: string, file: string){
     let byRef = ResourceLoader.OverrideFiles.get(resId);
     if(!byRef){ byRef = new Map(); ResourceLoader.OverrideFiles.set(resId, byRef); }
-    byRef.set(resRef.toLocaleLowerCase(), file);
+    byRef.set(toResRef(resRef), file);
   }
 
   static InitCache(){
@@ -104,9 +189,17 @@ export class ResourceLoader {
     console.log('Caching Types:', cacheableTemplates);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.GLOBAL];
-    const keys = KEYManager.Key.keys.filter( k => cacheableTemplates.includes(k.resType) );
+    // Of two entries alike, the first is the one that counts.
+    const seen = new Set<string>();
+    const keys = KEYManager.Key.keys.filter( k => {
+      if(!cacheableTemplates.includes(k.resType)) return false;
+      const id = `${toResRef(k.resRef)}:${k.resType}`;
+      if(seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
     await ResourceLoader.readKeyBuffers(keys, (key, buffer) => {
-      scope.get(key.resType).set(key.resRef.toLocaleLowerCase(), buffer);
+      scope.get(key.resType).set(toResRef(key.resRef), buffer);
     });
   }
 
@@ -153,6 +246,7 @@ export class ResourceLoader {
     }));
   }
 
+  /** Cache what the module's archives hold; of two resources alike, the first is kept. */
   static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
@@ -161,31 +255,28 @@ export class ResourceLoader {
     console.log(`InitModuleCache: Start`);
 
     const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
-    // Archives come most important first: the saved copy of a module, then its
-    // .mod, then its .rim files. Later ones only fill in what is still missing.
     const loaded = await Promise.all(archives.map(async (archive) => {
-      const files: { resType: number, resRef: string, buffer: Uint8Array }[] = [];
+      const entries: [number, string, Uint8Array][] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
         for(const resource of archive.resources){
           const buffer = await archive.getResourceBuffer(resource);
-          files.push({ resType: resource.resType, resRef: resource.resRef.toLocaleLowerCase(), buffer });
+          // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
+          entries.push([resource.resType, toResRef(resource.resRef), buffer]);
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
         for(const key of archive.keyList){
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
-          files.push({ resType: key.resType, resRef: key.resRef.toLocaleLowerCase(), buffer });
+          // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
+          entries.push([key.resType, toResRef(key.resRef), buffer]);
         }
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
-      return files;
+      return entries;
     }));
-
-    for(const files of loaded){
-      for(const { resType, resRef, buffer } of files){
-        const cache = scope.get(resType);
-        if(cache && !cache.has(resRef)) cache.set(resRef, buffer);
-      }
+    for(const [resType, resRef, buffer] of loaded.flat()){
+      const byRef = scope.get(resType);
+      if(byRef && !byRef.has(resRef)) byRef.set(resRef, buffer);
     }
 
     let end = Date.now();
@@ -209,26 +300,25 @@ export class ResourceLoader {
     if(!resRef){
       throw new Error(`Invalid resRef ${resRef}`);
     }
+    resRef = toResRef(resRef);
 
-    //Resource Cache
-    let data = ResourceLoader.getCache(resId, resRef);
+    // Override comes before the module's own files, whatever the type.
+    let data = await ResourceLoader.readOverrideFile(resId, resRef);
     if(data){
       return data;
     }
 
-    // Override files registered by name: read on first use, then cached.
-    const overrideFile = ResourceLoader.OverrideFiles.get(resId)?.get(resRef);
-    if(overrideFile){
-      try{
-        data = await GameFileSystem.readFile(overrideFile);
-      }catch(e){
-        console.error('ResourceLoader: failed to read override file', overrideFile, e);
-      }
-      if(data && data.length){
-        ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
-        ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
+    if(ResourceLoader.PictureTypes.includes(resId)){
+      data = await ResourceLoader.readPatchPicture(resId, resRef);
+      if(data){
         return data;
       }
+    }
+
+    //Resource Cache
+    data = ResourceLoader.getCache(resId, resRef);
+    if(data){
+      return data;
     }
 
     // data = await this.searchLocal(resId, resRef);
@@ -257,7 +347,7 @@ export class ResourceLoader {
   }
 
   static loadCachedResource(resId: number, resRef: string): Uint8Array {
-    return ResourceLoader.getCache(resId, resRef.toLocaleLowerCase());
+    return ResourceLoader.getCache(resId, resRef);
   }
 
   static setResource(resId: number, resRef: string, opts = {}){
@@ -283,9 +373,13 @@ export class ResourceLoader {
   }
 
   static getCache(resId: number, resRef: string): Uint8Array {
+    resRef = toResRef(resRef);
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }
+
+    const patched = ResourceLoader.getPatchFile(resId, resRef);
+    if(patched) return patched;
 
     if(ResourceLoader.CacheScopes[CacheScope.MODULE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.MODULE].get(resId).get(resRef);
@@ -304,6 +398,7 @@ export class ResourceLoader {
   }
 
   static setCache(type: CacheScope, resId: number, resRef: string, buffer: Uint8Array){
+    resRef = toResRef(resRef);
     const cache = ResourceLoader.CacheScopes[type];
     if(cache){
       ResourceLoader.CacheScopes[type].get(resId).set(resRef, buffer);
@@ -327,7 +422,8 @@ export class ResourceLoader {
    * Search for a resource in the game Override folder (loose files).
    * Used when the resource was not pre-cached by InitOverrideCache (e.g. added after init)
    * or when loading without a prior full override scan.
-   * Path is Override/{resRef}.{ext} where ext is derived from resId via ResourceTypes.
+   * Path is the one noted by the override scan (TSL also takes files from subfolders),
+   * else Override/{resRef}.{ext} where ext is derived from resId via ResourceTypes.
    */
   static async searchOverride(resId: number, resRef = ''): Promise<Uint8Array> {
     if (!resRef) {
@@ -339,8 +435,13 @@ export class ResourceLoader {
     if (!ext) {
       return undefined;
     }
+    const kept = ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId)?.get(toResRef(resRef));
+    if (kept) {
+      return kept;
+    }
     const normalizedRef = resRef.toLowerCase();
-    const filepath = path.join("Override", `${normalizedRef}.${ext}`);
+    const filepath = ResourceLoader.OverrideFiles.get(resId)?.get(toResRef(resRef))
+      ?? path.join("Override", `${normalizedRef}.${ext}`);
     try {
       const exists = await GameFileSystem.exists(filepath);
       if (!exists) {

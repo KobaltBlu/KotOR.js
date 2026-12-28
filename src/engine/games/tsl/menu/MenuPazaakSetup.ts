@@ -2,6 +2,8 @@ import type { GUILabel, GUIButton } from "@engine/gui";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { MenuPazaakSetup as K1_MenuPazaakSetup } from "@engine/games/kotor/menu/MenuPazaakSetup";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
+import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
+import { pazaakCardHelp } from "@engine/minigames/pazaakRules";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -129,16 +131,40 @@ export class MenuPazaakSetup extends K1_MenuPazaakSetup {
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.BTN_CLEARCARDS?.addEventListener('click', () => {
-        for(let i = 0; i < 10; i++){
-          const card = GameState.PazaakManager.PlayerSideDeck.get(i);
-          if(card != undefined && card != PazaakCards.INVALID){
-            GameState.PazaakManager.MoveSideDeckCardToMainDeck(i);
-          }
-        }
-        this.rebuild();
+        this.clearSideDeck();
       });
+
+      // Pointing at an available card says what it does.
+      for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
+        this.getCardButton(i)?.addEventListener('mouseIn', () => {
+          this.LBL_HELP?.setText(GameState.TLKManager.GetStringById(pazaakCardHelp(i)).Value);
+        });
+      }
+      for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
+        this.getSideCardButton(i)?.addEventListener('mouseIn', () => {
+          this.LBL_HELP?.setText('');
+        });
+      }
       resolve();
     });
+  }
+
+  open(){
+    super.open();
+    this.LBL_HELP?.setText('');
+  }
+
+  /** The layout's own card pictures, put back once a card is owned. */
+  private cardFills: Map<PazaakCards, string> = new Map();
+
+  /** A card the player has never owned leaves an empty slot with a count of 0. */
+  protected showCardSlot(card: PazaakCards, known: boolean){
+    const button = this.getCardButton(card);
+    if(!button) return;
+    if(!this.cardFills.has(card)) this.cardFills.set(card, button.getFillTextureName());
+    this.setCardFill(button, known ? this.cardFills.get(card)! : '');
+    const label = this.getCardLabel(card);
+    known ? label?.show() : label?.hide();
   }
 
   show(): void {

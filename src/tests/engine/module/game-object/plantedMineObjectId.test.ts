@@ -42,4 +42,16 @@ describe('plantGroundTrap', () => {
     expect(planted.id).toBe(500);
     expect(order).toEqual(['register', 'attach']);
   });
+
+  it('is as hard to find and disarm as it was well planted', () => {
+    const trigger = makeTrigger();
+    const runtime = createTestRuntimeContext({
+      getTrapRow: () => ({ name: 1, detectdcmod: -5, disarmdcmod: 2, trapscript: '****' }),
+      createTrigger: () => trigger,
+      register: () => {},
+    });
+    const owner: any = { getSkillLevel: () => 6, factionId: 0, isPartyMember: () => true };
+    GameObjectTrapService.plantGroundTrap({ attachObject: () => {} } as any, 3, { x: 1, y: 2, z: 0 }, owner, runtime, 15);
+    expect([trigger.trapDetectDC, trigger.trapDisarmDC]).toEqual([10, 17]);
+  });
 });

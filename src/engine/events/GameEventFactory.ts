@@ -157,7 +157,7 @@ export class GameEventFactory {
         event = new EventSpawnBodyBag();
       break;
       case GameEventType.EventForcedAction: //EventForcedAction
-        event = new EventForcedAction();
+        // Both games throw these away on loading.
       break;
       case GameEventType.EventItemOnHitSpellImpact: //EventItemOnHitSpellImpact
         event = new EventItemOnHitSpellImpact();

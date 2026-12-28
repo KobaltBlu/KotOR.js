@@ -12,8 +12,8 @@ import type { Item } from "@engine/module/Item";
 /**
  * The effects a worn item puts on its wearer. Both games turn every passive
  * property into an effect that lasts as long as the item is equipped and
- * belongs to the item. Ability and armour bonuses are read from the item
- * itself, so they are not repeated here.
+ * belongs to the item. Ability bonuses are read from the item itself, so they
+ * are not repeated here.
  *
  * @file equippedItemEffects.ts
  */
@@ -28,6 +28,9 @@ const COST_TABLE_PENALTY_5 = 20;
 const COST_TABLE_PENALTY_10 = ModuleItemCostTable.Negative_Modifiers;
 const COST_TABLE_VULNERABILITY = ModuleItemCostTable.Damage_vulnerability;
 
+/** Defense that counts against every kind of damage. */
+const ANY_DAMAGE = 0x4007;
+
 /** How often worn regeneration heals, in milliseconds. */
 const REGENERATION_INTERVAL = 6000;
 
@@ -35,6 +38,12 @@ const REGENERATION_INTERVAL = 6000;
 const IMMUNITY_TYPES: number[][] = [
   [30], [29, 19], [1], [2], [3], [4], [28], [6], [31], [32],
 ];
+
+/** IMMUNITY_TYPE_* values freedom of movement grants: paralysis, entangling, slowing and lost speed. */
+const FREE_MOVEMENT_IMMUNITIES = [6, 9, 10, 24];
+
+/** visualeffects row: the glow around whoever carries a light. */
+const VISUAL_LIGHT = 5000;
 
 /**
  * iprp_aligngrp row -> the good/evil code an effect is limited to. The games
@@ -71,10 +80,12 @@ function getVersus(property: ItemProperty, raceCount: number): Versus {
     case ModuleItemProperty.EnhancementAlignmentGroup:
     case ModuleItemProperty.DamageAlignmentGroup:
     case ModuleItemProperty.AttackBonusAlignmentGroup:
+    case ModuleItemProperty.ArmorAlignmentGroup:
       return { race: raceCount, alignment: ALIGNMENT_LIMIT[property.subType] ?? 0 };
     case ModuleItemProperty.EnhancementRacialGroup:
     case ModuleItemProperty.DamageRacialGroup:
     case ModuleItemProperty.AttackBonusRacialGroup:
+    case ModuleItemProperty.ArmorRacialGroup:
       return { race: property.subType, alignment: 0 };
     default:
       return { race: raceCount, alignment: 0 };
@@ -110,6 +121,16 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
     effect.setInt(5, attackType);
     return [effect];
   };
+  const defense = (amount: number, kind: number, damageLimit = ANY_DAMAGE): GameEffect[] => {
+    if(!amount) return [];
+    const effect = amount > 0 ? new factory.EffectACIncrease() : new factory.EffectACDecrease();
+    effect.setInt(0, kind);
+    effect.setInt(1, Math.abs(amount));
+    effect.setInt(2, versus.race);
+    effect.setInt(4, versus.alignment);
+    effect.setInt(5, damageLimit);
+    return [effect];
+  };
   const savingThrow = (amount: number, kind: number): GameEffect[] => {
     if(!amount) return [];
     const effect = amount > 0 ? new factory.EffectSavingThrowIncrease() : new factory.EffectSavingThrowDecrease();
@@ -125,6 +146,14 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
   };
 
   switch(property.propertyName){
+    case ModuleItemProperty.Armor:
+    case ModuleItemProperty.ArmorAlignmentGroup:
+    case ModuleItemProperty.ArmorRacialGroup:
+      return defense(getCostTableNumber(COST_TABLE_BONUS, costValue), item.baseItem?.acEnchant || 0);
+    case ModuleItemProperty.ArmorDamageType:
+      return defense(getCostTableNumber(COST_TABLE_BONUS, costValue), item.baseItem?.acEnchant || 0, subType);
+    case ModuleItemProperty.DecreaseAC:
+      return defense(getCostTableNumber(COST_TABLE_PENALTY_5, costValue), subType);
     case ModuleItemProperty.Enhancement:
     case ModuleItemProperty.EnhancementAlignmentGroup:
     case ModuleItemProperty.EnhancementRacialGroup: {
@@ -176,6 +205,14 @@ function createPropertyEffects(item: Item, property: ItemProperty, attackType: n
     }
     case ModuleItemProperty.Immunity:
       return (IMMUNITY_TYPES[subType] ?? []).flatMap((type) => simple(new factory.EffectImmunity(), type, raceCount));
+    case ModuleItemProperty.Freedom_of_Movement:
+      return FREE_MOVEMENT_IMMUNITIES.flatMap((type) => simple(new factory.EffectImmunity(), type, raceCount));
+    case ModuleItemProperty.True_Seeing:
+      return [new factory.EffectTrueSeeing()];
+    case ModuleItemProperty.Light:
+      return simple(new factory.EffectVisualEffect(), VISUAL_LIGHT);
+    case ModuleItemProperty.Special_Walk:
+      return [new factory.EffectLimitMovementSpeed()];
     case ModuleItemProperty.ImprovedMagicResist: {
       const amount = getCostTableNumber(COST_TABLE_FORCE_RESIST, costValue);
       return amount ? simple(new factory.EffectForceResistanceIncrease(), amount) : [];

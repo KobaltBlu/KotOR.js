@@ -168,4 +168,13 @@ describe("BIKObject held", () => {
     bik.setVolume(0.5);
     expect((sources(bik)[0].connectedTo as any).gain.value).toBe(0.5);
   });
+
+  it("makes no sound when shown silent, whatever its volume", () => {
+    const bik = playing(ctx);
+    bik.silent = true;
+    deliver(bik, 0, 0, 1);
+    expect((sources(bik)[0].connectedTo as any).gain.value).toBe(0);
+    bik.setVolume(0.5);
+    expect((sources(bik)[0].connectedTo as any).gain.value).toBe(0);
+  });
 });

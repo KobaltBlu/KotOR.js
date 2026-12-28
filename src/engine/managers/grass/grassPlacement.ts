@@ -36,6 +36,8 @@ export type GrassRoomLayout = {
   offset: Vector3;
   /** Clumps per spatial bin, each shuffled so any prefix is an even subset. */
   bins: GrassBladePlacement[][];
+  /** Laid out as the originals do (plainGrassBlades), not as Enhanced Grass. */
+  plain?: boolean;
   /** The AABB lightmap the clumps' lightmap UVs index, when they have one. */
   lightmap?: string;
 };
@@ -241,6 +243,67 @@ export function binGrassPlacements(placements: GrassBladePlacement[], cellSize =
   return bins;
 }
 
+/** The C runtime's random numbers, which the originals seed for each triangle. */
+export function seededRand(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 214013) + 2531011) >>> 0;
+    return ((state >>> 16) & 0x7fff) % 10000 * 0.0001;
+  };
+}
+
+/**
+ * Grass as the originals plant it: area x density flat blades a triangle, each
+ * upright with a turn of its own, gathered toward the triangle's middle, and
+ * only their top edge larger or smaller. The same on every visit.
+ */
+export function plainGrassBlades(
+  room: GrassRoomSource,
+  faces: OdysseyFace3[],
+  source: GrassFaceSource,
+  aabbVertices: ArrayLike<number> | undefined,
+  walkmesh: any,
+  aabb: OdysseyModelNodeAABB | undefined,
+  density: number,
+  probability: Vector4,
+): GrassBladePlacement[] {
+  const placements: GrassBladePlacement[] = [];
+  const corners = [new Vector3(), new Vector3(), new Vector3()];
+  const [a, b, c] = corners;
+  const triangle = new Triangle();
+  const offset = grassMeshOffset(source, room.position, aabb?.position);
+  const uv2 = source === "aabb" && aabb?.textureMap2 ? aabb.tvectors?.[1] : undefined;
+  for (const face of faces) {
+    faceVertexPositions(face, source, aabbVertices, walkmesh, a, b, c);
+    triangle.set(a, b, c);
+    const count = Math.round(triangle.getArea() * density);
+    if (!(count > 0)) continue;
+    const random = seededRand(Math.round(c.z + offset.z + b.y + offset.y + a.x + offset.x));
+    for (let i = 0; i < count; i++) {
+      let wa = random(), wb = random(), wc = random();
+      const sum = wa + wb + wc;
+      if (sum !== 0) { wa /= sum; wb /= sum; wc /= sum; }
+      const yaw = random() * Math.PI * 2;
+      const quad = pickGrassTextureQuad(probability, random);
+      const top = (random() - 0.5) * 0.4 + 1;
+      const x = wa * a.x + wb * b.x + wc * c.x;
+      const y = wa * a.y + wb * b.y + wc * c.y;
+      const z = wa * a.z + wb * b.z + wc * c.z;
+      const cos = Math.cos(yaw), sin = Math.sin(yaw);
+      const matrix = new Matrix4().makeBasis(new Vector3(cos, sin, 0), new Vector3(0, 0, top), new Vector3(sin, -cos, 0)).setPosition(x, y, z);
+      const lightmapUV = new Vector2(0, 0);
+      if (uv2?.length) {
+        lightmapUV.set(
+          uv2[face.a * 2] * wa + uv2[face.b * 2] * wb + uv2[face.c * 2] * wc,
+          uv2[face.a * 2 + 1] * wa + uv2[face.b * 2 + 1] * wb + uv2[face.c * 2 + 1] * wc,
+        );
+      }
+      placements.push({ matrix, grassQuads: [quad, quad, quad], lightmapUV, seed: 0, brightness: 1, dryness: 0, worldX: x + offset.x, worldY: y + offset.y });
+    }
+  }
+  return placements;
+}
+
 /**
  * A room's grass layout from its ARE grass settings and walkmesh (or AABB);
  * null when the area has no grass or the room has no grass faces.
@@ -249,6 +312,7 @@ export function layoutRoomGrass(
   room: GrassRoomSource,
   grass: { density?: number; quadSize?: number; probability: { lowerLeft: number; lowerRight: number; upperLeft: number; upperRight: number } } | undefined,
   aabb: OdysseyModelNodeAABB | undefined,
+  enhanced = false,
 ): GrassRoomLayout | null {
   const density = grass?.density ?? 0;
   const quadSize = grass?.quadSize ?? 0;
@@ -256,11 +320,15 @@ export function layoutRoomGrass(
   const walkmesh = room.collisionManager?.walkmesh;
   const resolved = resolveGrassFaces(walkmesh as never, aabb);
   if (!resolved.faces.length) return null;
-  const placements = placeGrassBlades(room, resolved.faces, resolved.source, resolved.aabbVertices, resolved.walkmesh, aabb, density, quadSize, grassProbability(grass));
+  const { faces, source, aabbVertices } = resolved;
+  const placements = enhanced
+    ? placeGrassBlades(room, faces, source, aabbVertices, resolved.walkmesh, aabb, density, quadSize, grassProbability(grass))
+    : plainGrassBlades(room, faces, source, aabbVertices, resolved.walkmesh, aabb, density, grassProbability(grass));
   if (!placements.length) return null;
   return {
     offset: grassMeshOffset(resolved.source, room.position, aabb?.position),
     bins: binGrassPlacements(placements),
+    plain: !enhanced,
     lightmap: resolved.source === "aabb" ? aabb?.textureMap2 : undefined,
   };
 }

@@ -14,6 +14,12 @@ import { TextureLoader } from "@engine/loaders";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { GameEngineType } from "@core/enums/engine";
 import { KeyMapper, Mouse } from "@engine/controls";
+import { hasKeyName, keyDisplayName } from "@engine/controls/keyNames";
+import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { TooltipGate } from "@engine/gui/tooltipGate";
+import { visibleTextLines } from "@engine/gui/textOverflow";
+import { FILL_TILED, tileFillQuads } from "@engine/gui/chromeGeometry";
+import { guiTextPalette } from "@engine/gui/guiTextPalette";
 import { IGUIControlColors } from "@engine/interface/gui/IGUIControlColors";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
@@ -47,6 +53,7 @@ import {
   selectTopmostHitChildIndex,
   truncDiv,
 } from "@engine/gui/GUICoord";
+import type { IGUIDragSource } from "@engine/gui/GUIDrag";
 import { borderInnerExtent } from "@engine/gui/borderInnerExtent";
 import { borderSideExtent } from "@engine/gui/borderSideExtent";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
@@ -55,6 +62,7 @@ import {
   bindChromeTexture,
   chromeWorldQuadsFromRings,
   chromeFrameDimension,
+  fillTileSize,
   chromeTextureGuiSize,
   createGuiChrome,
   GUI_HOVER_MODE_OVERLAY,
@@ -65,6 +73,7 @@ import {
 import { GUIMaterial, isUniformMaterial, type IUniformMaterial } from "@engine/gui/GUIMaterial";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GUIGroup, GUIMesh, GUINode, GUITextGeometry } from "@engine/gui/GUINode";
+import { fontForSize, tooltipsEnabled } from "@engine/gui/interfaceOptions";
 
 const itemSize = 2
 const box = { min: [0, 0], max: [0, 0] }
@@ -86,7 +95,13 @@ const box = { min: [0, 0], max: [0, 0] }
  */
 export const GUI_CONTROL_RENDER_ORDER = 5;
 
+/** The mouse (getCenteredUIMouseInt) while one menu's controls are tested against it. */
+let _pickMouse: { x: number; y: number } | null = null;
+const _boundsWorld = new Vector3();
 const _panelBoxWorld = new Vector3();
+
+/** How long the pointer rests on a control before its tooltip shows. */
+const TOOLTIP_DELAY_MS = 1000;
 
 export class GUIControl {
   objectType: number = GUIControlTypeMask.GUIControl;
@@ -143,6 +158,7 @@ export class GUIControl {
     mouseIn:    [],
     mouseOut:   [],
     mouseDown:  [],
+    rightMouseDown: [],
     mouseMove:  [],
     mouseUp:    [],
     hover:      []
@@ -152,8 +168,33 @@ export class GUIControl {
   defaultHighlightColor: Color;
   defaultLockedColor: Color;
 
+  /** Set when the mouse can pick this control's picture up. */
+  drag?: IGUIDragSource;
+
   allowClick: boolean = true;
-  disableSelection: boolean = false;
+  private _disableSelection: boolean = false;
+  /** Switched off: it can't be pointed at or pressed. Buttons and labels also change their text colour. */
+  get disableSelection(): boolean {
+    return this._disableSelection;
+  }
+  set disableSelection(value: boolean) {
+    const changed = !!this._disableSelection !== !!value;
+    this._disableSelection = !!value;
+    if(changed) this.onEnabledChanged(!value);
+  }
+
+  /** The control was switched on or off. */
+  onEnabledChanged(_enabled: boolean): void {}
+
+  /** The text colour of a control that was just switched on or off. */
+  protected applyEnabledTextColor(enabled: boolean): void {
+    if(!this.text?.material || !this.defaultColor) return;
+    const c = enabled ? this.defaultColor : guiTextPalette().switchedOff;
+    this.setTextColor(c.r, c.g, c.b);
+  }
+
+  /** Overlay hover (swapBorderAndHighlightOnHover off): pulse the highlight's fill alone. */
+  pulseHighlightFill: boolean = false;
   disableHover: boolean = false;
   /** When set on a list row, overrides GameMenu hover suppression for custom PROTOITEM presenters. */
   listRowSuppressGameMenuHover?: boolean;
@@ -189,9 +230,14 @@ export class GUIControl {
   hover: boolean;
   swapBorderAndHighlightOnHover = true;
 
+  /** Text pulse asked for by the menu or by a selected list row. */
+  protected runtimePulseText = false;
+  /** Text pulse while a button is pointed at or focused. */
+  protected activePulseText = false;
+
   /**
    * Runtime pulse enable. Assigning true pulses edge + fill + text together;
-   * use setPulsingAlpha when edge/fill must differ (HUD fill-only, etc.).
+   * use setPulsingAlpha for the border alone and setTextPulsing for the text.
    */
   get pulsing(): boolean {
     return this._pulsing;
@@ -200,6 +246,7 @@ export class GUIControl {
     this._pulsing = !!value;
     this.runtimePulseEdge = this._pulsing;
     this.runtimePulseFill = this._pulsing;
+    this.runtimePulseText = this._pulsing;
   }
 
   extent: IGUIControlExtent = {
@@ -304,7 +351,7 @@ export class GUIControl {
 
     if(GameState.GameKey == GameEngineType.TSL){
       this.defaultColor = new Color(0.10196078568697, 0.69803923368454, 0.549019634723663);
-      this.defaultHighlightColor = new Color(0.800000011920929, 0.800000011920929, 0.6980392336845398);
+      this.defaultHighlightColor = new Color(0.7, 0.7, 0.6);
       this.defaultLockedColor = new Color(1, 0, 0);
     }
 
@@ -657,20 +704,11 @@ export class GUIControl {
     if(this.hasBorder){
       let border = control.getFieldByLabel('BORDER')?.getChildStructs()[0];
       if(border){
-        if(border.hasField('COLOR')){
-          let color = border.getFieldByLabel('COLOR')?.getVector();
-          if(color && (color.x * color.y * color.z) < 1 ){
-            if(this.border.color){
-              this.border.color.setRGB(color.x, color.y, color.z);
-              this.chrome.material.uniforms.diffuse.value.set(this.border.color);
-              this.chrome.material.uniforms.fillDiffuse.value.set(this.border.color);
-            }
-          }
-        }
-
-        if(typeof this.border.color === 'undefined'){
-          this.border.color = new Color(1, 1, 1); //this.defaultColor;
-        }
+        // The layout's colour is used as it is; a border without one is white.
+        const color = border.getFieldByLabel('COLOR')?.getVector();
+        this.border.color.setRGB(color?.x ?? 1, color?.y ?? 1, color?.z ?? 1);
+        this.chrome.material.uniforms.diffuse.value.set(this.border.color);
+        this.chrome.material.uniforms.fillDiffuse.value.set(this.border.color);
 
         this.border.dimension = border.getFieldByLabel('DIMENSION')?.getValue() || 0;
         this.border.corner = border.getFieldByLabel('CORNER')?.getValue();
@@ -701,9 +739,7 @@ export class GUIControl {
         this.text.alignment = text.getFieldByLabel('ALIGNMENT')?.getValue();
           this.text.pulsing = text.getFieldByLabel('PULSING')?.getValue() || 0;
 
-        if(this.text.font == 'fnt_d16x16'){
-          this.text.font = 'fnt_d16x16b';
-        }
+        this.text.font = fontForSize(this.text.font);
 
         if(text.hasField('COLOR')){
           let color = text.getFieldByLabel('COLOR')?.getVector();
@@ -721,19 +757,8 @@ export class GUIControl {
     if(this.hasHighlight){
       let highlight = control.getFieldByLabel('HILIGHT')?.getChildStructs()[0];
       if(highlight){
-        if(highlight.hasField('COLOR')){
-          let color = highlight.getFieldByLabel('COLOR')?.getVector();
-          if(color && (color.x * color.y * color.z) < 1 ){
-            if(this.highlight.color){
-              this.highlight.color.setRGB(color.x, color.y, color.z);
-              this.chrome.material.uniforms.highlightDiffuse.value.set(this.highlight.color);
-            }
-          }
-        }
-
-        if(typeof this.highlight.color === 'undefined'){
-          this.highlight.color = new Color(1, 1, 1); //this.defaultColor;
-        }
+        const color = highlight.getFieldByLabel('COLOR')?.getVector();
+        this.highlight.color.setRGB(color?.x ?? 1, color?.y ?? 1, color?.z ?? 1);
 
         this.highlight.dimension = highlight.getFieldByLabel('DIMENSION')?.getValue() || 0;
         this.highlight.corner = highlight.getFieldByLabel('CORNER')?.getValue() || '';
@@ -817,7 +842,11 @@ export class GUIControl {
     }
 
     if(this.border.fill.texture != ''){
-      enqueueChrome(this.border.fill.texture, 'fillMap');
+      enqueueChrome(this.border.fill.texture, 'fillMap', (texture) => {
+        if(this.border.fillstyle !== FILL_TILED) return;
+        this.fillTile = fillTileSize(texture);
+        this.resizeControl();
+      });
     }else{
       bindChromeTexture(this.chrome.material, 'fillMap', null);
     }
@@ -850,6 +879,30 @@ export class GUIControl {
     // Text
     //------//
 
+    this.loadFont();
+  }
+
+  /** K1's small fonts option: change to the other size of this control's font. */
+  updateFontSize(){
+    const font = fontForSize(this.text.font);
+    if(font !== this.text.font){
+      this.text.font = font;
+      this.loadFont();
+    }
+    for(const child of this.children) child.updateFontSize();
+  }
+
+  /** Give the control another font than its layout's. Returns the font it had. */
+  setFont(font: string): string {
+    const field = this.control.getFieldByLabel('TEXT')?.getChildStructs()[0]?.getFieldByLabel('FONT');
+    const former = field?.getValue() ?? this.text.font;
+    field?.setValue(font);
+    this.text.font = fontForSize(font);
+    this.loadFont();
+    return former;
+  }
+
+  protected loadFont(){
     if(this.text.font != ''){
       this.text.material.visible = false;
       this._beginTextureLoad();
@@ -904,7 +957,17 @@ export class GUIControl {
   }
 
   mouseOver: boolean = false;
+  /** A row of a list whose rows are picked by clicking them; pointing at one does nothing but show its tooltip. */
+  private isClickPickedRow(): boolean {
+    return !!this.list && this.parent === this.list && !this.list.shouldHoverSelect();
+  }
+
   onHoverOut(){
+    if(this.isClickPickedRow()){
+      this.mouseOver = false;
+      this.setTooltipVisible(false);
+      return;
+    }
     this.hover = false;
     this.mouseOver = false;
     if(this.disableSelection || this.disableHover){
@@ -923,6 +986,7 @@ export class GUIControl {
   /** `silent` restores a highlight without the hover sound. */
   onHoverIn(silent: boolean = false){
     this.mouseOver = true;
+    if(this.isClickPickedRow()) return;
     if(this.disableSelection || this.disableHover){
       this.hover = false;
       return;
@@ -1132,6 +1196,8 @@ export class GUIControl {
       this._pulsing ||
       this.runtimePulseEdge ||
       this.runtimePulseFill ||
+      this.runtimePulseText ||
+      this.activePulseText ||
       (this.border.pulsing | 0) ||
       (this.highlight.pulsing | 0) ||
       (this.text.pulsing | 0)
@@ -1141,7 +1207,8 @@ export class GUIControl {
   /**
    * (enable, pulseEdge, pulseFill).
    * Edge/fill map to Draw bits (GFF PULSING bit0 / bit1). Prefer this when edge and
-   * fill must differ (HUD icons are fill-only; key-capture is both).
+   * fill must differ (HUD icons are fill-only; key-capture is both). The text
+   * stays steady: see setTextPulsing.
    */
   setPulsingAlpha(
     enable: boolean | number,
@@ -1152,17 +1219,27 @@ export class GUIControl {
     this._pulsing = on;
     this.runtimePulseEdge = on && !!pulseEdge;
     this.runtimePulseFill = on && !!pulseFill;
+    this.runtimePulseText = false;
+  }
+
+  /** Pulse the text alone, leaving the border as it is. */
+  setTextPulsing(enable: boolean){
+    this.runtimePulseText = !!enable;
   }
 
   update(delta: number){
-    const opacity = this.disableSelection ? 0.5 : 1;
+    if(this.pulseHighlightFill && this.chrome?.material){
+      this.chrome.material.uniforms.highlightFillOpacity.value = GameState.MenuManager.pulseOpacity;
+    }
     // : m_fPulsingAlpha when enable + edge/fill bits set.
     // GFF PULSING → SetPulsingAlpha(nonzero, bit0, bit1): bit0 = edges/corners, bit1 = fill.
     // Runtime flags from `pulsing = true` / setPulsingAlpha; GFF bits still apply.
     const borderFlags = this.border.pulsing | 0;
     const highlightFlags = this.highlight.pulsing | 0;
     const textFlags = this.text.pulsing | 0;
-    const hovered = this.chrome?.material?.uniforms?.hovered?.value > 0.5;
+    // Next to no control pulses.
+    const pulses = (borderFlags | highlightFlags | textFlags) !== 0 || this._pulsing || this.runtimePulseEdge || this.runtimePulseFill;
+    const hovered = pulses && this.chrome?.material?.uniforms?.hovered?.value > 0.5;
     const swap = this.swapBorderAndHighlightOnHover;
     const useHighlightPulse = hovered && swap;
     const pulseEdge =
@@ -1171,11 +1248,11 @@ export class GUIControl {
     const pulseFill =
       this.runtimePulseFill ||
       !!((useHighlightPulse ? highlightFlags : borderFlags) & 2);
-    const pulseText = this._pulsing || !!textFlags;
+    const pulseText = this.runtimePulseText || (this.activePulseText && !this.disableSelection) || !!textFlags;
 
     if(pulseEdge || pulseFill || pulseText){
-      const pulseAlpha = GameState.MenuManager.pulseOpacity * opacity;
-      const solidAlpha = opacity;
+      const pulseAlpha = GameState.MenuManager.pulseOpacity;
+      const solidAlpha = 1;
 
       if(this.chrome?.material){
         this.chrome.material.uniforms.edgeOpacity.value = (pulseEdge ? pulseAlpha : solidAlpha) * this.borderAlpha;
@@ -1198,25 +1275,67 @@ export class GUIControl {
       this.children[i].update(delta);
     }
 
-    //Tooltip timer
-    this.tooltipTimer = (this.mouseOver ? this.tooltipTimer + (1000 *delta) : 0);
-    if(this.tooltipTimer > 3000 && this.tooltipText != ''){
+    this.updateTooltip(delta);
+    // The box changed size after its text was cut to fit.
+    if(this.text.lines && this.placedHeight !== this.extent.height) this.placeText();
+  }
+
+  /** Show the tooltip once the pointer has rested here for a second, or at once with the tooltip key held. */
+  private updateTooltip(delta: number){
+    if(!this.mouseOver){
+      this.tooltipWatching = false;
+      this.tooltipTimer = 0;
+      return;
+    }
+    if(!this.tooltipWatching){
+      this.tooltipWatching = true;
+      this.tooltipTimer = 0;
+      this.tooltipPresses = TooltipGate.presses;
+      this.tooltipWheelTurns = TooltipGate.wheelTurns;
+    }
+    if(this.tooltipWheelTurns !== TooltipGate.wheelTurns){
+      this.tooltipWheelTurns = TooltipGate.wheelTurns;
+      this.tooltipTimer = 0;
+      this.setTooltipVisible(false);
+      // Scrolling a list also lifts the hold a press put on its rows.
+      if(this.list) this.tooltipPresses = TooltipGate.presses;
+    }
+    if(this.tooltipPresses !== TooltipGate.presses){
+      this.tooltipTimer = 0;
+      this.setTooltipVisible(false);
+      return;
+    }
+    if(GameState.Mode === EngineMode.FREELOOK){
+      this.setTooltipVisible(false);
+      return;
+    }
+    this.tooltipTimer += 1000 * delta;
+    if(this.tooltipTimer > (TooltipGate.instant ? 0 : TOOLTIP_DELAY_MS) && this.tooltipText != '' && tooltipsEnabled()){
       this.setTooltipVisible(true);
     }
   }
 
   resetPulse(){
-    const opacity = this.disableSelection ? 0.5 : 1;
-    if(this.chrome?.material){
-      this.chrome.material.uniforms.edgeOpacity.value = opacity * this.borderAlpha;
-      this.chrome.material.uniforms.fillOpacity.value = opacity * this.borderAlpha;
-      this.chrome.material.uniforms.opacity.value = 1;
-      this.chrome.material.uniformsNeedUpdate = true;
+    // Every idle control, every frame: write only what differs.
+    const chrome = this.chrome?.material;
+    if(chrome){
+      const u = chrome.uniforms, alpha = this.borderAlpha;
+      if(u.edgeOpacity.value !== alpha || u.fillOpacity.value !== alpha || u.opacity.value !== 1){
+        u.edgeOpacity.value = alpha;
+        u.fillOpacity.value = alpha;
+        u.opacity.value = 1;
+        chrome.uniformsNeedUpdate = true;
+      }
     }
 
-    if(this.text.material){
-      this.text.material.uniforms.opacity.value = 1 * opacity;
-      this.setTextColor(this.text.color.r, this.text.color.g, this.text.color.b);
+    const text = this.text.material;
+    if(text){
+      const u = text.uniforms;
+      if(u.opacity.value !== 1) u.opacity.value = 1;
+      if(u.diffuse.value !== this.text.color){
+        u.diffuse.value = this.text.color;
+        text.needsUpdate = true;
+      }
     }
 
     if(this.disableSelection || this.disableHover){
@@ -1380,6 +1499,10 @@ export class GUIControl {
     }
 
     bindChromeTexture(this.chrome.material, 'fillMap', isOdysseyTexture(map) ? map : null);
+    if(this.fillTile){
+      this.fillTile = undefined;
+      this.resizeControl();
+    }
     this.borderFillEnabled = isOdysseyTexture(map);
     this.syncChromeEnableFlags();
   }
@@ -1402,6 +1525,14 @@ export class GUIControl {
   }
 
   clearFillTexture(){
+    // An empty action slot is cleared every frame.
+    const u = this.chrome?.material?.uniforms;
+    if(this.border.fill.texture === '' && this.highlight.fill.texture === ''
+      && this.borderFillEnabled === false && this.highlightFillEnabled === false
+      && (!u || (u.fillMap?.value === null && u.highlightFillMap?.value === null && u.hasFillMap?.value === 0 && u.hasHighlightFillMap?.value === 0))){
+      this.syncChromeEnableFlags();
+      return;
+    }
     this.border.fill.texture = '';
     this.highlight.fill.texture = '';
     if(this.chrome?.material){
@@ -1410,6 +1541,16 @@ export class GUIControl {
     }
     this.borderFillEnabled = false;
     this.highlightFillEnabled = false;
+    this.syncChromeEnableFlags();
+  }
+
+  /** Take the border's fill away, leaving the highlight's as it is. */
+  clearBorderFill(){
+    this.border.fill.texture = '';
+    this.borderFillEnabled = false;
+    if(this.chrome?.material){
+      bindChromeTexture(this.chrome.material, 'fillMap', null);
+    }
     this.syncChromeEnableFlags();
   }
 
@@ -1635,7 +1776,7 @@ export class GUIControl {
       return hitCheckMouseLocal(this.extent, vx, vy);
     }
     if (this.anchor && this.anchor !== Anchor.None) {
-      const ui = this.getCenteredUIMouseInt();
+      const ui = _pickMouse ?? this.getCenteredUIMouseInt();
       return hitCheckMouseWorldBox(
         ui.x,
         ui.y,
@@ -1754,7 +1895,6 @@ export class GUIControl {
         this.anchorOffset.y = truncDiv(vpH, 2) - top - truncDiv(h, 2);
       } break;
       default:
-        this.anchorOffset = new Vector2(centered.x, centered.y);
       break;
     }
 
@@ -1766,16 +1906,20 @@ export class GUIControl {
     commitGuiTransform(this.widget);
 
     this.updateBounds();
+    this.boundsUpdated = true;
   }
 
   /**
    * Clear hover on this control and descendants (occluded sibling subtrees).
    */
   clearHoverTree(){
-    // While the pad drives focus, the cursor position must not unlight it.
-    const padFocusHeld = !!GameState.controls?.controllerHidesCursor && this.menu?.selectedControl === this;
-    if(!padFocusHeld){
-      this.menu?.setWidgetHoverActive(this, false);
+    // With nothing lit in the menu there is nothing to unlight.
+    if(this.menu?.activeControls?.length !== 0){
+      // While the pad or the keys drive focus, the cursor position must not unlight it.
+      const padFocusHeld = this.menu?.selectedControl === this && this.menu.isFocusHeld();
+      if(!padFocusHeld){
+        this.menu?.setWidgetHoverActive(this, false);
+      }
     }
     for(let i = 0; i < this.children.length; i++){
       this.children[i].clearHoverTree();
@@ -1800,13 +1944,8 @@ export class GUIControl {
       localY = local.y;
     }
 
-    const childHit: boolean[] = new Array(this.children.length);
-    const childSelectable: boolean[] = new Array(this.children.length);
-    for(let i = 0; i < this.children.length; i++){
-      childHit[i] = this.children[i].hitCheckMouse(localX, localY);
-      childSelectable[i] = this.children[i].receivesGuiMouseHover();
-    }
-    const topmost = selectTopmostHitChildIndex(childHit, childSelectable);
+    // One reading of the mouse for all of them: only this loop runs meanwhile.
+    const topmost = this.findTopmostHitChild(localX, localY);
 
     let controls: GUIControl[] = [];
     for(let i = 0; i < this.children.length; i++){
@@ -1826,12 +1965,31 @@ export class GUIControl {
     return controls;
   }
 
+  /** The child under the mouse that hover goes to (see selectTopmostHitChildIndex), or -1. */
+  private findTopmostHitChild(localX: number, localY: number): number {
+    const children = this.children, count = children.length;
+    if(!count) return -1;
+    const childHit: boolean[] = new Array(count);
+    const childSelectable: boolean[] = new Array(count);
+    _pickMouse = this.getCenteredUIMouseInt();
+    try{
+      for(let i = 0; i < count; i++){
+        const child = children[i];
+        // Whether it can be hovered only matters where the mouse is on it.
+        childSelectable[i] = (childHit[i] = child.hitCheckMouse(localX, localY)) && child.receivesGuiMouseHover();
+      }
+    }finally{
+      _pickMouse = null;
+    }
+    return selectTopmostHitChildIndex(childHit, childSelectable);
+  }
+
   updateBounds(){
-    let worldPosition: Vector3 = new Vector3;
+    const worldPosition = _boundsWorld;
     const w = asExtentInt(this.extent.width);
     const h = asExtentInt(this.extent.height);
     if(this.list){
-      worldPosition.copy(this.parent.widget.position.clone());
+      worldPosition.copy(this.parent.widget.position);
       // RTT content is drawn on list.targetMesh, which may be shifted for the scrollbar
       const rtt = (this.list as any).targetMesh as GUINode | undefined;
       const ox = asExtentInt(rtt?.position?.x ?? 0);
@@ -1868,9 +2026,13 @@ export class GUIControl {
     }
   }
 
+  /** calculatePosition brought the bounds up to date itself. */
+  private boundsUpdated = false;
+
   recalculate(){
+    this.boundsUpdated = false;
     this.calculatePosition();
-    this.updateBounds();
+    if(!this.boundsUpdated) this.updateBounds();
     for(let i = 0; i < this.children.length; i++){
       this.children[i].recalculate();
     }
@@ -2088,6 +2250,9 @@ export class GUIControl {
     };
   }
 
+  /** Size of the picture a tiled fill repeats. */
+  private fillTile?: { width: number; height: number };
+
   /** Build the single chrome mesh (8 frame quads + fill) with shared ring seams. */
   buildChrome(){
     const ew = asExtentInt(this.extent.width);
@@ -2098,6 +2263,7 @@ export class GUIControl {
     // Rings shrink from the right; fillOffset is baked into outerR (no extra X nudge).
     // flipLeft: translate the whole mesh so the missing strip sits on the left.
     this.chrome.quads = chromeWorldQuadsFromRings(ew, eh, dim, shrink, 0);
+    if(this.fillTile) this.chrome.quads = tileFillQuads(this.chrome.quads, this.fillTile.width, this.fillTile.height);
     if(this.chrome.mesh){
       this.chrome.mesh.position.z = this.zOffset;
       this.chrome.mesh.position.x = this.flipLeft() ? shrink : 0;
@@ -2105,9 +2271,28 @@ export class GUIControl {
     }
   }
 
+  /** Control heights kept free beside the text; 0 leaves the layout's width. */
+  protected textRoom = 0;
+
+  /** Make the control wide enough for its text and `heights` of its own height, growing to the right. */
+  growToText(heights: number){
+    this.textRoom = heights;
+    if(this.text.texture) this.buildText();
+  }
+
+  private fitWidthToText(){
+    if(!this.textRoom || !this.guiFont) return;
+    const width = this.guiFont.getWordWidth(this.text.text) + this.textRoom * this.extent.height;
+    if(width <= this.extent.width) return;
+    this.setExtentWidth(width);
+    this.resizeControl();
+    this.calculatePosition();
+  }
+
   buildText(){
     if(!this.text.texture)
       return;
+    this.fitWidthToText();
 
     if(this.text.mesh.parent)
       this.text.mesh.parent.remove(this.text.mesh);
@@ -2162,6 +2347,11 @@ export class GUIControl {
 
   }
 
+  /** Draw the text with a black outline. */
+  setTextOutline(outline: boolean){
+    this.text.outline = outline;
+  }
+
   textSize: Vector3 = new Vector3(0, 0, 0);
 
   alignText(){
@@ -2181,6 +2371,9 @@ export class GUIControl {
     }
 
   }
+
+  /** The control's height when its text was last placed. */
+  private placedHeight: number = 0;
 
   /** Position the laid-out text in the control's inner box by its alignment (no re-measure). */
   placeText(){
@@ -2209,6 +2402,14 @@ export class GUIControl {
         this.text.mesh.position.y = -truncDiv(innerH, 2) + textH;
       break;
     }
+
+    // Lists cut their rows off themselves.
+    this.placedHeight = this.extent.height;
+    const lineStep = this.guiFont?.lineStep ?? 0;
+    const lines = this.parent && BitWise.InstanceOfObject(this.parent, GUIControlTypeMask.GUIListBox) ? null
+      : visibleTextLines(this.guiFont?.builtLines?.length ?? 0, lineStep, innerH, vertical);
+    this.text.lines = lines ? this.guiFont.glyphRange(lines.first, lines.end) : undefined;
+    if(lines) this.text.mesh.position.y = truncDiv(innerH, 2) - lines.top + lines.first * lineStep;
     commitGuiTransform(this.text.mesh);
   }
 
@@ -2265,25 +2466,35 @@ export class GUIControl {
     return this;
   }
 
+  /** Played when the mouse clicks this control; empty for controls that make their own sound. */
+  clickSound: string = 'gui_click';
+
   tooltipText: string = '';
-  tooltipTimer: number = 3000;
+  tooltipTimer: number = 0;
   tooltipVisible: boolean = false;
+  /** Pointed at since the last update, and the mouse presses and wheel turns there had been by then. */
+  private tooltipWatching: boolean = false;
+  private tooltipPresses: number = 0;
+  private tooltipWheelTurns: number = 0;
   setTooltipText(text: string){
-    if(this.keymapAction){
-      const action = KeyMapper.Actions[this.keymapAction];
-      if(action){
-        text += ` | ${action.character}`;
-      }
-    }
+    const isChanged = text !== this.tooltipText;
     this.tooltipText = text;
+    if(isChanged && this.tooltipVisible) GameState.MenuManager.MenuToolTip.changeText(this.getTooltip(), this);
     return this;
+  }
+
+  /** The tooltip with the key its action is on now, if it has one. */
+  getTooltip(): string {
+    const action = this.keymapAction ? KeyMapper.Actions[this.keymapAction] : undefined;
+    if(!action || !hasKeyName(action.language0)) return this.tooltipText;
+    return `${this.tooltipText} : ${keyDisplayName(action.language0)}`;
   }
 
   setTooltipVisible(visible: boolean){
     const isChanged = this.tooltipVisible != visible;
     this.tooltipVisible = visible;
     if(this.tooltipVisible && isChanged){
-      GameState.MenuManager.MenuToolTip.showToolTip(this.tooltipText, Mouse.positionViewport.x, Mouse.positionViewport.y, this);
+      GameState.MenuManager.MenuToolTip.showToolTip(this.getTooltip(), Mouse.positionViewport.x, Mouse.positionViewport.y, this);
     }else if(!this.tooltipVisible && isChanged){
       GameState.MenuManager.MenuToolTip.hide();
     }
@@ -2350,8 +2561,8 @@ export class GUIControl {
   }
 
   /**
-   * GetIdealHeight — line count < 0x10 → GetHeight()+1, else GetHeight(-1).
-   * Uses built wrap lines + text mesh height as GetHeight.
+   * The height the text needs: its own, and one more pixel for a font under
+   * 16 pixels tall.
    */
   getIdealHeight(): number {
     if(!this.text?.geometry || !this.guiFont){
@@ -2363,10 +2574,7 @@ export class GUIControl {
       return 0;
     }
     const h = asExtentInt(this.textSize.y);
-    if(lineCount < 0x10){
-      return h + 1;
-    }
-    return h;
+    return this.guiFont.height < 16 ? h + 1 : h;
   }
 
   _onCreate(){

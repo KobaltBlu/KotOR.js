@@ -11,12 +11,19 @@
 
 export const WALK_RATE_DEFAULT = 7;
 export const WALK_RATE_PLAYER = 0;
+/** Puppets that belong to the party. */
+export const WALK_RATE_VERY_FAST = 6;
 
 /** defaults when appearance drive columns are missing / zero. */
 export const DEFAULT_DRIVE_ACCL = 25;
 export const DEFAULT_DRIVE_MAX_SPEED = 6;
 export const DEFAULT_DRIVE_ANIM_WALK = 2;
 export const DEFAULT_DRIVE_ANIM_RUN = 4;
+
+/** A run is never slower than this, even for an immobile creature. */
+export const MIN_RUN_RATE = 1;
+/** A walk rate this low is no walk at all. */
+export const MIN_WALK_RATE = 0.1;
 
 export type CreatureSpeedRow = {
   walkrate?: string | number;
@@ -40,6 +47,17 @@ export function resolveMoverateRowIndex(
 ): number {
   if(!table?.rows) return WALK_RATE_PLAYER;
   const rows = table.rows as Record<string | number, CreatureSpeedRow>;
+  let known = _moverateRows.get(rows);
+  if(!known) _moverateRows.set(rows, known = new Map());
+  let index = known.get(moverateToken);
+  if(index === undefined) known.set(moverateToken, index = findMoverateRowIndex(rows, moverateToken));
+  return index;
+}
+
+/** Row index by MOVERATE token, per loaded table (every walking creature asks every frame). */
+const _moverateRows = new WeakMap<object, Map<string | undefined, number>>();
+
+function findMoverateRowIndex(rows: Record<string | number, CreatureSpeedRow>, moverateToken: string | undefined): number {
   const token = (moverateToken || 'NORM').toUpperCase().trim();
   const aliases: Record<string, string> = {
     WEE_FOLK: 'WEE_FOLK',
@@ -87,6 +105,23 @@ export function resolveCreatureSpeedRowIndex(
   return id;
 }
 
+/** A row's rates as numbers, with the values they were read from (every walking creature asks several times a frame). */
+const _rowRates = new WeakMap<object, { walkrate: unknown; runrate: unknown; walk: number; run: number }>();
+
+function rowRates(row: CreatureSpeedRow): { walk: number; run: number } {
+  let known = _rowRates.get(row);
+  if(!known || known.walkrate !== row.walkrate || known.runrate !== row.runrate){
+    known = {
+      walkrate: row.walkrate,
+      runrate: row.runrate,
+      walk: parseFloat(String(row.walkrate)),
+      run: parseFloat(String(row.runrate)),
+    };
+    _rowRates.set(row, known);
+  }
+  return known;
+}
+
 export function getCreatureSpeedRates(
   walkRateId: number,
   moverateToken: string | undefined,
@@ -100,13 +135,36 @@ export function getCreatureSpeedRates(
   if(!row){
     return { walk: fallbackWalk, run: fallbackRun, rowIndex };
   }
-  const walk = parseFloat(String(row.walkrate));
-  const run = parseFloat(String(row.runrate));
+  const { walk, run } = rowRates(row);
   return {
-    walk: Number.isFinite(walk) ? walk : fallbackWalk,
-    run: Number.isFinite(run) ? run : fallbackRun,
+    walk: !Number.isFinite(walk) ? fallbackWalk : walk <= MIN_WALK_RATE ? 0 : walk,
+    run: Number.isFinite(run) ? Math.max(MIN_RUN_RATE, run) : fallbackRun,
     rowIndex,
   };
+}
+
+type CreatureSpeedRates = Readonly<ReturnType<typeof getCreatureSpeedRates>>;
+type RuleSpeed = { walkrate: number; runrate: number; twoDAName: string; label: string };
+const _ruleSpeeds = new WeakMap<readonly RuleSpeed[], { table: CreatureSpeedTable; rates: Map<string, CreatureSpeedRates> }>();
+
+/**
+ * The same from the speeds the rules were loaded with. Creatures ask several
+ * times a frame, so each answer is worked out once for as long as those last.
+ */
+export function getRuleSpeedRates(speeds: readonly RuleSpeed[], walkRateId: number, moverateToken: string | undefined): CreatureSpeedRates {
+  let known = _ruleSpeeds.get(speeds);
+  if(!known){
+    const rows = speeds.map((s) => ({ walkrate: s.walkrate, runrate: s.runrate, '2daname': s.twoDAName, label: s.label }));
+    known = { table: { rows }, rates: new Map() };
+    _ruleSpeeds.set(speeds, known);
+  }
+  const key = `${walkRateId}|${moverateToken ?? ''}`;
+  let rates = known.rates.get(key);
+  if(!rates){
+    rates = getCreatureSpeedRates(walkRateId, moverateToken, known.table);
+    known.rates.set(key, rates);
+  }
+  return rates;
 }
 
 /** Coalesce zero/NaN appearance drive fields to defaults. */

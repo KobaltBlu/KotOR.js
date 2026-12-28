@@ -9,6 +9,7 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { Vector3 } from "@math";
 import {
   applySwoopPlayerForce,
+  scriptModelName,
   swoopDexterityModifier,
   swoopLateralAccel,
   swoopObstaclePosition,
@@ -18,6 +19,7 @@ describe("SWMG_PlayerApplyForce", () => {
   it("replaces the sideways speed and the jump speed", () => {
     const mg = {
       jumpSpeed: 5,
+      lateralAccel: 300,
       setJumpSpeed(v: number){ this.jumpSpeed = v; },
       physicsPrev: { acceleration: new Vector3(-2.4, 7, 1) },
       physicsNext: { acceleration: new Vector3(-2.4, 7, 1) },
@@ -26,9 +28,17 @@ describe("SWMG_PlayerApplyForce", () => {
     expect(mg.physicsPrev.acceleration.x).toBe(9);
     expect(mg.physicsNext.acceleration.x).toBe(9);
     expect(mg.jumpSpeed).toBe(0);
+    expect(mg.lateralAccel).toBe(9);
     // Forward force does nothing: the track drives forward motion.
     expect(mg.physicsNext.acceleration.y).toBe(7);
     expect(mg.physicsNext.acceleration.z).toBe(1);
+  });
+});
+
+describe("the name scripts get for a minigame object", () => {
+  it("is the model's own name with its letter case", () => {
+    expect(scriptModelName({ sourceModel: { geometryHeader: { modelName: "211TEL_MGM01\0\0junk" } } })).toBe("211TEL_MGM01");
+    expect(scriptModelName(undefined)).toBe("");
   });
 });
 

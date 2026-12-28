@@ -21,14 +21,14 @@ function room() {
   return { scene, root, dummy, a, b };
 }
 
-/** One frame's walk: the kept nodes visited, and whether the subtree was walked (rather than replayed). */
+/** One frame's walk: the kept nodes visited, and whether any other node under the scene was (so not only replayed). */
 function frame(scene: Node) {
   Node.changeEpoch++;
   const visited: Node[] = [];
   let walked = false;
   scene.updateVisibleMatrixWorldAndVisitChildrenCached(
-    (node) => { if ((node as Tagged).keep !== undefined) visited.push(node); },
-    (node) => { walked = true; const keep = (node as Tagged).keep; return keep === undefined ? false : keep; },
+    (node) => { if ((node as Tagged).keep !== undefined) visited.push(node); else if (node !== scene) walked = true; },
+    (node) => { const keep = (node as Tagged).keep; return keep === undefined ? false : keep; },
   );
   return { names: visited.map((n) => n.name).sort(), walked };
 }
@@ -37,8 +37,9 @@ describe("cached subtree walk", () => {
   let r: ReturnType<typeof room>;
   beforeEach(() => {
     r = room();
+    frame(r.scene); // composes everything
     frame(r.scene);
-    frame(r.scene);
+    frame(r.scene); // held still since the last walk: kept from here on
   });
 
   it("replays an unchanged subtree without walking it", () => {
@@ -52,7 +53,34 @@ describe("cached subtree walk", () => {
     const f = frame(r.scene);
     expect(f.walked).toBe(true);
     expect(f.names).toEqual(["b"]);
-    expect(frame(r.scene).walked).toBe(false);
+    frame(r.scene); // held still: kept again
+    expect(frame(r.scene)).toEqual({ names: ["b"], walked: false });
+  });
+
+  it("walks down to a part that keeps moving, and replays its neighbours", () => {
+    const still = new Group(), c = new Node() as Tagged; c.keep = true; c.name = "c";
+    still.add(new Group().add(c));
+    r.root.add(still);
+    const visits: Node[] = [];
+    for (let i = 0; i < 5; i++) {
+      r.a.position.x = i + 1;
+      Node.changeEpoch++;
+      visits.length = 0;
+      r.scene.updateVisibleMatrixWorldAndVisitChildrenCached((n) => { visits.push(n); }, (n) => (n as Tagged).keep ?? false);
+      expect(r.a.matrixWorld.elements[12]).toBe(i + 1);
+    }
+    // The way to `a` is walked in order; `still` only gives its kept node.
+    expect(visits).toEqual([r.scene, r.root, r.dummy, r.a, r.b, c]);
+
+    // Moving the whole room carries the replayed part along too.
+    r.root.position.y = 7;
+    frame(r.scene);
+    expect(c.matrixWorld.elements[13]).toBe(7);
+    // And a change inside it is seen while its neighbour still moves.
+    r.a.position.x = 9;
+    c.position.z = 3;
+    frame(r.scene);
+    expect([r.a.matrixWorld.elements[12], c.matrixWorld.elements[14]]).toEqual([9, 3]);
   });
 
   it("walks again after a child is added or removed", () => {

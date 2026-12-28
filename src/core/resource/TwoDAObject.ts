@@ -25,6 +25,8 @@ export class TwoDAObject {
   RowCount: number;
   CellCount: number;
   columns: string[];
+  /** How the file itself spells the column names, which are kept in lower case: saving writes them back like this. */
+  private spelling = new Map<string, string>();
   rows: any = {};
 
   /**
@@ -65,6 +67,13 @@ export class TwoDAObject {
     }
   }
 
+  /** A column name in lower case; of two alike the first one's spelling counts. */
+  private readColumnName(name: string): string {
+    const lower = name.toLowerCase();
+    if(!this.spelling.has(lower)) this.spelling.set(lower, name);
+    return lower;
+  }
+
   /**
    * Read the 2DA object from a binary reader
    * @param br - The binary reader to read from
@@ -72,6 +81,15 @@ export class TwoDAObject {
   read2DA(br: BinaryReader): void {
     this.FileType = br.readChars(4);
     this.FileVersion = br.readChars(4);
+    if(this.FileType === '2DA ' && this.FileVersion === 'V2.0'){
+      this.readText2DA(br.readChars(br.length() - br.position));
+      return;
+    }
+    if(this.FileType !== '2DA ' || this.FileVersion !== 'V2.b'){
+      console.error(`Not a 2DA file: "${this.FileType}${this.FileVersion}"`);
+      this.RowCount = 0;
+      return;
+    }
 
     br.position += 1; //0x0A = Newline (Skip)
 
@@ -79,24 +97,27 @@ export class TwoDAObject {
     // game's RIM tables (appearance, baseitems, ...), where they end in a null.
     let str = "";
     let separator = 9;
-    this.columns = ["__rowlabel"];
+    const names: string[] = [];
     while (true){
       if(br.position >= br.length()){
         throw new Error('2DA is truncated: the column names run past the end of the file');
       }
       const code = br.readChar().charCodeAt(0);
       if(code == 0){
-        if(str == '' || (separator == 9 && this.columns.length > 1)) break;
+        if(str == '' || (separator == 9 && names.length > 0)) break;
         separator = 0;
       }else if(code != 9){
         str = str + String.fromCharCode(code);
         continue;
       }
-      this.columns.push(str);
+      names.push(this.readColumnName(str));
       str = '';
     }
 
-    this.ColumnCount = this.columns.length - 1;
+    // Column names ignore case, and of a name that comes twice only the first column can be read.
+    const columnIndexes = names.map((_, i) => i).filter((i) => names.indexOf(names[i]) === i);
+    this.columns = ["__rowlabel", ...columnIndexes.map((i) => names[i])];
+    this.ColumnCount = columnIndexes.length;
     this.RowCount = br.readUInt32();
 
     //Get the row index numbers
@@ -118,7 +139,7 @@ export class TwoDAObject {
     //Get the Row Data Offsets
     this.CellCount = this.ColumnCount * this.RowCount;
     let offsets = [];
-    for (let i = 0; i < this.CellCount; i++){
+    for (let i = 0; i < names.length * this.RowCount; i++){
       offsets[i] = br.readUInt16();
     }
 
@@ -132,7 +153,7 @@ export class TwoDAObject {
 
       for (let j = 0; j < this.ColumnCount; j++){
 
-        let offset = dataOffset + offsets[i * this.ColumnCount + j];
+        let offset = dataOffset + offsets[i * names.length + columnIndexes[j]];
 
         try{
           br.position = offset;
@@ -160,6 +181,45 @@ export class TwoDAObject {
   }
 
   /**
+   * Read the text form: an optional DEFAULT line, the column names, then one row
+   * per line, label first. Blank lines are skipped and cells in quotes may hold
+   * spaces. Cells missing at the end of a row take the DEFAULT value.
+   */
+  readText2DA(text: string): void {
+    const lines = text.split(/[\r\n]+/).map(TwoDAObject.splitTextRow).filter((cells) => cells.length);
+
+    let fallback = '';
+    const first = lines[0]?.[0]?.toUpperCase();
+    if(first === 'DEFAULT:' || first === 'DEFAULT'){
+      const [, value = '', next = ''] = lines.shift();
+      if(first === 'DEFAULT' && value[0] === ':'){
+        fallback = value.length > 1 ? value.slice(1) : next;
+      }else{
+        fallback = value;
+      }
+    }
+
+    const names = (lines.shift() ?? []).map((name) => this.readColumnName(name));
+    const columnIndexes = names.map((_, i) => i).filter((i) => names.indexOf(names[i]) === i);
+    this.columns = ["__rowlabel", ...columnIndexes.map((i) => names[i])];
+    this.ColumnCount = columnIndexes.length;
+    this.RowCount = lines.length;
+    this.CellCount = this.ColumnCount * this.RowCount;
+    lines.forEach(([label, ...cells], i) => {
+      const row: any = { "__index": i, "__rowlabel": label.toLowerCase() };
+      for(let j = 0; j < this.ColumnCount; j++){
+        row[this.columns[j + 1]] = (cells[columnIndexes[j]] ?? fallback) || '****';
+      }
+      this.rows[i] = row;
+    });
+  }
+
+  /** The words of one line; a word in quotes runs to the closing quote. */
+  private static splitTextRow(line: string): string[] {
+    return Array.from(line.replace(/\0[\s\S]*$/, '').matchAll(/"([^"]*)"?|[^ \t]+/g), (m) => m[1] ?? m[0]);
+  }
+
+  /**
    * Convert the 2DA object to a buffer
    * @returns The buffer
    */
@@ -170,7 +230,7 @@ export class TwoDAObject {
     bw.writeByte(0x0A);//NewLine
 
     for(let i = 1; i < this.columns.length; i++){
-      bw.writeChars(this.columns[i]);
+      bw.writeChars(this.spelling.get(this.columns[i]) ?? this.columns[i]);
       bw.writeByte(0x09); //HT Delineate Column Entry 
     }
 
@@ -232,7 +292,7 @@ export class TwoDAObject {
 
     let csv = '';
     for(let i = 0; i < this.columns.length; i++){
-      csv += quoteIfNeeded(this.columns[i]);
+      csv += quoteIfNeeded(this.spelling.get(this.columns[i]) ?? this.columns[i]);
       if(i < this.columns.length - 1) csv += ',';
     }
     csv += '\n';
@@ -346,12 +406,14 @@ export class TwoDAObject {
 
   /**
    * Get a row by ID
-   * @param index - The ID to get the row by
-   * @returns The row
+   * @param index - The row label to look for, in upper or lower case
+   * @returns The first row with that label
    */
-  getByID(index = -1){
+  getByID(index: number|string = -1){
+    const wanted = String(index).toLowerCase();
     for (let key of Object.keys(this.rows)) {
-      if(this.rows[key]['__rowlabel'] == index){
+      const label = this.rows[key]['__rowlabel'];
+      if(label == index || String(label).toLowerCase() === wanted){
         return this.rows[key];
       }
     }
@@ -385,6 +447,20 @@ export class TwoDAObject {
   }
 
   /**
+   * A whole-number cell the way both games read it: 0 when blank or not a number, else up to
+   * the first character that doesn't fit, so 1.7 is 1. A leading 0x means hexadecimal and any
+   * other leading 0 octal. The result is a signed 32-bit number, so 0xFFFFFFFF is -1.
+   * @param value - The cell value to read
+   */
+  static readInteger(value: any): number {
+    const match = /^\s*([+-]?)(?:0[xX]([0-9a-fA-F]+)|(0[0-7]*)|([1-9][0-9]*))/.exec(String(value ?? ''));
+    if(!match) return 0;
+    const [, sign, hex, octal, decimal] = match;
+    const size = hex ? parseInt(hex, 16) : octal ? parseInt(octal, 8) : parseInt(decimal, 10);
+    return (sign === '-' ? -size : size) | 0;
+  }
+
+  /**
    * Normalize a value based on the datatype
    * @param value - The value to normalize
    * @param datatype - The datatype to normalize to
@@ -397,7 +473,7 @@ export class TwoDAObject {
         if(typeof default_value === 'undefined') default_value = 0;
         if(value === '****') return default_value;
 
-        if(typeof value === 'string' && value.slice(0, 2) == '0x'){
+        if(typeof value === 'string' && /^0x/i.test(value)){
           return parseInt(value);
         }
         

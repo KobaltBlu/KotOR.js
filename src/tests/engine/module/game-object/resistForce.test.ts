@@ -15,6 +15,10 @@ jest.mock('@core/utility/Dice', () => ({
   Dice: { roll: () => d20 },
 }));
 
+jest.mock('@engine/combat/combatLog', () => ({ logForceResisted: jest.fn() }));
+
+import { logForceResisted } from '@engine/combat/combatLog';
+import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { GameObjectEffectService } from '@engine/module/game-object/GameObjectEffectService';
 import { createTestRuntimeContext } from '@engine/runtime/context/createTestRuntimeContext';
@@ -42,12 +46,33 @@ describe('resistForce', () => {
     }
   });
 
+  it('gives 2 to a creature immune to the spell, or to all of them', () => {
+    const immuneTo = (spell: number) => ({ ...creature(16), effects: [{ type: GameEffectType.EffectSpellImmunity, getInt: () => spell }] });
+    expect(serviceFor(immuneTo(9)).resistForce(creature(16), { id: 9, userType: 1 })).toBe(2);
+    expect(serviceFor(immuneTo(9)).resistForce(creature(16), { id: 10, userType: 1 })).toBe(0);
+    expect(serviceFor(immuneTo(-1)).resistForce(creature(16), { id: 10, userType: 1 })).toBe(2);
+    expect(serviceFor(immuneTo(-1)).resistForce(creature(16), { id: 10, userType: 3 })).toBe(2);
+  });
+
   it('resists when d20 + caster level is below the resistance', () => {
     resistance = 30;
     d20 = 13; // 13 + 16 = 29 < 30
     expect(serviceFor(creature(16)).resistForce(creature(16), forcePower)).toBe(1);
     d20 = 14; // 14 + 16 = 30, not below
     expect(serviceFor(creature(16)).resistForce(creature(16), forcePower)).toBe(0);
+  });
+
+  it('reports a resisted power by its target and roll, and nothing otherwise', () => {
+    resistance = 30;
+    const target = creature(4);
+    const caster = creature(16);
+    jest.mocked(logForceResisted).mockClear();
+    d20 = 14;
+    serviceFor(target).resistForce(caster, forcePower);
+    expect(logForceResisted).not.toHaveBeenCalled();
+    d20 = 13;
+    serviceFor(target).resistForce(caster, forcePower);
+    expect(jest.mocked(logForceResisted).mock.calls).toEqual([[target, caster, { roll: 13, level: 16, resistance: 30 }]]);
   });
 
   it('uses twice the innate level minus one for a caster that is not a creature', () => {

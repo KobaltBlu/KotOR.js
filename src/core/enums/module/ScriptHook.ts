@@ -24,6 +24,7 @@ export enum ScriptHook {
   ModuleOnSpawnButtonDown = 'Mod_OnSpawnBtnDn',
   ModuleOnUnAcquireItem = 'Mod_OnUnAqreItem',
   ModuleOnUserDefined = 'Mod_OnUsrDefined',
+  ModuleOnEquipItem = 'Mod_OnEquipItem',
 
 
   //Area
@@ -57,6 +58,7 @@ export enum ScriptHook {
   PlaceableOnEndDialogue = 'OnEndDialogue',
   PlaceableOnHeartbeat = 'OnHeartbeat',
   PlaceableOnInvDisturbed = 'OnInvDisturbed',
+  PlaceableOnFailToOpen = 'OnFailToOpen',
   PlaceableOnLock = 'OnLock',
   PlaceableOnMeleeAttacked = 'OnMeleeAttacked',
   PlaceableOnOpen = 'OnOpen',

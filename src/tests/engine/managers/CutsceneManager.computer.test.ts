@@ -5,8 +5,8 @@
 import { describe, expect, test, beforeEach, jest } from '@jest/globals';
 
 const comptypesRows: Record<number, any> = {
-  0: { __rowlabel: 0, ComputerBackground: '1600x1200comp0' },
-  1: { __rowlabel: 1, ComputerBackground: '1600x1200comp1' },
+  0: { __rowlabel: 0, computerbackground: 'panel01' },
+  1: { __rowlabel: 1, computerbackground: 'panel02' },
 };
 
 jest.mock('@engine/runtime/GameState', () => ({
@@ -148,7 +148,11 @@ jest.mock('@engine/gui', () => ({
 }));
 
 import { InGameComputer } from '@engine/games/kotor/menu/InGameComputer';
+import { InGameComputerCam } from '@engine/games/kotor/menu/InGameComputerCam';
+import { InGameComputer as TSLComputer } from '@engine/games/tsl/menu/InGameComputer';
+import { InGameComputerCam as TSLComputerCam } from '@engine/games/tsl/menu/InGameComputerCam';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
+import { Color } from '@math';
 import { DLGCameraAngle } from '@core/enums/dialog/DLGCameraAngle';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { GameState } from '@engine/runtime/GameState';
@@ -164,8 +168,11 @@ describe('InGameComputer.setType (K1 SetType)', () => {
     menu.LBL_REP_UNITS_VAL = { setText: jest.fn() } as any;
   });
 
-  test('picks ComputerBackground from comptypes row', () => {
+  test('a type 1 computer gets its own panel and backdrop', () => {
+    const fill = jest.fn();
+    menu.tGuiPanel = { setFillTextureName: fill } as any;
     menu.setType(1);
+    expect(fill).toHaveBeenCalledWith('panel02', false);
     expect(menu.background).toBe('1600x1200comp1');
     expect(menu.computerType).toBe(1);
   });
@@ -173,6 +180,32 @@ describe('InGameComputer.setType (K1 SetType)', () => {
   test('out-of-range ComputerType clamps to row 0', () => {
     menu.setType(99);
     expect(menu.background).toBe('1600x1200comp0');
+  });
+});
+
+describe('TSL computers', () => {
+  test('every type looks the same', () => {
+    const fill = jest.fn();
+    const menu = new TSLComputer();
+    const background = menu.background;
+    menu.tGuiPanel = { setFillTextureName: fill } as any;
+    menu.setType(1);
+    expect(fill).not.toHaveBeenCalled();
+    expect(menu.background).toBe(background);
+  });
+
+  test('only here does the return message come and go', () => {
+    const label = () => ({ show: jest.fn(), hide: jest.fn() });
+    const tsl = new TSLComputerCam();
+    const k1 = new InGameComputerCam();
+    tsl.LBL_RETURN = label() as any;
+    k1.LBL_RETURN = label() as any;
+    tsl.setLiveFeedVisible(false);
+    k1.setLiveFeedVisible(false);
+    expect(tsl.LBL_RETURN.hide).toHaveBeenCalled();
+    expect(k1.LBL_RETURN.hide).not.toHaveBeenCalled();
+    tsl.setLiveFeedVisible(true);
+    expect(tsl.LBL_RETURN.show).toHaveBeenCalled();
   });
 });
 
@@ -347,6 +380,26 @@ describe('computer live feed', () => {
     expect(MM.activeMenus).not.toContain(cam);
     expect(computer.visible).toBe(true);
     expect(accept).not.toHaveBeenCalled();
+  });
+});
+
+describe('InGameComputer layout', () => {
+  test('writes in the layout colour, names the skills and lightens the panes', async () => {
+    const menu = new InGameComputer() as any;
+    const purple = new Color(0.671, 0.561, 0.871);
+    const list = () => ({ protoItem: { text: { color: purple } }, setSelectOnLeftClick: jest.fn() });
+    menu.LB_MESSAGE = list();
+    menu.LB_REPLIES = list();
+    menu.LBL_COMP_SKILL = { setText: jest.fn() };
+    menu.LBL_REP_SKILL = { setText: jest.fn() };
+    for(let i = 1; i <= 4; i++) menu[`LBL_STATIC${i}`] = { borderAlpha: 1 };
+    (GameState as any).SWRuleSet = { skills: ['Computer Use', '', '', '', '', 'Repair'].map((name) => ({ getName: () => name })) };
+    await menu.menuControlInitializer();
+    expect(menu.LB_MESSAGE.rowTextColor.toArray()).toEqual(purple.toArray());
+    expect(menu.LB_REPLIES.rowTextColor.toArray()).toEqual(purple.toArray());
+    expect(menu.LBL_COMP_SKILL.setText).toHaveBeenCalledWith('Computer Use');
+    expect(menu.LBL_REP_SKILL.setText).toHaveBeenCalledWith('Repair');
+    expect(menu.LBL_STATIC4.borderAlpha).toBe(0.4);
   });
 });
 

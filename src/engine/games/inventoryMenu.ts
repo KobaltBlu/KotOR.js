@@ -12,6 +12,8 @@ import {
 import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
+import type { GUIControl, GUIListBox } from "@engine/gui";
+import type { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 
 /**
  * Inventory filters.
@@ -60,6 +62,8 @@ export const STR_INV_NOT_USEABLE = 0xa5f6;
 export const STR_INV_FULL_HEALTH = 0xa603;
 /** TLK 48494: the whole party is already at full health. */
 export const STR_INV_SQUAD_FULL_HEALTH = 0xbd6e;
+/** TLK 48731: the same in TSL. */
+export const STR_INV_SQUAD_FULL_HEALTH_TSL = 0xbe5b;
 
 /** The datapad item type (the Datapads filter). */
 export const ITEM_TYPE_DATAPAD = 0x18;
@@ -253,7 +257,8 @@ export function getInventoryItemCanUse(
     }
   }
 
-  if(isSquadMedicalItemType(itemType)){
+  // TSL lets a droid use a squad kit whoever is hurt.
+  if(isSquadMedicalItemType(itemType) && !(isK2 && race === RACE_DROID)){
     const members = GameState.PartyManager?.party?.length
       ? GameState.PartyManager.party
       : [creature];
@@ -266,7 +271,7 @@ export function getInventoryItemCanUse(
       }
     }
     if(!anyInjured){
-      return { canUse: 0, denyStrRef: STR_INV_SQUAD_FULL_HEALTH };
+      return { canUse: 0, denyStrRef: isK2 ? STR_INV_SQUAD_FULL_HEALTH_TSL : STR_INV_SQUAD_FULL_HEALTH };
     }
   }
 
@@ -347,6 +352,14 @@ export function unwrapInventoryListNode(node: InventoryListNode | undefined): It
   if(!node) return undefined;
   if(node instanceof GUIItemEquipped) return node.node;
   return node as Item;
+}
+
+/** TSL: an item stops being new once the player moves off its row. */
+export function leaveInventoryRow(list: GUIListBox | undefined, row: GUIControl | undefined): void {
+  const item = unwrapInventoryListNode(row?.node as InventoryListNode | undefined);
+  if(!item?.newItem) return;
+  clearInventoryItemNewFlag(item);
+  if(list?.children?.includes(row)) (row as GUIInventoryItem).refreshRowChrome?.();
 }
 
 export function clearInventoryItemNewFlag(item: Item | undefined): void {

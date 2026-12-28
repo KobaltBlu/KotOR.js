@@ -28,13 +28,14 @@ describe('AreaMapSerializer', () => {
     const root = new GFFStruct();
     const source = new AreaMap();
     source.setResX(12);
+    source.revealFogAtArrayIndex(5);
     AreaMapSerializer.writeField(root, source);
     const target = new AreaMap();
+    target.setResX(12);
 
     AreaMapSerializer.deserialize(target, root);
 
-    expect(target.mapResX).toBe(source.mapResX);
-    expect(target.mapResY).toBe(source.mapResY);
-    expect(target.dataSize).toBe(source.dataSize);
+    expect(target.data).toEqual(source.data);
+    expect(target.fogAlphaPixelData).toEqual(source.fogAlphaPixelData);
   });
 });

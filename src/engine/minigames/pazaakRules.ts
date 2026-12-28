@@ -69,3 +69,16 @@ export function isFlippablePazaakCard(cardId: number, isTSL: boolean): boolean {
   }
   return isTSL && (cardId === PazaakCards.TIE_BREAKER || cardId === PazaakCards.PLUS_MINUS_1_OR_2);
 }
+
+/** TSL's explanation of a side deck card. */
+export function pazaakCardHelp(card: number): number {
+  switch(card){
+    case PazaakCards.PLUS_MINUS_1_OR_2: return 128421;
+    case PazaakCards.DOUBLE: return 128422;
+    case PazaakCards.TIE_BREAKER: return 128423;
+    case PazaakCards.FLIP_2_AND_4: return 128424;
+    case PazaakCards.FLIP_3_AND_6: return 128425;
+  }
+  if(card >= PazaakCards.PLUS_MINUS_1){ return 128420; }
+  return card >= PazaakCards.MINUS_1 ? 128419 : 128418;
+}

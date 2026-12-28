@@ -13,7 +13,7 @@ import { getPathPersonalSpace } from "@engine/combat/attackRange";
 
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isTrigger } from "@engine/module/guards/isTrigger";
-import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { enterModuleTransition } from "@engine/module/moduleTransition";
 
 /**
  * Inter-area pathfinding (PlotInterAreaPath / build inter-area path
@@ -597,7 +597,7 @@ export function tryUseInterAreaTransition(
       const entry = (door.getLinkedTo?.() || '').toLowerCase();
       const pc = GameState.PartyManager.getCurrentPlayer?.() || GameState.PartyManager?.party?.[0];
       if(creature === pc || creature.controlled){
-        ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(linkedModule.toLowerCase(), entry);
+        enterModuleTransition(creature, linkedModule, entry);
       }else{
         creature.lastDoorEntered = door;
         // Nudge into transit so door onEnter can fire for party members
@@ -641,7 +641,7 @@ export function tryUseInterAreaTransition(
       const entry = (trigger.linkedTo || '').toLowerCase();
       const pc = GameState.PartyManager.getCurrentPlayer?.() || GameState.PartyManager?.party?.[0];
       if(creature === pc || creature.controlled){
-        ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(linkedModule.toLowerCase(), entry);
+        enterModuleTransition(creature, linkedModule, entry);
       }else{
         trigger.onEnter?.(creature);
       }

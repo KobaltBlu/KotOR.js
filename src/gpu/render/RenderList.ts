@@ -1,6 +1,29 @@
+/** The passes a scene's see-through draws go in: the scene and its objects, then all particles, then lightsaber blades. */
+export enum DrawLayer {
+  SCENE = 0,
+  PARTICLES = 1,
+  BLADES = 2,
+}
+
+/** Where a see-through draw comes among the others, before its distance counts. */
+export interface DrawOrder {
+  layer: DrawLayer;
+  /** The owner's fade: solid objects (1) draw before fading ones. */
+  fade: number;
+  /** Drawn after the rest of its layer and fade: effect models, and particles that add light. */
+  late: boolean;
+  /** Draws of one owner are ordered by `rank` alone among themselves; null for none. */
+  group: object | null;
+  rank: number;
+}
+
+const PLAIN_ORDER: DrawOrder = Object.freeze({ layer: DrawLayer.SCENE, fade: 1, late: false, group: null, rank: 0 });
+
 /** What the sort needs from a draw. */
 export interface SortableItem {
   renderOrder: number;
+  /** Left out for a plain part of the scene. */
+  order?: DrawOrder | null;
   /** Pipeline id (feature bitmask / cache index); groups draws by pipeline. */
   pipelineId: number;
   /** Material id; groups draws that share bind group 2. */
@@ -14,9 +37,33 @@ export function compareOpaque(a: SortableItem, b: SortableItem): number {
   return a.renderOrder - b.renderOrder || a.pipelineId - b.pipelineId || a.materialId - b.materialId || a.depth - b.depth;
 }
 
-/** Transparent: back-to-front so blending composes correctly. */
+/** Transparent: by layer, fade and lateness, then back-to-front so blending composes correctly. */
 export function compareTransparent(a: SortableItem, b: SortableItem): number {
-  return a.renderOrder - b.renderOrder || b.depth - a.depth || a.pipelineId - b.pipelineId || a.materialId - b.materialId;
+  const p = a.order ?? PLAIN_ORDER, q = b.order ?? PLAIN_ORDER;
+  return a.renderOrder - b.renderOrder || p.layer - q.layer || q.fade - p.fade || Number(p.late) - Number(q.late)
+    || b.depth - a.depth || a.pipelineId - b.pipelineId || a.materialId - b.materialId;
+}
+
+/**
+ * Sort see-through draws in place. Draws of one group then swap places among
+ * themselves to follow their ranks, whatever put them in those places.
+ */
+export function sortTransparent<T extends SortableItem>(items: T[]): T[] {
+  items.sort(compareTransparent);
+  const groups = new Map<object, number[]>();
+  items.forEach((item, i) => {
+    const group = item.order?.group;
+    if (!group) return;
+    const places = groups.get(group);
+    if (places) places.push(i);
+    else groups.set(group, [i]);
+  });
+  for (const places of groups.values()) {
+    if (places.length < 2) continue;
+    const ranked = places.map((i) => items[i]).sort((a, b) => a.order!.rank - b.order!.rank);
+    places.forEach((i, n) => { items[i] = ranked[n]; });
+  }
+  return items;
 }
 
 /**
@@ -38,7 +85,7 @@ export class RenderList<T extends SortableItem = SortableItem> {
 
   sort(): this {
     this.opaque.sort(compareOpaque);
-    this.transparent.sort(compareTransparent);
+    sortTransparent(this.transparent);
     return this;
   }
 

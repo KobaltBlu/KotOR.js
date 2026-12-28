@@ -15,6 +15,7 @@ import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelCont
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildTestModelBuffers } from "@/tests/helpers/testOdysseyModel";
 
@@ -140,6 +141,21 @@ describe("GpuOdysseyModel", () => {
     expect(weapon.animateFrame).toBe(true);
   });
 
+  it("holds cloth still in a pause, except a room's", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    model.wind = () => ({ x: 0, y: 0, z: 0 });
+    for (let i = 0; i < 2; i++) { model.update(0.016); model.prepareFrame(0.016); }
+    const dangly = model.danglies[0].dangly;
+    dangly.mode = DanglyMode.Hold;
+    model.update(0);
+    model.prepareFrame(0);
+    expect(dangly.mode).toBe(DanglyMode.Hold);
+    model.swaysWhilePaused = true;
+    model.update(0);
+    model.prepareFrame(0);
+    expect([dangly.mode, dangly.dt]).toEqual([DanglyMode.Step, 0.0125]);
+  });
+
   it("feeds dangly meshes their local motion and resets on teleport", async () => {
     const model = await GpuOdysseyModel.create(danglyModel(), textures);
     expect(model.danglies).toHaveLength(1);
@@ -164,6 +180,107 @@ describe("GpuOdysseyModel", () => {
     model.update(0.016);
     model.prepareFrame(0.016);
     expect(dangly.mode).toBe(DanglyMode.Reset);
+  });
+
+  it("steps cloth that stands still as if its motion were worked out each frame", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    const { dangly, mesh } = model.danglies[0];
+    let gust = 0;
+    model.wind = () => ({ x: Math.sin(gust), y: Math.cos(gust), z: gust % 1 });
+    model.prepareFrame(0.016);
+    const lastPosition = new Vector3(), lastQuaternion = new Quaternion(), scale = new Vector3();
+    mesh.matrixWorld.decompose(lastPosition, lastQuaternion, scale);
+    for (let i = 0; i < 300; i++) {
+      gust += 0.37;
+      const kind = i % 20;
+      if (kind === 3) { model.position.x += 0.4; model.rotation.z += 0.3; }
+      if (kind === 4) model.quaternion.set(0.1, 0.2, 0.3, 0.9).normalize();
+      if (kind === 12) model.position.x += 30;
+      // A matrix written by hand says nothing about it.
+      if (kind === 15) { mesh.matrixWorldAutoUpdate = false; mesh.matrixWorld.elements[13] += 0.25; }
+      if (kind === 18) mesh.matrixWorldAutoUpdate = true;
+      dangly.mode = DanglyMode.Hold;
+      model.prepareFrame(0.016);
+      const position = new Vector3(), quaternion = new Quaternion();
+      mesh.matrixWorld.decompose(position, quaternion, scale);
+      if (lastPosition.distanceTo(position) > 5) expect(dangly.mode).toBe(DanglyMode.Reset);
+      else {
+        const inverse = quaternion.clone().invert();
+        const wind = model.wind(position, 0.016);
+        dangly.settleWind();
+        expect(dangly.mode).toBe(DanglyMode.Step);
+        expect(dangly.deltaQuaternion.toArray()).toEqual(inverse.clone().multiply(lastQuaternion).toArray());
+        expect(dangly.parentDelta.toArray()).toEqual(lastPosition.clone().sub(position).applyQuaternion(inverse).toArray());
+        expect(dangly.wind.toArray()).toEqual(new Vector3(wind.x, wind.y, wind.z).applyQuaternion(inverse).multiplyScalar(20).toArray());
+      }
+      lastPosition.copy(position);
+      lastQuaternion.copy(quaternion);
+    }
+  });
+
+  it("turns a dangly mesh's hanging points against its own turn, so they stay put in the world", async () => {
+    const model = await GpuOdysseyModel.create(danglyModel(), textures);
+    const dangly = model.danglies[0].dangly;
+    model.update(0.016);
+    model.prepareFrame(0.016);
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.3);
+    model.quaternion.copy(turn);
+    const step = jest.spyOn(dangly, "step");
+    model.update(0.016);
+    model.prepareFrame(0.016);
+    const delta = step.mock.calls[0][1] as Quaternion;
+    const world = new Vector3(1, 0, 0).applyQuaternion(delta).applyQuaternion(turn);
+    expect(world.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
+  });
+
+  it("plays a head's own version of the body's clip, and drops it when the body moves on", async () => {
+    const clip = (name: string) => ({ name, length: 2, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
+    const bodySource = bodyModel();
+    (bodySource as any).animations = [clip("pause1"), clip("walk")];
+    const headSource = headModel();
+    (headSource as any).animations = [clip("pause1")];
+    const body = await GpuOdysseyModel.create(bodySource, textures);
+    const head = await GpuOdysseyModel.create(headSource, textures);
+    body.attachHead(head);
+
+    body.playAnimation("pause1", true, 1.5);
+    body.update(0.1);
+    expect(head.animationManager.currentAnimation?.name).toBe("pause1");
+    expect(head.animationManager.currentAnimationState.loop).toBe(true);
+    expect(head.animationManager.currentAnimationState.speed).toBe(1.5);
+
+    body.playAnimation("walk", true);
+    body.update(0.1);
+    expect(head.animationManager.currentAnimation).toBeUndefined();
+  });
+
+  it("starts a clip played backwards at its last frame", async () => {
+    const source = bodyModel();
+    (source as any).animations = [{ name: "sit", length: 2, transition: 0, events: [], nodes: [] }];
+    const model = await GpuOdysseyModel.create(source, textures);
+    model.playAnimation("sit", false, -1);
+    expect(model.animationManager.currentAnimationState.elapsed).toBe(2);
+    model.update(0.5);
+    expect(model.animationManager.currentAnimationState.elapsed).toBeCloseTo(1.5, 6);
+  });
+
+  it("sizes borrowed clips by every body between this one and their owner", async () => {
+    const clip = (name: string) => ({ name, length: 1, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
+    const make = (name: string, scale: number, superModelName: string, clips: string[]) => {
+      const source = bodyModel();
+      Object.assign(source as any, { animations: clips.map(clip), modelHeader: { superModelName, scale } });
+      return source;
+    };
+    const supers: Record<string, OdysseyModel> = {
+      mid: make("mid", 0.8, "top", ["walk"]),
+      top: make("top", 3, "NULL", ["bow"]),
+    };
+    const load = jest.spyOn(MDLLoader.loader, "load").mockImplementation((async (name: string) => supers[name.toLowerCase()]) as never);
+    const model = await GpuOdysseyModel.create(make("child", 0.5, "mid", ["own"]), textures);
+    load.mockRestore();
+    expect(model.animationMap.get("own")!.positionScale).toBe(1);
+    expect(model.animationMap.get("walk")!.positionScale).toBe(0.5);
+    expect(model.animationMap.get("bow")!.positionScale).toBeCloseTo(0.4, 6);
   });
 
   it("attaches a head under the headhook, preferring the head's colliding bones", async () => {
@@ -242,14 +359,14 @@ describe("GpuOdysseyModel", () => {
     body.attachHead(head);
     const shut = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4);
     head.animationMap.set("talk", {
-      name: "talk", _position: new Vector3(), _quaternion: new Quaternion(),
+      name: "talk", length: 1, _position: new Vector3(), _quaternion: new Quaternion(),
       nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
         type: OdysseyModelControllerType.Orientation,
-        data: [{ x: 0, y: 0, z: 0, w: 1 }, { x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
+        data: [{ time: 0, x: 0, y: 0, z: 0, w: 1 }, { time: 1, x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
       }]]) }],
     } as unknown as OdysseyModelAnimation);
     const lip = new LIPObject(null as unknown as Uint8Array);
-    lip.keyframes = [{ uuid: "a", time: 0, shape: 1 }, { uuid: "b", time: 1, shape: 1 }];
+    lip.keyframes = [{ uuid: "a", time: 0, shape: 15 }, { uuid: "b", time: 1, shape: 15 }];
     lip.elapsed = 0.5;
     body.lip = lip;
     body.update(0.016);

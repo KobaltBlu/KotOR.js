@@ -5,6 +5,7 @@ import { ResourceLoader } from "@engine/loaders";
 import { MiniGame } from "@engine/module/minigame/MiniGame";
 import { MiniGameObstacle } from "@engine/module/minigame/MiniGameObstacle";
 import { MiniGameTrack } from "@engine/module/minigame/MiniGameTrack";
+import { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Area } from "@engine/module/area/Area";
 import {
   getDefaultAreaLoadContext,
@@ -26,6 +27,7 @@ export class AreaResourceBootstrap {
     context.applyDesiredEnvironment();
 
     context.setCameraStyle(area.getCameraStyle());
+    context.resetCameraClip();
     if(area.miniGame){
       context.setCameraFOV(area.miniGame.cameraViewAngle);
     }else{
@@ -40,12 +42,16 @@ export class AreaResourceBootstrap {
 
   static async loadVis(area: Area): Promise<void> {
     console.log('Area.loadVis');
+    area.missingVis = false;
     try{
       const buffer = await ResourceLoader.loadResource(ResourceTypes.vis, area.name);
       area.visObject = new VISObject(buffer);
+      area.visObject.area = area;
       area.visObject.read();
     }catch(e){
+      // Nothing says what can be seen from where, so every room is drawn.
       area.visObject = new VISObject();
+      area.missingVis = true;
       console.error(e);
     }
     area.visObject.attachArea(area);
@@ -58,19 +64,19 @@ export class AreaResourceBootstrap {
       area.layout = new LYTObject(buffer);
 
       //Resort the rooms based on the LYT file because it matches the walkmesh transition index numbers
-      let sortedRooms = [];
+      const sortedRooms: AreaRoom[] = [];
       for(let i = 0; i < area.layout.rooms.length; i++){
         let roomLYT = area.layout.rooms[i];
         if(!roomLYT.name || roomLYT.name == '****'){
           continue;
         }
-        for(let r = 0; r != area.rooms.length; r++ ){
-          let room = area.rooms[r];
-          if(room.roomName.toLowerCase() == roomLYT.name.toLowerCase()){
-            room.position.copy(roomLYT.position);
-            sortedRooms.push(room);
-          }
-        }
+        // The area file only adds sounds and the like: a room it leaves out is still built.
+        const name = roomLYT.name.toLowerCase();
+        const room = area.rooms.find((r) => r.roomName.toLowerCase() == name && !sortedRooms.includes(r))
+          ?? new AreaRoom(name, area);
+        room.area = area;
+        room.position.copy(roomLYT.position);
+        sortedRooms.push(room);
       }
 
       area.rooms = sortedRooms;

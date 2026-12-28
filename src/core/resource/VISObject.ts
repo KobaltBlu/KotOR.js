@@ -7,17 +7,6 @@ export interface IVISAreaHost {
   rooms: Array<{ roomName: string; visObject?: VISObject }>;
 }
 
-enum VISReadMode {
-  ROOM = 0,
-  CHILD_ROOMS = 1
-}
-
-interface IReadContext {
-  mode: VISReadMode;
-  currentRoom: IVISRoom;
-  linkedRoomCount: number;
-}
-
 /**
  * VISObject class.
  * 
@@ -37,16 +26,6 @@ export class VISObject {
   area: IVISAreaHost;
   data: Uint8Array;
 
-  readContext: IReadContext = {
-    mode: VISReadMode.ROOM,
-    currentRoom: {
-      name: '',
-      count: 0,
-      rooms: []
-    },
-    linkedRoomCount: 0
-  };
-
   constructor ( data?: Uint8Array ) {
     this.data = data;
   }
@@ -64,99 +43,35 @@ export class VISObject {
 
     const text = (new TextDecoder('utf8')).decode(this.data).toLocaleLowerCase();
     const lines = text.split('\n');
-    const lineCount = lines.length;
-
-    // console.log(`VISObject.read: ${lineCount} lines found`);
-
-    this.resetReadContext();
+    this.rooms.clear();
 
     /**
      * VIS Object File Format
-     * [Parent Room] 
-     * - room_name number_of_child_rooms
-     * - regex: ^([^\s]+)[\s|\t](\d+)\n
-     * [Child Room] 
-     * - child_room_name
-     * - regex: ^\s{2}([^\s]+)\n
+     * - a room's line: room_name number_of_visible_rooms
+     * - then exactly that many lines, blank ones included, each starting with a visible room's name
+     *
+     * How far a line is indented means nothing. A number that is too high takes in the
+     * next room's own line, and what follows that line is then no list at all.
      */
+    for( let i = 0; i < lines.length; i++ ) {
+      const [, name, digits] = /^\s*(\S+)(?:\s+([+-]?\d+))?/.exec(lines[i]) ?? [];
+      if(!name || (this.area && !this.getRoomByName(name))) continue;
 
-    for( let i = 0; i < lineCount; i++ ) {
-      const line = lines[i].trim();
-
-      //Skip empty lines
-      if(!line.length){
+      const count = Math.max(0, parseInt(digits ?? '0', 10));
+      const known = this.rooms.get(name);
+      if(!count){
+        if(!known && digits !== undefined) this.rooms.set(name, { name, count: 0, rooms: [] });
         continue;
       }
 
-      //Check if the current line is a child room
-      const isChildRoom = lines[i].substring(0, 2) == '  ';
+      const visible = lines.slice(i + 1, i + 1 + count)
+        .map((line) => line.trim().split(/\s+/)[0])
+        .filter((room) => room.length);
+      i += count;
 
-      /**
-       * Child Room parse logic
-       */
-      if(isChildRoom){
-        // console.log(`VISObject.read: Child Room: ${line}`);
-        this.readContext.mode = VISReadMode.CHILD_ROOMS;
-        //CHILD_ROOMS
-        this.readContext.currentRoom.rooms.push(line);
-        this.readContext.linkedRoomCount++;
-      }
-      /**
-       * ParentRoom parse logic
-       */
-      else
-      {
-        // console.log(`VISObject.read: Parent Room: ${line}`);
-        //If we are still in CHILD_ROOMS mode and the current line is a room.
-        //Push the currentRoom to the rooms array and reset the current room var
-        if(this.readContext.mode == VISReadMode.CHILD_ROOMS){
-          this.resetReadContext();
-        }
-
-        this.readContext.mode = VISReadMode.ROOM;
-
-        const args = line.split(' ');
-
-        this.readContext.currentRoom.name = args[0];
-        this.readContext.currentRoom.count = parseInt(args[1]);
-        this.readContext.linkedRoomCount = 0;
-      }
+      const rooms = [...(known?.rooms ?? []), ...visible];
+      this.rooms.set(name, { name, count: rooms.length, rooms });
     }
-
-    this.resetReadContext();
-    // console.log('VISObject.read: Done!');
-  }
-
-  /**
-   * Add a room to the rooms map
-   */
-  addRoom(): void {
-    if(!this.readContext.currentRoom?.name){
-      return;
-    }
-
-    const room = this.readContext.currentRoom;
-    this.rooms.set(room.name.toLocaleLowerCase(), room);
-  }
-
-  /**
-   * Get a newly initialized IVISRoom object
-   * @returns A newly initialized IVISRoom object
-   */
-  resetReadContext () {
-    if(this.readContext.currentRoom){
-      this.addRoom();
-    }
-
-    this.readContext = {
-      mode: VISReadMode.ROOM,
-      currentRoom: {
-        name: '',
-        count: 0,
-        rooms: []
-      },
-      linkedRoomCount: 0
-    };
   }
 
   attachArea(area?: IVISAreaHost){

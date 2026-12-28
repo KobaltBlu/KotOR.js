@@ -46,6 +46,7 @@ export class MenuMessages extends K1_MenuMessages {
   declare LBL_EFFECTS_BAD: GUILabel;
 
   messageType: MessageType = MessageType.DIALOG;
+  protected hsModeCheat = ['y', 'up', 'a', 'y'] as const;
 
   constructor(){
     super();
@@ -92,9 +93,19 @@ export class MenuMessages extends K1_MenuMessages {
     });
   }
 
+  /** Opened from the journal it lies over it, and neither coming nor going counts as the menu's. */
+  protected hasMenuSounds(): boolean {
+    return super.hasMenuSounds() && !this.manager.activeMenus?.includes(this.manager.MenuJournal);
+  }
+
   /** TSL adds the combat log and the two effect lists. */
   protected messageLists(): GUIListBox[] {
     return [...super.messageLists(), this.LB_COMBAT, this.LB_EFFECTS_GOOD, this.LB_EFFECTS_BAD];
+  }
+
+  /** The effect lists follow the cursor; the others take clicks. */
+  protected selectsOnClick(list: GUIListBox): boolean {
+    return list !== this.LB_EFFECTS_GOOD && list !== this.LB_EFFECTS_BAD;
   }
 
   show() {
@@ -178,6 +189,15 @@ export class MenuMessages extends K1_MenuMessages {
 
   }
   
+
+  triggerControllerXPress() {
+    this.noteCheatPress('x');
+  }
+
+  triggerControllerYPress() {
+    super.triggerControllerYPress();
+    this.noteCheatPress('y');
+  }
 
   /** The Filter label carries the symbol, where the console layout puts it. */
   protected padFilterControl(): GUIControl | undefined {

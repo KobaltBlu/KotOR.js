@@ -74,7 +74,6 @@ jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: {} }));
 jest.mock('@engine/audio/AudioEngine', () => ({
   AudioEngine: {
     GetAudioEngine: () => ({
-      bgmTimer: 0,
       stopDuckingMusicAndAmbientSounds: jest.fn(),
     }),
     GetSoundMode: () => 0,
@@ -274,16 +273,15 @@ describe('CutsceneManager ScriptEndDialogu', () => {
     }
   });
 
-  test('an aborted conversation tells only its speakers', () => {
+  test('an aborted conversation tells no one', () => {
     const s = areaScene();
     try {
       CutsceneManager.endConversation(true);
     } finally { s.restore(); }
 
-    expect(s.leader.onEndDialog).toHaveBeenCalledTimes(1);
-    expect(s.pc.onEndDialog).toHaveBeenCalledTimes(1);
-    expect(s.bodyguard.onEndDialog).not.toHaveBeenCalled();
-    expect(s.console_.onEndDialog).not.toHaveBeenCalled();
+    for(const o of [s.leader, s.pc, s.bodyguard, s.console_]){
+      expect(o.onEndDialog).not.toHaveBeenCalled();
+    }
   });
 
   // Taris apartments puzzle box: the wrong hologram pauses the talk and destroys

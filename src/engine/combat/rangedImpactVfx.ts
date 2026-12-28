@@ -1,4 +1,4 @@
-import { Vector3 } from "@math";
+import { Vector3, type Quaternion } from "@math";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
 import { GameState } from "@engine/runtime/GameState";
@@ -48,16 +48,27 @@ function getRangedImpactVfxId(weapon: GameObject | undefined): number {
 export function spawnWorldImpactVfx(
   vfxId: number,
   position: Vector3,
-  context: any = GameState
+  context: any = GameState,
+  orientation?: Quaternion
 ): void {
   const table = GameState.TwoDAManager?.datatables?.get('visualeffects');
   const row = table?.getByID?.(vfxId);
   const resRef = row?.imp_impact_node;
   if(!resRef || resRef === '****') return;
+  spawnImpactModel(String(resRef), position, context, orientation);
+}
 
-  MDLLoader.loader.load(String(resRef)).then((mdl: OdysseyModel) => {
+/** Play an effect model's `impact` once at a place in the world. */
+export function spawnImpactModel(
+  resRef: string,
+  position: Vector3,
+  context: any = GameState,
+  orientation?: Quaternion
+): void {
+  MDLLoader.loader.load(resRef).then((mdl: OdysseyModel) => {
     GameModels.create(mdl, { context }).then((model: GpuOdysseyModel) => {
       model.position.copy(position);
+      if(orientation) model.quaternion.copy(orientation);
       (GameState.group?.effects ?? GameState.scene).add(model);
       try{
         model.playAnimation('impact');
@@ -98,7 +109,8 @@ export function signalRangedImpactVfx(
     attack.attackResult === AttackResult.CRITICAL_HIT ||
     attack.attackResult === AttackResult.AUTOMATIC_HIT ||
     attack.attackResult === AttackResult.DEFLECTED ||
-    attack.attackResult === AttackResult.PARRIED;
+    attack.attackResult === AttackResult.PARRIED ||
+    attack.attackResult === AttackResult.REFLECTED;
 
   if(hit && attack.reactObject){
     applyHitImpactVfx(attack.reactObject, attack.attackWeapon as any);

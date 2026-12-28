@@ -75,9 +75,10 @@ describe('MenuPartySelection portrait click', () => {
     expect(menu.selectedCount).toBe(2);
   });
 
-  it('only shows the empty details for an unavailable slot', () => {
+  it('shows the empty details for an unavailable slot, and says they can\'t join', () => {
     menu.onClickNpc(5);
     expect(menu.onEnterUnavailable).toHaveBeenCalled();
     expect(menu.onEnterNPC).not.toHaveBeenCalled();
+    expect(menu.showDenyMessage).toHaveBeenCalledWith(42376);
   });
 });

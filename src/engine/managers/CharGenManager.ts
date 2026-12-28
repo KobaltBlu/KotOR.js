@@ -3,11 +3,10 @@ import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { AudioLoader } from "@engine/audio/AudioLoader";
 import { GameEngineType } from "@core/enums/engine";
 import {
-  canIncreaseSkillRank,
   computeSkillPointsGained,
   getCreatureSkillPointBase,
-  getSkillPointCost,
-  isSkillBlockedForCreature,
+  getRecommendedSkill,
+  spendRecommendedSkillPoints,
 } from "@engine/rules/skillPoints";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -26,13 +25,18 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import { TalentFeat } from "@engine/talents";
 import type { CreatureClass } from "@engine/combat/CreatureClass";
+import { seedNewGameGlobals } from "@engine/module/creature/autoBalance";
 import { FEAT_WAR_VETERAN } from "@engine/rules/hitPointBonus";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { CExoLocString } from "@core/resource/CExoLocString";
 import {
   createEmptyLevelStatRecord,
+  getBonusFeatPicksForLevel,
+  getFeatPicksForLevel,
   LevelUpAbilityIndex,
 } from "@engine/rules/levelUp";
+import { featPickSlots, featPicksFit, featRequirementsMet } from "@engine/rules/featChoice";
+import { takeRecommendedFeats } from "@engine/rules/recommendedPicks";
 import {
   buildCharGenPortraitList,
   getCharGenSlotSoundSet,
@@ -57,6 +61,12 @@ export enum CharGenCustomStep {
   NAME = 4,
   PLAY = 5,
 }
+
+/** TSL: the clothes texture of Jedi Guardian, Consular and Sentinel, by class id. */
+const TSL_CLASS_CLOTHES: Readonly<Record<number, number>> = { 3: 1, 4: 3, 5: 2 };
+
+/** Letters in a random name, first and last together. */
+const RANDOM_NAME_LETTERS = 15;
 
 /**
  * CharGenManager class.
@@ -108,6 +118,9 @@ export class CharGenManager {
   /** Highest unlocked custom-panel step (portrait → … → play). */
   static customStep: number = CharGenCustomStep.PORTRAIT;
 
+  /** The name step is done; until then the character's random name is not shown. */
+  static nameChosen: boolean = false;
+
   static ltrMaleName: LTRObject;
   static ltrFemaleName: LTRObject;
   static ltrLastName: LTRObject;
@@ -127,6 +140,7 @@ export class CharGenManager {
   static resetChargenProgress() {
     CharGenManager.quickStep = CharGenQuickStep.PORTRAIT;
     CharGenManager.customStep = CharGenCustomStep.PORTRAIT;
+    CharGenManager.nameChosen = false;
     CharGenManager.availPoints = 30;
     CharGenManager.str = 8;
     CharGenManager.dex = 8;
@@ -161,6 +175,7 @@ export class CharGenManager {
     const loc = new CExoLocString();
     loc.addSubString(name, 0);
     creature.firstName = loc;
+    CharGenManager.nameChosen = true;
     const field = creature.template?.RootNode?.getFieldByLabel('FirstName');
     if(field){
       field.setValue(loc);
@@ -188,7 +203,11 @@ export class CharGenManager {
     }
 
     GameState.GlobalVariableManager.Init();
+    seedNewGameGlobals();
+    // Time spent creating the character counts as played.
+    const played = GameState.PartyManager.GetPlayedSeconds();
     GameState.PartyManager.ResetForNewGame();
+    GameState.PartyManager.SetPlayedSeconds(played);
     GameState.PartyManager.PlayerTemplate = creature.save();
     GameState.PartyManager.ActualPlayerTemplate = GameState.PartyManager.PlayerTemplate;
     GameState.PartyManager.AddPortraitToOrder(creature.getPortraitResRef());
@@ -252,33 +271,12 @@ export class CharGenManager {
     CharGenManager.cha = creature.cha;
     CharGenManager.availPoints = 0;
 
-    const savingTable = GameState.TwoDAManager.datatables.get(classData.savingthrowtable?.toLowerCase());
-    const savingRow = savingTable?.rows?.[0];
-    if(savingRow){
-      creature.fortbonus = parseInt(String(savingRow.fortsave), 10) || 0;
-      creature.willbonus = parseInt(String(savingRow.willsave), 10) || 0;
-      creature.refbonus = parseInt(String(savingRow.refsave), 10) || 0;
-    }
-
     creature.feats = [];
     CharGenManager.applyGrantedFeats(creature, classData);
     CharGenManager.applyDefaultPackageFeats(creature, classData, 1);
     CharGenManager.applyDefaultPackageSkills(creature);
 
     GameState.MenuManager.CharGenMain?.updateAttributes?.();
-  }
-
-  /** Apply class savingthrowtable row 0 (shared by quick + custom paths). */
-  static applyClassSavingThrows(creature: PlayerCharacter, classData?: CreatureClass) {
-    const cls = classData || CharGenManager.getSelectedClassData();
-    if(!creature || !cls) return;
-    const savingTable = GameState.TwoDAManager.datatables.get(cls.savingthrowtable?.toLowerCase());
-    const savingRow = savingTable?.rows?.[0];
-    if(savingRow){
-      creature.fortbonus = parseInt(String(savingRow.fortsave), 10) || 0;
-      creature.willbonus = parseInt(String(savingRow.willsave), 10) || 0;
-      creature.refbonus = parseInt(String(savingRow.refsave), 10) || 0;
-    }
   }
 
   /**
@@ -312,18 +310,18 @@ export class CharGenManager {
     const feats = GameState.SWRuleSet.feats;
     if(!feats || picks <= 0) return;
 
-    let remaining = picks;
-    for(let recom = 1; recom <= 20 && remaining > 0; recom++){
-      for(let i = 0; i < feats.length && remaining > 0; i++){
-        const feat = feats[i];
-        if(!feat || feat.constant == '****') continue;
-        if(feat.getRecom?.(classData) != recom) continue;
-        if(creature.getHasFeat(i)) continue;
-        if(classData.isFeatAvailable && !classData.isFeatAvailable(feat)) continue;
-        creature.addFeat(new TalentFeat(i));
-        remaining--;
-      }
-    }
+    const normal = getFeatPicksForLevel(classData, 1);
+    const bonus = getBonusFeatPicksForLevel(classData, 1);
+    const picked: number[] = [];
+    takeRecommendedFeats(feats, classData, picks, (id) => {
+      if(creature.getHasFeat(id)) return false;
+      if(!featRequirementsMet(feats[id], GameState.LevelUpManager.featChooser(creature, null, picked))) return false;
+      const slots = [...picked, id].map((pick) => featPickSlots(classData.getFeatStatus(feats[pick])));
+      if(!featPicksFit(slots, normal, bonus)) return false;
+      creature.addFeat(new TalentFeat(id));
+      picked.push(id);
+      return true;
+    });
   }
 
   /** AddDefaultPackageSkills for first-level CharGen. */
@@ -333,33 +331,15 @@ export class CharGenManager {
     CharGenManager.availSkillPoints = CharGenManager.getMaxSkillPoints();
     const skillOrder = CharGenManager.getRecommendedOrder(creature);
 
-    let guard = 0;
-    const maxIterations = CharGenManager.availSkillPoints * SkillType.MAX_SKILLS + 8;
-    let spent = true;
-    while(CharGenManager.availSkillPoints > 0 && spent && guard < maxIterations){
-      spent = false;
-      guard++;
-      for(let i = 0; i < SkillType.MAX_SKILLS; i++){
-        const skillIndex = skillOrder[i];
-        if(skillIndex < 0) continue;
-        if(CharGenManager.availSkillPoints <= 0) break;
-        if(isSkillBlockedForCreature(creature, skillIndex)) continue;
-
-        const rank = CharGenManager.getTempSkillRank(skillIndex);
-        if(!canIncreaseSkillRank(creature, skillIndex, rank, CharGenManager.availSkillPoints)){
-          continue;
-        }
-        const cost = getSkillPointCost(creature, skillIndex, true);
-        CharGenManager.setTempSkillRank(skillIndex, rank + 1);
-        CharGenManager.availSkillPoints -= cost;
-        spent = true;
-      }
-    }
+    const ranks = new Array(SkillType.MAX_SKILLS).fill(0);
+    CharGenManager.availSkillPoints = spendRecommendedSkillPoints(creature, skillOrder, ranks, CharGenManager.availSkillPoints);
+    ranks.forEach((rank, i) => CharGenManager.setTempSkillRank(i, rank));
     CharGenManager.applyTempSkillsToCreature();
   }
 
   static async Start(){
     const menus = GameState.MenuManager;
+    GameState.PartyManager?.SetPlayedSeconds(0);
     // Character creation replaces the main menu. Left underneath, the main
     // menu was reshown when the load screen closed and restarted its music.
     menus.MainMenu.close();
@@ -399,7 +379,7 @@ export class CharGenManager {
     if(!music) return;
     const audioEngine = AudioEngine.GetAudioEngine();
     audioEngine.setAudioBuffer('BACKGROUND_MUSIC_DAY', music.buffer, music.resRef);
-    audioEngine.areaMusicDayAudioEmitter.play();
+    audioEngine.areaMusicDayAudioEmitter.play(true);
   }
 
   static async Init(){
@@ -455,38 +435,21 @@ export class CharGenManager {
 
   static GetPlayerTemplate(nth = 0) {
     let template = new GFFObject();
-    let idx = Math.floor(Math.random() * 15);
     const classId = charGenClasses()[nth]?.id ?? 0;
     let portraitId = 0;
-    let appearanceIdx = charGenClasses()[nth].appearances[idx];
-    const portraits2DA = GameState.SWRuleSet.portraits;
     const gender = nth < 3 ? 0 : 1;
-    if(appearanceIdx === undefined){
-      // A random player portrait of this sex that no other choice has, in the class's build.
-      const options = buildCharGenPortraitList(portraits2DA || [], classId, gender)
-        .filter((e) => !CharGenManager.usedPortraits.has(e.portraitId));
-      const pick = options[Math.floor(Math.random() * options.length)];
-      if(pick){
-        CharGenManager.usedPortraits.add(pick.portraitId);
-        portraitId = pick.portraitId;
-        appearanceIdx = pick.appearanceId;
-      }else{
-        appearanceIdx = 0;
-      }
-    }else if(portraits2DA){
-      for (let i = 0; i < portraits2DA.length; i++) {
-        let port = portraits2DA[i];
-        if (port.appearancenumber == appearanceIdx) {
-          portraitId = i;
-          break;
-        } else if (port.appearance_l == appearanceIdx) {
-          portraitId = i;
-          break;
-        } else if (port.appearance_s == appearanceIdx) {
-          portraitId = i;
-          break;
-        }
-      }
+    // A random player portrait of this sex that no other choice has, in the class's build.
+    const options = buildCharGenPortraitList(GameState.SWRuleSet.portraits || [], classId, gender)
+      .filter((e) => !CharGenManager.usedPortraits.has(e.portraitId));
+    const pick = options[Math.floor(Math.random() * options.length)];
+    let appearanceIdx = 0;
+    if(pick){
+      CharGenManager.usedPortraits.add(pick.portraitId);
+      portraitId = pick.portraitId;
+      appearanceIdx = pick.appearanceId;
+    }else{
+      const { appearances } = charGenClasses()[nth];
+      appearanceIdx = appearances[Math.floor(Math.random() * appearances.length)] ?? 0;
     }
     const appearanceHead = resolveCharGenAppearanceHead(
       GameState.SWRuleSet.creatureAppearances,
@@ -553,6 +516,9 @@ export class CharGenManager {
     classList.addChildStruct(classStruct);
     let armorStruct = new GFFStruct(ModuleCreatureArmorSlot.ARMOR);
     armorStruct.addField(new GFFField(GFFDataType.RESREF, 'EquippedRes')).setValue('g_a_clothes01');
+    // TSL dresses each class in its own colour of the same clothes.
+    const clothesTexture = GameState.GameKey === GameEngineType.TSL ? TSL_CLASS_CLOTHES[classId] : undefined;
+    if(clothesTexture) armorStruct.addField(new GFFField(GFFDataType.BYTE, 'TextureVar')).setValue(clothesTexture);
     equipment.addChildStruct(armorStruct);
     template.RootNode.addField(new GFFField(GFFDataType.WORD, 'SoundSetFile')).setValue(soundSet);
     template.RootNode.addField(new GFFField(GFFDataType.BYTE, 'Race')).setValue(6);
@@ -696,20 +662,7 @@ export class CharGenManager {
     const classCode = cls?.skillstable || '';
     const skills = GameState.SWRuleSet?.skills;
     if(skills?.length && classCode){
-      for(let i = 0; i < 8 && i < skills.length; i++){
-        const skill = skills[i];
-        const data =
-          skill?.classData?.get(classCode) ||
-          skill?.classData?.get(classCode.toLowerCase());
-        const recom = data?.recommendedLevel | 0;
-        if(recom > 0){
-          const order = recom - 1;
-          if(order >= 0 && order < 8){
-            skillOrder[order] = i;
-          }
-        }
-      }
-      return skillOrder;
+      return skillOrder.map((_, i) => getRecommendedSkill(skills, classCode, i + 1));
     }
 
     const table = TwoDAManager.datatables.get('skills');
@@ -733,14 +686,22 @@ export class CharGenManager {
       gender = CharGenManager.selectedCreature?.getGender?.() ?? 0;
     }
 
-    let firstName = '';
-    if(gender == 0){
-      firstName = CharGenManager.ltrMaleName.getName();
-    }else{
-      firstName = CharGenManager.ltrFemaleName.getName();
+    const first = gender == 0 ? CharGenManager.ltrMaleName : CharGenManager.ltrFemaleName;
+    const last = CharGenManager.ltrLastName;
+    const filter = TwoDAManager.datatables.get('namefilter');
+    const blocked = new Set(Object.values(filter?.rows ?? {}).map((row: any) => String(row.name).toLowerCase()));
+    const isBlocked = (name: string) => blocked.has(name.toLowerCase());
+
+    // 15 letters are shared out between the two names, the first getting 5 to 9 of them to begin with.
+    const third = Math.floor(RANDOM_NAME_LETTERS / 3);
+    for(let start = third + Math.floor(Math.random() * third); start > 0; start--){
+      for(let share = start; share < 2 * third; share++){
+        const firstName = first.getName(share, isBlocked);
+        const lastName = last.getName(RANDOM_NAME_LETTERS - share, isBlocked);
+        if(firstName && lastName) return `${firstName} ${lastName}`;
+      }
     }
-    
-    return firstName + ' ' + CharGenManager.ltrLastName.getName();
+    return '';
   }
 
 }

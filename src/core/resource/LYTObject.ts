@@ -234,49 +234,50 @@ export class LYTObject {
     }
   }
 
+  /** Both games need every line to end in CR LF. */
   export(){
     const encoder = new TextEncoder();
     let text = '';
     
     // Header
-    text += '#MAXLAYOUT ASCII\n';
+    text += '#MAXLAYOUT ASCII\r\n';
     
     // File dependency
     if(this.filedependancy){
-      text += 'filedependancy ' + this.filedependancy + '\n';
+      text += 'filedependancy ' + this.filedependancy + '\r\n';
     }
     
     // Begin layout
-    text += 'beginlayout\n';
+    text += 'beginlayout\r\n';
     
     // Rooms section
-    text += '   roomcount ' + this.rooms.length + '\n';
+    text += '   roomcount ' + this.rooms.length + '\r\n';
     for(let i = 0; i < this.rooms.length; i++){
-      text += '      ' + this.rooms[i].name + ' ' + this.rooms[i].position.x + ' ' + this.rooms[i].position.y + ' ' + this.rooms[i].position.z + '\n';
+      text += '      ' + this.rooms[i].name + ' ' + this.rooms[i].position.x + ' ' + this.rooms[i].position.y + ' ' + this.rooms[i].position.z + '\r\n';
     }
     
     // Tracks section
-    text += '   trackcount ' + this.tracks.length + '\n';
+    text += '   trackcount ' + this.tracks.length + '\r\n';
     for(let i = 0; i < this.tracks.length; i++){
-      text += '      ' + this.tracks[i].name + ' ' + this.tracks[i].position.x + ' ' + this.tracks[i].position.y + ' ' + this.tracks[i].position.z + '\n';
+      text += '      ' + this.tracks[i].name + ' ' + this.tracks[i].position.x + ' ' + this.tracks[i].position.y + ' ' + this.tracks[i].position.z + '\r\n';
     }
     
     // Obstacles section
-    text += '   obstaclecount ' + this.obstacles.length + '\n';
+    text += '   obstaclecount ' + this.obstacles.length + '\r\n';
     for(let i = 0; i < this.obstacles.length; i++){
-      text += '      ' + this.obstacles[i].name + ' ' + this.obstacles[i].position.x + ' ' + this.obstacles[i].position.y + ' ' + this.obstacles[i].position.z + '\n';
+      text += '      ' + this.obstacles[i].name + ' ' + this.obstacles[i].position.x + ' ' + this.obstacles[i].position.y + ' ' + this.obstacles[i].position.z + '\r\n';
     }
     
     // Door hooks section
-    text += '   doorhookcount ' + this.doorhooks.length + '\n';
+    text += '   doorhookcount ' + this.doorhooks.length + '\r\n';
     for(let i = 0; i < this.doorhooks.length; i++){
       text += '      ' + this.doorhooks[i].room + ' ' + this.doorhooks[i].name + ' 0 ' + 
               this.doorhooks[i].position.x + ' ' + this.doorhooks[i].position.y + ' ' + this.doorhooks[i].position.z + ' ' + 
-              this.doorhooks[i].quaternion.x + ' ' + this.doorhooks[i].quaternion.y + ' ' + this.doorhooks[i].quaternion.z + ' ' + this.doorhooks[i].quaternion.w + '\n';
+              this.doorhooks[i].quaternion.x + ' ' + this.doorhooks[i].quaternion.y + ' ' + this.doorhooks[i].quaternion.z + ' ' + this.doorhooks[i].quaternion.w + '\r\n';
     }
     
     // End layout
-    text += 'donelayout\n';
+    text += 'donelayout\r\n';
     
     return encoder.encode(text);
   }

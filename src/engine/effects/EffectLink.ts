@@ -28,6 +28,27 @@ export class EffectLink extends GameEffect {
     return copy;
   }
 
+  setSubType(subType = 0){
+    super.setSubType(subType);
+    this.updateLinked();
+  }
+
+  /** Linked effects are one: both take the link's kind, maker, spell, id and length, and so do links inside it. */
+  updateLinked(){
+    for(const child of [this.effect1, this.effect2]){
+      if(!child) continue;
+      child.setCreator(this.getCreator());
+      child.setSpellId(this.getSpellId());
+      child.setId(this.id);
+      child.setDurationType(this.getDurationType());
+      child.setDuration(this.getDuration());
+      child.setExpireDay(this.expireDay);
+      child.setExpireTime(this.expireTime);
+      child.setSubType(this.getSubType());
+      if(child instanceof EffectLink) child.updateLinked();
+    }
+  }
+
   onApply(){
     if(this.applied)
       return;

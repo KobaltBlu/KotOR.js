@@ -11,6 +11,7 @@ import { TLKManager } from "@core/managers/TLKManager";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { GUIFont } from "@engine/gui/GUIFont";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
@@ -31,6 +32,12 @@ const box = { min: [0, 0], max: [0, 0] }
 export class TextSprite3D {
 
   static HEIGHT: number = 0.1;
+
+  /** Pixels between the point over the object and the bottom of its text. */
+  static readonly RISE = 32;
+
+  /** Newer texts on the same object it takes to push a text off. */
+  static readonly MAX_RAISES = 6;
 
   /** Text sprites not yet disposed (floating text and object labels), for the renderer. */
   static readonly live = new Set<TextSprite3D>();
@@ -77,18 +84,24 @@ export class TextSprite3D {
   expired: boolean = false;
   disposed: boolean = false;
   position: Vector3 = new Vector3(0, 0, 0);
+  private raises: number = 0;
+  /** Where the creature this text belongs to stood last frame. */
+  private ownerAt: Vector3 | undefined;
 
   constructor( text: string = '', type: TextSprite3DType = TextSprite3DType.NEUTRAL ){
 
     switch(type){
       case TextSprite3DType.FRIENDLY:
-        this.color.setRGB(0, 1, 0);
+        this.color.setRGB(0.28, 0.92, 0.11);
       break;
       case TextSprite3DType.HOSTILE:
-        this.color.setRGB(1, 0, 0);
+        this.color.setRGB(0.74, 0.11, 0);
       break;
       case TextSprite3DType.INFORMATION:
-        this.color.setRGB(0.5, 0, 0.5);
+        this.color.setRGB(0.95, 0, 0.85);
+      break;
+      case TextSprite3DType.LEVEL:
+        this.color.setRGB(0.98, 0.45, 0);
       break;
       default:
         this.color.setRGB(1, 1, 1);
@@ -119,9 +132,10 @@ export class TextSprite3D {
     this.text.mesh.userData.guiText = this.text;
     TextSprite3D.live.add(this);
 
-    TextureLoader.enQueue('fnt_console', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
+    TextureLoader.enQueue('fnt_d16x16', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       this.guiFont = new GUIFont(texture);
       this.text.texture = texture;
+      this.updateRise();
       this.text.material.transparent = true;
       this.text.material.uniforms.alphaTest.value = 0;
       this.text.material.uniformsNeedUpdate = true;
@@ -132,6 +146,13 @@ export class TextSprite3D {
     });
 
     this.container.add(this.text.mesh);
+  }
+
+  /** Text fixed on screen moves up by whole lines there. */
+  private updateRise(){
+    if(!this.owner || !this.guiFont) return;
+    const lines = this.text.fixed ? this.raises : 0;
+    this.text.rise = TextSprite3D.RISE + this.guiFont.height * (lines + 0.5);
   }
 
   setColor(color: Color){
@@ -245,12 +266,14 @@ export class TextSprite3D {
       const textSprite = new TextSprite3D(text, type);
       textSprite.setTimer(timer);
       textSprite.owner = object;
+      textSprite.text.outline = true;
+      textSprite.text.fixed = !isCreature(object);
       const reticleNode = object.getReticleNode();
       if(reticleNode){
         reticleNode.getWorldPosition(textSprite.container.position);
       }
-      textSprite.container.position.z += 0.25;
       textSprite.setInitialPosition(textSprite.container.position);
+      textSprite.followOwner();
       textSprite.addToArea(object.area);
       return textSprite;
     }
@@ -259,6 +282,22 @@ export class TextSprite3D {
 
   setInitialPosition(position: Vector3) {
     this.position.copy(position);
+  }
+
+  /** Text over a creature goes along with it; over a door or placeable it stays put on screen. */
+  followOwner(){
+    const at = this.owner?.position;
+    if(!at || !isCreature(this.owner)) return;
+    if(this.ownerAt) this.position.add(at).sub(this.ownerAt);
+    this.ownerAt = (this.ownerAt ?? new Vector3()).copy(at);
+  }
+
+  /** A newer text came up under this one: move up a line, or go once pushed too far. */
+  raise(){
+    this.raises++;
+    if(this.text?.fixed) this.updateRise();
+    else this.position.z += TextSprite3D.HEIGHT;
+    if(this.raises >= TextSprite3D.MAX_RAISES) this.expired = true;
   }
 
 }

@@ -54,7 +54,7 @@ export class EffectIcon extends GameEffect {
     const icon: IEffectIconListItem = {
       id: iconId,
       resref: resref,
-      good: !isNaN(good) && good !== 0,
+      good: isNaN(good) ? undefined : good !== 0,
       priority: priority
     };
     // Lowest priority number first; equal ones in the order they came.

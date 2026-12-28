@@ -107,6 +107,18 @@ describe('queueAttackActions', () => {
     expect(creature.combatData.lastAttacker).toBeUndefined();
   });
 
+  it('settles the player order once the attack it named is queued, and not before', () => {
+    const creature = makeCreature();
+    creature.combatData.playerOrderedTarget = creature._B;
+    queueAttackActions(creature);
+    expect(creature.combatData.playerOrderedTarget).toBe(creature._B);
+
+    creature.combatRound.attackTarget = undefined;
+    mockGetNearestEnemy.mockReturnValue(creature._B);
+    queueAttackActions(creature);
+    expect(creature.combatData.playerOrderedTarget).toBeUndefined();
+  });
+
   it('does not retarget to lastAttacker when sticky is valid', () => {
     const creature = makeCreature();
     mockGetNearestEnemy.mockReturnValue(creature._B);

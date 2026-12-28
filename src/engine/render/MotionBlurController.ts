@@ -1,5 +1,4 @@
 import { GameState } from "@engine/runtime/GameState";
-import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * SWMG_SetSpeedBlurEffect / Force Speed ApplyMotionBlur —
@@ -24,17 +23,13 @@ export class MotionBlurController {
   }
 
   /**
-   * ApplyMotionBlur — progFX 0x641/0x642 on the player (not during MG).
+   * A speed power blurs the picture for the creature being controlled (not
+   * during a minigame); the effect lets go of it when control moves on.
    */
-  static applyMotionBlurVFX(target: Creature | undefined, progFX: number){
-    if(progFX !== 0x641 && progFX !== 0x642){
-      return;
-    }
+  static applyMotionBlurVFX(){
     MotionBlurController.motionBlurVFXCount++;
-    const player = GameState.PartyManager?.Player || GameState.PartyManager.getCurrentPlayer();
-    const isPlayerTarget = !player || !!(target && player === target);
     const inMiniGame = !!GameState.module?.area?.miniGame;
-    if(isPlayerTarget && MotionBlurController.motionBlurVFXCount === 1 && !inMiniGame){
+    if(MotionBlurController.motionBlurVFXCount === 1 && !inMiniGame){
       MotionBlurController.SetSpeedBlurEffect(true, 0.75);
     }
   }
@@ -75,8 +70,7 @@ export class MotionBlurController {
     if(GameState.module?.area?.miniGame){
       return;
     }
-    const creature =
-      GameState.PartyManager?.Player || GameState.PartyManager.getCurrentPlayer();
+    const creature = GameState.PartyManager.getCurrentPlayer();
     if(!creature){
       return;
     }

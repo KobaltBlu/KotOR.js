@@ -188,6 +188,7 @@ export class ForgeInitializer {
     if(!keysLoaded){
       return false;
     }
+    await ForgeInitializer.tryStep('patch', () => KotOR.GameFolderLoader.loadPatch());
     KotOR.BootTimeline.mark('keys');
 
     await ForgeInitializer.tryStep('globalcache', async () => {

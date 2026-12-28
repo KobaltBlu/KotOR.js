@@ -2,7 +2,7 @@ import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { LBL_3DView } from "@engine/gui";
-import type { GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
+import type { GUIControl, GUILabel, GUICheckBox, GUIButton } from "@engine/gui";
 import { MDLLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/creature/Creature";
 import { OdysseyModel } from "@engine/odyssey";
@@ -10,6 +10,9 @@ import { MenuPartySelection as K1_MenuPartySelection, type PartySelectionColours
 import { TSL_TEXT_PALETTE } from "@engine/gui/guiTextPalette";
 
 const TLK_AVAILABLE = 1564;
+
+/** [Hanharr, Mira] and [the Disciple, the Handmaiden]. */
+const SHARED_SLOTS = [[10, 7], [11, 4]] as const;
 
 /** TSL's dull khaki for a picked portrait's border and the greyed-out Add button's border. */
 const KHAKI = { r: 0.4, g: 0.4, b: 0.3 };
@@ -81,11 +84,16 @@ export class MenuPartySelection extends K1_MenuPartySelection {
   declare BTN_BACK: GUIButton;
   declare BTN_DONE: GUIButton;
 
+  protected playerLeadsOnOpen = false;
+  protected framesEveryPortrait = true;
+
   char: Creature;
   previewNpcId: number = -1;
   LBL_3D_VIEW: any;
   charrec_light: OdysseyModel;
   previewLoadToken = 0;
+  /** The pointer has moved off the portraits. */
+  private previewLeft = false;
 
   constructor(){
     super();
@@ -93,6 +101,22 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     this.background = 'blackfill';
     this.voidFill = true;
     this.readOnlyWhenUnescapable = true;
+  }
+
+  /** Q and E go on to the screens either side, unless a script asked for the party. */
+  triggerControllerBumperLPress() {
+    if(!this.requireAccept) this.manager.MenuTop.BTN_ABI.click();
+  }
+
+  triggerControllerBumperRPress() {
+    if(!this.requireAccept) this.manager.MenuTop.BTN_JOU.click();
+  }
+
+  /** Y hands control to the next member still standing. */
+  triggerControllerYPress() {
+    this.playGuiSound('gui_scroll');
+    const next = GameState.PartyManager.party.findIndex((member, i) => i > 0 && !member.isDead());
+    if(next > 0) GameState.PartyManager.SwitchLeaderAtIndex(next);
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -112,7 +136,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
 
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.onBack();
+        this.onBackPressed();
       });
 
       this.BTN_ACCEPT.addEventListener('click', (e) => {
@@ -184,6 +208,20 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     }
   }
 
+  /**
+   * Two pairs of companions share a place on the screen, and only one of each
+   * pair is shown: Hanharr or the Disciple once they have joined, otherwise
+   * Mira or the Handmaiden.
+   */
+  protected isSlotShown(npcId: number): boolean {
+    for(const [first, other] of SHARED_SLOTS){
+      const joined = GameState.PartyManager.IsAvailable(first);
+      if(npcId === first) return joined;
+      if(npcId === other) return !joined;
+    }
+    return true;
+  }
+
   /** Khaki for picked portraits, teal otherwise; dark teal when Add is off. */
   protected partyColours(): PartySelectionColours {
     const p = TSL_TEXT_PALETTE;
@@ -205,6 +243,24 @@ export class MenuPartySelection extends K1_MenuPartySelection {
     this.LBL_COUNT.setText(`${remaining} ${available}`.trim());
   }
 
+  /** The model goes once something other than a portrait is pointed at, and comes back with its portrait. */
+  setWidgetHoverActive(control: GUIControl, bActive: boolean = false, silent: boolean = false){
+    if(bActive && !/^BTN_NPC\d+$/.test(control?.name) && !this.previewLeft){
+      this.previewLeft = true;
+      this.previewLoadToken++;
+      this.clearPreview();
+    }
+    return super.setWidgetHoverActive(control, bActive, silent);
+  }
+
+  onHoverNpc(npcId: number){
+    if(this.previewLeft && npcId === this.selectedNPC){
+      void this.onEnterNPC(npcId);
+      return;
+    }
+    super.onHoverNpc(npcId);
+  }
+
   protected clearPreview(){
     this.previewNpcId = -1;
     if(this.char instanceof Creature){
@@ -219,6 +275,7 @@ export class MenuPartySelection extends K1_MenuPartySelection {
    * Show the focused member as a 3D model in LBL_3D.
    */
   protected async updatePreview(npcId: number, _creature: Creature){
+    this.previewLeft = false;
     if(this.previewNpcId == npcId && this.char instanceof Creature){
       this.LBL_3D.show();
       return;
