@@ -1,3 +1,4 @@
+import { tellAreaLeft } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
@@ -124,6 +125,7 @@ export class ModuleLoadCoordinator {
       EngineModeController.SetEngineMode(EngineMode.LOADING);
       GameState.MenuManager.ClearMenus();
 
+      if(GameState.module && !GameState.isLoadingSave) tellAreaLeft();
       ModuleLoadCoordinator.UnloadModule();
       // Re-assert black cover after unload (UnloadModule clears fade state).
       GameState.FadeOverlayManager.FadeOut(0, 0, 0, 0);

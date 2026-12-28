@@ -17,6 +17,8 @@ export const COMPANION_FIELD = 'Companion';
 export const CREDITS_FIELD = 'Credits';
 /** Set on a hero whom no multiplayer mod has welcomed yet. */
 export const NEW_FIELD = 'IsNew';
+/** The area this hero came into and has not left, as mods were told. */
+export const ENTERED_FIELD = 'EnteredIn';
 
 export function setField(struct: GFFStruct, type: GFFDataType, label: string, value: unknown): void {
   if(struct.hasField(label)) struct.removeFieldByLabel(label);

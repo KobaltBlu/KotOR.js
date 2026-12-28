@@ -201,6 +201,16 @@ describe('a guest\'s own save', () => {
     expect([...readTips(rootOf(files.get('PARTYTABLE.res')), 'PT_TUT_WND_SHOWN')]).toEqual([1, 42]);
   });
 
+  it('has the host still in the area that both of them were in', async () => {
+    const files = hostSave();
+    const extra = GFFObject.FromStruct(extraIn(files));
+    extra.FileType = 'MPS ';
+    setText(structsIn(extra.RootNode, 'Heroes')[0], 'EnteredIn', 'end_m01aa');
+    files.set('MULTIPLAYER.res', extra.getExportBuffer());
+    const [entry] = structsIn(extraIn(await makeGuestSave(files, request)), 'Heroes');
+    expect(textOf(entry, 'EnteredIn')).toBe('end_m01aa');
+  });
+
   it('gives everyone the companion they came with', async () => {
     const files = hostSave();
     const table = rootOf(files.get('PARTYTABLE.res'));

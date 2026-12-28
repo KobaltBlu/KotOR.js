@@ -9,9 +9,10 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { heroLeaves } from "@engine/multiplayer/mods/heroScripts";
 import { FIRST_HERO_NUMBER } from "@engine/multiplayer/hero/storyParty";
 import {
-  COMPANION_FIELD, CREDITS_FIELD, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText,
+  COMPANION_FIELD, CREDITS_FIELD, ENTERED_FIELD, LIGHTSABER_FIELD, INFO_FILE, MULTIPLAYER_FILE, NEW_FIELD, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, setField, setText,
   structsIn, textOf, ROBE_FIELD,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 import { describeGlobals, GLOBALS_FIELD, readGlobals } from "@engine/multiplayer/guest-saves/ownGlobals";
@@ -43,6 +44,8 @@ export interface GuestHero {
   readonly tips: Set<number>;
   /** Has yet to be given what a multiplayer mod has for a new hero. */
   isNew?: boolean;
+  /** The area a mod was told they came into, until it is told that they left. */
+  enteredIn?: string;
   /** What they were already given as a Jedi. */
   hasRobe?: boolean;
   hasLightsaber?: boolean;
@@ -111,6 +114,7 @@ export async function saveGuestHeroes(dir: string): Promise<void> {
     const entry = new GFFStruct();
     setText(entry, 'Owner', hero.owner);
     setText(entry, 'Module', hero.live ? GameState.module?.filename ?? '' : hero.module);
+    if(hero.enteredIn) setText(entry, ENTERED_FIELD, hero.enteredIn);
     entry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(hero.template.RootNode);
     const items = entry.addField(new GFFField(GFFDataType.LIST, 'ItemList'));
     for(const item of hero.bag.items) items.addChildStruct(item.save());
@@ -147,6 +151,7 @@ export async function loadGuestHeroes(dir: string): Promise<void> {
       bag: { items: structsIn(entry, 'ItemList').map(itemFrom), credits: entry.hasField(CREDITS_FIELD) ? numberOf(entry, CREDITS_FIELD) : undefined },
       companion: entry.hasField(COMPANION_FIELD) ? numberOf(entry, COMPANION_FIELD) : undefined,
       hasRobe: entry.hasField(ROBE_FIELD), hasLightsaber: entry.hasField(LIGHTSABER_FIELD),
+      enteredIn: entry.hasField(ENTERED_FIELD) ? textOf(entry, ENTERED_FIELD) : undefined,
       isNew: entry.hasField(NEW_FIELD), globals: readGlobals(entry), tips: readTips(entry, TIPS_FIELD),
     });
   }
@@ -226,6 +231,11 @@ export function keepHero(creature: Creature): void {
   hero.module = '';
 }
 
+/** The whole party is about to go to another area. */
+export function leaveArea(): void {
+  for(const hero of heroes) heroLeaves(hero);
+}
+
 /** The game goes on without guests. */
 export function benchAll(): void {
   for(const hero of heroes) benchHero(hero);
@@ -235,6 +245,7 @@ export function benchAll(): void {
 export function benchHero(hero: GuestHero): void {
   const creature = hero.live;
   if(!creature) return;
+  heroLeaves(hero);
   keepHero(creature);
   const { party } = GameState.PartyManager;
   const index = party.indexOf(creature);

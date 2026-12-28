@@ -7,6 +7,7 @@ import { bundledMods } from "@engine/multiplayer/mods/bundledMods";
 import { isMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { setPrivateThings } from "@engine/multiplayer/private-talks/privateThings";
 import { NWScript } from "@engine/nwscript/NWScript";
+import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
 
 const FOLDER = 'modules';
@@ -73,6 +74,20 @@ export async function multiplayerArchives(moduleName: string): Promise<ERFObject
     }
   }
   return archives;
+}
+
+/** A script as it is for another module than the one that is loaded. */
+export async function readModScript(moduleName: string, scriptName: string): Promise<NWScriptInstance | undefined> {
+  let data = await ResourceLoader.searchOverride(ResourceTypes.ncs, scriptName);
+  for(const archive of data ? [] : await multiplayerArchives(moduleName)){
+    if(!archive.getResource(scriptName, ResourceTypes.ncs)) continue;
+    data = await archive.getResourceBufferByResRef(scriptName, ResourceTypes.ncs);
+    break;
+  }
+  if(!data) return undefined;
+  const script = new NWScript(data);
+  script.name = scriptName;
+  return script.newInstance();
 }
 
 /** The host opened a game that was already running, with the module's own scripts. */

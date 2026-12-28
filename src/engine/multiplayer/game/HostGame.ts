@@ -19,7 +19,7 @@ import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { setGlobalOwners } from "@engine/multiplayer/private-talks/privateTalk";
 import type { OwnGlobals } from "@engine/multiplayer/private-talks/privateTalk";
 import { isGuestsOwn, setMultiplayerRole, setRemoteCreatures, showGift } from "@engine/multiplayer/multiplayerRole";
-import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, placeOf, shareOutCredits } from "@engine/multiplayer/hero/guestHeroes";
+import { addHero, benchAll, benchHero, bringToLeader, campaignId, enterHero, findHero, heroName, isPresent, leaveArea, placeOf, shareOutCredits } from "@engine/multiplayer/hero/guestHeroes";
 import type { GuestHero } from "@engine/multiplayer/hero/guestHeroes";
 import { setFollowers } from "@engine/multiplayer/hero/followers";
 import { checkPick, hasOpenPlace, NO_COMPANION, partyCompanions, travellingCompanions } from "@engine/multiplayer/hero/companionPick";
@@ -34,7 +34,8 @@ import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSes
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Item } from "@engine/module/Item";
 import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
-import { welcomeHero } from "@engine/multiplayer/mods/newHeroScript";
+import { heroEntered, welcomeHero } from "@engine/multiplayer/mods/heroScripts";
+import { readModScript } from "@engine/multiplayer/mods/multiplayerMods";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
@@ -315,6 +316,7 @@ export class HostGame {
         this.#tellAll(SharedEvent.BarkLine, encodeShared(SharedEvent.BarkLine, { strRef }));
       },
       scriptFaded: () => this.#fade.follow(),
+      areaLeft: leaveArea,
       tip: (id) => this.#shareTip(id),
       talk: (move, reply) => this.#talk(move, reply),
       conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
@@ -515,7 +517,7 @@ export class HostGame {
     if(!GameState.PartyManager.Player?.model || !GameState.PartyManager.party[0]) return;
     const isAway = isStandInLeading();
     if(isAway) benchAll();
-    let entered = false;
+    const entered: GuestHero[] = [];
     for(const guest of this.session.guests){
       const seat = this.#seats.get(guest.id);
       if(!seat || (seat.hero && isPresent(seat.hero))) continue;
@@ -534,12 +536,13 @@ export class HostGame {
       enterHero(seat.hero);
       // They go on as the companion they played in the area before.
       if(seat.member === undefined || seat.member !== seat.hero.companion) seat.member = seat.hero.number;
-      entered = true;
+      entered.push(seat.hero);
     }
-    if(!entered) return;
+    if(!entered.length) return;
     this.#seatGuests();
     // Only now does each hero have a bag to put things in.
     for(const { hero } of this.#seats.values()) if(hero) welcomeHero(hero);
+    for(const hero of entered) heroEntered(hero, readModScript).catch((e: unknown) => console.error('A mod\'s script for a hero who came in failed', e));
   }
 
   #benchHero(playerId: number): void {

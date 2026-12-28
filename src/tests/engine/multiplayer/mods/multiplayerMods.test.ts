@@ -5,8 +5,8 @@ import { ResourceLoader } from '@core/loaders/ResourceLoader';
 import { ERFObject } from '@core/resource/ERFObject';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { addToRunningModule, hasMultiplayerMods, isMultiplayerMod, multiplayerArchives, readHostMods, useMods } from '@engine/multiplayer/mods/multiplayerMods';
-import { welcomeHero } from '@engine/multiplayer/mods/newHeroScript';
-import { NEW_HERO_HOOK, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
+import { heroEntered, heroLeaves, welcomeHero } from '@engine/multiplayer/mods/heroScripts';
+import { HERO_HOOK, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { isPrivateGlobal } from '@engine/multiplayer/private-talks/privateThings';
 import { NWScript } from '@engine/nwscript/NWScript';
@@ -119,8 +119,55 @@ describe('the script for a new hero', () => {
     expect([ran, hero.isNew]).toEqual([[], true]);
   });
 
+  describe('and the ones for coming and going', () => {
+    const scripts = () => ran.map(([name, , walker]) => [name, walker]);
+    beforeEach(() => {
+      (GameState as any).module = { area, filename: 'END_M01AA' };
+      (GameState as any).NWScript = { Load: (name: string) => ({
+        run(this: any, caller: unknown){ ran.push([name, caller, walkerSeenBy(this, this.enteringObject ?? this.exitingObject)]); },
+      }) };
+      setMultiplayerRole('host');
+    });
+
+    it('run each time the hero comes in, and once when they leave', async () => {
+      const hero: any = { live };
+      await heroEntered(hero, async () => undefined);
+      expect(hero.enteredIn).toBe('end_m01aa');
+      await heroEntered(hero, async () => undefined);
+      heroLeaves(hero);
+      heroLeaves(hero);
+      expect(scripts()).toEqual([['mp_enter', live], ['mp_enter', live], ['mp_leave', live]]);
+      expect(hero.enteredIn).toBeUndefined();
+    });
+
+    it('catch up with a hero who was away when the party left', async () => {
+      const read = jest.fn(async (..._args: unknown[]) => ({
+        run(this: any){ ran.push(['old mp_leave', undefined, walkerSeenBy(this, this.exitingObject)]); },
+      }) as any);
+      const hero: any = { live, enteredIn: 'tar_m02aa' };
+      await heroEntered(hero, read);
+      expect(read).toHaveBeenCalledWith('tar_m02aa', 'mp_leave');
+      expect(scripts()).toEqual([['old mp_leave', live], ['mp_enter', live]]);
+      expect(hero.enteredIn).toBe('end_m01aa');
+    });
+
+    it('still have it to do when the player is gone again before that', async () => {
+      const hero: any = { live, enteredIn: 'tar_m02aa' };
+      await heroEntered(hero, async () => { heroLeaves(hero); hero.live = undefined; return undefined; });
+      expect([ran, hero.enteredIn]).toEqual([[], 'tar_m02aa']);
+    });
+
+    it.each(['single', 'guest'] as const)('never run on a machine that is %s', async (role) => {
+      setMultiplayerRole(role);
+      const hero: any = { live, enteredIn: 'end_m01aa' };
+      await heroEntered(hero, async () => undefined);
+      heroLeaves(hero);
+      expect(ran).toEqual([]);
+    });
+  });
+
   it('is the only one that is told apart from the host\'s character', () => {
     expect(walkerSeenBy({ scriptKey: 'OnEnter' }, live)).toMatchObject({ id: 1 });
-    expect(walkerSeenBy({ scriptKey: NEW_HERO_HOOK }, live)).toBe(live);
+    expect(walkerSeenBy({ scriptKey: HERO_HOOK }, live)).toBe(live);
   });
 });

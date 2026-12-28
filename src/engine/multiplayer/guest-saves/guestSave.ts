@@ -5,7 +5,7 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import {
-  COMPANION_FIELD, CREDITS_FIELD, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
+  COMPANION_FIELD, CREDITS_FIELD, ENTERED_FIELD, INFO_FILE, LIGHTSABER_FIELD, MULTIPLAYER_FILE, newMultiplayerFile, numberOf, readMultiplayerFile, replaceList, ROBE_FIELD,
   setField, setText, structsIn, textOf,
 } from "@engine/multiplayer/guest-saves/multiplayerFile";
 
@@ -181,6 +181,8 @@ export async function makeGuestSave(host: SaveFiles, request: GuestSaveRequest):
   const hostEntry = new GFFStruct();
   setText(hostEntry, 'Owner', request.hostName);
   setText(hostEntry, 'Module', textOf(own, 'Module'));
+  // What protects them now is what protected this guest, so it has to end for them too.
+  if(own.hasField(ENTERED_FIELD)) setText(hostEntry, ENTERED_FIELD, textOf(own, ENTERED_FIELD));
   hostEntry.addField(new GFFField(GFFDataType.STRUCT, 'Character')).addChildStruct(asGuest(hostHero, hero));
   replaceList(hostEntry, 'ItemList', hostItems.filter((item) => !isStandIn && !isStoryItem(item)).map(copyOf));
   if(isSharedOut) setField(hostEntry, GFFDataType.DWORD, CREDITS_FIELD, hostCredits);

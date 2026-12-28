@@ -7,6 +7,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { addHero, benchAll, benchHero, campaignId, enterHero, enterSavedHeroes, findHero, forgetGuestHeroes, keepHero, loadGuestHeroes, saveGuestHeroes, shareOutCredits } from '@engine/multiplayer/hero/guestHeroes';
 import type { GuestHero } from '@engine/multiplayer/hero/guestHeroes';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
 const INFO = 'savenfo.res';
@@ -200,6 +201,27 @@ describe('guests\' heroes', () => {
     await saveGuestHeroes('save');
     await loadGuestHeroes('save');
     expect([...heroFor('Anna', nobody).tips]).toEqual([3, 42]);
+  });
+
+  it('are known to be in an area until they left it, even after loading', async () => {
+    heroFor('Anna', nobody).enteredIn = 'end_m01aa';
+    heroFor('Ben', nobody);
+    await saveGuestHeroes('save');
+    await loadGuestHeroes('save');
+    expect([heroFor('Anna', nobody), heroFor('Ben', nobody)].map((hero) => hero.enteredIn)).toEqual(['end_m01aa', undefined]);
+  });
+
+  it('leave the area as they are put away', () => {
+    const left = jest.fn();
+    (GameState as any).NWScript = { Load: (name: string) => ({ run(this: any){ left(name, this.exitingObject.destroyed); } }) };
+    setMultiplayerRole('host');
+    const hero = heroFor('Anna', nobody);
+    enterHero(hero);
+    hero.enteredIn = 'end_m01aa';
+    benchHero(hero);
+    setMultiplayerRole('single');
+    expect(left.mock.calls).toEqual([['mp_leave', false]]);
+    expect([hero.enteredIn, hero.live]).toEqual([undefined, undefined]);
   });
 
   it('are new until a mod has welcomed them, even after loading', async () => {
