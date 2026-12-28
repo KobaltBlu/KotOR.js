@@ -1,4 +1,4 @@
-import { isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { asksToGoOn, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -511,7 +511,8 @@ export class Trigger extends GameObject {
       }
     }else if(this.linkedToModule && (runtime.getMode() != EngineMode.DIALOG)){
       if(object == runtime.getCurrentPlayer?.() || isRemotelyPlayed(object)){
-        ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.linkedToModule.toLowerCase(), this.linkedTo.toLowerCase());
+        const goOn = () => ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.linkedToModule.toLowerCase(), this.linkedTo.toLowerCase());
+        if(!asksToGoOn(object, this, goOn)) goOn();
       }
       return;
     }

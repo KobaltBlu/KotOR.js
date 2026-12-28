@@ -9,6 +9,8 @@ import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wi
 import type { HeroChoices, LobbyBody, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
 
 export interface GuestEvents {
+  /** The host is asked whether to let this player in. */
+  asking?(hostName: string): void;
   welcomed?(): void;
   refused?(reason: RefusalReason, detail: string): void;
   lobbyChanged?(lobby: LobbyBody): void;
@@ -31,7 +33,8 @@ export interface GuestEvents {
   commandRefused?(message: MessageBody<MessageKind.CommandRefused>): void;
   /** `reason` is an `AutoPauseState`. */
   pause?(paused: boolean, reason: number): void;
-  closed?(reason: string): void;
+  /** `isLost` when nobody chose to end it. */
+  closed?(reason: string, isLost: boolean): void;
 }
 
 /** Why the link closed when the guest chose to go, as opposed to losing it. */
@@ -63,12 +66,12 @@ export class GuestSession {
   ){
     this.connection = new Connection(transport, now);
     this.connection.onMessage = (kind, body) => this.#fromHost(kind, body);
-    this.connection.onClose = (reason) => {
+    this.connection.onClose = (reason, isLost) => {
       this.loadedSnapshot = 0;
-      this.events.closed?.(reason);
+      this.events.closed?.(reason, isLost);
     };
-    const { gameKey, appVersion, files } = identity;
-    this.connection.send(MessageKind.Hello, { gameKey, appVersion, files: packNames(files), playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
+    const { gameKey, files } = identity;
+    this.connection.send(MessageKind.Hello, { gameKey, files: packNames(files), playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
   }
 
   get self(): PlayerEntry | undefined {
@@ -123,6 +126,9 @@ export class GuestSession {
 
   #fromHost(kind: MessageKind, body: unknown): void {
     switch(kind){
+      case MessageKind.Asking:
+        this.events.asking?.((body as MessageBody<MessageKind.Asking>).hostName);
+        return;
       case MessageKind.Welcome: {
         const welcome = body as MessageBody<MessageKind.Welcome>;
         this.playerId = welcome.playerId;

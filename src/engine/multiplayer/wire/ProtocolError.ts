@@ -6,5 +6,12 @@ export class ProtocolError extends Error {
   }
 }
 
-/** The other player's program speaks another version. */
-export class VersionError extends ProtocolError {}
+/** The other player's program speaks another version of multiplayer. */
+export class VersionError extends ProtocolError {
+  readonly isNewer: boolean;
+
+  constructor(theirs: number, ours: number){
+    super(`Protocol version ${theirs}, expected ${ours}`);
+    this.isNewer = theirs > ours;
+  }
+}

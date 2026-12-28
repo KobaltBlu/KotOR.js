@@ -11,8 +11,7 @@ import type { CampaignInfo, HeroChoices, HeroLook, MessageBody, PlayerEntry } fr
 
 export interface GameIdentity {
   gameKey: string;
-  appVersion: string;
-  /** The game files that both players need. */
+  /** The game files that both players need, with what is in those from mods. */
   files: string[];
 }
 
@@ -53,6 +52,8 @@ export interface Guest {
 export interface HostEvents {
   joinRequest?(request: JoinRequest): void;
   joinRequestGone?(id: number): void;
+  /** Someone could not even ask to join. Without a name, their program is another version. */
+  turnedAway?(name: string, why: string): void;
   lobbyChanged?(): void;
   chat?(playerId: number, text: string): void;
   guestJoined?(guest: Guest): void;
@@ -152,6 +153,7 @@ export class HostSession {
     }
     this.#greeting.add(connection);
     connection.onClose = () => this.#greeting.delete(connection);
+    connection.onOtherVersion = (isNewer) => this.events.turnedAway?.('', isNewer ? 'Their program is newer than yours.' : 'Their program is older than yours.');
     connection.onMessage = (kind, body) => {
       this.#greeting.delete(connection);
       if(kind !== MessageKind.Hello){
@@ -169,14 +171,14 @@ export class HostSession {
 
   #hello(connection: Connection, hello: MessageBody<MessageKind.Hello>): void {
     connection.onMessage = undefined;
+    const name = hello.playerName.trim() || 'Player';
     if(hello.gameKey !== this.identity.gameKey){
+      this.events.turnedAway?.(name, 'They have the other game open.');
       return this.#refuse(connection, RefusalReason.WrongGame, this.identity.gameKey);
-    }
-    if(hello.appVersion !== this.identity.appVersion){
-      return this.#refuse(connection, RefusalReason.WrongVersion, this.identity.appVersion);
     }
     const difference = describeDifference(this.identity.files, unpackNames(hello.files));
     if(difference){
+      this.events.turnedAway?.(name, `They were told: ${difference}`);
       return this.#refuse(connection, RefusalReason.WrongContent, difference);
     }
 
@@ -195,7 +197,7 @@ export class HostSession {
     }
 
     const id = this.#nextRequest++;
-    const name = hello.playerName.trim() || 'Player';
+    connection.send(MessageKind.Asking, { hostName: this.hostName });
     this.#requests.set(id, { connection, name });
     connection.onClose = () => this.#dropRequest(id);
     this.events.joinRequest?.({

@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { describeDifference, filesThatMatter, packNames, unpackNames } from '@engine/multiplayer/game/gameFiles';
+import { describeDifference, filesThatMatter, markOf, packNames, unpackNames, withMark } from '@engine/multiplayer/game/gameFiles';
 
 const OURS = new Set(['appearance.2da', 'danm13_01a.wok']);
 const matter = (...names: string[]) => filesThatMatter(names, (name) => OURS.has(name));
@@ -27,6 +27,15 @@ describe('the difference between two players', () => {
   it('is named, for the guest to act on', () => {
     expect(describeDifference([...base, 'modules/danm13.mod'], [...base, 'override/appearance.2da'])).toBe("You don't have danm13.mod. The host doesn't have appearance.2da.");
     expect(describeDifference(base, [...base, ...[1, 2, 3, 4, 5].map((n) => `override/c${n}.utc`)])).toBe("The host doesn't have c1.utc, c2.utc, c3.utc and 2 more.");
+  });
+
+  it('is also in what the files hold', () => {
+    const [mine, theirs] = [1, 2].map((n) => [...base, withMark('modules/danm13.mod', markOf(new Uint8Array([n])))]);
+    expect(describeDifference(mine, theirs)).toBe('You have another version of danm13.mod.');
+    expect(describeDifference(mine, mine)).toBe('');
+    // One that could not be read is no reason to turn someone away.
+    expect(describeDifference(mine, [...base, 'modules/danm13.mod'])).toBe('');
+    expect(describeDifference(mine, base)).toBe("You don't have danm13.mod.");
   });
 
   it('is still known when there are too many files to name', () => {

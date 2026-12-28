@@ -37,4 +37,6 @@ export enum MessageKind {
   /** The picture of the save the host is about to load, for the lobby. */
   PictureStart = 30,
   PictureChunk = 31,
+  /** The files match, and the host is asked whether to let this player in. */
+  Asking = 32,
 }

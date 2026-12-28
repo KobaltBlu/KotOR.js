@@ -30,6 +30,8 @@ import { GameState } from "@engine/runtime/GameState";
 
 /** Metres a guest's character may be from a container and still reach into it. */
 const CONTAINER_REACH = 8;
+/** Metres from the middle of a door, the widest of which let several people through at once. */
+const DOOR_REACH = 5;
 
 /** What is in it, for one guest, and what they were last told of that. */
 interface OpenContainer {
@@ -183,6 +185,11 @@ export class GuestOrders {
     const creature = this.desk.creatureOf(guest.id);
     if(!creature) throw new OrderRefused('You are only watching');
     if(this.#work(guest, creature, order)) return;
+    if(order.kind === OrderKind.Exit){
+      const door = GameState.module?.area?.doors.find((d) => d.id === order.target);
+      if(door && door.position.distanceTo(creature.position) <= DOOR_REACH) door.transitNPC(creature);
+      return;
+    }
     if(GameState.CutsceneManager.active) throw new OrderRefused('Wait until the conversation is over');
     runOrder(creature, order, (serial) => creature.combatRound?.scheduledActionList.find((a) => this.serials.of(a) === serial));
   }

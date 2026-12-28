@@ -18,10 +18,24 @@ import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
 import { chooseFirstCampaign, readCampaign } from "@engine/multiplayer/lobby/campaign";
 import { forgetPicture, keepPicture } from "@engine/multiplayer/lobby/campaignPicture";
+import { JoinStep } from "@engine/multiplayer/lobby/joinSteps";
+import type { Joining } from "@engine/multiplayer/lobby/joinSteps";
+import { linkState } from "@engine/multiplayer/lobby/linkState";
+import type { LinkState } from "@engine/multiplayer/lobby/linkState";
+import { HostStage } from "@engine/multiplayer/session/HostStage";
 import { NO_CAMPAIGN } from "@engine/multiplayer/session/campaignInfo";
 import type { CampaignInfo, PlayerEntry } from "@engine/multiplayer/wire/messages";
 import { GameState } from "@engine/runtime/GameState";
 import type { SaveGame } from "@engine/save/SaveGame";
+
+/** How to get back into a game after losing the link. */
+interface LastGame {
+  connect: () => Promise<Transport>;
+  hasCode: boolean;
+  /** Stands for the place that is kept; empty when the host has to be asked. */
+  token: string;
+  hostName: string;
+}
 
 export type HostingWay = 'internet' | 'lan' | 'window';
 const WINDOW_ROOM = 'game';
@@ -30,9 +44,8 @@ const KEPT_LINES = 30;
 const ASK_AGAIN_MS = 500;
 
 const REFUSALS: Record<RefusalReason, string> = {
-  [RefusalReason.WrongGame]: 'The host is playing the other game.',
-  [RefusalReason.WrongVersion]: 'The host has a different version of the program. Both players need the same one.',
-  [RefusalReason.WrongContent]: "Your game files don't match the host's.",
+  [RefusalReason.WrongGame]: 'The host is playing the other game. Start that one to join them.',
+  [RefusalReason.WrongContent]: "Your mods don't match the host's.",
   [RefusalReason.Full]: 'That game is full.',
   [RefusalReason.Declined]: 'The host turned you away.',
   [RefusalReason.Removed]: 'The host removed you from the game.',
@@ -44,6 +57,12 @@ const AWAY: Partial<Record<AwayReason, string>> = {
   [AwayReason.Defeated]: 'The party has fallen. Wait here while the host loads a save.',
   [AwayReason.Ended]: 'The story is over. If the host loads a save, you join them there.',
 };
+
+/** How long a guest whose link dropped keeps trying to come back, and how often. */
+const RETURN_FOR_MS = 120000;
+const RETURN_EVERY_MS = 3000;
+const WATCH_EVERY_MS = 500;
+const NOTICE_SOUND = 'gui_select';
 
 /** Why a guest has no character to play. */
 function watchingNotice(): string {
@@ -60,6 +79,8 @@ export class Lobby {
   static invite: string[] = [];
   static lines: string[] = [];
   static requests: JoinRequest[] = [];
+  /** How far this player has come with joining a game. */
+  static joining?: Joining;
   /** Tells the open screen to draw itself again. */
   static onChanged?: () => void;
   /** That screen has the requests to join in it, so the host is not asked. */
@@ -76,7 +97,12 @@ export class Lobby {
   /** The request the host is being asked about. */
   static #asked?: JoinRequest;
   static #askAgain?: ReturnType<typeof setTimeout>;
-  static #last?: { connect: () => Promise<Transport>; token: string };
+  static #last?: LastGame;
+  static #watching?: ReturnType<typeof setInterval>;
+  /** How each player's link was doing when it was last looked at. */
+  static #links = new Map<number, LinkState>();
+  /** Guests who lost the link and have not been back yet. */
+  static #missing = new Set<number>();
 
   static get isHost(): boolean {
     return !!MultiplayerManager.host;
@@ -86,9 +112,25 @@ export class Lobby {
     return !!(MultiplayerManager.host || MultiplayerManager.guest);
   }
 
-  /** Everyone is in, and no game has begun on this machine. */
-  static get isGathering(): boolean {
-    return !Lobby.busy && !GameState.module && !GameState.loadingModule && !!(MultiplayerManager.host || MultiplayerManager.guest?.session.lobby);
+  /** There is a game to look at with everyone who is in it. */
+  static get hasRoom(): boolean {
+    return !Lobby.busy && !GameState.loadingModule && !!(MultiplayerManager.host || MultiplayerManager.guest?.session.lobby);
+  }
+
+  /** How the link to this player is doing. Each side only knows its own. */
+  static linkOf(player: PlayerEntry): LinkState {
+    const { host, guest } = MultiplayerManager;
+    if(host){
+      const known = host.session.guests.find((g) => g.id === player.id);
+      return player.isHost ? 'good' : linkState(known?.connection, !!GameState.module && !!known && !host.session.playing().includes(known));
+    }
+    return player.connected ? linkState(guest?.session.connection, guest?.session.lobby?.stage === HostStage.Loading) : 'lost';
+  }
+
+  /** Milliseconds to the other side and back, as far as is known. */
+  static get delay(): number {
+    const { host, guest } = MultiplayerManager;
+    return Math.round((host ? host.session.guests.find((g) => g.connection)?.connection : guest?.session.connection)?.latencyMs ?? 0);
   }
 
   static get campaign(): CampaignInfo {
@@ -112,6 +154,33 @@ export class Lobby {
     Lobby.onChanged?.();
   }
 
+  /** Watches the links for as long as the game is shared. */
+  static #watch(): void {
+    clearInterval(Lobby.#watching);
+    Lobby.#links.clear();
+    Lobby.#watching = setInterval(() => {
+      let isChanged = false;
+      for(const player of Lobby.players){
+        const link = Lobby.linkOf(player);
+        const before = Lobby.#links.get(player.id);
+        if(link === before) continue;
+        Lobby.#links.set(player.id, link);
+        isChanged = true;
+        // The host's entry and a guest's own are about the same link.
+        if(player.id === Lobby.self?.id) continue;
+        if(link === 'silent') Lobby.#notify(`${player.name} is not responding.`);
+        else if(before === 'silent' && (link === 'good' || link === 'slow')) Lobby.#notify(`${player.name} is responding again.`);
+      }
+      if(isChanged) Lobby.#changed();
+    }, WATCH_EVERY_MS);
+  }
+
+  /** For what a player should not miss while they look elsewhere. */
+  static #notify(line: string): void {
+    void GameState.guiAudioEmitter?.playSoundFireAndForget(NOTICE_SOUND);
+    Lobby.#say(line);
+  }
+
   static #inGame(): boolean {
     return !!GameState.module && !Lobby.onChanged;
   }
@@ -128,7 +197,8 @@ export class Lobby {
   static #chatted(id: number, text: string): void {
     const line = `${Lobby.#nameOf(id)}: ${text}`;
     addRecentChat(line);
-    Lobby.#say(line);
+    if(id === Lobby.self?.id) Lobby.#say(line);
+    else Lobby.#notify(line);
   }
 
   static #tell(message: string): void {
@@ -165,21 +235,26 @@ export class Lobby {
       const host = await MultiplayerManager.startHost(playerName(), {
         lobbyChanged: () => Lobby.#changed(),
         chat: (id, text) => Lobby.#chatted(id, text),
-        joinRequest: (request) => { Lobby.requests.push(request); Lobby.#changed(); Lobby.#askNext(); },
+        joinRequest: (request) => { Lobby.requests.push(request); Lobby.#changed(); void GameState.guiAudioEmitter?.playSoundFireAndForget(NOTICE_SOUND); Lobby.#askNext(); },
+        turnedAway: (name, why) => Lobby.#notify(`${name || 'Someone'} could not join. ${why}`),
         joinRequestGone: (id) => { Lobby.requests = Lobby.requests.filter((r) => r.id !== id); Lobby.#withdrawn(id); Lobby.#changed(); },
-        guestJoined: (guest) => Lobby.#say(`${guest.name} joined.`),
+        guestJoined: (guest) => Lobby.#notify(`${guest.name} ${Lobby.#missing.delete(guest.id) ? 'is back' : 'joined'}.`),
+        guestRemoved: (guest) => { Lobby.#missing.delete(guest.id); },
         heroAsked: (guest) => Lobby.#say(`${guest.name} is making a character.`),
         heroMade: (guest, { name }) => Lobby.#say(`${guest.name} is ready to play ${name}.`),
         guestLeft: (guest, reason) => {
+          Lobby.#missing.add(guest.id);
           const went = reason === LEFT_GAME ? 'left' : 'lost the connection';
           const isStarted = !!GameState.module || GameState.loadingModule;
-          Lobby.#say(`${guest.name} ${went}.${isStarted ? ' The game plays for them until they are back.' : ''}`);
+          Lobby.#notify(`${guest.name} ${went}.${isStarted ? ' The game plays for them until they are back.' : ''}`);
           // Nobody has begun, so their place is free again.
           if(reason === LEFT_GAME && !isStarted && !GameState.CharGenManager.isOpen()) host.session.remove(guest.id);
         },
       });
       if(!current()) return;
       onLeaveMultiplayer(() => Lobby.leave());
+      Lobby.#missing.clear();
+      Lobby.#watch();
       if(!hasMultiplayerMods()) Lobby.#say('This program came without its multiplayer mods. Others start without any gear.');
       const accept = (transport: Transport) => host.session.accept(transport);
       if(!GameState.module) void Lobby.choose(chooseFirstCampaign());
@@ -207,7 +282,7 @@ export class Lobby {
       Lobby.#tell('That is neither an invite code nor a computer on your network.');
       return Promise.resolve();
     }
-    return Lobby.#connect(() => code ? joinHostedLobby(lobbyService(), code) : SocketTransport.connect(address ?? ''));
+    return Lobby.#connect({ hasCode: !!code, token: '', hostName: '', connect: () => code ? joinHostedLobby(lobbyService(), code, () => Lobby.#reached(JoinStep.Connect)) : SocketTransport.connect(address ?? '') });
   }
 
   static async copyInvite(invite: string): Promise<void> {
@@ -215,49 +290,106 @@ export class Lobby {
   }
 
   static joinWindow(): Promise<void> {
-    return Lobby.#connect(() => WindowTransport.connect(WINDOW_ROOM));
+    return Lobby.#connect({ hasCode: false, token: '', hostName: '', connect: () => WindowTransport.connect(WINDOW_ROOM) });
   }
 
   static rejoin(): Promise<void> {
     const last = Lobby.#last;
-    return last ? Lobby.#connect(last.connect, last.token) : Promise.resolve();
+    return last ? Lobby.#connect(last) : Promise.resolve();
   }
 
-  static #connect(connect: () => Promise<Transport>, token = ''): Promise<void> {
-    return Lobby.#setUp('Connecting...', async (current) => {
-      const transport = await connect();
-      if(!current()) return transport.close();
-      if(!token){
-        Lobby.lines = [];
-        clearRecentChat();
+  static #reached(step: JoinStep, hostName = Lobby.joining?.hostName ?? ''): void {
+    if(!Lobby.joining) return;
+    Lobby.joining = { ...Lobby.joining, step, hostName };
+    Lobby.#changed();
+  }
+
+  static #connect(game: LastGame): Promise<void> {
+    return Lobby.#setUp('Connecting...', (current) => Lobby.#enter(game, current));
+  }
+
+  /** Links up with the host and greets them. What comes of it is told by the session. */
+  static async #enter(game: LastGame, current: () => boolean): Promise<void> {
+    const isReturning = !!game.token;
+    Lobby.joining = { step: game.hasCode ? JoinStep.Find : JoinStep.Connect, hasCode: game.hasCode, hostName: game.hostName, isReturning };
+    Lobby.#changed();
+    const transport = await game.connect();
+    if(!current()) return transport.close();
+    if(!isReturning){
+      Lobby.lines = [];
+      clearRecentChat();
+    }
+    Lobby.#reached(JoinStep.Check);
+    let refusal = '';
+    const last = Lobby.#last = { ...game };
+    const guest = await MultiplayerManager.join(transport, playerName(), {
+      asking: (hostName) => Lobby.#reached(JoinStep.Ask, hostName),
+      welcomed: () => { last.token = MultiplayerManager.guest?.session.rejoinToken ?? ''; },
+      refused: (reason, detail) => {
+        refusal = REFUSALS[reason] ?? 'The host refused.';
+        if(reason === RefusalReason.WrongContent && detail) refusal += `\n\n${detail}`;
+        last.token = '';
+      },
+      lobbyChanged: (lobby) => {
+        last.hostName = lobby.players.find((p) => p.isHost)?.name ?? '';
+        Lobby.joining = undefined;
+        Lobby.#changed();
+      },
+      picture: (id, data) => { keepPicture(id, data); Lobby.#changed(); },
+      chat: (id, text) => Lobby.#chatted(id, text),
+      characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : watchingNotice()),
+      hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
+      commandRefused: ({ reason }) => { if(reason) Lobby.#say(reason); },
+      closed: (reason, isLost) => {
+        if(!current()) return;
+        // Without a place in the game there is nothing to come back to.
+        if(isLost && !refusal && last.token) void Lobby.#return(last);
+        else void Lobby.#ended(refusal || `${reason}.`);
+      },
+    }, game.token);
+    if(!current()) return guest.close();
+    onLeaveMultiplayer(() => Lobby.leave());
+    Lobby.#watch();
+  }
+
+  /** The link broke by itself: tries for a while to get this player back to the place that is kept for them. */
+  static async #return(last: LastGame): Promise<void> {
+    const attempt = ++Lobby.#attempt;
+    const current = () => attempt === Lobby.#attempt;
+    clearInterval(Lobby.#watching);
+    Lobby.busy = 'Reconnecting...';
+    Lobby.joining = { step: last.hasCode ? JoinStep.Find : JoinStep.Connect, hasCode: last.hasCode, hostName: last.hostName, isReturning: true };
+    await Lobby.#toMainMenu();
+    if(!current()) return;
+    void GameState.guiAudioEmitter?.playSoundFireAndForget(NOTICE_SOUND);
+    GameState.MenuManager.MenuMultiplayer.open();
+    const until = performance.now() + RETURN_FOR_MS;
+    while(current() && performance.now() < until){
+      try{
+        await Lobby.#enter(last, current);
+        if(current()) Lobby.busy = '';
+        Lobby.#changed();
+        return;
+      }catch(e){
+        console.warn('Multiplayer: could not reconnect yet,', e);
+        await new Promise((resolve) => setTimeout(resolve, RETURN_EVERY_MS));
       }
-      let refusal = '';
-      const last = Lobby.#last = { connect, token };
-      const guest = await MultiplayerManager.join(transport, playerName(), {
-        welcomed: () => { last.token = MultiplayerManager.guest?.session.rejoinToken ?? ''; Lobby.#changed(); },
-        refused: (reason, detail) => {
-          refusal = REFUSALS[reason] ?? 'The host refused.';
-          if(reason === RefusalReason.WrongVersion && detail) refusal += ` Theirs is ${detail}.`;
-          if(reason === RefusalReason.WrongContent && detail) refusal += ` ${detail}`;
-          last.token = '';
-        },
-        lobbyChanged: () => Lobby.#changed(),
-        picture: (id, data) => { keepPicture(id, data); Lobby.#changed(); },
-        chat: (id, text) => Lobby.#chatted(id, text),
-        characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : watchingNotice()),
-        hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
-        commandRefused: ({ reason }) => { if(reason) Lobby.#say(reason); },
-        closed: (reason) => { if(current()) void Lobby.#ended(refusal || `${reason}.`); },
-      }, token);
-      if(!current()) return guest.close();
-      onLeaveMultiplayer(() => Lobby.leave());
-    });
+    }
+    if(current()) void Lobby.#ended(`The connection to ${last.hostName || 'the host'} was lost, and they could not be reached again. Pick Rejoin to try once more.`);
   }
 
   /** The host is gone: a guest has no game of their own to go on with. */
   static async #ended(why: string): Promise<void> {
     Lobby.#attempt++;
     Lobby.busy = '';
+    Lobby.joining = undefined;
+    clearInterval(Lobby.#watching);
+    await Lobby.#toMainMenu();
+    Lobby.#changed();
+    Lobby.#tell(why);
+  }
+
+  static async #toMainMenu(): Promise<void> {
     const menu = GameState.MenuManager.MainMenu;
     const isInGame = !!(GameState.module || GameState.loadingModule);
     if(isInGame || GameState.CharGenManager.isOpen()){
@@ -265,8 +397,6 @@ export class Lobby {
       else void menu.Start();
       for(let i = 0; i < 100 && !menu.isVisible(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
     }
-    Lobby.#changed();
-    Lobby.#tell(why);
   }
 
   /** A list screen has the requests in it; anywhere else the host is asked. */
@@ -352,6 +482,7 @@ export class Lobby {
   static leave(): void {
     Lobby.#attempt++;
     Lobby.busy = '';
+    Lobby.joining = undefined;
     Lobby.#asked = undefined;
     MultiplayerManager.stop();
     Lobby.stopped();
@@ -365,6 +496,7 @@ export class Lobby {
 
   /** Clears up after a game that has ended, however it did. */
   static stopped(): void {
+    clearInterval(Lobby.#watching);
     Lobby.#online?.stop();
     Lobby.#lan?.stop();
     Lobby.#online = Lobby.#lan = undefined;

@@ -10,6 +10,10 @@ import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import type { Trigger } from "@engine/module/Trigger";
+import type { Door } from "@engine/module/door/Door";
+import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import type { Module } from "@engine/module/Module";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -37,7 +41,7 @@ import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { heroEntered, welcomeHero } from "@engine/multiplayer/mods/heroScripts";
 import { readModScript } from "@engine/multiplayer/mods/multiplayerMods";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
-import { lookOfChoices } from "@engine/multiplayer/lobby/heroLook";
+import { lookOfChoices, lookOfCreature } from "@engine/multiplayer/lobby/heroLook";
 import type { Campaign } from "@engine/multiplayer/lobby/campaign";
 import { NO_HERO } from "@engine/multiplayer/session/campaignInfo";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
@@ -100,6 +104,10 @@ const SCRIPTED_JUMP = 5;
 /** How fast a guest's steps may be played. */
 const SLOWEST_PACE = 0.1;
 const FASTEST_PACE = 4;
+
+/** Metres a guest steps back from the way out before they can ask to leave again. */
+const ASK_AGAIN_DISTANCE = 3;
+const LOOKS_INTERVAL = 1;
 
 const partyKey = (creature: Creature) => creature.npcId ?? PLAYER_CHARACTER;
 
@@ -265,6 +273,10 @@ export class HostGame {
   #begin?: () => void;
   /** The area that is about to load. */
   #nextArea = '';
+  /** Where guests stood when they asked to go on to another area. */
+  #exits = new Map<number, { module: Module | undefined; x: number; y: number }>();
+  #looks = '';
+  #nextLooks = 0;
   /** What the lobby is about to start. */
   #campaign?: Campaign;
   #loadBegins = ({ name }: { name: string }) => { this.#nextArea = name; this.tellStage(true); };
@@ -338,6 +350,7 @@ export class HostGame {
         this.#tellsPlace = true;
         return false;
       },
+      exit: (creature, exit, goOn) => this.#askToGoOn(creature, exit, goOn),
       leaveQuestion: () => {
         const names = this.session.guests.filter((g) => g.connection).map((g) => g.name);
         return `Stop hosting? ${names.length ? `${listNames(names)} will return to their main menu.` : 'Your invite code will stop working.'}`;
@@ -400,8 +413,10 @@ export class HostGame {
 
   /** Who this player is about to play, as far as anyone knows yet. */
   #lookOf(playerId: number): HeroLook {
-    if(playerId === HOST_PLAYER_ID) return this.#campaign?.host ?? NO_HERO;
     const seat = this.#seats.get(playerId);
+    const live = GameState.module && (playerId === HOST_PLAYER_ID ? GameState.PartyManager.Player : seat?.hero?.live);
+    if(live) return lookOfCreature(live);
+    if(playerId === HOST_PLAYER_ID) return this.#campaign?.host ?? NO_HERO;
     // Not from the list of players, which asks for this in turn.
     const name = this.session.guests.find((g) => g.id === playerId)?.name ?? '';
     const known = this.#campaign?.guests.get(name);
@@ -862,6 +877,46 @@ export class HostGame {
       .finally(() => { this.#taking = false; });
   }
 
+  /** Everyone changes areas together, so a guest at the way out asks the host. */
+  #askToGoOn(creature: Creature, exit: GameObject, goOn: () => void): void {
+    const guest = this.#playerOf(creature);
+    // Pushing on against the way out is not asking again.
+    if(!guest || this.#exits.has(guest.id)) return;
+    this.#exits.set(guest.id, { module: GameState.module, x: creature.position.x, y: creature.position.y });
+    const name = this.#nameOf(guest.id);
+    const host = this.#nameOf(HOST_PLAYER_ID);
+    // Not every way out says where it leads.
+    const place = exit.getTransitionDestin() || ModuleSaveTable.getAreaNameForModule((exit as Door | Trigger).linkedToModule ?? '');
+    try{
+      this.#requests.ask(guest.id, HOST_PLAYER_ID, {
+        what: 'leave', isAnytime: true, asked: `You asked ${host} to move on.`,
+        question: `${name} wants to move on.${place ? `\n\n${place}` : ''}\n\nGo there now?`,
+        refused: `${host} doesn't want to leave yet.`, agreed: goOn,
+      });
+    }catch(e){
+      if(!(e instanceof OrderRefused)) throw e;
+      this.#tellPlayer(guest.id, { words: `${e.message}.`, received: false });
+    }
+  }
+
+  /** Someone who has stepped back from the way out may ask again. */
+  #forgetExits(): void {
+    for(const [playerId, { module, x, y }] of this.#exits){
+      const creature = this.creatureOf(playerId);
+      if(module !== GameState.module || !creature || Math.hypot(creature.position.x - x, creature.position.y - y) > ASK_AGAIN_DISTANCE) this.#exits.delete(playerId);
+    }
+  }
+
+  /** The lobby shows characters as they are now. */
+  #shareLooks(now: number): void {
+    if(now < this.#nextLooks) return;
+    this.#nextLooks = now + LOOKS_INTERVAL;
+    const looks = JSON.stringify(this.session.players().map((p) => p.hero));
+    if(looks === this.#looks) return;
+    this.#looks = looks;
+    this.session.sendLobby();
+  }
+
   #askToSave(guest: Guest): void {
     this.#requests.ask(guest.id, HOST_PLAYER_ID, {
       what: 'save', isAnytime: true, question: `${this.#nameOf(guest.id)} would like to save the game.\n\nQuicksave now?`,
@@ -972,6 +1027,8 @@ export class HostGame {
     if(!this.#taking && !stale) this.#tellOpenPlace();
 
     const now = this.now();
+    this.#forgetExits();
+    this.#shareLooks(now);
     this.#converse(now);
     this.#autosaveGuests(module, now);
     this.#watchContainers();

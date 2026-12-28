@@ -61,7 +61,7 @@ export class MultiplayerManager {
     MultiplayerManager.stop();
     const guest = new GuestGame(transport, await gameIdentity(), name, {
       ...events,
-      closed: (reason) => { MultiplayerManager.#clear(); events.closed?.(reason); },
+      closed: (reason, isLost) => { MultiplayerManager.#clear(); events.closed?.(reason, isLost); },
     }, rejoinToken);
     MultiplayerManager.guest = guest;
     MultiplayerManager.#start();

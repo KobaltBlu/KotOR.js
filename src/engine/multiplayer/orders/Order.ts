@@ -84,6 +84,8 @@ export enum OrderKind {
   CombatScript = 53,
   /** This player has seen tutorial message `value`. */
   SawTip = 54,
+  /** Go through `target`, an open door to another area. The character stops at it, so the host can't tell from where they stand. */
+  Exit = 55,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

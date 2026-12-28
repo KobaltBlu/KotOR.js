@@ -12,6 +12,9 @@ import { lobbyView } from "@engine/multiplayer/lobby/lobbyView";
 import type { PlayerCard, Tone } from "@engine/multiplayer/lobby/lobbyView";
 import { readModFile } from "@engine/multiplayer/mods/multiplayerMods";
 import { asksBeforeLeaving } from "@engine/multiplayer/multiplayerRole";
+import { GameState } from "@engine/runtime/GameState";
+import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import type { SaveGame } from "@engine/save/SaveGame";
 import { SWRuleSet } from "@engine/rules/SWRuleSet";
 
 const NOBODY = 'po_no';
@@ -21,8 +24,8 @@ const MAX_CHAT = 120;
 /**
  * MenuLobby class.
  *
- * Where players meet before a game: who is in and who they play, what the host
- * is about to start, and what was said. The layout comes with the multiplayer
+ * Where players meet, before a game and during it: who is in and who they play,
+ * what is played or about to be, and what was said. The layout comes with the multiplayer
  * mod, one for each game with the same controls in it.
  *
  * @file MenuLobby.ts
@@ -99,12 +102,17 @@ export class MenuLobby extends GameMenu {
       else MultiplayerManager.guest?.makeHero();
     });
     onClick(this.BTN_CHAT, () => this.manager.MenuTextEntry.ask('Message', '', MAX_CHAT, (text) => Lobby.chat(text)));
-    onClick(this.BTN_LAUNCH, () => Lobby.isHost ? Lobby.launch() : Lobby.toggleReady());
+    onClick(this.BTN_LAUNCH, () => {
+      if(GameState.module) this.goBack();
+      else if(Lobby.isHost) Lobby.launch();
+      else Lobby.toggleReady();
+    });
     onClick(this.BTN_SETTINGS, () => this.manager.MenuMultiplayer.openPage('Lobby Settings', settingsRows));
     onClick(this.BTN_BACK, () => {
       // Nobody else is affected yet.
       if(Lobby.isHost && !Lobby.players.some((p) => !p.isHost && p.connected)) Lobby.leave();
-      else asksBeforeLeaving(() => {});
+      else if(Lobby.isHost || !GameState.module) asksBeforeLeaving(() => {});
+      else asksBeforeLeaving(() => GameState.GameOverManager.QuitToMainMenu());
     });
     this._button_a = this.BTN_LAUNCH;
     this._button_b = this.BTN_BACK;
@@ -124,6 +132,12 @@ export class MenuLobby extends GameMenu {
     Lobby.onChanged = undefined;
   }
 
+  /** Back to the game's own options. The list of ways to play lies between them, and would open this again. */
+  private goBack(): void {
+    this.manager.MenuMultiplayer.close();
+    this.close();
+  }
+
   /** Shows the lobby as it is now, or goes away with it. */
   refresh(): void {
     if(!this.bVisible) return;
@@ -132,10 +146,15 @@ export class MenuLobby extends GameMenu {
       return;
     }
     const { campaign, isHost } = Lobby;
+    const { module } = GameState;
     const view = lobbyView({
       isHost, campaign, selfId: Lobby.self?.id ?? -1, players: Lobby.players, invite: Lobby.invite,
       hasHero: !!MultiplayerManager.guest?.heroName, now: Date.now() / 1000,
+      linkOf: (player) => Lobby.linkOf(player),
+      playing: module && { place: ModuleSaveTable.getAreaNameForModule(module.filename) || module.area?.getName() || '', seconds: GameState.time },
     });
+    // Going back must not end a game that is on.
+    this._button_b = module ? this.BTN_LAUNCH : this.BTN_BACK;
     this.write(this.LBL_INVITE, view.inviteLabel);
     this.write(this.LBL_CODE, view.code);
     this.toggle(this.BTN_COPY, view.canCopy);
@@ -151,7 +170,8 @@ export class MenuLobby extends GameMenu {
     this.BTN_LAUNCH.setTextColor(r, g, b);
     this.BTN_BACK.setText(view.back);
     this.showChat();
-    void this.showPicture(campaign.picture, campaign.art);
+    if(module) void this.showPicture(0, `load_${module.filename.toLowerCase()}`);
+    else void this.showPicture(campaign.picture, campaign.art, Lobby.save);
   }
 
   private toggle(control: GUIControl, isShown: boolean): void {
@@ -198,12 +218,12 @@ export class MenuLobby extends GameMenu {
   }
 
   /** The host has the save itself; guests are sent its picture. */
-  private async showPicture(id: number, art: string): Promise<void> {
+  private async showPicture(id: number, art: string, save?: SaveGame): Promise<void> {
     const sent = pictureOf(id);
-    const key = `${Lobby.save?.directory ?? ''} ${art} ${sent?.name ?? ''}`;
+    const key = `${save?.directory ?? ''} ${art} ${sent?.name ?? ''}`;
     if(key === this.shownPicture) return;
     this.shownPicture = key;
-    const picture = sent ?? await (Lobby.save ? Lobby.save.getThumbnail() : art ? TextureLoader.Load(art) : undefined);
+    const picture = sent ?? await (save ? save.getThumbnail() : art ? TextureLoader.Load(art) : undefined);
     if(key === this.shownPicture) this.LBL_PICTURE.setFillTexture(picture);
   }
 }

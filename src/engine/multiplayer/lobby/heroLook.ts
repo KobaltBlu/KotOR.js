@@ -1,6 +1,7 @@
 import type { GFFStruct } from "@core/resource/GFFStruct";
 import { charGenClasses } from "@engine/games/CharGenClasses";
 import { numberOf, structsIn, textOf } from "@engine/multiplayer/guest-saves/multiplayerFile";
+import type { Creature } from "@engine/module/creature/Creature";
 import { NO_HERO } from "@engine/multiplayer/session/campaignInfo";
 import { clipText, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
 import type { HeroChoices, HeroLook } from "@engine/multiplayer/wire/messages";
@@ -25,6 +26,15 @@ export function lookOfHero(hero: GFFStruct, isReturning = false): HeroLook {
     level: classes.reduce((sum, cls) => sum + numberOf(cls, 'ClassLevel'), 0),
     portrait: clipText(portrait, 32),
     isReturning,
+  };
+}
+
+/** A character as they are in the game right now. */
+export function lookOfCreature(creature: Creature): HeroLook {
+  const { classes } = creature;
+  return {
+    name: clipText(creature.getName(), MAX_NAME_BYTES), classId: classes[classes.length - 1]?.id ?? 0, level: creature.getTotalClassLevel(),
+    portrait: clipText(creature.getPortraitResRef() ?? '', 32), isReturning: false,
   };
 }
 

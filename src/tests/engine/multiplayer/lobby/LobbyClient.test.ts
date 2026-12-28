@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, jest } from '@jest/globals';
-import { HostedLobby } from '@engine/multiplayer/lobby/LobbyClient';
+import { HostedLobby, joinHostedLobby } from '@engine/multiplayer/lobby/LobbyClient';
 
 jest.mock('@engine/multiplayer/transport/PeerTransport', () => ({ PeerTransport: {} }));
 
@@ -72,6 +72,16 @@ it('keeps an idle link in use, more often than the service lets go of one', asyn
   jest.advanceTimersByTime(10 * 60 * 1000 - 1);
   expect(newest().sent.filter((m) => m === 'ping').length).toBeGreaterThanOrEqual(2);
   lobby.stop();
+});
+
+it('says so when no link can be opened, rather than wait for one', async () => {
+  const found = jest.fn();
+  const joined = joinHostedLobby('wss://lobby.test', 'ABCD2345', found);
+  newest().open();
+  // The stand-in for the link has nothing to start one with.
+  newest().hear({ type: 'joined', iceServers: [] });
+  await expect(joined).rejects.toThrow('This computer could not open a connection.');
+  expect(found).toHaveBeenCalledTimes(1);
 });
 
 it('gives up at once when the service can\'t be reached to begin with', async () => {

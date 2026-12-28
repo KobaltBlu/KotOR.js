@@ -172,7 +172,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
 
   /** Players who are together before a game have a screen of their own. */
   private openLobby(): void {
-    const isWanted = () => this.bVisible && !this.page && Lobby.isGathering;
+    const isWanted = () => this.bVisible && !this.page && Lobby.hasRoom;
     if(isWanted()) void this.manager.openLobby(isWanted);
   }
 

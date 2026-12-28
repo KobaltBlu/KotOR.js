@@ -180,7 +180,7 @@ export class GuestGame {
         this.#showPause();
         events.pause?.(paused, reason);
       },
-      closed: (reason) => { this.#end(); events.closed?.(reason); },
+      closed: (reason, isLost) => { this.#end(); events.closed?.(reason, isLost); },
     }, rejoinToken);
   }
 
@@ -268,9 +268,21 @@ export class GuestGame {
       hasLobby: !!MenuLobby, isInLobby: (MenuMultiplayer.isVisible() || !!MenuLobby?.isVisible()) && !activeModals.length,
     });
     if(view === 'lobby') this.#returnToLobby();
-    InGameWaitBox?.tell(view === 'box' && lobby ? this.#waitLook(lobby.stage) : undefined);
+    InGameWaitBox?.tell(view === 'box' && lobby ? this.#waitLook(lobby.stage) : this.#isCutOff() ? this.#cutOffLook() : undefined);
     if(view === 'load') void InGameWaitScreen?.await(lobby?.area ?? '', guestWaitNotice(HostStage.Loading, this.session.hostName));
     else InGameWaitScreen?.uncover();
+  }
+
+  /** Nothing this player does arrives while the host is silent. */
+  #isCutOff(): boolean {
+    return !!GameState.module && this.session.loadedSnapshot > 0 && this.session.lobby?.stage === HostStage.Playing && this.session.connection.isSilent;
+  }
+
+  #cutOffLook(): WaitLook {
+    return {
+      message: `${this.session.hostName} is not responding.\n\nThe game goes on once they are back.`,
+      main: { label: 'Leave Game', act: () => { asksBeforeLeaving(() => GameState.GameOverManager.QuitToMainMenu()); } },
+    };
   }
 
   #returnToLobby(): void {

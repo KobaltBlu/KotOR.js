@@ -125,6 +125,8 @@ export interface MultiplayerHooks {
   characters?(): number[];
   /** Host: the player is done choosing the party. True when `goOn`, which carries the story on, has to wait and is called later. */
   partyPicked?(goOn?: () => void): boolean;
+  /** A guest's character walked into the way out. `goOn` takes everyone there. */
+  exit?(creature: Creature, exit: GameObject, goOn: () => void): void;
 }
 
 /** A movie that all players watch at the same time. */
@@ -273,6 +275,25 @@ export function askHostToSave(): boolean {
 export function askHostToLeave(): boolean {
   if(role !== 'guest') return false;
   sendOrder(makeOrder(OrderKind.AskToLeave));
+  return true;
+}
+
+/** Walking on against a door reports it with every step, so the host hears of it this often at most. */
+const EXIT_INTERVAL_MS = 1000;
+let exitToldAt = -Infinity;
+
+/** On a guest: their character steps through the way out, which only the host can act on. */
+export function reportExit(object: GameObject, exit: GameObject): void {
+  const now = performance.now();
+  if(role !== 'guest' || object !== GameState.PartyManager.party[0] || now - exitToldAt < EXIT_INTERVAL_MS) return;
+  exitToldAt = now;
+  sendOrder(makeOrder(OrderKind.Exit, { target: exit.id }));
+}
+
+/** True when a guest's character walks into the way out of the area: the host decides whether everyone goes. */
+export function asksToGoOn(object: GameObject, exit: GameObject, goOn: () => void): boolean {
+  if(role !== 'host' || !hooks.exit || !isRemotelyPlayed(object)) return false;
+  hooks.exit(object as Creature, exit, goOn);
   return true;
 }
 

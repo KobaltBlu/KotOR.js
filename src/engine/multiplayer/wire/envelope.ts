@@ -2,8 +2,13 @@ import { ByteReader } from "@engine/multiplayer/wire/ByteReader";
 import { ByteWriter } from "@engine/multiplayer/wire/ByteWriter";
 import { ProtocolError, VersionError } from "@engine/multiplayer/wire/ProtocolError";
 
-/** Raised whenever a message changes in a way older builds cannot read. */
-export const PROTOCOL_VERSION = 8;
+/**
+ * The version of multiplayer. Players with the same one can play together,
+ * whatever version of the program they have. Raise it whenever a message
+ * changes, or two builds would no longer understand the same thing by one.
+ * It stays the first thing in every message, so that any build can tell.
+ */
+export const PROTOCOL_VERSION = 9;
 
 /** "KJ" */
 const MAGIC = 0x4a4b;
@@ -41,7 +46,7 @@ export function openEnvelope(data: Uint8Array): Envelope {
   }
   const version = reader.u8();
   if(version !== PROTOCOL_VERSION){
-    throw new VersionError(`Protocol version ${version}, expected ${PROTOCOL_VERSION}`);
+    throw new VersionError(version, PROTOCOL_VERSION);
   }
   const kind = reader.u8();
   const sequence = reader.u32();

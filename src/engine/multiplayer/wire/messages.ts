@@ -54,13 +54,13 @@ const player = struct({
 export const MESSAGE_CODECS = {
   [MessageKind.Hello]: struct({
     gameKey: text(16),
-    appVersion: text(64),
     /** The game files that both need, as `packNames` writes them. */
     files: bytes,
     playerName: text(MAX_NAME_BYTES),
     /** From an earlier Welcome, to take the same place again after a dropped link. */
     rejoinToken: text(64),
   }),
+  [MessageKind.Asking]: struct({ hostName: text(MAX_NAME_BYTES) }),
   [MessageKind.Welcome]: struct({ playerId: u8, rejoinToken: text(64) }),
   [MessageKind.Refused]: struct({ reason: u8, detail: text(256) }),
   [MessageKind.Lobby]: struct({

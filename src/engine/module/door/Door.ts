@@ -1,4 +1,4 @@
-import { isMultiplayerGuest, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
+import { asksToGoOn, isMultiplayerGuest, isRemotelyPlayed, reportExit } from "@engine/multiplayer/multiplayerRole";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { DebugDraw, DebugDrawChannel } from "@engine/debug/DebugDraw";
@@ -1194,11 +1194,13 @@ export class Door extends GameObject {
 
   transitNPC(object: GameObject){
     if(!(object instanceof GameObject)) return;
-    if(isMultiplayerGuest() || (object != GameState.PartyManager.getCurrentPlayer() && !isRemotelyPlayed(object))) return;
+    if(object != GameState.PartyManager.getCurrentPlayer() && !isRemotelyPlayed(object)) return;
     if(this.getLinkedToModule() && !(GameState.Mode == EngineMode.DIALOG) && this.isPassable()){
+      if(isMultiplayerGuest()) return reportExit(object, this);
       // Align with Trigger / tryUseInterAreaTransition: party leader loads
       // even when click-to-move left `controlled` unset for the frame.
-      ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.getLinkedToModule().toLowerCase(), this.getLinkedTo().toLowerCase());
+      const goOn = () => ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade(this.getLinkedToModule().toLowerCase(), this.getLinkedTo().toLowerCase());
+      if(!asksToGoOn(object, this, goOn)) goOn();
     }
   }
 

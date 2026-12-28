@@ -2,6 +2,8 @@ import { copiedInviteCode } from "@engine/multiplayer/lobby/clipboard";
 import { Lobby } from "@engine/multiplayer/lobby/Lobby";
 import { lobbyService, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
+import { joinSteps } from "@engine/multiplayer/lobby/joinSteps";
+import { LINK_WORDS } from "@engine/multiplayer/lobby/linkState";
 import { LanHost } from "@engine/multiplayer/transport/LanHost";
 import type { PlayerEntry } from "@engine/multiplayer/wire/messages";
 import { GameState } from "@engine/runtime/GameState";
@@ -45,7 +47,7 @@ function homeRows(screen: LobbyScreen): LobbyRow[] {
   const rows = [
     row('Host a Game', 'Gives you an invite code to pass on. You decide who comes in. Then start a new game or load one: the others play your party members.',
       () => void Lobby.host('internet')),
-    row('Join a Game', 'Enter the invite code from the host. You both need your own copy of the game and the same version of this program.', () => {
+    row('Join a Game', 'Enter the invite code from the host. You both need your own copy of the game and the same mods.', () => {
       void copiedInviteCode().then((code) => screen.ask('Invite code or address', code, 64, (text) => { if(text) void Lobby.join(text); }));
     }),
     row(`Name: ${playerName()}`, 'What other players see.', () => screen.ask('Your name', playerName(), 24, setPlayerName)),
@@ -128,21 +130,28 @@ function guestRows(screen: LobbyScreen): LobbyRow[] {
 
 /** What can be set from the lobby. Nothing once it is over. */
 export function settingsRows(): LobbyRow[] {
-  if(!Lobby.isGathering) return [];
+  if(!Lobby.hasRoom) return [];
   const session = MultiplayerManager.host?.session;
   const mayPause = session?.guestsMayPause ?? MultiplayerManager.guest?.session.lobby?.guestsMayPause;
+  const other = Lobby.players.find((p) => p.isHost !== !!session && p.connected);
   return [
+    ...(other ? [row(`Connection: ${LINK_WORDS[Lobby.linkOf(other)]}`, `${other.name} answers after ${Lobby.delay} milliseconds. Above 250 they visibly lag behind.`)] : []),
     row(`Others may pause: ${mayPause ? 'Yes' : 'No'}`, session ? 'Whether players other than you can pause the game.' : 'Whether players other than the host can pause the game. The host decides.',
       session && (() => Lobby.setGuestsMayPause(!mayPause))),
     // The lobby itself shows the first.
     ...Lobby.invite.slice(1).map((invite) => row(`Copy Address: ${invite}`, 'Another address of this computer. Try it if the first one does not work.', () => void Lobby.copyInvite(invite))),
     ...(session ? Lobby.players.filter((p) => !p.isHost).map((p) => removeRow(p)) : []),
-    row('Game Options', 'Graphics, sound and controls on this computer.', () => GameState.MenuManager.MainOptions.open()),
+    // In the game they are a step away already.
+    ...(GameState.module ? [] : [row('Game Options', 'Graphics, sound and controls on this computer.', () => GameState.MenuManager.MainOptions.open())]),
   ];
 }
 
 /** Everything the multiplayer screen lists right now. */
 export function lobbyRows(screen: LobbyScreen): LobbyRow[] {
+  if(Lobby.joining){
+    const { lines, help } = joinSteps(Lobby.joining);
+    return [...lines.map((line) => row(line, help)), row('Cancel', help, () => Lobby.leave())];
+  }
   if(Lobby.busy) return [row(Lobby.busy, ''), row('Cancel', '', () => Lobby.leave())];
   if(MultiplayerManager.guest) return guestRows(screen);
   if(!MultiplayerManager.host) return screen.otherWays ? otherRows(screen) : homeRows(screen);

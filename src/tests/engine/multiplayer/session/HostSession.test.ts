@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
-import { TIMEOUT_MS } from '@engine/multiplayer/session/Connection';
+import { SILENT_MS, TIMEOUT_MS } from '@engine/multiplayer/session/Connection';
 import { GuestSession, LEFT_GAME } from '@engine/multiplayer/session/GuestSession';
 import type { GuestEvents } from '@engine/multiplayer/session/GuestSession';
 import { HostSession } from '@engine/multiplayer/session/HostSession';
@@ -12,7 +12,7 @@ import { sealEnvelope } from '@engine/multiplayer/wire/envelope';
 import { MessageKind } from '@engine/multiplayer/wire/MessageKind';
 import { encodeBody } from '@engine/multiplayer/wire/messages';
 
-const IDENTITY = { gameKey: 'KOTOR', appVersion: '1.0.0', files: ['modules/danm13.rim'] };
+const IDENTITY = { gameKey: 'KOTOR', files: ['modules/danm13.rim'] };
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function setup(events: HostEvents = {}){
@@ -53,15 +53,36 @@ describe('joining', () => {
 
   it.each([
     [{ ...IDENTITY, gameKey: 'TSL' }, RefusalReason.WrongGame],
-    [{ ...IDENTITY, appVersion: '0.9.0' }, RefusalReason.WrongVersion],
     [{ ...IDENTITY, files: ['modules/danm13.mod', 'modules/danm13.rim'] }, RefusalReason.WrongContent],
   ])('refuses a mismatched install without asking the host', async (identity, reason) => {
-    const { requests, join } = setup();
+    const turnedAway = jest.fn();
+    const { requests, join } = setup({ turnedAway });
     const refused = jest.fn();
     join({ refused }, { identity });
     await settle();
     expect(requests).toHaveLength(0);
+    expect(turnedAway).toHaveBeenCalledWith('Carth', expect.any(String));
     expect(refused).toHaveBeenCalledWith(reason, expect.any(String));
+  });
+
+  it('tells a guest that the host is being asked', async () => {
+    const asking = jest.fn();
+    const { join } = setup();
+    join({ asking });
+    await settle();
+    expect(asking.mock.calls).toEqual([['Bastila']]);
+  });
+
+  it.each([[1, /newer/], [-1, /older/]])('tells both sides whose program is out of date', async (step, expected) => {
+    const turnedAway = jest.fn<(name: string, why: string) => void>();
+    const { host } = setup({ turnedAway });
+    const [hostEnd, guestEnd] = MemoryTransport.pair();
+    host.accept(hostEnd);
+    const hello = sealEnvelope(MessageKind.Hello, 0, new Uint8Array(4));
+    hello[2] += step;
+    guestEnd.send(hello);
+    await settle();
+    expect(turnedAway).toHaveBeenCalledWith('', expect.stringMatching(expected));
   });
 
   it('tells guests why it ended', async () => {
@@ -70,7 +91,7 @@ describe('joining', () => {
     await admit({ closed });
     host.close('The host went home');
     await settle();
-    expect(closed.mock.calls).toEqual([['The host went home']]);
+    expect(closed.mock.calls).toEqual([['The host went home', false]]);
   });
 
   it('tells a declined player so, and forgets one who gives up waiting', async () => {
@@ -210,6 +231,27 @@ describe('a dropped link', () => {
     await settle();
     expect(requests).toHaveLength(1);
     expect(host.guests).toHaveLength(0);
+  });
+
+  it('is told apart from a goodbye', async () => {
+    const closed = jest.fn();
+    const { guestEnd } = await setup().admit({ closed });
+    guestEnd.close('The connection was lost');
+    await settle();
+    expect(closed.mock.calls).toEqual([['The connection was lost', true]]);
+  });
+
+  it('shows as silence first, unless this machine was the one that stood still', async () => {
+    const { clock, admit } = setup();
+    const { guest } = await admit();
+    clock.now = SILENT_MS * 2;
+    guest.update();
+    expect(guest.connection.isSilent).toBe(false);
+    for(let passed = 0; passed <= SILENT_MS; passed += 1000){
+      clock.now += 1000;
+      guest.update();
+    }
+    expect(guest.connection.isSilent).toBe(true);
   });
 
   it('is noticed when the other side goes silent', async () => {

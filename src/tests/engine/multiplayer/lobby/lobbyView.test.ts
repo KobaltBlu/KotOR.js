@@ -12,7 +12,7 @@ const host = player(0, 'Robin', { hero: { ...NO_HERO, name: 'Dace', classId: 0, 
 const ren = { ...NO_HERO, name: 'Ren', classId: 1, level: 4 };
 const save = { ...NO_CAMPAIGN, kind: CampaignKind.Save, place: 'Dantooine - Courtyard', secondsPlayed: 22320, savedAt: NOW - DAY };
 const see = (state: Partial<LobbyState> = {}) =>
-  lobbyView({ isHost: true, selfId: 0, players: [host], campaign: save, invite: ['K7SK-6PFU'], hasHero: false, now: NOW, ...state });
+  lobbyView({ isHost: true, selfId: 0, players: [host], campaign: save, invite: ['K7SK-6PFU'], hasHero: false, now: NOW, linkOf: (p) => p.connected ? 'good' : 'lost', ...state });
 
 describe('the lobby', () => {
   it('waits for a friend with the code on show', () => {
@@ -45,6 +45,19 @@ describe('the lobby', () => {
   it('shows a new game and a computer on the network for what they are', () => {
     expect(see({ campaign: { ...NO_CAMPAIGN, kind: CampaignKind.NewGame }, players: [player(0, 'Robin')], invite: ['192.168.1.5'] }))
       .toMatchObject({ game: 'New Game', inviteLabel: 'Address', cards: [{ hero: 'New character' }, {}] });
+  });
+
+  it('shows how everyone is doing once the game is on', () => {
+    const alex = player(1, 'Alex', { hero: ren });
+    const playing = { place: 'Taris - Apartments', seconds: 3720 };
+    const view = see({ players: [host, alex], playing });
+    expect(view).toMatchObject({ game: 'Now Playing', change: '', main: { label: 'Back' }, back: 'Stop Hosting', cards: [{ state: 'Connected' }, { state: 'Connected' }] });
+    expect(view.info).toEqual(['Taris', 'Apartments', '1h 2m', '']);
+    expect(see({ players: [host, alex], playing, linkOf: () => 'slow' }).cards[1].state).toBe('Slow Connection');
+    expect(see({ players: [host, { ...alex, connected: false }], playing })).toMatchObject({ note: "Alex's place is kept", cards: [{}, { state: 'Lost Connection' }] });
+    // The story has no place for their character right now.
+    expect(see({ players: [host, player(1, 'Alex')], playing }).cards[1].hero).toBe('Only watching');
+    expect(see({ isHost: false, selfId: 1, players: [host, alex], playing }).back).toBe('Leave Game');
   });
 
   it('says when a save was last played', () => {

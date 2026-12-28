@@ -16,7 +16,7 @@ type FromService =
   | { type: 'error'; reason: string };
 
 const ERRORS: Record<string, string> = {
-  notFound: 'No game has that invite code.',
+  notFound: 'No game has that invite code. Check it with your friend, and that they are still hosting.',
   full: 'Too many players are joining that game. Try again in a moment.',
   tooMany: 'Too many tries. Wait a minute, then try again.',
 };
@@ -107,19 +107,25 @@ export class HostedLobby {
 }
 
 /** Finds the game with this code and links up with its host. */
-export function joinHostedLobby(service: string, code: string): Promise<Transport> {
+export function joinHostedLobby(service: string, code: string, onFound?: () => void): Promise<Transport> {
   return new Promise((resolve, reject) => {
     let link: ReturnType<typeof PeerTransport.start> | undefined;
-    const fail = (why: string) => { clearTimeout(timer); link?.cancel(); socket.close(); reject(new Error(why)); };
+    const fail = (why: string) => { reject(new Error(why)); clearTimeout(timer); link?.cancel(); socket.close(); };
     const timer = setTimeout(() => fail('The lobby service did not answer.'), ANSWER_TIMEOUT_MS);
     const socket = openSocket(service, () => ({ type: 'join', code }), (message) => {
       if(message.type === 'error') fail(ERRORS[message.reason] ?? 'The lobby service refused.');
       else if(message.type === 'signal') void link?.receive(message.data).catch((e) => console.warn('Multiplayer: bad signal', e));
       else if(message.type === 'joined' && !link){
         clearTimeout(timer);
-        link = PeerTransport.start(true, message.iceServers, (data) => {
-          if(socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'signal', data }));
-        });
+        onFound?.();
+        try{
+          link = PeerTransport.start(true, message.iceServers, (data) => {
+            if(socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'signal', data }));
+          });
+        }catch(e){
+          console.warn('Multiplayer: could not open a link,', e);
+          return fail('This computer could not open a connection.');
+        }
         link.ready.then((transport) => { resolve(transport); socket.close(); }, (e: Error) => fail(e.message));
       }
     });
