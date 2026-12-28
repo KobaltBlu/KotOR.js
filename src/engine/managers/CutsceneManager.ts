@@ -1180,6 +1180,7 @@ export class CutsceneManager {
 
     //scripts
     entry.runScripts();
+    this.frameNewShot();
 
     // Which replies there are is settled once the line is over.
     this.currentReplies = [];
@@ -1495,6 +1496,7 @@ export class CutsceneManager {
     // computer keeps the entry's shot (its live feed) until a reply is picked.
     if(this.dialog.getConversationType() != DLGConversationType.COMPUTER){
       this.setReplyCamera(entry, reply);
+      this.frameNewShot();
     }
 
     if(this.dialog.getConversationType() == DLGConversationType.COMPUTER){
@@ -2683,6 +2685,29 @@ export class CutsceneManager {
   }
 
   /**
+   * Put the camera where the shot just set wants it. A line changes after the
+   * camera's turn in the frame, and its poses show in that same frame: left to
+   * the next update, they would be drawn once from the shot before.
+   */
+  static frameNewShot() {
+    // The conversation may be over: a line's own script can end it.
+    if(!this.dialog || !this.active || this.cutsceneMode == CutsceneMode.BARK) return;
+    const state = this.cameraState;
+    if(state.mode == CameraMode.ANIMATED){
+      this.updateAnimatedCamera(0);
+      return;
+    }
+    if(state.mode != CameraMode.DIALOG) return;
+    // What is in the way, and the side that follows from it, is settled by the
+    // next update, once everyone has taken the pose of the new line.
+    const { shot, shotBlocked, dialogCamSide } = state;
+    const sides = this.dialogCameraSides.slice();
+    this.updateDialogShot();
+    Object.assign(state, { shot, shotBlocked, dialogCamSide });
+    this.dialogCameraSides = sides;
+  }
+
+  /**
    * Update the camera
    * @param delta - The delta time
    */
@@ -2711,49 +2736,51 @@ export class CutsceneManager {
       return;
     }
 
-    if (this.cameraState.mode == CameraMode.DIALOG) {
-      const listener = this.cameraState.listener;
-      const speaker = this.cameraState.speaker;
+    if (this.cameraState.mode == CameraMode.DIALOG) this.updateDialogShot();
+  }
 
-      if(!listener.participant || !speaker.participant){
-        return;
-      }
+  /** Frame the pair of the current shot where they stand now. */
+  static updateDialogShot() {
+    const listener = this.cameraState.listener;
+    const speaker = this.cameraState.speaker;
 
-      // Always refresh tracked poses — dialog shots follow CAMERAHOOK each frame.
-      // Do not early-out on body position alone: first-frame hook matrixWorld can be
-      // at origin while participant.position is already correct, which previously
-      // locked auto-angle cameras at (0,0,0) until a body move.
-      if(!listener.position){
-        listener.position = new Vector3();
-      }
-      if(!listener.rotation){
-        listener.rotation = new Vector3();
-      }
-      listener.position.copy(listener.participant.position);
-      listener.rotation.set(
-        listener.participant.rotation.x,
-        listener.participant.rotation.y,
-        listener.participant.rotation.z
-      );
-
-      if(!speaker.position){
-        speaker.position = new Vector3();
-      }
-      if(!speaker.rotation){
-        speaker.rotation = new Vector3();
-      }
-      speaker.position.copy(speaker.participant.position);
-      speaker.rotation.set(
-        speaker.participant.rotation.x,
-        speaker.participant.rotation.y,
-        speaker.participant.rotation.z
-      );
-
-      // Angle 5 holds the framing it had.
-      if(this.cameraState.cameraAngle != DLGCameraAngle.ANGLE_FOCUS_PLAYER){
-        this.applyDialogCameraShot(dlgAngleToShotType(this.cameraState.cameraAngle));
-      }
+    if(!listener.participant || !speaker.participant){
       return;
+    }
+
+    // Always refresh tracked poses — dialog shots follow CAMERAHOOK each frame.
+    // Do not early-out on body position alone: first-frame hook matrixWorld can be
+    // at origin while participant.position is already correct, which previously
+    // locked auto-angle cameras at (0,0,0) until a body move.
+    if(!listener.position){
+      listener.position = new Vector3();
+    }
+    if(!listener.rotation){
+      listener.rotation = new Vector3();
+    }
+    listener.position.copy(listener.participant.position);
+    listener.rotation.set(
+      listener.participant.rotation.x,
+      listener.participant.rotation.y,
+      listener.participant.rotation.z
+    );
+
+    if(!speaker.position){
+      speaker.position = new Vector3();
+    }
+    if(!speaker.rotation){
+      speaker.rotation = new Vector3();
+    }
+    speaker.position.copy(speaker.participant.position);
+    speaker.rotation.set(
+      speaker.participant.rotation.x,
+      speaker.participant.rotation.y,
+      speaker.participant.rotation.z
+    );
+
+    // Angle 5 holds the framing it had.
+    if(this.cameraState.cameraAngle != DLGCameraAngle.ANGLE_FOCUS_PLAYER){
+      this.applyDialogCameraShot(dlgAngleToShotType(this.cameraState.cameraAngle));
     }
   }
 

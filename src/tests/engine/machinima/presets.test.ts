@@ -1,7 +1,7 @@
 /**
  * Machinima presets, shot builders and graphics overrides.
  */
-import { sequenceDuration, validateSequence } from '@engine/machinima/MachinimaSequence';
+import { sequenceDuration, sequenceOptions, validateSequence } from '@engine/machinima/MachinimaSequence';
 import { evaluateCamera } from '@engine/machinima/cameraEval';
 import { MACHINIMA_PRESETS } from '@engine/machinima/presets';
 import { ALL_ENHANCED, GRAPHICS_KEYS, applyGraphics, restoreGraphics, type INIStore } from '@engine/machinima/graphicsOverrides';
@@ -36,6 +36,13 @@ describe('presets', () => {
       expect(shotsOf(sequence)[0].keys).toEqual([]);
       expect(sequence.options?.hideHud).toBe(false);
     }
+  });
+
+  it('films the whole Leviathan cutscene, and stops before the next module loads', () => {
+    const { sequence } = MACHINIMA_PRESETS.find((p) => p.sequence.name === 'Leviathan bridge cutscene')!;
+    // The last line ends in black at 68.8 seconds; the game moves on at 72.6.
+    expect(sequenceDuration(sequence)).toBeGreaterThan(68.8);
+    expect(sequenceDuration(sequence) + sequenceOptions(sequence).tail).toBeLessThan(72.6);
   });
 
   it('have unique names', () => {
