@@ -9,6 +9,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
 import { Box3, type Intersection, Plane, Raycaster, Vector3 } from "@math";
 import { gffFromSnapshot, snapshotGff } from "@apps/forge/helpers/gffUndoSnapshot";
+import { isTypingTarget } from "@apps/forge/helpers/typingTarget";
 import { pthCanLoadRoomModels } from "@apps/forge/helpers/pthMap2D";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -88,7 +89,6 @@ export class TabPTHEditorState extends TabState {
 
     // Listen to transform controls changes to update point positions
     this.onTransformControlsChange = this.onTransformControlsChange.bind(this);
-    this.onTransformControlsMouseDown = this.onTransformControlsMouseDown.bind(this);
     if(this.ui3DRenderer.transformControls){
       this.bindTransformControlsHistory();
     } else {
@@ -112,7 +112,7 @@ export class TabPTHEditorState extends TabState {
         this.setControlMode(TabPTHEditorControlMode.SELECT);
         this.selectPoint(-1);
         this.ui3DRenderer.selectObject(undefined);
-      } else if(e.key === 'Delete'){
+      } else if(e.key === 'Delete' && !isTypingTarget(e.target)){
         this.deleteSelectedPoint();
       }
     });
@@ -157,7 +157,7 @@ export class TabPTHEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then( async (response) => {
+        this.loadEditorFile(file, 'gff', async (response) => {
           this.blueprint = new KotOR.GFFObject(response.buffer);
           this.setPropsFromBlueprint();
           this.roomsLoaded = false;
@@ -206,8 +206,10 @@ export class TabPTHEditorState extends TabState {
   private bindTransformControlsHistory(): void {
     const controls = this.ui3DRenderer.transformControls;
     if(!controls) return;
-    controls.addEventListener('change', this.onTransformControlsChange);
-    controls.addEventListener('mouseDown', this.onTransformControlsMouseDown);
+    // 'change' also fires for selecting a point and pointing at the handles.
+    controls.addEventListener('objectChange', this.onTransformControlsChange);
+    controls.addEventListener('mouseDown', this.beginPointDrag);
+    controls.addEventListener('mouseUp', this.endPointDrag);
   }
 
   private markUnsaved(): void {
@@ -464,6 +466,10 @@ export class TabPTHEditorState extends TabState {
       pointToDelete.removeConnection(connection);
       connection.removeConnection(pointToDelete);
     }
+    // A file can also hold links that only go one way.
+    for(const point of this.points){
+      if(point.connections.includes(pointToDelete)) point.removeConnection(pointToDelete);
+    }
 
     // Remove the point from the array
     this.points.splice(this.selectedPointIndex, 1);
@@ -499,9 +505,21 @@ export class TabPTHEditorState extends TabState {
     this.notifyPathChanged();
   }
 
-  private onTransformControlsMouseDown(): void {
-    if(this.selectedPointIndex < 0) return;
-    this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
+  /** Set while a point is being dragged: whether the drag has its undo step yet. */
+  private pointDrag?: { captured: boolean };
+
+  /** From here to `endPointDrag` every move is one undo step, however long it takes. */
+  beginPointDrag = (): void => { this.pointDrag = { captured: false }; };
+
+  endPointDrag = (): void => { this.pointDrag = undefined; };
+
+  private capturePointMove(index: number): void {
+    if(!this.pointDrag){
+      this.captureCoalescedUndo(`pth-move:${index}`);
+    }else if(!this.pointDrag.captured){
+      this.captureUndoSnapshot();
+      this.pointDrag.captured = true;
+    }
   }
 
   private onTransformControlsChange(): void {
@@ -513,7 +531,7 @@ export class TabPTHEditorState extends TabState {
     const point = this.points[this.selectedPointIndex];
     if(!point) return;
 
-    this.captureCoalescedUndo(`pth-move:${this.selectedPointIndex}`);
+    this.capturePointMove(this.selectedPointIndex);
 
     // Update point vector from mesh position
     point.vector.copy(mesh.position);
@@ -525,9 +543,14 @@ export class TabPTHEditorState extends TabState {
   movePointXY(index: number, x: number, y: number): void {
     const point = this.points[index];
     if(!point) return;
-    this.captureCoalescedUndo(`pth-move:${index}`);
+    this.capturePointMove(index);
     point.vector.x = x;
     point.vector.y = y;
+    const mesh = this.pointMeshes[index];
+    if(mesh){
+      mesh.position.x = x;
+      mesh.position.y = y;
+    }
     this.markUnsaved();
     this.notifyPathChanged();
   }
@@ -597,8 +620,8 @@ export class TabPTHEditorState extends TabState {
       // The LYT with the same name: the project's own first (a module made in
       // Forge isn't in the game's files), then the game's.
       let lytBuffer: Uint8Array | undefined;
-      const projectLyt = `${pthResref}.lyt`;
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(projectLyt)){
+      const projectLyt = await ProjectFileSystem.locate(`${pthResref}.lyt`);
+      if(projectLyt){
         lytBuffer = await ProjectFileSystem.readFile(projectLyt);
       }
       if(!lytBuffer?.length){
@@ -801,6 +824,7 @@ export class TabPTHEditorState extends TabState {
       this.pathHelperGroup.remove(this.ghostPreviewMesh);
     }
 
+    this.ui3DRenderer.destroy();
     super.destroy();
   }
 

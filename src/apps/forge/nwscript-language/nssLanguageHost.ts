@@ -11,7 +11,7 @@
 import type * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 
 export interface NSSEditorTabLike {
-  file?: { resref?: string; ext?: string; path?: string };
+  file?: { resref?: string; ext?: string; path?: string; archive_path?: string; useGameFileSystem?: boolean };
   code: string;
   resolvedIncludes: Map<string, string>;
   editor?: monacoEditor.editor.IStandaloneCodeEditor;
@@ -33,5 +33,9 @@ export interface NSSLanguageHost {
   getNwscriptBuffer(): Uint8Array | undefined;
   loadNssBuffer?(resref: string): Promise<Uint8Array | undefined>;
   writeProjectFile?(path: string, text: string): Promise<boolean>;
+  /** Whether to go on and rename in these files, which aren't open and so are saved at once. */
+  confirmRenameInFiles?(paths: string[], from: string, to: string): Promise<boolean>;
+  /** Say that a rename changed these files, with a way to take it back. */
+  renamedInFiles?(paths: string[], undo: () => Promise<string[]>): void;
   resolveIncludes?(text: string): Promise<Map<string, string>>;
 }

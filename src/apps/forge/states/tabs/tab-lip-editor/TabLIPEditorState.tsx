@@ -1,3 +1,4 @@
+import { headViewDistance } from "@apps/forge/helpers/headViewDistance";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs/TabState";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -148,6 +149,7 @@ export class TabLIPEditorState extends TabState {
     this.ui3DRenderer = new UI3DRenderer();
     this.ui3DRenderer.scene.add(this.head_hook);
     this.ui3DRenderer.addEventListener('onBeforeRender', this.animate.bind(this));
+    this.ui3DRenderer.addEventListener('onResize', this.refitHead);
 
     this.ui3DRenderer.sceneGraphManager.parentNodes.push(this.keyframesSceneGraphNode);
     this.ui3DRenderer.sceneGraphManager.rebuild();
@@ -173,9 +175,6 @@ export class TabLIPEditorState extends TabState {
   show(): void {
     super.show();
     this.ui3DRenderer.enabled = true;
-
-    this.ui3DRenderer.camera.position.set(0.0, 0.5, 0.1);
-    this.ui3DRenderer.camera.lookAt(0, 0, 0);
 
     // Ensure persisted preview head is present when tab is shown,
     // even if openFile has not completed yet.
@@ -243,9 +242,15 @@ export class TabLIPEditorState extends TabState {
       }
       if(file instanceof EditorFile){
         if(this.file != file) this.file = file;
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'lip', (response) => {
+          const bytes = response.buffer;
+          // 16 byte header, then a time and a shape for each key.
+          if(bytes?.length && (bytes.length < 16 || 16 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(12, true) * 5 > bytes.length)){
+            throw new Error('It is damaged: its key frames run past the end.');
+          }
           new KotOR.LIPObject(response.buffer, (lip: any) => {
             this.lip = lip;
+            this.clearUndoHistory();
 
             if(typeof this.lip.file != 'string')
               this.lip.file = this.file.resref + '.' + KotOR.ResourceTypes.getKeyByValue(this.file.reskey);
@@ -259,10 +264,8 @@ export class TabLIPEditorState extends TabState {
             this.processEventListener<TabLIPEditorStateEventListenerTypes>('onLIPLoaded', [this.lip]);
 
             this.loadSound(this.file.resref).then( () => {
-              this.loadHead(this.current_head).then( () => {
-                resolve(this.lip);
-              });
-            });
+              return this.loadHead(this.current_head);
+            }).then(() => resolve(this.lip), reject);
           });
         }).catch(reject);
       } else {
@@ -336,6 +339,7 @@ export class TabLIPEditorState extends TabState {
           this.head = model;
           this.head_hook.add(this.head);
           this.box3.setFromObject(this.head);
+          this.frameHead();
 
           this.head.playAnimation('tlknorm', true);
 
@@ -390,7 +394,9 @@ export class TabLIPEditorState extends TabState {
         const finishLoad = (buffer?: AudioBuffer, error?: any) => {
           this.audio_buffer = buffer;
           if (buffer instanceof AudioBuffer && buffer.duration > this.lip.duration) {
+            this.captureUndoSnapshot();
             this.setDuration(buffer.duration);
+            if (this.file) this.file.unsaved_changes = true;
           }
           this.processEventListener<TabLIPEditorStateEventListenerTypes>('onAudioLoad', [this, buffer, error]);
           resolve();
@@ -507,9 +513,18 @@ export class TabLIPEditorState extends TabState {
     });
   }
 
+  /** Make keyframes from the sound. What goes wrong is told in the panel, and the keyframes stay as they were. */
   async generateLIPKeyframesFromAudio(): Promise<void> {
+    let result: TimedPhonemeResult;
     try {
-      const result = await this.generatePhonemesFromLoadedAudio();
+      result = await this.generatePhonemesFromLoadedAudio();
+    } catch (e) {
+      console.error("TabLIPEditorState: phonemes", e);
+      return;
+    }
+    const before = [...this.lip.keyframes];
+    const duration = this.lip.duration;
+    try {
       this.phoneme_generation_progress = { percent: 96, phase: "apply", message: "Applying keyframes…" };
       this.processEventListener<TabLIPEditorStateEventListenerTypes>("onPhonemeGenerationProgress", [
         this,
@@ -521,6 +536,14 @@ export class TabLIPEditorState extends TabState {
         this,
         this.phoneme_generation_progress,
       ]);
+    } catch (e: any) {
+      console.error("TabLIPEditorState: keyframes", e);
+      this.lip.keyframes = before;
+      this.lip.duration = duration;
+      this.reloadKeyFrames();
+      this.phoneme_generation_error = `The keyframes could not be made. ${e?.message || e}`;
+      this.phoneme_generation_busy = false;
+      this.processEventListener<TabLIPEditorStateEventListenerTypes>("onPhonemeGenerationError", [this, this.phoneme_generation_error]);
     } finally {
       this.phoneme_generation_busy = false;
     }
@@ -563,22 +586,30 @@ export class TabLIPEditorState extends TabState {
     if (this.file) this.file.unsaved_changes = true;
   }
 
+  /** Put the head in the middle of the view and move back until it fits, with a little room around it. */
+  private frameHead = (): void => {
+    if(!this.head || this.box3.isEmpty()) return;
+    const { camera, orbitControls } = this.ui3DRenderer;
+    const center = this.box3.getCenter(new Vector3());
+    const size = this.box3.getSize(new Vector3());
+    this.head.position.set(-center.x, -center.y, -center.z);
+    camera.position.set(0, headViewDistance(size, camera.fov, camera.aspect), 0);
+    camera.lookAt(0, 0, 0);
+    orbitControls?.target.set(0, 0, 0);
+    this.framedFrom.copy(camera.position);
+  };
+
+  private framedFrom = new Vector3();
+
+  /** Fit the head again when the view changes shape, unless it was turned or zoomed by hand. */
+  private refitHead = (): void => {
+    if(this.ui3DRenderer.camera.position.distanceTo(this.framedFrom) < 1e-4) this.frameHead();
+  };
+
   animate(delta: number = 0){
     delta *= this.playbackRate;
     if(this.head){
       this.head.update(delta);
-
-      if(this.ui3DRenderer){
-        let center: Vector3 = new Vector3;
-        this.box3.getCenter(center);
-        let size: Vector3 = new Vector3;
-        this.box3.getSize(size);
-        //Center the object to 0
-        this.head.position.set(-center.x, -center.y, -center.z);
-        this.ui3DRenderer.camera.position.z = 0;
-        this.ui3DRenderer.camera.position.y = size.x + size.y + size.z;
-        this.ui3DRenderer.camera.lookAt(new Vector3)
-      }
     }
 
     if(this.lip instanceof KotOR.LIPObject && this.head instanceof KotOR.GpuOdysseyModel){
@@ -806,9 +837,12 @@ export class TabLIPEditorState extends TabState {
   }
 
   fitDurationToKeyFrames(){
+    if(!this.lip.keyframes.length) return;
+    const duration = this.lip.keyframes.reduce((a: number, b: ILIPKeyFrame) => Math.max(a, b.time), 0);
+    if(duration === this.lip.duration) return;
     this.captureUndoSnapshot();
-    const duration = this.lip.keyframes.reduce((a: number, b: ILIPKeyFrame) => Math.max(a, b.time), -Infinity);
     this.setDuration(duration);
+    if(this.file) this.file.unsaved_changes = true;
   }
 
   importPHN(): void {
@@ -868,6 +902,7 @@ export class TabLIPEditorState extends TabState {
   destroy(): void {
     super.destroy();
     this.ui3DRenderer.removeEventListener('onBeforeRender', this.animate);
+    this.ui3DRenderer.removeEventListener('onResize', this.refitHead);
     this.ui3DRenderer.destroy();
   }
 

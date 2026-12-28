@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useRef, useState } from "react";
 import {
   IMAGE_BLEND_MODES,
@@ -178,7 +179,7 @@ function ImageLayerRow(props: { tab: TabImageViewerState; layer: ImageLayer }) {
     <div
       className={`image-layer${active ? " is-active" : ""}${layer.visible ? "" : " is-hidden"}${raster ? "" : " is-locked"}`}
       style={{ paddingLeft: 6 + (layer.groupDepth || 0) * 12 }}
-      onClick={selectLayer}
+      {...pressable(selectLayer, { label: `Layer ${layer.name}`, pressed: active })}
     >
       <button
         type="button"

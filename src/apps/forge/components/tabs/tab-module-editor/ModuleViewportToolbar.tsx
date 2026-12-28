@@ -3,6 +3,7 @@ import type { EditorAidLayer, TabModuleEditorState } from "@apps/forge/states/ta
 import { TabModuleEditorControlMode } from "@apps/forge/states/tabs/TabModuleEditorTypes";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import { forgeModuleSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { focusFirstMenuItem, moveMenuFocus } from "@apps/forge/components/common/menuFocus";
 import { EditorTool } from "@apps/forge/module-editor/kernel/EditorMode";
 import { CAMERA_VIEW_PRESETS, ObjectType } from "@apps/forge/UI3DRenderer";
 
@@ -139,6 +140,45 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
     return () => document.removeEventListener("mousedown", onDoc);
   }, [viewOpen, layersOpen, snapOpen]);
 
+  // An open menu takes focus, so its keys work without a click in it first.
+  useEffect(() => {
+    const root = snapOpen ? snapMenuRef : viewOpen ? viewMenuRef : layersOpen ? layersMenuRef : null;
+    focusFirstMenuItem(root?.current?.querySelector('[role="menu"]'));
+  }, [viewOpen, layersOpen, snapOpen]);
+
+  /** Close the View menu once one is picked, with focus back on its button. */
+  const closeViewMenu = () => {
+    setViewOpen(false);
+    viewMenuRef.current?.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+  };
+
+  /** Keys for one menu and its button: the arrows open it and move in it, Escape closes it. */
+  const menuKeys = (open: boolean, setOpen: (open: boolean) => void) => (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const root = e.currentTarget;
+    const menu = root.querySelector('[role="menu"]');
+    if (open && menu) {
+      if (e.key === "Escape") {
+        setOpen(false);
+        root.querySelector<HTMLElement>('[aria-haspopup="menu"]')?.focus();
+      } else if (e.key === "Enter" || e.key === " ") {
+        // The button takes these itself; they aren't the viewport's.
+        e.stopPropagation();
+        return;
+      } else if (!moveMenuFocus(menu, e.key)) {
+        return;
+      }
+    } else if (e.key === "ArrowDown" && (e.target as HTMLElement).getAttribute("aria-haspopup") === "menu") {
+      setViewOpen(false);
+      setLayersOpen(false);
+      setSnapOpen(false);
+      setOpen(true);
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
   const toggleSpace = useCallback(() => {
     const next = tab.toolService.toggleSpace();
     forgeModuleSettings.set({ transformSpace: next });
@@ -178,7 +218,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
         <i className="fa-solid fa-cube" aria-hidden />
         <span>{space === "local" ? "Local" : "World"}</span>
       </button>
-      <div className="module-viewport-toolbar__dropdown module-viewport-toolbar__split" ref={snapMenuRef}>
+      <div className="module-viewport-toolbar__dropdown module-viewport-toolbar__split" ref={snapMenuRef} onKeyDown={menuKeys(snapOpen, setSnapOpen)}>
         <button
           type="button"
           className={`module-viewport-toolbar__btn${snap.positionEnabled ? " is-active" : ""}`}
@@ -284,7 +324,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
         <i className="fa-solid fa-crosshairs" aria-hidden />
         <span>Frame</span>
       </button>
-      <div className="module-viewport-toolbar__dropdown" ref={viewMenuRef}>
+      <div className="module-viewport-toolbar__dropdown" ref={viewMenuRef} onKeyDown={menuKeys(viewOpen, setViewOpen)}>
         <button
           type="button"
           className={`module-viewport-toolbar__btn${viewOpen ? " is-active" : ""}`}
@@ -309,7 +349,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
               role="menuitem"
               onClick={() => {
                 tab.ui3DRenderer.frameAll();
-                setViewOpen(false);
+                closeViewMenu();
               }}
             >
               <span>Fit Scene</span>
@@ -324,7 +364,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
                 role="menuitem"
                 onClick={() => {
                   tab.ui3DRenderer.reorientCamera(preset.view);
-                  setViewOpen(false);
+                  closeViewMenu();
                 }}
               >
                 <span>{preset.label}</span>
@@ -334,7 +374,7 @@ export const ModuleViewportToolbar: React.FC<ModuleViewportToolbarProps> = ({ ta
           </div>
         ) : null}
       </div>
-      <div className="module-viewport-toolbar__dropdown" ref={layersMenuRef}>
+      <div className="module-viewport-toolbar__dropdown" ref={layersMenuRef} onKeyDown={menuKeys(layersOpen, setLayersOpen)}>
         <button
           type="button"
           className={`module-viewport-toolbar__btn${layersOpen ? " is-active" : ""}`}

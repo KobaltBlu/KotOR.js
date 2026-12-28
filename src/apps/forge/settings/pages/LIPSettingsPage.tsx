@@ -9,6 +9,7 @@
 import React from "react";
 import { ForgeInput } from "@apps/forge/components/ui";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
+import { SettingNumberField } from "@apps/forge/settings/SettingFields";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeLipSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -84,12 +85,11 @@ export function LIPSettingsPage() {
         description="Drop or merge mouth cues shorter than this before converting to keyframes."
         keywords={["lip", "rhubarb", "cue", "duration"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={0}
           max={500}
           value={settings.minCueDurationMs}
-          onChange={(e) => setSettings({ minCueDurationMs: Number(e.target.value) || 0 })}
+          onCommit={(minCueDurationMs) => setSettings({ minCueDurationMs })}
           aria-label="Min cue duration"
         />
       </SettingRow>
@@ -98,12 +98,11 @@ export function LIPSettingsPage() {
         description="Web Workers used for Rhubarb WASM analysis (1 is enough for a single VO)."
         keywords={["lip", "rhubarb", "worker", "wasm"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={1}
           max={cores}
           value={settings.workerCount}
-          onChange={(e) => setSettings({ workerCount: Number(e.target.value) || 1 })}
+          onCommit={(workerCount) => setSettings({ workerCount })}
           aria-label="Worker count"
         />
       </SettingRow>
@@ -148,12 +147,11 @@ export function LIPSettingsPage() {
         description="Shift generated keys. Negative values make the mouth lead the audio."
         keywords={["lip", "rhubarb", "offset", "anticipate"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={-200}
           max={200}
           value={settings.timeOffsetMs}
-          onChange={(e) => setSettings({ timeOffsetMs: Number(e.target.value) || 0 })}
+          onCommit={(timeOffsetMs) => setSettings({ timeOffsetMs })}
           aria-label="Time offset"
         />
       </SettingRow>
@@ -162,12 +160,11 @@ export function LIPSettingsPage() {
         description="Re-emit the same Odyssey shape after a pause at least this long."
         keywords={["lip", "rhubarb", "gap", "rekey"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={0}
           max={500}
           value={settings.rekeyAfterGapMs}
-          onChange={(e) => setSettings({ rekeyAfterGapMs: Number(e.target.value) || 0 })}
+          onCommit={(rekeyAfterGapMs) => setSettings({ rekeyAfterGapMs })}
           aria-label="Re-key after gap"
         />
       </SettingRow>

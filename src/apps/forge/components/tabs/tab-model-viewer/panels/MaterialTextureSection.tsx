@@ -1,4 +1,5 @@
 import React from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
@@ -72,34 +73,34 @@ export const MaterialTextureSection: React.FC<MaterialTextureSectionProps> = ({ 
       {tex4 && <PropRow label="Texture 4">{tex4}</PropRow>}
 
       {selfIllum && (
-        <div className="property-editor-row">
+        <PropertyRow>
           <span className="property-editor-label">Self Illum</span>
           <span className="property-editor-value">
             <span className="mvp-color-swatch" style={{ backgroundColor: colorHex(selfIllum) }} />
             {colorHex(selfIllum)}
           </span>
-        </div>
+        </PropertyRow>
       )}
       {diffuseColor && (
-        <div className="property-editor-row">
+        <PropertyRow>
           <span className="property-editor-label">Diffuse Color</span>
           <span className="property-editor-value">
             <span className="mvp-color-swatch" style={{ backgroundColor: colorHex(diffuseColor) }} />
             {colorHex(diffuseColor)}
           </span>
-        </div>
+        </PropertyRow>
       )}
       {opacity !== undefined && (
-        <div className="property-editor-row">
+        <PropertyRow>
           <span className="property-editor-label">Opacity</span>
           <span className="property-editor-value">{Number(opacity).toFixed(2)}</span>
-        </div>
+        </PropertyRow>
       )}
       {defines.length > 0 && (
-        <div className="property-editor-row">
+        <PropertyRow>
           <span className="property-editor-label">Defines</span>
           <span className="property-editor-value mvp-defines">{[material?.shader, ...defines].filter(Boolean).join(', ')}</span>
-        </div>
+        </PropertyRow>
       )}
     </SectionContainer>
   );

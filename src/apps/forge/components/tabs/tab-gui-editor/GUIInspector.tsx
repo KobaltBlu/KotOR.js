@@ -7,6 +7,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { FieldRow } from "@apps/forge/components/tabs/tab-gui-editor/GUIFieldRow";
 import React, { useEffect, useState } from "react";
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -16,6 +17,7 @@ import {
   GUI_ROOT_PATH,
   guiControlTypeLabel,
   guiControlTypeOptions,
+  guiTagIsShared,
   listGuiMoveToTargets,
   GUI_MOVETO_NONE,
   GUI_MOVETO_DIRS,
@@ -56,22 +58,6 @@ const DEFAULT_OPEN: Record<SectionKey, boolean> = {
   scroll: false,
   nav: false,
 };
-
-function FieldRow(props: { label: string; info?: string; children: React.ReactNode }) {
-  const label = props.info ? (
-    <InfoBubble content={props.info} position="right" maxWidth={320}>
-      <label className="tab-gui-editor__field-label tab-gui-editor__field-label--help">{props.label}</label>
-    </InfoBubble>
-  ) : (
-    <label className="tab-gui-editor__field-label">{props.label}</label>
-  );
-  return (
-    <div className="tab-gui-editor__field">
-      {label}
-      <div className="tab-gui-editor__field-ctrl">{props.children}</div>
-    </div>
-  );
-}
 
 function NumField(props: {
   value: number;
@@ -249,6 +235,9 @@ function ControlChromeFields(props: {
               tab.setSelectedScalar("TAG", GFFDataType.CEXOSTRING, e.target.value, `tag:${pathKey}`, nestPath)
             }
           />
+          {!nestPath && guiTagIsShared(tab.gff, tab.selectedNode) ? (
+            <div className="tab-gui-editor__field-warning" role="status">Another control has this name. Give it one of its own.</div>
+          ) : null}
         </FieldRow>
 
         {!isRoot && !hideType ? (
@@ -617,13 +606,13 @@ export function GUIInspector(props: GUIInspectorProps) {
                 <p className="tab-gui-editor__section-hint">
                   Empty BORDER, HILIGHT, SELECTED and LISTBORDER art takes the game's option button and list frame.
                 </p>
-                <FieldRow label="Rows" info="MAXROWS — rows shown before the list scrolls (0 = 8).">
+                <FieldRow label="Rows" info="MAXROWS: rows shown before the list scrolls (0 = 8).">
                   <NumField
                     value={Number(tab.readSelectedScalar("MAXROWS", 8))}
                     onChange={(n) => tab.setSelectedScalar("MAXROWS", GFFDataType.INT, n, `maxrows:${tab.selectedPath}`)}
                   />
                 </FieldRow>
-                <FieldRow label="Caret image" info="CARET IMAGE — empty draws the generated chevron.">
+                <FieldRow label="Caret image" info="CARET IMAGE: empty draws the generated chevron.">
                   <ForgeInput
                     className="font-monospace"
                     value={String(tab.readSelectedNestedScalar("CARET", "IMAGE", ""))}
@@ -632,19 +621,19 @@ export function GUIInspector(props: GUIInspectorProps) {
                     }
                   />
                 </FieldRow>
-                <FieldRow label="Caret width" info="CARET WIDTH — 0 sizes it from the control's height.">
+                <FieldRow label="Caret width" info="CARET WIDTH: 0 sizes it from the control's height.">
                   <NumField
                     value={Number(tab.readSelectedNestedScalar("CARET", "WIDTH", 0))}
                     onChange={(n) => tab.setSelectedNestedScalar("CARET", "WIDTH", GFFDataType.INT, n, `caretw:${tab.selectedPath}`)}
                   />
                 </FieldRow>
-                <FieldRow label="Caret height" info="CARET HEIGHT — 0 sizes it from the control's height.">
+                <FieldRow label="Caret height" info="CARET HEIGHT: 0 sizes it from the control's height.">
                   <NumField
                     value={Number(tab.readSelectedNestedScalar("CARET", "HEIGHT", 0))}
                     onChange={(n) => tab.setSelectedNestedScalar("CARET", "HEIGHT", GFFDataType.INT, n, `careth:${tab.selectedPath}`)}
                   />
                 </FieldRow>
-                <FieldRow label="Caret rotate" info="CARET ROTATE — degrees.">
+                <FieldRow label="Caret rotate" info="CARET ROTATE: degrees.">
                   <NumField
                     value={Number(tab.readSelectedNestedScalar("CARET", "ROTATE", 0))}
                     onChange={(n) => tab.setSelectedNestedScalar("CARET", "ROTATE", GFFDataType.FLOAT, n, `caretr:${tab.selectedPath}`)}

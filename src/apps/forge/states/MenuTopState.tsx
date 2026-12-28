@@ -1,9 +1,9 @@
-import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { Project } from "@apps/forge/Project";
 import { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { executeCommand, getCommand, isCommandEnabled } from "@apps/forge/commands/forgeCommands";
-import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
+import { formatKeybinding, keybindingFor } from "@apps/forge/commands/forgeKeybindings";
 import { buildOpenRecentMenuItems } from "@apps/forge/commands/recentMenuItems";
+import { mergeEditorMenus } from "@apps/forge/helpers/editorMenus";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
@@ -57,7 +57,7 @@ export class MenuTopState {
     return {
       id,
       label: extra.label ?? command?.title ?? id,
-      shortcut: extra.shortcut ?? formatKeybinding(command?.keybinding),
+      shortcut: extra.shortcut ?? formatKeybinding(command && keybindingFor(command)),
       disabled: extra.disabled ?? (command ? !isCommandEnabled(id) : true),
       checked: extra.checked,
       radio: extra.radio,
@@ -117,7 +117,7 @@ export class MenuTopState {
       onOpenFile: (index) => {
         const file = ForgeState.recentFiles[index];
         if(file){
-          FileTypeManager.onOpenResource(file);
+          void ForgeState.openRecentFile(file);
         }
       },
       onClear: () => { void executeCommand('forge.file.clearRecent'); },
@@ -178,6 +178,7 @@ export class MenuTopState {
           this.commandItem('forge.file.newProjectFromMod'),
           this.commandItem('forge.file.importProjectZip'),
           { separator: true },
+          this.commandItem('forge.file.quickOpen'),
           this.commandItem('forge.file.openFile'),
           this.commandItem('forge.file.openProject'),
           this.commandItem('forge.file.loadGameData'),
@@ -190,6 +191,7 @@ export class MenuTopState {
           this.commandItem('forge.file.saveProjectToFolder'),
           { separator: true },
           this.commandItem('forge.file.closeEditor'),
+          this.commandItem('forge.file.reopenClosed'),
           this.commandItem('forge.file.openAsGff'),
           this.commandItem('forge.file.exportGffJson'),
           this.commandItem('forge.file.importGffJson'),
@@ -216,6 +218,9 @@ export class MenuTopState {
             shortcut: formatKeybinding('Mod+Y'),
             label: historyTab?.nextRedoLabel ? `Redo ${historyTab.nextRedoLabel}` : undefined,
           }),
+          { separator: true },
+          this.commandItem('forge.edit.searchInFiles'),
+          this.commandItem('forge.edit.findUses'),
         ],
       },
       {
@@ -223,6 +228,10 @@ export class MenuTopState {
         children: [
           this.commandItem('forge.view.commandPalette'),
           this.commandItem('forge.view.startPage'),
+          { separator: true },
+          this.commandItem('forge.view.splitEditor'),
+          this.commandItem('forge.view.otherSide'),
+          this.commandItem('forge.view.closeSplit'),
           { separator: true },
           this.commandItem('forge.view.toggleExplorer', {
             checked: ForgeState.explorerPaneOpen,
@@ -290,11 +299,16 @@ export class MenuTopState {
     items.push({
       label: 'Help',
       children: [
+        this.commandItem('forge.help.guide'),
+        this.commandItem('forge.help.shortcuts'),
+        this.commandItem('forge.help.tour'),
+        { separator: true },
+        this.commandItem('forge.help.reportProblem'),
         this.commandItem('forge.help.about'),
       ],
     });
 
-    return items;
+    return mergeEditorMenus(items, historyTab?.editorMenu);
   }
 
   /** @deprecated Use rebuild */

@@ -1,3 +1,4 @@
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 
@@ -14,7 +15,8 @@ import {
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { TwoDAEditorRow } from "@apps/forge/components/TwoDAEditorRow";
 import { TwoDAEditorColumnHeader } from "@apps/forge/components/TwoDAEditorColumnHeader";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { forgeTwoDASettings } from "@apps/forge/settings/forgeEditorsSettings";
 import {
@@ -26,10 +28,11 @@ import {
   createEmptyRow,
   deleteColumn,
   getVisibleColumns,
-  makeAllRange,
+  makeSpanRange,
   makeCellRange,
   makeRowRange,
   normalizeRange,
+  rangeRows,
   parseTsv,
   pasteTsvAt,
   rangesToTsv,
@@ -38,7 +41,7 @@ import {
   renameColumn,
   replaceInCell,
   selectionSummary,
-  sortRowsByColumn,
+  sortedRowOrder,
   TwoDACellRef,
   TwoDASelRange,
   TwoDASortDir,
@@ -77,6 +80,9 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
   const [editing, setEditing] = useState<TwoDACellRef | null>(null);
   const [sortColumn, setSortColumn] = useState<string | null>(null);
   const [sortDir, setSortDir] = useState<TwoDASortDir | null>(null);
+  // Row numbers in the sorted order, taken when the header is clicked so rows
+  // stay put while their cells are edited. The table itself is never reordered.
+  const [sortOrder, setSortOrder] = useState<number[] | null>(null);
   const [goToOpen, setGoToOpen] = useState(false);
   const [goToInput, setGoToInput] = useState("");
   const [columnDialog, setColumnDialog] = useState<ColumnDialogMode>(null);
@@ -113,14 +119,19 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     setEditing(null);
   }, []);
 
+  const clearSort = useCallback(() => {
+    setSortColumn(null);
+    setSortDir(null);
+    setSortOrder(null);
+  }, []);
+
   const onFileLoad = () => {
     lastUndoKey.current = null;
     setTwoDAObject(tab.twoDAObject);
     setDataVersion((v) => v + 1);
     clearSelectionState();
     setHiddenColumns(new Set());
-    setSortColumn(null);
-    setSortDir(null);
+    clearSort();
     setHistoryVersion((v) => v + 1);
     setSearchMatchIndex(0);
     setUnsaved(!!tab.file?.unsaved_changes);
@@ -146,8 +157,14 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
 
   const searchMatches = useMemo(() => {
     if (!twoDAObject) return [];
-    return computeSearchMatches(twoDAObject, searchQuery, visibleColumns, caseSensitive);
-  }, [twoDAObject, searchQuery, visibleColumns, caseSensitive, dataVersion]);
+    const matches = computeSearchMatches(twoDAObject, searchQuery, visibleColumns, caseSensitive);
+    if (sortOrder) {
+      const place = new Map(sortOrder.map((row, i) => [row, i]));
+      const placeOf = (row: number) => place.get(row) ?? sortOrder.length + row;
+      matches.sort((a, b) => placeOf(a.row) - placeOf(b.row));
+    }
+    return matches;
+  }, [twoDAObject, searchQuery, visibleColumns, caseSensitive, sortOrder, dataVersion]);
 
   const matchingRowIndices = useMemo(() => {
     const rows = new Set<number>();
@@ -174,12 +191,24 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
         return matchingRowIndices.has(idx);
       })
       : entries;
-    return filtered.map(([key, row]) => ({
+    const listed = filtered.map(([key, row]) => ({
       key,
       row,
       rIndex: typeof row.__index === "number" ? row.__index : Number(key),
     }));
-  }, [twoDAObject, filterRows, searchQuery, matchingRowIndices, dataVersion]);
+    if (sortOrder) {
+      const place = new Map(sortOrder.map((row, i) => [row, i]));
+      const placeOf = (row: number) => place.get(row) ?? sortOrder.length + row;
+      listed.sort((a, b) => placeOf(a.rIndex) - placeOf(b.rIndex));
+    }
+    return listed;
+  }, [twoDAObject, filterRows, searchQuery, matchingRowIndices, sortOrder, dataVersion]);
+
+  /** The rows on screen, when they are not simply the whole table in order. */
+  const viewOrder = useMemo(
+    () => (sortOrder || (filterRows && searchQuery.trim()) ? listRows.map((entry) => entry.rIndex) : null),
+    [sortOrder, filterRows, searchQuery, listRows],
+  );
 
   const listCount = listRows.length;
 
@@ -273,15 +302,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     if (additive) {
       setRanges((prev) => [...prev, range]);
     } else if (extend && anchor) {
-      const aIdx = visibleColumns.indexOf(anchor.column);
-      const startRow = Math.min(anchor.row, row);
-      const endRow = Math.max(anchor.row, row);
-      setRanges([{
-        r0: startRow,
-        c0: 0,
-        r1: endRow,
-        c1: colCount - 1,
-      }]);
+      setRanges([makeSpanRange(viewOrder, anchor.row, 0, row, colCount - 1)]);
       setActive({ row, column: firstCol });
       return;
     } else {
@@ -290,7 +311,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     }
     setActive({ row, column: firstCol });
     setEditing(null);
-  }, [visibleColumns, anchor]);
+  }, [visibleColumns, anchor, viewOrder]);
 
   const goToMatch = useCallback((index: number) => {
     if (!searchMatches.length) return;
@@ -358,8 +379,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     markDirty();
     setDataVersion((v) => v + 1);
     bumpHistory();
-    setSortColumn(null);
-    setSortDir(null);
+    clearSort();
     const col = visibleColumns[0] || twoDAObject.columns[0];
     const colIndex = Math.max(0, visibleColumns.indexOf(col));
     setSingleCellSelection(newIndex, col, colIndex);
@@ -374,8 +394,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     markDirty();
     setDataVersion((v) => v + 1);
     bumpHistory();
-    setSortColumn(null);
-    setSortDir(null);
+    clearSort();
     const next = Math.min(rowIndex, twoDAObject.RowCount - 1);
     if (next < 0) clearSelectionState();
     else {
@@ -396,8 +415,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     markDirty();
     setDataVersion((v) => v + 1);
     bumpHistory();
-    setSortColumn(null);
-    setSortDir(null);
+    clearSort();
     const col = visibleColumns[0] || "__rowlabel";
     setSingleCellSelection(rowIndex + 1, col, Math.max(0, visibleColumns.indexOf(col)));
   }, [twoDAObject, selectedRowIndex, tab, markDirty, bumpHistory, visibleColumns, setSingleCellSelection]);
@@ -412,8 +430,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     markDirty();
     setDataVersion((v) => v + 1);
     bumpHistory();
-    setSortColumn(null);
-    setSortDir(null);
+    clearSort();
     const col = visibleColumns[0] || "__rowlabel";
     setSingleCellSelection(atIndex, col, Math.max(0, visibleColumns.indexOf(col)));
   }, [twoDAObject, tab, markDirty, bumpHistory, visibleColumns, setSingleCellSelection]);
@@ -480,12 +497,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     if (extend && anchor) {
       const aIdx = visibleColumns.indexOf(anchor.column);
       if (aIdx < 0) return;
-      const range = normalizeRange({
-        r0: anchor.row,
-        c0: aIdx,
-        r1: rowIndex,
-        c1: colIndex,
-      });
+      const range = makeSpanRange(viewOrder, anchor.row, aIdx, rowIndex, colIndex);
       setRanges((prev) => (additive ? [...prev.slice(0, -1), range] : [range]));
       setActive({ row: rowIndex, column });
       setEditing(null);
@@ -499,7 +511,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     setActive({ row: rowIndex, column });
     setRanges((prev) => (additive ? [...prev, range] : [range]));
     setEditing(null);
-  }, [anchor, visibleColumns, selectRowRange]);
+  }, [anchor, visibleColumns, viewOrder, selectRowRange]);
 
   const onCellMouseEnter = useCallback((rowIndex: number, column: string, colIndex: number) => {
     if (!selectingRef.current) return;
@@ -507,12 +519,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     if (!selAnchor) return;
     const aIdx = visibleColumns.indexOf(selAnchor.column);
     if (aIdx < 0) return;
-    const range = normalizeRange({
-      r0: selAnchor.row,
-      c0: aIdx,
-      r1: rowIndex,
-      c1: colIndex,
-    });
+    const range = makeSpanRange(viewOrder, selAnchor.row, aIdx, rowIndex, colIndex);
     setActive({ row: rowIndex, column });
     setRanges((prev) => {
       if (selectAdditiveRef.current && prev.length) {
@@ -520,7 +527,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
       }
       return [range];
     });
-  }, [visibleColumns]);
+  }, [visibleColumns, viewOrder]);
 
   const applyDragAtClientPoint = useCallback((clientX: number, clientY: number) => {
     if (!selectingRef.current || !tableAreaRef.current || !visibleColumns.length || !listCount) return;
@@ -551,12 +558,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
       }
     }
 
-    const range = normalizeRange({
-      r0: selAnchor.row,
-      c0: aIdx,
-      r1: entry.rIndex,
-      c1: colIndex,
-    });
+    const range = makeSpanRange(viewOrder, selAnchor.row, aIdx, entry.rIndex, colIndex);
     setActive({ row: entry.rIndex, column });
     setRanges((prev) => {
       if (selectAdditiveRef.current && prev.length) {
@@ -575,7 +577,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
       area.scrollTop = area.scrollTop + 16;
       syncViewport();
     }
-  }, [visibleColumns, listCount, listRows, syncViewport]);
+  }, [visibleColumns, listCount, listRows, viewOrder, syncViewport]);
 
   useEffect(() => {
     const onUp = () => { selectingRef.current = false; };
@@ -622,18 +624,18 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     const startCol = visibleColumns.indexOf(active.column);
     if (startCol < 0) return;
     const startRow = ranges.length
-      ? normalizeRange(ranges[ranges.length - 1]).r0
+      ? rangeRows(ranges[ranges.length - 1])[0]
       : active.row;
     const startC = ranges.length
       ? normalizeRange(ranges[ranges.length - 1]).c0
       : startCol;
     tab.captureUndoSnapshot();
     lastUndoKey.current = null;
-    pasteTsvAt(twoDAObject, grid, startRow, startC, visibleColumns);
+    pasteTsvAt(twoDAObject, grid, startRow, startC, visibleColumns, viewOrder);
     markDirty();
     setDataVersion((v) => v + 1);
     bumpHistory();
-  }, [twoDAObject, active, ranges, visibleColumns, tab, markDirty, bumpHistory]);
+  }, [twoDAObject, active, ranges, visibleColumns, viewOrder, tab, markDirty, bumpHistory]);
 
   const onSortClick = useCallback((column: string) => {
     if (!twoDAObject) return;
@@ -641,21 +643,15 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     if (sortColumn === column && sortDir === "asc") nextDir = "desc";
     else if (sortColumn === column && sortDir === "desc") nextDir = null;
 
-    if (!nextDir) {
-      setSortColumn(null);
-      setSortDir(null);
-      return;
+    if (nextDir) {
+      setSortColumn(column);
+      setSortDir(nextDir);
+      setSortOrder(sortedRowOrder(twoDAObject, column, nextDir));
+    } else {
+      clearSort();
     }
-    tab.captureUndoSnapshot();
-    lastUndoKey.current = null;
-    sortRowsByColumn(twoDAObject, column, nextDir);
-    setSortColumn(column);
-    setSortDir(nextDir);
     clearSelectionState();
-    markDirty();
-    setDataVersion((v) => v + 1);
-    bumpHistory();
-  }, [twoDAObject, sortColumn, sortDir, tab, markDirty, bumpHistory, clearSelectionState]);
+  }, [twoDAObject, sortColumn, sortDir, clearSort, clearSelectionState]);
 
   const openAddColumn = () => {
     setColumnDialog("add");
@@ -681,6 +677,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     } else if (columnDialog === "rename" && renameTarget) {
       ok = renameColumn(twoDAObject, renameTarget, columnDialogValue);
       if (ok) {
+        if (sortColumn === renameTarget) setSortColumn(columnDialogValue.trim());
         setHiddenColumns((prev) => {
           if (!prev.has(renameTarget)) return prev;
           const next = new Set(prev);
@@ -699,14 +696,15 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     setColumnDialog(null);
   };
 
-  const onDeleteColumn = useCallback((column?: string) => {
+  const onDeleteColumn = useCallback(async (column?: string) => {
     if (!twoDAObject) return;
     const target = column || active?.column;
     if (!target || target === "__rowlabel") return;
-    if (!window.confirm(`Delete column "${target}"?`)) return;
+    if (!(await askConfirm({ title: `Delete column "${target}"?`, message: "Its value is removed from every row. You can undo this.", confirmLabel: "Delete", danger: true }))) return;
     tab.captureUndoSnapshot();
     lastUndoKey.current = null;
     if (!deleteColumn(twoDAObject, target)) return;
+    if (sortColumn === target) clearSort();
     setHiddenColumns((prev) => {
       if (!prev.has(target)) return prev;
       const next = new Set(prev);
@@ -717,7 +715,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     setDataVersion((v) => v + 1);
     bumpHistory();
     clearSelectionState();
-  }, [twoDAObject, active, tab, markDirty, bumpHistory, clearSelectionState]);
+  }, [twoDAObject, active, tab, sortColumn, clearSort, markDirty, bumpHistory, clearSelectionState]);
 
   const toggleHideColumn = useCallback((column: string) => {
     if (column === "__rowlabel") return;
@@ -805,10 +803,24 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
   }, [onCopy, onCut, onPaste, onInsertRow, onDuplicateRow, onDeleteRow, showContextMenu]);
 
   const moveActive = useCallback((dRow: number, dCol: number, extend: boolean) => {
-    if (!active || !visibleColumns.length || !twoDAObject) return;
+    if (!visibleColumns.length || !twoDAObject) return;
+    if (!active) {
+      // Nothing picked yet: the first arrow lands on the first value.
+      const row = listRows[0]?.rIndex;
+      const col = visibleColumns.findIndex((c) => c !== "__rowlabel");
+      if (row === undefined || col < 0) return;
+      const cell = { row, column: visibleColumns[col] };
+      setActive(cell);
+      setAnchor(cell);
+      setRanges([makeCellRange(row, col)]);
+      scrollToDataRow(row);
+      return;
+    }
     const colIndex = visibleColumns.indexOf(active.column);
     if (colIndex < 0) return;
-    const nextRow = Math.max(0, Math.min(twoDAObject.RowCount - 1, active.row + dRow));
+    const at = displayIndexByRow.get(active.row) ?? 0;
+    const nextRow = listRows[Math.max(0, Math.min(listCount - 1, at + dRow))]?.rIndex;
+    if (nextRow === undefined) return;
     const nextColIndex = Math.max(0, Math.min(visibleColumns.length - 1, colIndex + dCol));
     const nextCol = visibleColumns[nextColIndex];
     setActive({ row: nextRow, column: nextCol });
@@ -816,19 +828,14 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     if (extend && anchor) {
       const aIdx = visibleColumns.indexOf(anchor.column);
       if (aIdx >= 0) {
-        setRanges([normalizeRange({
-          r0: anchor.row,
-          c0: aIdx,
-          r1: nextRow,
-          c1: nextColIndex,
-        })]);
+        setRanges([makeSpanRange(viewOrder, anchor.row, aIdx, nextRow, nextColIndex)]);
       }
     } else {
       setAnchor({ row: nextRow, column: nextCol });
       setRanges([makeCellRange(nextRow, nextColIndex)]);
     }
     scrollToDataRow(nextRow);
-  }, [active, visibleColumns, twoDAObject, anchor, scrollToDataRow]);
+  }, [active, visibleColumns, twoDAObject, anchor, displayIndexByRow, listRows, listCount, viewOrder, scrollToDataRow]);
 
   const handleEditorKeyDown = useCallback((e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
@@ -858,10 +865,12 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
 
     if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "a" && !isEditing) {
       e.preventDefault();
-      if (twoDAObject && visibleColumns.length) {
-        setRanges([makeAllRange(twoDAObject.RowCount, visibleColumns.length)]);
-        setAnchor({ row: 0, column: visibleColumns[0] });
-        setActive({ row: 0, column: visibleColumns[0] });
+      if (twoDAObject && visibleColumns.length && listRows.length) {
+        const first = listRows[0].rIndex;
+        const last = listRows[listRows.length - 1].rIndex;
+        setRanges([makeSpanRange(viewOrder, first, 0, last, visibleColumns.length - 1)]);
+        setAnchor({ row: first, column: visibleColumns[0] });
+        setActive({ row: first, column: visibleColumns[0] });
         setEditing(null);
       }
       return;
@@ -976,7 +985,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
     }
   }, [
     editing, openFind, active, twoDAObject, visibleColumns, onCopy, onCut, onPaste,
-    selectedRowIndex, onDuplicateRow, moveActive, ranges, tab, markDirty, bumpHistory, onDeleteRow,
+    selectedRowIndex, onDuplicateRow, moveActive, ranges, listRows, viewOrder, tab, markDirty, bumpHistory, onDeleteRow,
   ]);
 
   const keyHandlerRef = useRef(handleEditorKeyDown);
@@ -1108,7 +1117,7 @@ export const TabTwoDAEditor = function(props: BaseTabProps){
   return (
     <div className="tab-twoda-editor">
       <input ref={importRef} type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" style={{ display: "none" }} onChange={onImportCSV} />
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="twoda-body">
         <div className="twoda-table-area" ref={tableAreaRef} onScroll={syncViewport}>

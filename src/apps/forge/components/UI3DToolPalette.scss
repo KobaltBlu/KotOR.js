@@ -24,6 +24,11 @@
             margin-bottom: 5px;
             cursor: pointer;
             position: relative;
+            color: #fff;
+            &:focus-visible {
+                outline: 2px solid #fff;
+                outline-offset: 1px;
+            }
             a {
                 display: flex;
                 align-items: center;

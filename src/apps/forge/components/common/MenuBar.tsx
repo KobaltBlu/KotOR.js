@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from "react";
 import { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
+import { isSelectable, menuKeyStep, submenuPathOf } from "@apps/forge/components/common/menuKeys";
 
 export type { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 
@@ -26,16 +27,6 @@ interface FlyoutPlacement {
 const SUBMENU_CLOSE_DELAY_MS = 220;
 const MENU_EDGE_PAD_PX = 4;
 const MENU_MIN_HEIGHT_PX = 96;
-
-function isSelectable(item: ForgeMenuItem | undefined): boolean {
-  if (!item) {
-    return false;
-  }
-  if (item.separator || item.header || item.disabled) {
-    return false;
-  }
-  return true;
-}
 
 function isPathOpen(openSubmenu: string | null, itemPath: string): boolean {
   if (!openSubmenu) {
@@ -304,75 +295,31 @@ export const MenuBar: React.FC<MenuBarProps> = ({ items, variant = "overlay", cl
       return;
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
+      const step = menuKeyStep(items, openMenu, activePath, event.key);
+      if (!step) {
+        return;
+      }
+      event.preventDefault();
+      cancelPendingSubmenuClose();
+      if (step.kind === "close") {
         closeAllMenus();
-        return;
-      }
-      if (event.key === "ArrowRight") {
-        event.preventDefault();
-        openTopByOffset(1);
-        return;
-      }
-      if (event.key === "ArrowLeft") {
-        event.preventDefault();
-        openTopByOffset(-1);
-        return;
-      }
-      const top = items[openMenu];
-      const children = top?.children || [];
-      const selectable = children
-        .map((child, index) => (isSelectable(child) ? index : -1))
-        .filter((index) => index >= 0);
-      if (!selectable.length) {
-        return;
-      }
-      const currentChild = activePath?.startsWith(`${openMenu}-`)
-        ? parseInt(activePath.slice(String(openMenu).length + 1), 10)
-        : selectable[0];
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        const pos = selectable.indexOf(currentChild);
-        const next = selectable[(pos + 1) % selectable.length];
-        setActivePath(`${openMenu}-${next}`);
-        const child = children[next];
-        if (child?.children?.length) {
-          setOpenSubmenu(`${openMenu}-${next}`);
-        }
+      } else if (step.kind === "top") {
+        openTopByOffset(step.offset);
+      } else if (step.kind === "run") {
+        activateLeaf(step.item);
+      } else {
+        setActivePath(step.path);
+        setOpenSubmenu(submenuPathOf(step.path));
         requestAnimationFrame(() => {
           menuRef.current
-            ?.querySelector(`.forge-menu__item.is-open`)
+            ?.querySelector(`[data-menu-path="${step.path}"]`)
             ?.scrollIntoView({ block: "nearest" });
         });
-        return;
-      }
-      if (event.key === "ArrowUp") {
-        event.preventDefault();
-        const pos = selectable.indexOf(currentChild);
-        const next = selectable[(pos - 1 + selectable.length) % selectable.length];
-        setActivePath(`${openMenu}-${next}`);
-        requestAnimationFrame(() => {
-          menuRef.current
-            ?.querySelector(`.forge-menu__item.is-open`)
-            ?.scrollIntoView({ block: "nearest" });
-        });
-        return;
-      }
-      if (event.key === "Enter") {
-        event.preventDefault();
-        const child = Number.isFinite(currentChild) ? children[currentChild] : undefined;
-        if (child?.children?.length) {
-          setOpenSubmenu(`${openMenu}-${currentChild}`);
-          return;
-        }
-        if (child) {
-          activateLeaf(child);
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [openMenu, activePath, items, closeAllMenus, openTopByOffset, activateLeaf]);
+  }, [openMenu, activePath, items, cancelPendingSubmenuClose, closeAllMenus, openTopByOffset, activateLeaf]);
 
   const renderMenuItemRow = (item: ForgeMenuItem, index: number, parentPath: string) => {
     const itemPath = `${parentPath}-${index}`;

@@ -14,6 +14,7 @@ import {
   type ForgeDLGNode,
   type ForgeDLGScriptParams,
 } from "@apps/forge/dlg/ForgeDLGTypes";
+import { gffSource, setGffList, withGffSource } from "@apps/forge/helpers/gffMerge";
 import { cloneLocString } from "@apps/forge/dlg/dlgLocString";
 import { inferDlgSoundExists } from "@apps/forge/dlg/dlgSoundExists";
 
@@ -40,7 +41,8 @@ const K2_NODE_LABELS = [
 
 const K2_LINK_LABELS = ["Active2", "Logic", "Not2", "Param1b"];
 
-const K2_ROOT_LABELS = ["AlienRaceOwner", "RecordNoVO", "OldHitCheck", "PostProcOwner"];
+/** OldHitCheck isn't one: most of the first game's conversations have it too. */
+const K2_ROOT_LABELS = ["AlienRaceOwner", "RecordNoVO", "PostProcOwner"];
 
 function readString(struct: GFFStruct, label: string, fallback = ""): string {
   if (!struct.hasField(label)) {
@@ -140,6 +142,7 @@ function readLink(
   link.params = readParams(struct, "");
   link.params2 = readParams(struct, "b");
   link.isChild = readNumber(struct, "IsChild", 0);
+  link.plainComment = struct.hasField("Comment");
   link.comment = readString(struct, "Comment", "") || readString(struct, "LinkComment", "");
   return link;
 }
@@ -203,7 +206,6 @@ function readNode(
   node.plotIndex = readNumber(struct, "PlotIndex", -1);
   node.plotXPPercentage = readNumber(struct, "PlotXPPercentage", 1);
   node.nodeUnskippable = readNumber(struct, "NodeUnskippable", 0);
-  node.isChild = readNumber(struct, "IsChild", 0);
   node.alienRaceNode = readNumber(struct, "AlienRaceNode", 0);
   node.emotion = readNumber(struct, "Emotion", 4);
   node.facialAnimation = readNumber(struct, "FacialAnim", 0);
@@ -228,7 +230,8 @@ function readNode(
   return node;
 }
 
-export function parseDlgGff(gff: GFFObject): ForgeDLGDocument {
+/** `forTsl`: the file is edited for the second game, even if it has none of its fields yet. */
+export function parseDlgGff(gff: GFFObject, forTsl = false): ForgeDLGDocument {
   const doc = createEmptyDocument();
   const root = gff.RootNode;
   if (!root) {
@@ -252,7 +255,7 @@ export function parseDlgGff(gff: GFFObject): ForgeDLGDocument {
   doc.recordNoVO = readNumber(root, "RecordNoVO", 0);
   doc.oldHitCheck = readNumber(root, "OldHitCheck", 0);
   doc.postProcOwner = readNumber(root, "PostProcOwner", 0);
-  doc.k2Present = hasAnyLabel(root, K2_ROOT_LABELS);
+  doc.k2Present = forTsl || hasAnyLabel(root, K2_ROOT_LABELS);
 
   if (root.hasField("StuntList")) {
     const stunts = root.getFieldByLabel("StuntList").getChildStructs();
@@ -319,7 +322,39 @@ export function parseDlgGff(gff: GFFObject): ForgeDLGDocument {
   }
 
   doc.idSeq = idSeq;
+  rememberSource(doc, root);
   return doc;
+}
+
+const structsOf = (struct: GFFStruct, label: string) => struct.getFieldByLabel(label)?.getChildStructs() ?? [];
+
+/** Keep what the file held next to what an unedited save would write, so a save changes only what was edited. */
+function rememberSource(doc: ForgeDLGDocument, root: GFFStruct): void {
+  const { entryIndex, replyIndex } = nodeIndexes(doc);
+  const rememberLinks = (links: ForgeDLGLink[], structs: GFFStruct[], indexes: Map<string, number>, k2: boolean, starts = false) => {
+    links.forEach((link, i) => { link.source = gffSource(structs[i], writeLink(link, indexes, k2, i, starts)); });
+  };
+  const rememberNodes = (nodes: ForgeDLGNode[], structs: GFFStruct[], indexes: Map<string, number>) => {
+    nodes.forEach((node, i) => {
+      node.source = gffSource(structs[i], writeNodeFields(node, doc.k2Present, doc.alienRaceOwner, i));
+      rememberLinks(node.links, structsOf(structs[i], linkListLabel(node)), indexes, doc.k2Present || node.k2Present);
+    });
+  };
+  rememberNodes(doc.entries, structsOf(root, "EntryList"), replyIndex);
+  rememberNodes(doc.replies, structsOf(root, "ReplyList"), entryIndex);
+  rememberLinks(doc.startingLinks, structsOf(root, "StartingList"), entryIndex, doc.k2Present, true);
+  const written = new GFFStruct(-1);
+  writeConversationFields(written, doc);
+  doc.source = gffSource(root, written);
+}
+
+const linkListLabel = (node: ForgeDLGNode) => (node.kind === "entry" ? "RepliesList" : "EntriesList");
+
+function nodeIndexes(doc: ForgeDLGDocument): { entryIndex: Map<string, number>; replyIndex: Map<string, number> } {
+  return {
+    entryIndex: new Map(doc.entries.map((node, i) => [node.id, i])),
+    replyIndex: new Map(doc.replies.map((node, i) => [node.id, i])),
+  };
 }
 
 function addByte(struct: GFFStruct, label: string, value: number): void {
@@ -346,7 +381,8 @@ function addCExo(struct: GFFStruct, label: string, value: string): void {
   struct.addField(new GFFField(GFFDataType.CEXOSTRING, label, value || ""));
 }
 
-function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink, k2: boolean): void {
+/** Conditions take parameters in the second game only. */
+function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink): void {
   addByte(struct, "Not", link.params.not);
   addInt(struct, "Param1", link.params.param1);
   addInt(struct, "Param2", link.params.param2);
@@ -354,34 +390,36 @@ function writeLinkParams(struct: GFFStruct, link: ForgeDLGLink, k2: boolean): vo
   addInt(struct, "Param4", link.params.param4);
   addInt(struct, "Param5", link.params.param5);
   addCExo(struct, "ParamStrA", link.params.string);
-  if (k2) {
-    addByte(struct, "Not2", link.params2.not);
-    addInt(struct, "Param1b", link.params2.param1);
-    addInt(struct, "Param2b", link.params2.param2);
-    addInt(struct, "Param3b", link.params2.param3);
-    addInt(struct, "Param4b", link.params2.param4);
-    addInt(struct, "Param5b", link.params2.param5);
-    addCExo(struct, "ParamStrB", link.params2.string);
-  }
+  addByte(struct, "Not2", link.params2.not);
+  addInt(struct, "Param1b", link.params2.param1);
+  addInt(struct, "Param2b", link.params2.param2);
+  addInt(struct, "Param3b", link.params2.param3);
+  addInt(struct, "Param4b", link.params2.param4);
+  addInt(struct, "Param5b", link.params2.param5);
+  addCExo(struct, "ParamStrB", link.params2.string);
 }
 
 function writeLink(
   link: ForgeDLGLink,
   indexMap: Map<string, number>,
   k2: boolean,
+  place: number,
+  starts = false,
 ): GFFStruct {
-  const struct = new GFFStruct(0);
+  const struct = new GFFStruct(place);
   const index = indexMap.has(link.targetId) ? indexMap.get(link.targetId)! : Math.max(0, link.unresolvedIndex);
   addDword(struct, "Index", index >>> 0);
   addResRef(struct, "Active", link.active);
   if (k2) {
     addResRef(struct, "Active2", link.active2);
     addByte(struct, "Logic", link.logic);
+    writeLinkParams(struct, link);
   }
-  writeLinkParams(struct, link, k2);
-  addByte(struct, "IsChild", link.isChild);
-  if (link.comment) {
-    addCExo(struct, "Comment", link.comment);
+  if (!starts) {
+    addByte(struct, "IsChild", link.isChild);
+  }
+  if (link.comment || (link.isChild && !starts)) {
+    addCExo(struct, link.plainComment ? "Comment" : "LinkComment", link.comment);
   }
   return struct;
 }
@@ -391,8 +429,17 @@ function writeNode(
   targetIndexMap: Map<string, number>,
   k2: boolean,
   alienRaceOwner: number,
+  place: number,
 ): GFFStruct {
-  const struct = new GFFStruct(0);
+  const struct = withGffSource(writeNodeFields(node, k2, alienRaceOwner, place), node.source);
+  setGffList(struct, linkListLabel(node), node.links.map((link, i) =>
+    withGffSource(writeLink(link, targetIndexMap, k2 || node.k2Present, i), link.source)));
+  return struct;
+}
+
+/** A line of the conversation without its links. */
+function writeNodeFields(node: ForgeDLGNode, k2: boolean, alienRaceOwner: number, place: number): GFFStruct {
+  const struct = new GFFStruct(place);
   const writeK2 = k2 || node.k2Present;
   struct.addField(new GFFField(GFFDataType.CEXOLOCSTRING, "Text", node.text));
   addCExo(struct, "Speaker", node.speaker);
@@ -439,7 +486,6 @@ function writeNode(
   addInt(struct, "PlotIndex", node.plotIndex);
   addFloat(struct, "PlotXPPercentage", node.plotXPPercentage);
   addByte(struct, "NodeUnskippable", node.nodeUnskippable);
-  addByte(struct, "IsChild", node.isChild);
   if (writeK2) {
     addInt(struct, "AlienRaceNode", node.alienRaceNode);
     addInt(struct, "Emotion", node.emotion);
@@ -458,22 +504,11 @@ function writeNode(
     animList.addChildStruct(animStruct);
   }
   struct.addField(animList);
-
-  const listLabel = node.kind === "entry" ? "RepliesList" : "EntriesList";
-  const list = new GFFField(GFFDataType.LIST, listLabel);
-  for (let i = 0; i < node.links.length; i++) {
-    list.addChildStruct(writeLink(node.links[i], targetIndexMap, writeK2));
-  }
-  struct.addField(list);
   return struct;
 }
 
-export function exportDlgGff(doc: ForgeDLGDocument): GFFObject {
-  const gff = new GFFObject();
-  gff.FileType = "DLG ";
-  gff.FileVersion = "V3.2";
-  gff.RootNode.type = -1;
-  const root = gff.RootNode;
+/** The conversation itself, without its lines. */
+function writeConversationFields(root: GFFStruct, doc: ForgeDLGDocument): void {
 
   addInt(root, "ConversationType", doc.conversationType);
   addByte(root, "ComputerType", doc.computerType);
@@ -493,45 +528,34 @@ export function exportDlgGff(doc: ForgeDLGDocument): GFFObject {
   if (k2) {
     addInt(root, "AlienRaceOwner", doc.alienRaceOwner);
     addByte(root, "RecordNoVO", doc.recordNoVO);
-    addByte(root, "OldHitCheck", doc.oldHitCheck);
     addInt(root, "PostProcOwner", doc.postProcOwner);
   }
-
-  const entryIndex = new Map<string, number>();
-  const replyIndex = new Map<string, number>();
-  for (let i = 0; i < doc.entries.length; i++) {
-    entryIndex.set(doc.entries[i].id, i);
-  }
-  for (let i = 0; i < doc.replies.length; i++) {
-    replyIndex.set(doc.replies[i].id, i);
-  }
-
-  const entryList = new GFFField(GFFDataType.LIST, "EntryList");
-  for (let i = 0; i < doc.entries.length; i++) {
-    entryList.addChildStruct(writeNode(doc.entries[i], replyIndex, k2, doc.alienRaceOwner));
-  }
-  root.addField(entryList);
-
-  const replyList = new GFFField(GFFDataType.LIST, "ReplyList");
-  for (let i = 0; i < doc.replies.length; i++) {
-    replyList.addChildStruct(writeNode(doc.replies[i], entryIndex, k2, doc.alienRaceOwner));
-  }
-  root.addField(replyList);
-
-  const startingList = new GFFField(GFFDataType.LIST, "StartingList");
-  for (let i = 0; i < doc.startingLinks.length; i++) {
-    startingList.addChildStruct(writeLink(doc.startingLinks[i], entryIndex, k2));
-  }
-  root.addField(startingList);
+  addByte(root, "OldHitCheck", doc.oldHitCheck);
 
   const stuntList = new GFFField(GFFDataType.LIST, "StuntList");
   for (let i = 0; i < doc.stuntList.length; i++) {
-    const s = new GFFStruct(0);
+    const s = new GFFStruct(i);
     addCExo(s, "Participant", doc.stuntList[i].participant);
     addResRef(s, "StuntModel", doc.stuntList[i].stuntModel);
     stuntList.addChildStruct(s);
   }
   root.addField(stuntList);
+}
 
+export function exportDlgGff(doc: ForgeDLGDocument): GFFObject {
+  const gff = new GFFObject();
+  gff.FileType = "DLG ";
+  gff.FileVersion = "V3.2";
+  const built = new GFFStruct(-1);
+  writeConversationFields(built, doc);
+  const root = withGffSource(built, doc.source);
+  const { entryIndex, replyIndex } = nodeIndexes(doc);
+  const lines = (nodes: ForgeDLGNode[], indexes: Map<string, number>) =>
+    nodes.map((node, i) => writeNode(node, indexes, doc.k2Present, doc.alienRaceOwner, i));
+  setGffList(root, "EntryList", lines(doc.entries, replyIndex));
+  setGffList(root, "ReplyList", lines(doc.replies, entryIndex));
+  setGffList(root, "StartingList", doc.startingLinks.map((link, i) =>
+    withGffSource(writeLink(link, entryIndex, doc.k2Present, i, true), link.source)));
+  gff.RootNode = root;
   return gff;
 }

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabJRLEditorState, JournalCategory } from "@apps/forge/states/tabs/TabJRLEditorState";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import "@/apps/forge/components/tabs/tab-jrl-editor/TabJRLEditor.scss";
 
@@ -85,7 +87,7 @@ export const TabJRLEditor = function (props: BaseTabProps) {
                   type="number"
                   value={category.priority}
                   onChange={(e) => {
-                    category.priority = Number(e.target.value) || 0;
+                    category.priority = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                     tab.updateFile({ coalesceKey: `jrl-priority-${selected}` });
                   }}
                 />
@@ -126,7 +128,7 @@ export const TabJRLEditor = function (props: BaseTabProps) {
                         type="number"
                         value={entry.id}
                         onChange={(e) => {
-                          entry.id = Number(e.target.value) || 0;
+                          entry.id = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                           tab.updateFile({ coalesceKey: `jrl-entry-id-${selected}-${entryIndex}` });
                         }}
                       />
@@ -137,7 +139,7 @@ export const TabJRLEditor = function (props: BaseTabProps) {
                         type="number"
                         value={entry.end}
                         onChange={(e) => {
-                          entry.end = Number(e.target.value) || 0;
+                          entry.end = fitNumber(GFFDataType.WORD, Number(e.target.value) || 0);
                           tab.updateFile({ coalesceKey: `jrl-entry-end-${selected}-${entryIndex}` });
                         }}
                       />

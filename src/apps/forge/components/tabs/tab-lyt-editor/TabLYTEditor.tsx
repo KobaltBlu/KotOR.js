@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useMemo, useState } from "react";
 import MonacoEditor from "react-monaco-editor";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
@@ -6,7 +7,9 @@ import { ModelViewerLayerKey } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
-import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
+import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 
 import { ForgeInput } from "@apps/forge/components/ui";
@@ -183,7 +186,8 @@ export const TabLYTEditor = function (props: BaseTabProps) {
   return (
     <LayoutContainerProvider>
       <LayoutContainer eastContent={eastPanel} eastSize={260} southContent={southPanel} southSize={180}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems} />
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer} />
       </LayoutContainer>
     </LayoutContainerProvider>
   );
@@ -191,7 +195,7 @@ export const TabLYTEditor = function (props: BaseTabProps) {
 
 const PropRow = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '2px 4px', fontSize: '12px' }}>
-    <span style={{ color: '#aaa' }}>{label}</span>
+    <span style={{ color: 'var(--forge-text-muted)' }}>{label}</span>
     <span>{value}</span>
   </div>
 );
@@ -247,12 +251,12 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
           {rooms.map((entry, i) => (
             <div
               key={i}
-              onClick={() => tab.selectRoom(i)}
+              {...pressable(() => tab.selectRoom(i), { pressed: i === selectedIndex })}
               style={{
                 padding: '3px 6px',
                 cursor: 'pointer',
-                backgroundColor: i === selectedIndex ? '#3a3d41' : 'transparent',
-                borderLeft: i === selectedIndex ? '2px solid #007acc' : '2px solid transparent',
+                backgroundColor: i === selectedIndex ? 'var(--forge-bg-active)' : 'transparent',
+                borderLeft: i === selectedIndex ? '2px solid var(--forge-accent)' : '2px solid transparent',
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
@@ -262,7 +266,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
             </div>
           ))}
           {rooms.length === 0 && (
-            <div style={{ padding: '6px', color: '#888' }}>No rooms</div>
+            <div style={{ padding: '6px', color: 'var(--forge-text-muted)' }}>No rooms</div>
           )}
         </div>
       </SectionContainer>
@@ -273,7 +277,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
           <PropRow label="Index" value={selectedIndex} />
           <div style={{ padding: '4px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '3px' }}>
-              <span style={{ width: '14px', color: '#f44' }}>X</span>
+              <span style={{ width: '14px', color: 'light-dark(#c62828, #ff6b6b)' }}>X</span>
               <ForgeInput
                 type="number"
                 size="sm"
@@ -284,7 +288,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginBottom: '3px' }}>
-              <span style={{ width: '14px', color: '#4f4' }}>Y</span>
+              <span style={{ width: '14px', color: 'light-dark(#256b29, #44ff44)' }}>Y</span>
               <ForgeInput
                 type="number"
                 size="sm"
@@ -295,7 +299,7 @@ const LYTSidebarComponent = function (props: { tab: TabLYTEditorState }) {
               />
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <span style={{ width: '14px', color: '#48f' }}>Z</span>
+              <span style={{ width: '14px', color: 'light-dark(#1f5fc4, #6ea2ff)' }}>Z</span>
               <ForgeInput
                 type="number"
                 size="sm"

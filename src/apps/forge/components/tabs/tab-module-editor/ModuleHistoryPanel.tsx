@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useRef, useState } from "react";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs/TabModuleEditorState";
 
@@ -68,11 +69,11 @@ export const ModuleHistoryPanel = function(props: ModuleHistoryPanelProps){
             <li
               key={index}
               ref={index === done ? currentRef : undefined}
-              role="option"
-              aria-selected={index === done}
               className={`module-history__row module-history__row--${state}`}
               title={index === done ? 'Current state' : index < done ? `Go back to after "${label}"` : `Redo up to "${label}"`}
-              onClick={() => goTo(index)}
+              {...pressable(() => goTo(index))}
+              role="option"
+              aria-selected={index === done}
             >
               <i
                 className={`fa-solid ${index === 0 ? 'fa-folder-open' : state === 'redo' ? 'fa-rotate-right' : 'fa-check'} module-history__icon`}

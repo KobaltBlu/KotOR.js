@@ -1,3 +1,4 @@
+import { windows1252Byte } from "@core/binary/windows1252";
 import { digitByDigitFloat } from "@core/nwscript/nwscriptFloatLiteral";
 import {
   OP_CPDOWNSP, OP_RSADD, OP_CPTOPSP, OP_CONST, OP_ACTION, OP_LOGANDII, OP_LOGORII, OP_INCORII, OP_EXCORII,
@@ -2533,7 +2534,7 @@ export class NWScriptCompiler {
       case NWCompileDataTypes.S: //String
         buffer.writeInt16BE(value.length, 2);
         for(let i = 0; i < value.length; i++){
-          buffer.writeInt8((value.charCodeAt(i) << 24) >> 24, 4 + i);
+          buffer.writeInt8((windows1252Byte(value.charCodeAt(i)) << 24) >> 24, 4 + i);
         }
       break;
       case NWCompileDataTypes.O: //Object

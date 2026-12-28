@@ -2,6 +2,9 @@ import { BinaryReader } from "@core/binary/BinaryReader";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { BinaryWriter } from "@core/binary/BinaryWriter";
 
+/** The most text a 2DA's cells can hold between them. */
+const MAX_CELL_TEXT = 0xFFFF;
+
 /**
  * TwoDAObject class.
  * 
@@ -22,6 +25,8 @@ export class TwoDAObject {
   RowCount: number;
   CellCount: number;
   columns: string[];
+  /** How the file itself spells the column names, which are kept in lower case: saving writes them back like this. */
+  private spelling = new Map<string, string>();
   rows: any = {};
 
   /**
@@ -62,6 +67,13 @@ export class TwoDAObject {
     }
   }
 
+  /** A column name in lower case; of two alike the first one's spelling counts. */
+  private readColumnName(name: string): string {
+    const lower = name.toLowerCase();
+    if(!this.spelling.has(lower)) this.spelling.set(lower, name);
+    return lower;
+  }
+
   /**
    * Read the 2DA object from a binary reader
    * @param br - The binary reader to read from
@@ -81,16 +93,25 @@ export class TwoDAObject {
 
     br.position += 1; //0x0A = Newline (Skip)
 
+    // Column names and row labels each end in a tab, except in a few of the
+    // game's RIM tables (appearance, baseitems, ...), where they end in a null.
     let str = "";
-    let ch;
+    let separator = 9;
     const names: string[] = [];
-    while ((ch = br.readChar()).charCodeAt(0) != 0){
-      if(ch.charCodeAt(0) != 9){
-        str = str + ch;
-      }else{
-        names.push(str.toLowerCase());
-        str = '';
+    while (true){
+      if(br.position >= br.length()){
+        throw new Error('2DA is truncated: the column names run past the end of the file');
       }
+      const code = br.readChar().charCodeAt(0);
+      if(code == 0){
+        if(str == '' || (separator == 9 && names.length > 0)) break;
+        separator = 0;
+      }else if(code != 9){
+        str = str + String.fromCharCode(code);
+        continue;
+      }
+      names.push(this.readColumnName(str));
+      str = '';
     }
 
     // Column names ignore case, and of a name that comes twice only the first column can be read.
@@ -105,8 +126,8 @@ export class TwoDAObject {
       let rowIndex = "";
       let c;
 
-      while ((c = br.readChar()).charCodeAt(0) != 9){
-        if(br.position > br.length()){
+      while (br.position >= br.length() || (c = br.readChar()).charCodeAt(0) != separator){
+        if(br.position >= br.length()){
           throw new Error(`2DA is truncated: row label ${i} of ${this.RowCount} runs past the end of the file`);
         }
         rowIndex = rowIndex + c;
@@ -178,7 +199,7 @@ export class TwoDAObject {
       }
     }
 
-    const names = (lines.shift() ?? []).map((name) => name.toLowerCase());
+    const names = (lines.shift() ?? []).map((name) => this.readColumnName(name));
     const columnIndexes = names.map((_, i) => i).filter((i) => names.indexOf(names[i]) === i);
     this.columns = ["__rowlabel", ...columnIndexes.map((i) => names[i])];
     this.ColumnCount = columnIndexes.length;
@@ -203,59 +224,56 @@ export class TwoDAObject {
    * @returns The buffer
    */
   toExportBuffer(): Uint8Array {
-    try{
-      const bw = new BinaryWriter();
-      bw.writeChars('2DA ');
-      bw.writeChars('V2.b');
-      bw.writeByte(0x0A);//NewLine
+    const bw = new BinaryWriter();
+    bw.writeChars('2DA ');
+    bw.writeChars('V2.b');
+    bw.writeByte(0x0A);//NewLine
 
-      for(let i = 1; i < this.columns.length; i++){
-        bw.writeChars(this.columns[i]);
-        bw.writeByte(0x09); //HT Delineate Column Entry 
-      }
+    for(let i = 1; i < this.columns.length; i++){
+      bw.writeChars(this.spelling.get(this.columns[i]) ?? this.columns[i]);
+      bw.writeByte(0x09); //HT Delineate Column Entry 
+    }
 
-      bw.writeByte(0x00); //Null Terminate Columns List
+    bw.writeByte(0x00); //Null Terminate Columns List
 
-      const indexes = Object.keys(this.rows);
-      //Write the row count as a UInt32
-      bw.writeUInt32(indexes.length);
+    const indexes = Object.keys(this.rows);
+    //Write the row count as a UInt32
+    bw.writeUInt32(indexes.length);
 
-      for(let i = 0; i < indexes.length; i++){
-        bw.writeChars(indexes[i]);
-        bw.writeByte(0x09); //HT Delineate Row Index Entry 
-      }
+    for(let i = 0; i < indexes.length; i++){
+      bw.writeChars(String(this.rows[indexes[i]].__rowlabel ?? indexes[i]));
+      bw.writeByte(0x09); //HT Delineate Row Index Entry 
+    }
 
-      const valuesWriter = new BinaryWriter();
-      const values = new Map<string, number>(); //value, offset
-      // values.set('Some Value', 0);
-      for(let i = 0; i < indexes.length; i++){
-        const index = indexes[i];
-        const row = this.rows[index];
-        const rowKeys = Object.keys(row);
-        for(let j = 0; j < rowKeys.length; j++){
-          const key = rowKeys[j];
-          if(key != '__rowlabel' && key != '__index'){
-            const value: string = row[key] == '****' ? '' : String(row[key]);
-            if(values.has(value)){
-              bw.writeUInt16(values.get(value));
-            }else{
-              const offset = valuesWriter.position;
-              bw.writeUInt16(offset);
-              valuesWriter.writeStringNullTerminated(value);
-              values.set(value, offset);
-            }
-          }
+    const valuesWriter = new BinaryWriter();
+    const values = new Map<string, number>(); //value, offset
+    // values.set('Some Value', 0);
+    for(let i = 0; i < indexes.length; i++){
+      const index = indexes[i];
+      const row = this.rows[index];
+      for(let j = 1; j < this.columns.length; j++){
+        const cell = row[this.columns[j]] ?? '****';
+        const value: string = cell == '****' ? '' : String(cell);
+        if(values.has(value)){
+          bw.writeUInt16(values.get(value));
+        }else{
+          const offset = valuesWriter.position;
+          bw.writeUInt16(offset);
+          valuesWriter.writeStringNullTerminated(value);
+          values.set(value, offset);
         }
       }
-
-      bw.writeUInt16(valuesWriter.buffer.length);
-      bw.writeBytes(valuesWriter.buffer);
-
-      return bw.buffer;
-    }catch(e){
-      console.error(e);
-      return new Uint8Array(0);
     }
+
+    // Cells are found by 16-bit offsets into this text, and its size is 16-bit too.
+    const size = valuesWriter.buffer.length;
+    if(size > MAX_CELL_TEXT){
+      throw new Error(`The table has too much text for a 2DA file: ${size.toLocaleString('en-US')} bytes, and the most it can hold is ${MAX_CELL_TEXT.toLocaleString('en-US')}. Cells with the same text count once.`);
+    }
+    bw.writeUInt16(size);
+    bw.writeBytes(valuesWriter.buffer);
+
+    return bw.buffer;
   }
 
   /**
@@ -274,7 +292,7 @@ export class TwoDAObject {
 
     let csv = '';
     for(let i = 0; i < this.columns.length; i++){
-      csv += quoteIfNeeded(this.columns[i]);
+      csv += quoteIfNeeded(this.spelling.get(this.columns[i]) ?? this.columns[i]);
       if(i < this.columns.length - 1) csv += ',';
     }
     csv += '\n';
@@ -330,8 +348,8 @@ export class TwoDAObject {
       return result;
     };
 
-    // Normalise line endings
-    const lines = csv.split('\n').map(l => l.endsWith('\r') ? l.slice(0, -1) : l);
+    // Drop a spreadsheet's byte order mark and normalise line endings
+    const lines = csv.replace(/^\uFEFF/, '').split('\n').map(l => l.endsWith('\r') ? l.slice(0, -1) : l);
     let lineIdx = 0;
 
     while(lineIdx < lines.length && lines[lineIdx].trim() === '') lineIdx++;
@@ -344,12 +362,11 @@ export class TwoDAObject {
       const first = parseCSVLine(lines[lineIdx]);
       headers = first.map((_, i) => (i === 0 ? '__rowlabel' : `Column${i}`));
     }
-    if(!headers.length || headers[0] !== '__rowlabel'){
-      // Ensure a row-label column exists for editor compatibility
-      if(headers[0] !== '__rowlabel'){
-        headers = ['__rowlabel', ...headers];
-      }
-    }
+    // A first column with no heading holds the row labels.
+    if(headers[0].trim() === '') headers[0] = '__rowlabel';
+    // Without a row label column every cell belongs one column further along.
+    const offset = headers[0] === '__rowlabel' ? 0 : 1;
+    if(offset) headers = ['__rowlabel', ...headers];
     obj.columns = headers;
     obj.ColumnCount = Math.max(0, headers.length - 1);
 
@@ -359,20 +376,11 @@ export class TwoDAObject {
       if(line.trim() === '') continue;
       const cells = parseCSVLine(line);
       const row: any = { __index: rowIdx };
-      // When no header and we injected __rowlabel, shift cells so first CSV cell is __rowlabel
-      const offset = (!hasHeader && headers[0] === '__rowlabel' && cells.length === headers.length - 1) ? 1 : 0;
-      if(offset === 1){
+      for(let j = offset; j < headers.length; j++){
+        row[headers[j]] = cells[j - offset] !== undefined ? cells[j - offset] : '****';
+      }
+      if(row['__rowlabel'] == null || row['__rowlabel'] === ''){
         row['__rowlabel'] = String(rowIdx);
-        for(let j = 1; j < headers.length; j++){
-          row[headers[j]] = cells[j - 1] !== undefined ? cells[j - 1] : '****';
-        }
-      }else{
-        for(let j = 0; j < headers.length; j++){
-          row[headers[j]] = cells[j] !== undefined ? cells[j] : '****';
-        }
-        if(row['__rowlabel'] == null || row['__rowlabel'] === ''){
-          row['__rowlabel'] = String(rowIdx);
-        }
       }
       obj.rows[rowIdx] = row;
       rowIdx++;

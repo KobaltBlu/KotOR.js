@@ -1,3 +1,4 @@
+import { gffSource, setGffList, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
 import { AreaMap } from "@apps/forge/KotOR";
 import * as KotOR from "@apps/forge/KotOR";
 import type { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
@@ -7,6 +8,7 @@ import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ForgeMiniGame } from "@apps/forge/module-editor/ForgeMiniGame";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
+import type { GitListLabel, LoadedObjects } from "@apps/forge/module-editor/LoadedObjects";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
 import { ForgeDoor } from "@apps/forge/module-editor/ForgeDoor";
@@ -28,6 +30,9 @@ export class ForgeArea extends ForgeGameObject{
 
   git: KotOR.GFFObject;
   are: KotOR.GFFObject;
+  /** The files as they were read, so saving changes only what was edited. */
+  private gitSource?: GffSource;
+  private areSource?: GffSource;
   /** Present only when loaded from disk/game or created via `ensureLayout` (user room edits). */
   layout?: KotOR.LYTObject;
   visObject?: KotOR.VISObject;
@@ -38,6 +43,8 @@ export class ForgeArea extends ForgeGameObject{
    * rooms added since the last save are only in it.
    */
   layoutOverride: Uint8Array | undefined;
+  /** What an area this one replaces already has loaded (an undo or redo step). */
+  loadedObjects: LoadedObjects | undefined;
   /** Called on each room before it loads (an undo or redo step hands rooms their files). */
   beforeRoomLoad: ((room: ForgeRoom) => void) | undefined;
   /** The area's path (.pth), from the project or the game; null when it has none. */
@@ -452,6 +459,9 @@ export class ForgeArea extends ForgeGameObject{
     // (active, positional, its range) comes from the blueprint.
     await this.loadGameObjectList(this.sounds, GroupType.SOUND, { blueprint: true });
     await this.loadGameObjectList(this.encounters, GroupType.ENCOUNTER);
+    if(this.are?.RootNode?.fields.length){
+      this.areSource = gffSource(this.are.RootNode, this.buildARE().RootNode);
+    }
     this.context?.sceneGraphManager?.rebuild();
   }
 
@@ -505,8 +515,13 @@ export class ForgeArea extends ForgeGameObject{
         continue;
       }
       for(let j = 0; j < field.childStructs.length; j++){
-        this.gitInstanceToForgeGameObject(field.childStructs[j], groupType);
+        const loaded = this.loadedObjects?.take(label as GitListLabel, j, field.childStructs[j]);
+        if(loaded) this.attachObject(loaded);
+        else this.gitInstanceToForgeGameObject(field.childStructs[j], groupType);
       }
+    }
+    if(this.git.RootNode.fields.length){
+      this.gitSource = gffSource(this.git.RootNode, this.buildGITFields().RootNode);
     }
   }
 
@@ -654,8 +669,8 @@ export class ForgeArea extends ForgeGameObject{
    * Project file first, then KEY/BIF Demand (incomplete modules restored from game data).
    */
   private async loadLayoutBuffer(layoutResRef: string): Promise<Uint8Array | undefined> {
-    const path = `${layoutResRef}.lyt`;
-    if(await ProjectFileSystem.exists(path)){
+    const path = await ProjectFileSystem.locate(`${layoutResRef}.lyt`);
+    if(path){
       try{
         const lyt = await ProjectFileSystem.readFile(path);
         if(lyt?.byteLength){
@@ -682,8 +697,8 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   private async loadVisBuffer(layoutResRef: string): Promise<Uint8Array | undefined> {
-    const path = `${layoutResRef}.vis`;
-    if(await ProjectFileSystem.exists(path)){
+    const path = await ProjectFileSystem.locate(`${layoutResRef}.vis`);
+    if(path){
       try{
         const vis = await ProjectFileSystem.readFile(path);
         if(vis?.byteLength){
@@ -837,19 +852,24 @@ export class ForgeArea extends ForgeGameObject{
     this.visObject.attachArea(this as any);
   }
 
-  async flushLayoutAndVis(): Promise<void> {
+  /** Write the layout and room visibility. False when either could not be written. */
+  async flushLayoutAndVis(): Promise<boolean> {
     if(!this.shouldPersistLayout() || !this.layout){
-      return;
+      return true;
     }
     const areaName = this.getLayoutResRef();
     this.syncLayoutAndVisInMemory();
     if(!this.layout){
-      return;
+      return true;
     }
-    await ProjectFileSystem.writeFile(`${areaName}.lyt`, this.layout.export());
-    await ProjectFileSystem.writeFile(`${areaName}.vis`, new TextEncoder().encode(this.buildVisText()));
+    const lyt = await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${areaName}.lyt`), this.layout.export());
+    const vis = await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${areaName}.vis`), new TextEncoder().encode(this.buildVisText()));
+    if(!lyt || !vis){
+      return false;
+    }
     this.layoutPresentOnDisk = true;
     this.layoutLoadedFromGame = false;
+    return true;
   }
 
   async writeLayoutAndVis(): Promise<void> {
@@ -1012,8 +1032,7 @@ export class ForgeArea extends ForgeGameObject{
     if(!object){
       return undefined;
     }
-    object.setGITInstance(instance);
-    object.hasInstanceValues = true;
+    object.readInstance(instance);
     this.attachObject(object);
     return object;
   }
@@ -1060,6 +1079,7 @@ export class ForgeArea extends ForgeGameObject{
   ): Promise<void> {
     for(let i = 0; i < objects.length; i++){
       const object = objects[i];
+      if(this.loadedObjects?.has(object)) continue;
       try {
         if(options.blueprint){
           await object.loadBlueprint();
@@ -1081,6 +1101,8 @@ export class ForgeArea extends ForgeGameObject{
     // this.walkFaces =;
     
     for(let i = 0; i < this.rooms.length; i++){
+      const loaded = this.loadedObjects?.takeRoom(this.rooms[i]);
+      if(loaded) this.rooms[i] = loaded;
       const room = this.rooms[i];
       // Like attached objects, rooms build on the viewport's textures and particles.
       room.setArea(this);
@@ -1088,8 +1110,12 @@ export class ForgeArea extends ForgeGameObject{
         room.setContext(this.context);
       }
       try {
-        this.beforeRoomLoad?.(room);
-        await room.load();
+        if(loaded){
+          room.updateBoundingBox();
+        }else{
+          this.beforeRoomLoad?.(room);
+          await room.load();
+        }
       }catch(e){
         console.warn(`Failed to load room ${room.roomName}`, e);
       }
@@ -1147,6 +1173,13 @@ export class ForgeArea extends ForgeGameObject{
   }
 
   exportToARE(){
+    const are = this.buildARE();
+    are.RootNode = withGffSource(are.RootNode, this.areSource);
+    return are;
+  }
+
+  /** An ARE with nothing but the fields shown here. */
+  private buildARE(): KotOR.GFFObject {
     const are = new KotOR.GFFObject();
     are.FileType = 'ARE ';
 
@@ -1394,7 +1427,8 @@ export class ForgeArea extends ForgeGameObject{
     }
   }
 
-  exportToGIT(){
+  /** The GIT without the objects placed in it. */
+  private buildGITFields(): KotOR.GFFObject {
     const git = new KotOR.GFFObject();
     git.FileType = 'GIT ';
 
@@ -1413,79 +1447,30 @@ export class ForgeArea extends ForgeGameObject{
     areaPropertiesField.addChildStruct(areaPropertiesStruct);
     git.RootNode.addField(areaPropertiesField);
 
-    // CameraList
-    const cameraListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'CameraList');
-    for(let i = 0, len = this.cameras.length; i < len; i++){
-      cameraListField.addChildStruct(this.cameras[i].getGITInstance());
-    }
-    git.RootNode.addField(cameraListField);
-
-    // Creature List
-    const creatureListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Creature List');
-    for(let i = 0, len = this.creatures.length; i < len; i++){
-      creatureListField.addChildStruct(this.creatures[i].getGITInstance());
-    }
-    git.RootNode.addField(creatureListField);
-
-    // Door List
-    const doorListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Door List');
-    for(let i = 0, len = this.doors.length; i < len; i++){
-      doorListField.addChildStruct(this.doors[i].getGITInstance());
-    }
-    git.RootNode.addField(doorListField);
-
-    // Encounter List
-    const encounterListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Encounter List');
-    for(let i = 0, len = this.encounters.length; i < len; i++){
-      encounterListField.addChildStruct(this.encounters[i].getGITInstance());
-    }
-    git.RootNode.addField(encounterListField);
-
-    // List (generic/unnamed list for items)
-    const listField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'List');
-    for(let i = 0, len = this.items.length; i < len; i++){
-      listField.addChildStruct(this.items[i].getGITInstance());
-    }
-    git.RootNode.addField(listField);
-
-    // Placeable List
-    const placeableListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'Placeable List');
-    for(let i = 0, len = this.placeables.length; i < len; i++){
-      placeableListField.addChildStruct(this.placeables[i].getGITInstance());
-    }
-    git.RootNode.addField(placeableListField);
-
-    // SoundList
-    const soundListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'SoundList');
-    for(let i = 0, len = this.sounds.length; i < len; i++){
-      soundListField.addChildStruct(this.sounds[i].getGITInstance());
-    }
-    git.RootNode.addField(soundListField);
-
-    // StoreList
-    const storeListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'StoreList');
-    for(let i = 0, len = this.stores.length; i < len; i++){
-      storeListField.addChildStruct(this.stores[i].getGITInstance());
-    }
-    git.RootNode.addField(storeListField);
-
-    // TriggerList
-    const triggerListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'TriggerList');
-    for(let i = 0, len = this.triggers.length; i < len; i++){
-      triggerListField.addChildStruct(this.triggers[i].getGITInstance());
-    }
-    git.RootNode.addField(triggerListField);
-
     // UseTemplates
     git.RootNode.addField(new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'UseTemplates', this.useTemplate ? 1 : 0));
 
-    // WaypointList
-    const waypointListField = new KotOR.GFFField(KotOR.GFFDataType.LIST, 'WaypointList');
-    for(let i = 0, len = this.waypoints.length; i < len; i++){
-      waypointListField.addChildStruct(this.waypoints[i].getGITInstance());
-    }
-    git.RootNode.addField(waypointListField);
+    return git;
+  }
 
+  exportToGIT(){
+    const git = this.buildGITFields();
+    git.RootNode = withGffSource(git.RootNode, this.gitSource);
+    const placed: [string, ForgeGameObject[]][] = [
+      ['CameraList', this.cameras],
+      ['Creature List', this.creatures],
+      ['Door List', this.doors],
+      ['Encounter List', this.encounters],
+      ['List', this.items],
+      ['Placeable List', this.placeables],
+      ['SoundList', this.sounds],
+      ['StoreList', this.stores],
+      ['TriggerList', this.triggers],
+      ['WaypointList', this.waypoints],
+    ];
+    placed.forEach(([label, objects]) => {
+      setGffList(git.RootNode, label, objects.map((object) => object.instanceForSaving()!), !this.gitSource);
+    });
     return git;
   }
   

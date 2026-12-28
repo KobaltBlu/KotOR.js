@@ -258,17 +258,13 @@ export class ResourceLoader {
     const loaded = await Promise.all(archives.map(async (archive) => {
       const entries: [number, string, Uint8Array][] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
-        const resources = archive.resources;
-        for(let i = 0; i < resources.length; i++){
-          const resource = resources[i];
+        for(const resource of archive.resources){
           const buffer = await archive.getResourceBuffer(resource);
           // console.log('InitModuleCache: RIM', resource.resRef.toLocaleLowerCase, buffer);
           entries.push([resource.resType, toResRef(resource.resRef), buffer]);
         }
       }else if(isERFArchive(archive) || (archive as unknown) instanceof ERFObject){
-        const keyList = archive.keyList;
-        for(let i = 0; i < keyList.length; i++){
-          const key = keyList[i];
+        for(const key of archive.keyList){
           const buffer = await archive.getResourceBufferByResRef(key.resRef, key.resType);
           // console.log('InitModuleCache: ERF', resource.resRef.toLocaleLowerCase, buffer);
           entries.push([key.resType, toResRef(key.resRef), buffer]);

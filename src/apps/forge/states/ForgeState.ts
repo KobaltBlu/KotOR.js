@@ -1,3 +1,5 @@
+import { isExporting } from "@apps/forge/helpers/runningExports";
+import { notifyError, notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
@@ -8,6 +10,8 @@ import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeFileSystem, ForgeFileSystemResponse } from "@apps/forge/ForgeFileSystem";
 import { pathParse } from "@apps/forge/helpers/PathParse";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
+import { TabRecovery } from "@apps/forge/recovery/TabRecovery";
+import type { RecoveryCopy } from "@apps/forge/recovery/recoveryStore";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { NWScriptParser } from "@core/nwscript/compiler/NWScriptParser";
 import { ModalManagerState } from "@apps/forge/states/modal/ModalManagerState";
@@ -21,6 +25,8 @@ import { ModalScriptBrowserState } from "@apps/forge/states/modal/ModalScriptBro
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeInitializer } from "@apps/forge/ForgeInitializer";
 import { NWScriptLanguageService } from "@apps/forge/states/NWScriptLanguageService";
+import { clearGameScriptLookups } from "@apps/forge/module-editor/moduleScripts";
+import { clearGameModuleTargets } from "@apps/forge/module-editor/moduleTransitions";
 import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import { TXILanguageService } from "@apps/forge/states/TXILanguageService";
 import { RecentProject } from "@apps/forge/RecentProject";
@@ -32,14 +38,20 @@ import {
   boundGameDirectoryLabel,
   clearGameDirectoryBinding,
   isUsableDirectoryHandle,
+  persistGameDirectoryBinding,
   persistGameDirectoryHandle,
+  resolveRuntimeDirectoryHandle,
   persistGameDirectoryPath,
 } from "@core/filesystem/gameDirectoryAccess";
 import { checkGameFolder, GameFolderProblem } from "@core/filesystem/gameFolderCheck";
 import { PathDirectory } from "@core/filesystem/adapters/PathDirectory";
 import { kotorGameFromKey } from "@core/filesystem/gameDetection";
-import { getSessionSettings, shouldRestoreOpenTabs } from "@apps/forge/settings/forgeSessionSettings";
+import { getSessionSettings, entriesOfGame, shouldRestoreOpenTabs, withEntriesOfGame } from "@apps/forge/settings/forgeSessionSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
+import { decodeGameText } from "@apps/forge/helpers/gameText";
+
+/** Recent files kept; older ones drop off. */
+const MAX_RECENT_FILES = 20;
 
 export class ForgeState {
   // static MenuTop: MenuTop = new MenuTop
@@ -51,7 +63,10 @@ export class ForgeState {
   static projectExplorerTab: TabProjectExplorerState = new TabProjectExplorerState();
   static resourceExplorerTab: TabResourceExplorerState = new TabResourceExplorerState();
 
+  /** Of the game that is running. */
   static recentFiles: EditorFile[] = [];
+  /** Until then the kept list must not be replaced by the empty one above. */
+  static #recentFilesRead = false;
   static recentProjects: RecentProject[] = [];
   static explorerPaneOpen: boolean = true;
   static hasGameData: boolean = false;
@@ -215,7 +230,13 @@ export class ForgeState {
         return "cancelled";
       }
     }else{
-      const picked = await KotOR.GameFileSystem.showRequestDirectoryDialog();
+      // Firefox and Safari only let a page read a folder, and only for this visit.
+      const [access] = KotOR.GameFileSystem.availableDirectoryAccess();
+      if(!access){
+        notifyError("This browser can't give Forge the game's folder. Use Chrome, Edge, Firefox or the desktop app.");
+        return "cancelled";
+      }
+      const picked = await KotOR.GameFileSystem.showRequestDirectoryDialog(access);
       if(!picked){
         return "cancelled";
       }
@@ -225,6 +246,12 @@ export class ForgeState {
         return "invalid";
       }
       const handle = check.root as unknown as FileSystemDirectoryHandle;
+      if(access === 'readonly'){
+        KotOR.GameFileSystem.bindRootDirectory(await resolveRuntimeDirectoryHandle(handle, access, profileKey));
+        KotOR.ApplicationProfile.profile.directory_access = access;
+        await persistGameDirectoryBinding(profileKey, access, handle, picked.name);
+        return "ok";
+      }
       KotOR.GameFileSystem.bindRootDirectory(handle);
       KotOR.ApplicationProfile.profile.directory_handle = handle;
       KotOR.ApplicationProfile.profile.directory_name = check.name;
@@ -266,12 +293,15 @@ export class ForgeState {
     ModalBlueprintBrowserState.invalidateCache();
     ModalResRefBrowserState.invalidateKeyCache();
     ModalScriptBrowserState.invalidateKeyCache();
+    clearGameScriptLookups();
+    clearGameModuleTargets();
   }
 
   /**
    * Shows the loading screen
    */
-  static loaderShow(): void {
+  static loaderShow(message = 'Loading...'): void {
+    ForgeState.loaderMessage(message);
     ForgeState.processEventListener('on-loader-show', []);
   }
 
@@ -310,14 +340,11 @@ export class ForgeState {
         ForgeState.loaderMessage(message);
       });
 
+      TabProjectExplorerState.WatchProject();
+
       const finish = async () => {
         await this.initNWScriptParser();
         KotOR.BootTimeline.mark('nwscript parser');
-        try{
-          KotOR.OdysseyWalkMesh.Init();
-        }catch(e){
-          console.warn('OdysseyWalkMesh.Init failed', e);
-        }
         try{
           KotOR.AudioEngine.GetAudioEngine();
           KotOR.AudioEngine.GAIN_SFX = 0.75;
@@ -334,6 +361,7 @@ export class ForgeState {
         });
 
         ForgeState.recentFiles = ForgeState.getRecentFiles();
+        ForgeState.#recentFilesRead = true;
         ForgeState.recentProjects = ForgeState.getRecentProjects();
         
         if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
@@ -356,7 +384,7 @@ export class ForgeState {
         this.processEventListener('onRecentProjectsUpdated', []);
         this.processEventListener('onRecentFilesUpdated', []);
 
-        let restoreOpenTabs: (() => void) | undefined;
+        let restoreOpenTabs: (() => Promise<void>) | undefined;
         if(!ForgeState.#shellInitialized){
           ForgeState.tabManager.clearAllTabs();
           ForgeState.explorerTabManager.clearAllTabs();
@@ -371,23 +399,31 @@ export class ForgeState {
 
           // Reopened once the loading screen is down: every restored tab reads
           // its file straight away, and those reads would hold up the startup ones.
-          restoreOpenTabs = () => {
-            const tabStates: TabStoreState[] = (KotOR.ConfigClient.get('open_tabs', []) as TabStoreState[])
+          restoreOpenTabs = async () => {
+            const { restored, others } = await ForgeState.recovery.offer();
+            const isOf = (t: TabStoreState) => (copy: RecoveryCopy) => copy.id === t.copy
+              || (!!copy.file.path && copy.file.path === t.file?.path && copy.tabType === t.type);
+            const tabStates: TabStoreState[] = entriesOfGame<TabStoreState>(KotOR.ConfigClient.get('open_tabs', []), KotOR.ApplicationProfile.GameKey)
               // Module editor is project-scoped and must not be restored without a project.
               .filter((t) => t?.type !== 'TabModuleEditorState')
               // Nor are project files: no project is open at launch, so they would open empty.
-              .filter((t) => !t?.file?.useProjectFileSystem);
+              .filter((t) => !t?.file?.useProjectFileSystem)
+              // Those come back with their changes.
+              .filter((t) => !restored.some(isOf(t)))
+              // Changes that were turned down don't come back with the tab.
+              .filter((t) => !others.some(isOf(t)) || EditorFile.dropStoredEdits(t.file));
             if(shouldRestoreOpenTabs(session.restoreOpenTabs, tabStates)){
-              for(let i = 0; i < tabStates.length; i++){
-                const tabState = tabStates[i];
-                this.tabManager.restoreTabState(tabState);
-              }
-              if(!ForgeState.tabManager.tabs.length){
-                ForgeState.tabManager.addTab(new TabQuickStartState());
-              }
-            }else{
+              const needsGame = (t: TabStoreState) => !ForgeState.hasGameData && !!t.file?.useGameFileSystem;
+              ForgeState.#tabsAwaitingGame = tabStates.filter(needsGame);
+              ForgeState.#reopenTabs(tabStates.filter((t) => !needsGame(t)));
+            }
+            ForgeState.reopenCopies(restored);
+            if(!ForgeState.tabManager.tabs.length){
               ForgeState.tabManager.addTab(new TabQuickStartState());
             }
+            ForgeState.recovery.projectsWithCopies().then((names) => {
+              if(names.length) notifyInfo(`Unsaved changes were kept for ${names.join(', ')}. Open the project to restore them.`);
+            });
 
             const persistOpenTabs = ForgeState.#persistOpenTabs;
             ForgeState.tabManager.removeEventListener('onTabAdded', persistOpenTabs);
@@ -397,6 +433,7 @@ export class ForgeState {
             ForgeState.tabManager.addEventListener('onTabRemoved', persistOpenTabs);
             ForgeState.tabManager.addEventListener('onTabsReordered', persistOpenTabs);
 
+            ForgeState.#tabsRestored = true;
             ForgeState.saveOpenTabsState();
           };
 
@@ -419,7 +456,8 @@ export class ForgeState {
         }
         KotOR.BootTimeline.finish('forge ready');
         ForgeState.loaderHide();
-        restoreOpenTabs?.();
+        // Not waited for: it may ask about recovered changes, over the finished window.
+        restoreOpenTabs?.().catch((e) => console.error('Failed to restore open tabs', e));
         if(ForgeState.hasGameData){
           ForgeInitializer.StartStreamAudioIndexing();
           ForgeInitializer.ScheduleDeferredData();
@@ -464,6 +502,8 @@ export class ForgeState {
         MenuTopState.rebuild();
         ForgeInitializer.StartStreamAudioIndexing();
         ForgeInitializer.ScheduleDeferredData();
+        ForgeState.#reopenTabs(ForgeState.#tabsAwaitingGame.splice(0));
+        if(ForgeState.#tabsRestored) ForgeState.saveOpenTabsState();
       }
       return !!loaded;
     }catch(e){
@@ -518,8 +558,7 @@ export class ForgeState {
       KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.nss, 'nwscript').then(
         (nss: Uint8Array) => {
           this.nwscript_nss = nss;
-          const textDecoder = new TextDecoder();
-          this.nwScriptParser = new NWScriptParser(textDecoder.decode(this.nwscript_nss));
+          this.nwScriptParser = new NWScriptParser(decodeGameText(this.nwscript_nss));
           registerLanguages();
         }
       ).catch( (e) => {
@@ -547,14 +586,19 @@ export class ForgeState {
   }
 
   static getRecentFiles(): EditorFile[] {
-    if(Array.isArray(KotOR.ConfigClient.options.recent_files)){
-      KotOR.ConfigClient.options.recent_files = KotOR.ConfigClient.options.recent_files.map( (file: any) => {
-        return EditorFile.revive(file as Partial<EditorFile>);
-      });
-    }else{
-      KotOR.ConfigClient.options.recent_files = [];
-    }
-    return KotOR.ConfigClient.options.recent_files as EditorFile[];
+    return entriesOfGame<any>(KotOR.ConfigClient.options.recent_files, KotOR.ApplicationProfile.GameKey)
+      .slice(0, MAX_RECENT_FILES)
+      // Entries saved by earlier versions hold whole files; toRecentEntry drops them.
+      .map((file) => EditorFile.revive({ ...file, trackRecent: false }).toRecentEntry());
+  }
+
+  /** The list as it is kept, with the other game's. Both games have files of the same names. */
+  static #storeRecentFiles(): void {
+    KotOR.ConfigClient.options.recent_files = withEntriesOfGame(
+      KotOR.ConfigClient.options.recent_files,
+      ForgeState.recentFiles.map((file) => file.toStored()),
+      KotOR.ApplicationProfile.GameKey,
+    );
   }
 
   static addRecentFile(file: EditorFile){
@@ -568,7 +612,8 @@ export class ForgeState {
         }
 
         //Append this file to the beginning of the list
-        ForgeState.recentFiles.unshift(file);
+        ForgeState.recentFiles.unshift(file.toRecentEntry());
+        ForgeState.recentFiles.splice(MAX_RECENT_FILES);
 
         this.saveState();
 
@@ -581,9 +626,27 @@ export class ForgeState {
     }
   }
 
+  /** Open a recent file as it is on disk now. Says so when it is gone rather than opening it empty. */
+  static async openRecentFile(entry: EditorFile): Promise<void> {
+    const file = EditorFile.revive({ ...entry.toStored(), trackRecent: false });
+    try{
+      if(file.useProjectFileSystem && !(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file.path))){
+        throw new Error(ProjectFileSystem.hasRoot()
+          ? 'It is not in the project that is open.'
+          : 'It belongs to a project. Open that project first.');
+      }
+      await file.readFile();
+    }catch(e: any){
+      console.error('ForgeState.openRecentFile', e);
+      notifyError(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      return;
+    }
+    file.trackRecent = true;
+    FileTypeManager.onOpenResource(file);
+  }
+
   static clearRecentFiles(){
     ForgeState.recentFiles.splice(0, ForgeState.recentFiles.length);
-    KotOR.ConfigClient.options.recent_files = ForgeState.recentFiles;
     this.processEventListener('onRecentFilesUpdated', []);
     this.saveState();
   }
@@ -767,6 +830,7 @@ export class ForgeState {
       ForgeState.#saveTimer = undefined;
     }
     try{
+      if(ForgeState.#recentFilesRead) ForgeState.#storeRecentFiles();
       KotOR.ConfigClient.save(null as any, true); //Save the configuration silently
     }catch(e){
       console.error(e);
@@ -787,96 +851,71 @@ export class ForgeState {
     //give the use back control of the application
   }
 
-  static openFile(){
-    ForgeFileSystem.OpenFile().then( async (response: ForgeFileSystemResponse) => {
-      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-        if(Array.isArray(response.paths) && response.paths[0]){
-          const file_path = response.paths[0];
-          const parsed = pathParse(file_path);
-          if(parsed.ext == 'mdl'){
-            (window as any).dialog.showOpenDialog({
-              title: `Open MDX File (${parsed.name}.mdx)`,
-              filters: [
-                {name: 'Model File', extensions: ['mdx']},
-                {name: 'All Formats', extensions: ['*']},
-              ],
-              properties: ['createDirectory'],
-            }).then( (result: any) => {
-              let file_path2 = result.filePaths[0];
-              FileTypeManager.onOpenFile({
-                path: EditorFile.diskPathToFileURI(file_path) || file_path.replace(/\\/g, '/'),
-                path2: EditorFile.diskPathToFileURI(file_path2) || String(file_path2).replace(/\\/g, '/'),
-                filename: parsed.base, 
-                resref: parsed.name, 
-                ext: parsed.ext
-              });
-            });
-          }else{
-            FileTypeManager.onOpenFile({
-              path: EditorFile.diskPathToFileURI(file_path) || file_path.replace(/\\/g, '/'),
-              filename: parsed.base, 
-              resref: parsed.name, 
-              ext: parsed.ext
-            });
-          }
-        }
-      }else{
-        if(Array.isArray(response.handles) && response.handles[0]){
-          await ForgeState.openFileHandles([response.handles[0] as FileSystemFileHandle]);
-        }
+  static async openFile(): Promise<void> {
+    const response = await ForgeFileSystem.OpenFile({ multiple: true });
+    if(response.paths?.length) await ForgeState.openDiskPaths(response.paths);
+    if(response.handles?.length) await ForgeState.openFileHandles(response.handles as FileSystemFileHandle[]);
+  }
+
+  /** Desktop app only: open files on disk. A model and its .mdx open together. */
+  static async openDiskPaths(paths: string[]): Promise<void> {
+    const uri = (path: string) => EditorFile.diskPathToFileURI(path) || path.replace(/\\/g, '/');
+    const opened = new Set<string>();
+    for(const path of paths){
+      const ext = pathParse(path).ext.toLowerCase();
+      let main = path;
+      let mdx: string | undefined;
+      if(ext === 'mdl' || ext === 'mdx'){
+        const stem = path.slice(0, -4);
+        const other = `${stem}.${ext === 'mdl' ? 'mdx' : 'mdl'}`;
+        const pair = paths.find((item) => item.toLowerCase() === other.toLowerCase())
+          ?? (await ForgeFileSystem.pathExists(other) ? other : undefined);
+        if(pair) [main, mdx] = ext === 'mdl' ? [path, pair] : [pair, path];
       }
-    });
+      if(opened.has(main.toLowerCase())) continue;
+      opened.add(main.toLowerCase());
+      const parsed = pathParse(main);
+      FileTypeManager.onOpenFile({
+        path: uri(main),
+        ...(mdx ? { path2: uri(mdx) } : {}),
+        filename: parsed.base,
+        resref: parsed.name,
+        ext: parsed.ext,
+      });
+    }
   }
 
   /**
-   * Opens browser file handles in editor tabs: from the Open File picker, or
-   * files the operating system opened Forge with. A model opens with the
-   * .mdx of the same name when one was passed along; otherwise the player is
-   * asked for it. A lone .mdx is skipped, since it opens with its model.
+   * Open files the browser gave: picked, dropped, or opened with Forge from
+   * the desktop. A model needs its .mdx, and the other way round: the one that
+   * is missing is asked for, and without it the file opens alone.
    */
-  static async openFileHandles(handles: FileSystemFileHandle[]): Promise<void>{
+  static async openFileHandles(handles: FileSystemFileHandle[]): Promise<void> {
     const byName = new Map(handles.map((h) => [h.name.toLowerCase(), h]));
+    const uri = (handle: FileSystemFileHandle) => EditorFile.referenceURIForSystemVirtualName(handle.name);
     for(const handle of handles){
       const parsed = pathParse(handle.name);
       const ext = String(parsed.ext || '').toLowerCase();
-
-      if(ext == 'mdx'){
-        if(byName.has(`${parsed.name}.mdl`.toLowerCase())) continue;
-      }
-
-      if(ext == 'mdl'){
-        let mdxHandle = byName.get(`${parsed.name}.mdx`.toLowerCase());
-        if(!mdxHandle){
-          const originalTitle = document.title;
-          document.title = `Open MDX File (${parsed.name}.mdx)`;
-          const mdxResponse = await ForgeFileSystem.OpenFile({
-            ext: ['.mdx'],
-          });
-          document.title = originalTitle;
-          [mdxHandle] = (mdxResponse.handles || []) as FileSystemFileHandle[];
-          if(!mdxHandle){
-            continue;
-          }
+      let main = handle;
+      let mdx: FileSystemFileHandle | undefined;
+      if(ext === 'mdl' || ext === 'mdx'){
+        const otherExt = ext === 'mdl' ? 'mdx' : 'mdl';
+        let pair = byName.get(`${parsed.name}.${otherExt}`.toLowerCase());
+        if(pair && ext === 'mdx') continue;
+        if(!pair){
+          notifyInfo(`${handle.name} is half of a model. Choose ${parsed.name}.${otherExt} to open it whole.`);
+          [pair] = ((await ForgeFileSystem.OpenFile({ ext: [`.${otherExt}`] })).handles || []) as FileSystemFileHandle[];
         }
-
-        FileTypeManager.onOpenFile({
-          path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-          path2: EditorFile.referenceURIForSystemVirtualName(mdxHandle.name),
-          handle: handle,
-          handle2: mdxHandle,
-          filename: handle.name,
-          resref: parsed.name,
-          ext: parsed.ext
-        });
-        continue;
+        if(pair) [main, mdx] = ext === 'mdl' ? [handle, pair] : [pair, handle];
       }
-
+      const name = pathParse(main.name);
       FileTypeManager.onOpenFile({
-        path: EditorFile.referenceURIForSystemVirtualName(handle.name),
-        handle: handle,
-        filename: handle.name,
-        resref: parsed.name,
-        ext: parsed.ext
+        path: uri(main),
+        handle: main,
+        ...(mdx ? { path2: uri(mdx), handle2: mdx } : {}),
+        filename: main.name,
+        resref: name.name,
+        ext: name.ext,
       });
     }
   }
@@ -899,23 +938,67 @@ export class ForgeState {
     });
   }
 
+  /** Copies of edited tabs, for when Forge closes before they are saved. */
+  static recovery = new TabRecovery({
+    tabs: () => ForgeState.tabManager.tabs,
+    game: () => KotOR.ApplicationProfile.GameKey,
+    project: () => (ProjectFileSystem.hasRoot() ? {
+      name: ProjectFileSystem.rootDirectoryPath
+        ? pathParse(ProjectFileSystem.rootDirectoryPath).base
+        : ProjectFileSystem.rootDirectoryHandle?.name || 'the project',
+      path: ProjectFileSystem.rootDirectoryPath || undefined,
+      handle: ProjectFileSystem.rootDirectoryHandle || undefined,
+    } : undefined),
+  });
+
+  /** Open recovery copies, each still kept until its tab is saved or closed. */
+  static reopenCopies(copies: RecoveryCopy[]): void{
+    for(const copy of copies){
+      try{
+        const tab = ForgeState.tabManager.restoreCopy(copy);
+        if(tab) ForgeState.recovery.adopt(tab, copy);
+      }catch(e){
+        console.error('ForgeState.reopenCopies', copy.name, e);
+        notifyError(`The unsaved changes to ${copy.name} could not be restored. They are kept for the next start.`);
+      }
+    }
+    if(copies.length) ForgeState.saveOpenTabsState();
+  }
+
+  /** Until then the remembered tabs are not on screen yet, so what is there must not replace them. */
+  static #tabsRestored = false;
+
+  /**
+   * Remembered tabs of game files, while the game folder is not connected (a
+   * browser asks for it again after a restart). They open once it is.
+   */
+  static #tabsAwaitingGame: TabStoreState[] = [];
+
+  static #reopenTabs(states: TabStoreState[]): void{
+    let sideTab: ReturnType<typeof ForgeState.tabManager.restoreTabState>;
+    for(const state of states){
+      const tab = ForgeState.tabManager.restoreTabState(state);
+      if(state.side) sideTab = tab;
+    }
+    if(sideTab) ForgeState.tabManager.splitWith(sideTab);
+  }
+
   static saveOpenTabsState(){
+    if(!ForgeState.#tabsRestored) return;
     try{
       const states: TabStoreState[] = ForgeState.tabManager.tabs
         // Module editor is recreated with the project; do not persist it across reloads.
         .filter((state) => state.type !== 'TabModuleEditorState')
-        .map( (state) => {
+        .map( (state): TabStoreState => {
         const f = state.file as EditorFile;
-        const ref = f?.toReferenceURI?.();
-        const filePlain = ref && f
-          ? Object.assign({}, f as object, { path: ref } as Partial<EditorFile>)
-          : f;
         return {
           type: state.type,
-          file: filePlain as EditorFile,
+          file: f?.toStored?.({ keepEdits: true }) as unknown as EditorFile,
+          side: state === ForgeState.tabManager.sideTab || undefined,
+          copy: ForgeState.recovery.idOf(state),
         };
-      });
-      KotOR.ConfigClient.options.open_tabs = states;
+      }).concat(ForgeState.#tabsAwaitingGame);
+      KotOR.ConfigClient.options.open_tabs = withEntriesOfGame(KotOR.ConfigClient.options.open_tabs, states, KotOR.ApplicationProfile.GameKey);
       ForgeState.saveState();
     }catch(e){
       console.error(e);
@@ -926,19 +1009,30 @@ export class ForgeState {
 (window as any).ForgeState = ForgeState;
 (window as any).ProjectFileSystem = ProjectFileSystem;
 
+EditorFile.onChanged = (file) => {
+  ForgeState.recovery.fileChanged(file);
+  // A remembered tab may hold older edits than the ones just saved.
+  if(!file.unsaved_changes && ForgeState.tabManager.tabs.some((tab) => tab.file === file)) ForgeState.saveOpenTabsState();
+};
+ForgeState.tabManager.addEventListener('onTabRemoved', () => ForgeState.recovery.tabsChanged());
+// The last moment a window is sure to get before it is closed or put away.
+document.addEventListener('visibilitychange', () => {
+  if(document.visibilityState === 'hidden') ForgeState.recovery.flush();
+});
+
 // A save still waiting when the page goes away is written straight away.
 window.addEventListener('pagehide', () => ForgeState.flushState());
 
 window.addEventListener('beforeunload', (event) => { 
   console.log('Saving Editor Config');
+  ForgeState.recovery.flush();
   ForgeState.saveOpenTabsState();
   ForgeState.flushState();
-  const session = getSessionSettings();
-  if (session.confirmCloseUnsaved) {
-    const dirty = ForgeState.tabManager.tabs.some((tab) => tab.isClosable && tab.file?.unsaved_changes);
-    if (dirty) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
+  const dirty = getSessionSettings().confirmCloseUnsaved
+    && ForgeState.tabManager.tabs.some((tab) => tab.isClosable && tab.file?.unsaved_changes);
+  // An export cut off here leaves a missing or half-filled result behind, so this always asks.
+  if (dirty || isExporting()) {
+    event.preventDefault();
+    event.returnValue = "";
   }
 });

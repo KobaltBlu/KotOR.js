@@ -52,7 +52,7 @@ export class TabUTSEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
   
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'gff', (response) => {
           this.sound = new ForgeSound(response.buffer, file.resref);
           this.clearUndoHistory();
           this.processEventListener('onEditorFileLoad', [this]);
@@ -60,6 +60,11 @@ export class TabUTSEditorState extends TabState {
         });
       }
     });
+  }
+
+  destroy(): void {
+    this.audioEmitter?.destroy();
+    super.destroy();
   }
 
   async initializeAudioEmitter(){

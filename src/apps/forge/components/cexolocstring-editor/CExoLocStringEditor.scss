@@ -20,11 +20,18 @@
 
   .cexoloc-main-input-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: $spacing-md;
 
     .cexoloc-display-input {
       flex: 1;
+      min-width: 0;
+      // As tall as its text, up to a point.
+      field-sizing: content;
+      min-height: 28px;
+      max-height: 12rem;
+      resize: vertical;
+      line-height: 1.35;
       padding: 4px;
       background-color: var(--forge-bg-input);
       border: $border-width solid var(--forge-border);
@@ -33,8 +40,12 @@
       font-family: $font-family-primary;
       @include transition-form;
 
+      &.is-talk {
+        color: var(--forge-text-muted);
+      }
+
       &::placeholder {
-        color: $form-placeholder;
+        color: var(--forge-text-muted);
       }
 
       &:focus {
@@ -47,7 +58,7 @@
       padding: 4px 12px;
       cursor: pointer;
       background-color: var(--forge-accent);
-      color: var(--forge-text-bright);
+      color: var(--forge-on-accent);
       border: none;
       border-radius: $border-radius;
       transition: background-color $transition-fast ease;
@@ -60,46 +71,27 @@
         background-color: var(--forge-accent);
       }
     }
+  }
 
-    .cexoloc-button-group {
-      display: flex;
-      gap: $spacing-sm;
-    }
+  .cexoloc-talk-row {
+    display: flex;
+    justify-content: space-between;
+    gap: $spacing-md;
+    margin-top: $spacing-sm;
+    font-size: $font-size-small;
+    color: var(--forge-text-muted);
+  }
 
-    .cexoloc-save-button {
-      padding: 4px 12px;
-      cursor: pointer;
-      background-color: var(--forge-success);
-      color: var(--forge-text-bright);
-      border: none;
-      border-radius: $border-radius;
-      transition: background-color $transition-fast ease;
+  .cexoloc-link-button {
+    padding: 0;
+    cursor: pointer;
+    background: none;
+    border: none;
+    color: var(--forge-accent-text);
+    text-decoration: underline;
 
-      &:hover {
-        background-color: color-mix(in srgb, var(--forge-success) 90%, white);
-      }
-
-      &:active {
-        background-color: color-mix(in srgb, var(--forge-success) 95%, black);
-      }
-    }
-
-    .cexoloc-cancel-button {
-      padding: 4px 12px;
-      cursor: pointer;
-      background-color: var(--forge-danger);
-      color: var(--forge-text-bright);
-      border: none;
-      border-radius: $border-radius;
-      transition: background-color $transition-fast ease;
-
-      &:hover {
-        background-color: color-mix(in srgb, var(--forge-danger) 90%, white);
-      }
-
-      &:active {
-        background-color: color-mix(in srgb, var(--forge-danger) 95%, black);
-      }
+    &:hover {
+      color: var(--forge-text);
     }
   }
 
@@ -142,7 +134,7 @@
           min-width: 0; // Allow text to shrink
 
           .cexoloc-tlk-index {
-            color: var(--forge-accent-hover);
+            color: var(--forge-accent-text);
             font-weight: bold;
             font-size: $font-size-small;
             flex-shrink: 0;
@@ -199,14 +191,14 @@
 
     .cexoloc-search-icon-button {
       &:hover {
-        color: var(--forge-accent-hover);
+        color: var(--forge-accent-text);
         background-color: color-mix(in srgb, var(--forge-accent-hover) 10%, transparent);
       }
     }
 
     .cexoloc-clear-icon-button {
       &:hover {
-        color: var(--forge-danger);
+        color: var(--forge-danger-text);
         background-color: color-mix(in srgb, var(--forge-danger) 10%, transparent);
       }
     }
@@ -238,18 +230,19 @@
         padding: $spacing-xs $spacing-md;
         font-size: $font-size-small;
         cursor: pointer;
-        background-color: var(--forge-success);
-        color: var(--forge-text-bright);
+        background-color: var(--forge-accent);
+        color: var(--forge-on-accent);
         border: none;
         border-radius: $border-radius;
         transition: background-color $transition-fast ease;
 
         &:hover:not(:disabled) {
-          background-color: color-mix(in srgb, var(--forge-success) 85%, white);
+          background-color: var(--forge-accent-hover);
+          color: var(--forge-on-accent-hover);
         }
 
         &:active:not(:disabled) {
-          background-color: var(--forge-success);
+          background-color: var(--forge-accent);
         }
 
         &:disabled {
@@ -319,7 +312,7 @@
           font-size: $font-size-small;
           cursor: pointer;
           background-color: var(--forge-danger);
-          color: var(--forge-text-bright);
+          color: var(--forge-on-danger);
           border: none;
           border-radius: $border-radius;
           transition: background-color $transition-fast ease;
@@ -356,7 +349,7 @@
         @include transition-form;
 
         &::placeholder {
-          color: $form-placeholder;
+          color: var(--forge-text-muted);
         }
 
         &:focus {

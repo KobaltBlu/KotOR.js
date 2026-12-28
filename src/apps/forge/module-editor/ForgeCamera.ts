@@ -135,13 +135,13 @@ export class ForgeCamera extends ForgeGameObject {
   }
 
   setGITInstance(strt: KotOR.GFFStruct){
-    this.cameraID = strt.getFieldByLabel('CameraID').getValue() as number;
-    this.fov = strt.getFieldByLabel('FieldOfView').getValue() as number;
-    this.height = strt.getFieldByLabel('Height').getValue() as number;
-    this.micRange = strt.getFieldByLabel('MicRange').getValue() as number;
-    this.orientation.copy(strt.getFieldByLabel('Orientation').getOrientation() as Quaternion);
-    this.pitch = strt.getFieldByLabel('Pitch').getValue() as number;
-    this.position.copy(strt.getFieldByLabel('Position').getVector() as Vector3);
+    this.cameraID = (strt.getFieldByLabel('CameraID')?.getValue() ?? this.cameraID) as number;
+    this.fov = (strt.getFieldByLabel('FieldOfView')?.getValue() ?? this.fov) as number;
+    this.height = (strt.getFieldByLabel('Height')?.getValue() ?? this.height) as number;
+    this.micRange = (strt.getFieldByLabel('MicRange')?.getValue() ?? this.micRange) as number;
+    this.orientation.copy((strt.getFieldByLabel('Orientation')?.getOrientation() ?? this.orientation) as Quaternion);
+    this.pitch = (strt.getFieldByLabel('Pitch')?.getValue() ?? this.pitch) as number;
+    this.position.copy((strt.getFieldByLabel('Position')?.getVector() ?? this.position) as Vector3);
     this.applyEditorPose();
   }
 

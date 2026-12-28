@@ -1,3 +1,5 @@
+const SEARCH_SLICE_MS = 12;
+
 
 
 export class FileBrowserNode {
@@ -64,85 +66,45 @@ export class FileBrowserNode {
     return this.nodes.push(node);
   }
 
-  async searchFor(query: string, results: FileBrowserNode[] = [], chunkSize: number = 100): Promise<FileBrowserNode[]>{
-    if(this.type == 'resource'){
-      if(this.matchesPattern(this.name, query)){
-        return [...results, this];
+  /**
+   * Every file under this node whose name matches. Groups not built yet are
+   * built first, so the search covers everything. Pauses after each frame's
+   * worth of work to keep the window responsive.
+   */
+  async searchFor(query: string): Promise<FileBrowserNode[]>{
+    const matches = FileBrowserNode.matcher(query);
+    const results: FileBrowserNode[] = [];
+    const left: FileBrowserNode[] = [this];
+    let pauseAt = performance.now() + SEARCH_SLICE_MS;
+    while(left.length){
+      const node = left.pop()!;
+      if(node.type == 'resource'){
+        if(matches(node.name)) results.push(node);
+      }else{
+        if(node.hasPendingChildren) await node.ensureChildren();
+        // Last first, so they come off the stack in order.
+        for(let i = node.nodes.length - 1; i >= 0; i--) left.push(node.nodes[i]);
       }
-    }else{
-      // Unbuilt groups are built first so search covers everything, as it did
-      // when the whole tree was built at startup.
-      await this.ensureChildren();
-      // Optimize chunk size based on query complexity
-      const optimizedChunkSize = this.getOptimizedChunkSize(query, chunkSize);
-      
-      // Process nodes in chunks to avoid blocking the main thread
-      for(let i = 0; i < this.nodes.length; i += optimizedChunkSize){
-        const chunk = this.nodes.slice(i, i + optimizedChunkSize);
-        
-        // Process chunk
-        for(const node of chunk){
-          results = await node.searchFor(query, results, optimizedChunkSize);
-        }
-        
-        // Yield control back to the main thread every chunk
-        if(i + optimizedChunkSize < this.nodes.length){
-          await new Promise(resolve => setTimeout(resolve, 0));
-        }
+      if(performance.now() >= pauseAt){
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        pauseAt = performance.now() + SEARCH_SLICE_MS;
       }
     }
     return results;
   }
 
-  private getOptimizedChunkSize(query: string, defaultChunkSize: number): number {
-    // For simple queries (no wildcards), use larger chunks
-    if(!query.includes('*') && !query.includes('?')){
-      return Math.min(defaultChunkSize * 2, 200);
+  /** With * or ? the whole name must match the pattern; otherwise it only has to contain the text. */
+  private static matcher(query: string): (name: string) => boolean {
+    if(/[*?]/.test(query)){
+      const pattern = query
+        .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+        .replace(/\*/g, '.*')
+        .replace(/\?/g, '.');
+      const regex = new RegExp(`^${pattern}$`, 'i');
+      return (name) => regex.test(name);
     }
-    
-    // For complex wildcard queries, use smaller chunks
-    return Math.max(defaultChunkSize / 2, 25);
-  }
-
-  private matchesPattern(filename: string, pattern: string): boolean {
-    const lowerFilename = filename.toLowerCase();
-    const lowerPattern = pattern.toLowerCase();
-    
-    // First check if it's a wildcard pattern (contains * or ?)
-    if (pattern.includes('*') || pattern.includes('?')) {
-      // Convert wildcard pattern to regex
-      const regexPattern = this.wildcardToRegex(pattern);
-      const regex = new RegExp(regexPattern, 'i'); // Case insensitive
-      return regex.test(filename);
-    }
-    
-    // If no wildcards, check for prefix match (starts with pattern)
-    if (lowerFilename.startsWith(lowerPattern)) {
-      return true;
-    }
-    
-    // Also check for substring match (contains pattern anywhere)
-    return lowerFilename.includes(lowerPattern);
-  }
-
-  private wildcardToRegex(pattern: string): string {
-    // Escape special regex characters except * and ?
-    let regexPattern = pattern
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&') // Escape special regex chars
-      .replace(/\*/g, '.*') // * matches any characters
-      .replace(/\?/g, '.'); // ? matches single character
-    
-    // If pattern doesn't start with ^, add it to match from beginning
-    if (!regexPattern.startsWith('^')) {
-      regexPattern = '^' + regexPattern;
-    }
-    
-    // If pattern doesn't end with $, add it to match to end
-    if (!regexPattern.endsWith('$')) {
-      regexPattern = regexPattern + '$';
-    }
-    
-    return regexPattern;
+    const text = query.toLowerCase();
+    return (name) => name.toLowerCase().includes(text);
   }
 
   sort(){

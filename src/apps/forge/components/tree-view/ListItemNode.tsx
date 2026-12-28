@@ -72,9 +72,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
 
   // Get file extension for icon styling
   const getFileExtension = (name: string): string => {
-    if (!name) return '';
-    const parts = name.split('./');
-    return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+    return /\.([a-z0-9]{2,5})$/i.exec(name || '')?.[1].toLowerCase() ?? '';
   };
 
   // Get file type class for styling
@@ -133,6 +131,20 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
       case 'utt': return 'fa-file-code';
       case 'utw': return 'fa-file-code';
       case 'bic': return 'fa-file-code';
+      case 'are': return 'fa-file-code';
+      case 'git': return 'fa-file-code';
+      case 'ifo': return 'fa-file-code';
+      case 'jrl': return 'fa-file-code';
+      case 'gui': return 'fa-file-code';
+      case 'fac': return 'fa-file-code';
+      case 'gff': return 'fa-file-code';
+      case '2da': return 'fa-table';
+      case 'txt': return 'fa-file-lines';
+      case 'txi': return 'fa-file-lines';
+      case 'lyt': return 'fa-file-lines';
+      case 'vis': return 'fa-file-lines';
+      case 'mdl': return 'fa-cube';
+      case 'mdx': return 'fa-cube';
       case 'bik': return 'fa-file-video';
       case 'tga': return 'fa-file-image';
       case 'dds': return 'fa-file-image';

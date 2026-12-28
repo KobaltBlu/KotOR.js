@@ -7,15 +7,16 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { ForgeNumberField } from "@apps/forge/components/ui";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import type { ResRefKind } from "@apps/forge/states/modal/ModalResRefBrowserState";
 
 export const PropRow: React.FC<{ label: string; title?: string; children: React.ReactNode }> = ({ label, title, children }) => (
-  <div className="property-editor-row" title={title}>
+  <PropertyRow title={title}>
     <span className="property-editor-label">{label}</span>
     <span className="property-editor-value">{children}</span>
-  </div>
+  </PropertyRow>
 );
 
 const fmt = (v: number, digits = 4) => (Number.isFinite(v) ? String(Number(v.toFixed(digits))) : "—");

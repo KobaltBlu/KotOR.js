@@ -21,6 +21,59 @@ describe('TwoDAObject', () => {
     expect(b.getByID(1).label).toBe('bar');
   });
 
+  describe('tables whose names end in a null, as in global.rim', () => {
+    const tabbed = TwoDAObject.fromCSV('__rowlabel,label,race\n0,foo,a\n1,bar,b\n').toExportBuffer();
+    // The same table with a null after every column name and row label.
+    const nulled = new Uint8Array(tabbed).map((byte) => byte === 9 ? 0 : byte);
+
+    it('reads them like any other table, and writes the usual form', () => {
+      const table = new TwoDAObject(nulled);
+      expect(table.columns).toEqual(['__rowlabel', 'label', 'race']);
+      expect(table.RowCount).toBe(2);
+      expect(table.getRowByIndex(1)).toMatchObject({ __rowlabel: '1', label: 'bar', race: 'b' });
+      expect(table.toExportBuffer()).toEqual(tabbed);
+    });
+
+    it.each([['tabs', tabbed], ['nulls', nulled]])('refuses one cut short (%s)', (_name, bytes) => {
+      expect(() => new TwoDAObject(bytes.slice(0, 14))).toThrow('truncated');
+      expect(() => new TwoDAObject(bytes.slice(0, 26))).toThrow();
+    });
+  });
+
+  it('keeps row labels when written', () => {
+    const table = TwoDAObject.fromCSV('__rowlabel,label\ndanm13,foo\n1001,bar\n');
+    const read = new TwoDAObject(table.toExportBuffer());
+    expect(read.getByID('danm13' as any).label).toBe('foo');
+    expect(read.getRowByIndex(1)).toMatchObject({ __index: 1, __rowlabel: '1001', label: 'bar' });
+  });
+
+  it('writes each cell under its own column, whatever order the row holds them in', () => {
+    const table = TwoDAObject.fromCSV('__rowlabel,label,7\n0,foo,x\n');
+    table.rows[0] = { __index: 0, 7: 'x', label: 'foo', __rowlabel: '0' };
+    expect(new TwoDAObject(table.toExportBuffer()).rows[0]).toMatchObject({ label: 'foo', 7: 'x' });
+  });
+
+  describe('CSV import', () => {
+    it('numbers the rows when there is no row label column', () => {
+      const table = TwoDAObject.fromCSV('label,race\nfoo,a\nbar\n');
+      expect(table.columns).toEqual(['__rowlabel', 'label', 'race']);
+      expect(table.rows[0]).toEqual({ __index: 0, __rowlabel: '0', label: 'foo', race: 'a' });
+      expect(table.rows[1]).toEqual({ __index: 1, __rowlabel: '1', label: 'bar', race: '****' });
+    });
+
+    it.each([['blank', ',label'], ['marked by a spreadsheet', '\uFEFF__rowlabel,label']])(
+      'takes labels from a first column whose heading is %s', (_name, header) => {
+        const table = TwoDAObject.fromCSV(`${header}\ndanm13,foo\n`);
+        expect(table.columns).toEqual(['__rowlabel', 'label']);
+        expect(table.rows[0]).toEqual({ __index: 0, __rowlabel: 'danm13', label: 'foo' });
+      });
+
+    it('keeps a short line in its columns when there is no header', () => {
+      const table = TwoDAObject.fromCSV('danm13,foo,a\ndanm14,bar\n', { hasHeader: false });
+      expect(table.rows[1]).toEqual({ __index: 1, __rowlabel: 'danm14', Column1: 'bar', Column2: '****' });
+    });
+  });
+
   it('treats **** cells as null via cellParser', () => {
     expect(TwoDAObject.cellParser('****')).toBeNull();
     expect(TwoDAObject.cellParser('keep')).toBe('keep');
@@ -70,6 +123,11 @@ describe('TwoDAObject', () => {
     expect(table.columns).toEqual(['__rowlabel', 'label', 'other']);
     expect(table.getByID('b')).toMatchObject({ label: '4', other: '6' });
     expect(table.getByID('F')).toMatchObject({ label: '1', other: '3' });
+    // Written back the way the file spells them.
+    expect(Buffer.from(table.toExportBuffer()).toString('latin1')).toContain('Label\tOther\t');
+    expect(table.toCSV().split('\n')[0]).toBe('__rowlabel,Label,Other');
+    table.columns[1] = 'Renamed';
+    expect(Buffer.from(table.toExportBuffer()).toString('latin1')).toContain('Renamed\tOther\t');
   });
 
   it('reads whole numbers as far as they go', () => {

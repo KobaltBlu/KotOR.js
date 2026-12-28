@@ -9,6 +9,7 @@
 import React, { useMemo, useState } from "react";
 import * as KotORNs from "@apps/forge/KotOR";
 import { ForgeInput } from "./ForgeInput";
+import { ForgeNumberField } from "./ForgeNumberField";
 import { ForgeSelect } from "./ForgeSelect";
 import {
   TWO_DA_FILTER_THRESHOLD,
@@ -58,12 +59,13 @@ export function ForgeTwoDAIndexField(props: ForgeTwoDAIndexFieldProps) {
 
   if (!hasRows) {
     return (
-      <ForgeInput
-        type="number"
-        step={1}
+      <ForgeNumberField
+        className="forge-input"
+        step="1"
         value={Number.isFinite(props.value) ? props.value : 0}
         title={props.emptyLabel || `${props.table}.2da not loaded`}
-        onChange={(e) => props.onChange(Number(e.target.value))}
+        aria-label={`${props.table}.2da row`}
+        onCommit={(value) => props.onChange(Math.trunc(value))}
       />
     );
   }

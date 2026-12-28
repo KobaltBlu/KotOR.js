@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabUTIEditorState, ItemPropertyEntry } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -126,26 +127,26 @@ export const TabUTIEditor = function(props: BaseTabProps){
   const renderPropertyRow = (property: ItemPropertyEntry, index: number) => (
     <tr key={`item-property-${index}`}>
       <td>
-        <input type="number" min={0} max={255} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Property, row ${index + 1}`} value={property.propertyName} onChange={(e) => onPropertyFieldChange(index, 'propertyName', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Subtype, row ${index + 1}`} value={property.subtype} onChange={(e) => onPropertyFieldChange(index, 'subtype', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={255} aria-label={`Cost Table, row ${index + 1}`} value={property.costTable} onChange={(e) => onPropertyFieldChange(index, 'costTable', fitNumber(KotOR.GFFDataType.BYTE, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={65535} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', parseInt(e.target.value) || 0)} />
+        <input type="number" min={0} max={65535} aria-label={`Cost Value, row ${index + 1}`} value={property.costValue} onChange={(e) => onPropertyFieldChange(index, 'costValue', fitNumber(KotOR.GFFDataType.WORD, parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.param1} onChange={(e) => onPropertyFieldChange(index, 'param1', clampByte(parseInt(e.target.value) || 0))} />
+        <input type="number" min={0} max={255} aria-label={`Param Table, row ${index + 1}`} value={property.param1} onChange={(e) => onPropertyFieldChange(index, 'param1', clampByte(parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <input type="number" min={0} max={255} value={property.param1Value} onChange={(e) => onPropertyFieldChange(index, 'param1Value', clampByte(parseInt(e.target.value) || 0))} />
+        <input type="number" min={0} max={255} aria-label={`Param Value, row ${index + 1}`} value={property.param1Value} onChange={(e) => onPropertyFieldChange(index, 'param1Value', clampByte(parseInt(e.target.value) || 0))} />
       </td>
       <td>
-        <button className="forge-btn forge-btn--sm forge-btn--danger" onClick={() => removeProperty(index)}>
-          <i className="fa-solid fa-trash"></i>
+        <button className="forge-btn forge-btn--sm forge-btn--danger" aria-label={`Remove row ${index + 1}`} onClick={() => removeProperty(index)}>
+          <i className="fa-solid fa-trash" aria-hidden="true"></i>
         </button>
       </td>
     </tr>
@@ -168,7 +169,7 @@ export const TabUTIEditor = function(props: BaseTabProps){
                 <input type="text" value={templateResRef} disabled={true} maxLength={16} />
               </FormField>
               <FormField label="Tag" info="Unique identifier (max 32 chars).">
-                <input type="text" value={tag} onChange={onUpdateResRefField(setTag, 'tag')} maxLength={32} />
+                <input type="text" value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} maxLength={32} />
               </FormField>
               <FormField label="Comment" info="Designer-only notes.">
                 <textarea value={comment} onChange={onUpdateCExoStringField(setComment, 'comment')} rows={2} />

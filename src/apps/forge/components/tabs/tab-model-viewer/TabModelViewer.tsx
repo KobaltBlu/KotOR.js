@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useMemo, useState } from "react";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
@@ -10,7 +11,9 @@ import {
 import { KeyFrameTimelineComponent } from "@apps/forge/components/KeyFrameTimelineComponent";
 import { ModelViewerSidebarComponent } from "@apps/forge/components/ModelViewerSidebarComponent";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
-import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
+import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 
 const MODEL_VIEWER_LAYER_LABELS: Record<ModelViewerLayerKey, string> = {
@@ -160,27 +163,28 @@ export const TabModelViewer = function(props: any){
   return (
     <LayoutContainerProvider>
       <LayoutContainer southContent={southPanel} southSize={260} eastContent={eastPanel} eastSize={340}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems}>
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer}>
           <UI3DOverlayComponent context={tab.ui3DRenderer}></UI3DOverlayComponent>
         </UI3DRendererView>
-        <div className="UI3DToolPalette" style={{ marginTop: '25px' }}>
-          <ul>
-            <li className={`${controlMode === TabModelViewerControlMode.SELECT ? 'selected' : ''}`} onClick={() => tab.setControlMode(TabModelViewerControlMode.SELECT)}>
-              <a title="Select Mode"><i className="fa-solid fa-arrow-pointer"></i></a>
+        <div className="UI3DToolPalette" style={{ marginTop: '8px' }}>
+          <ul role="toolbar" aria-label="Tools">
+            <li className={controlMode === TabModelViewerControlMode.SELECT ? 'selected' : ''} title="Select Mode" {...pressable(() => tab.setControlMode(TabModelViewerControlMode.SELECT), { label: 'Select Mode', pressed: controlMode === TabModelViewerControlMode.SELECT })}>
+              <i className="fa-solid fa-arrow-pointer" aria-hidden />
             </li>
-            <li className={`${controlMode === TabModelViewerControlMode.TRANSLATE ? 'selected' : ''}`} onClick={() => tab.setControlMode(TabModelViewerControlMode.TRANSLATE)}>
-              <a title="Translate Mode"><i className="fa-solid fa-up-down-left-right"></i></a>
+            <li className={controlMode === TabModelViewerControlMode.TRANSLATE ? 'selected' : ''} title="Translate Mode" {...pressable(() => tab.setControlMode(TabModelViewerControlMode.TRANSLATE), { label: 'Translate Mode', pressed: controlMode === TabModelViewerControlMode.TRANSLATE })}>
+              <i className="fa-solid fa-up-down-left-right" aria-hidden />
             </li>
-            <li className={`${controlMode === TabModelViewerControlMode.ROTATE ? 'selected' : ''}`} onClick={() => tab.setControlMode(TabModelViewerControlMode.ROTATE)}>
-              <a title="Rotate Mode"><i className="fa-solid fa-rotate"></i></a>
+            <li className={controlMode === TabModelViewerControlMode.ROTATE ? 'selected' : ''} title="Rotate Mode" {...pressable(() => tab.setControlMode(TabModelViewerControlMode.ROTATE), { label: 'Rotate Mode', pressed: controlMode === TabModelViewerControlMode.ROTATE })}>
+              <i className="fa-solid fa-rotate" aria-hidden />
             </li>
           </ul>
-          <ul>
-            <li className={`${transformTarget === 'model' ? 'selected' : ''}`} onClick={() => tab.setTransformTarget('model')}>
-              <a title="Edit the model: move and rotate nodes where they rest"><i className="fa-solid fa-cube"></i></a>
+          <ul role="toolbar" aria-label="What to edit">
+            <li className={transformTarget === 'model' ? 'selected' : ''} title="Edit the model: move and rotate nodes where they rest" {...pressable(() => tab.setTransformTarget('model'), { label: 'Edit the model: move and rotate nodes where they rest', pressed: transformTarget === 'model' })}>
+              <i className="fa-solid fa-cube" aria-hidden />
             </li>
-            <li className={`${transformTarget === 'animation' ? 'selected' : ''}`} onClick={() => tab.setTransformTarget('animation')}>
-              <a title="Animate: move and rotate nodes as keys of the current animation"><i className="fa-solid fa-film"></i></a>
+            <li className={transformTarget === 'animation' ? 'selected' : ''} title="Animate: move and rotate nodes as keys of the current animation" {...pressable(() => tab.setTransformTarget('animation'), { label: 'Animate: move and rotate nodes as keys of the current animation', pressed: transformTarget === 'animation' })}>
+              <i className="fa-solid fa-film" aria-hidden />
             </li>
           </ul>
         </div>

@@ -1,3 +1,4 @@
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
@@ -22,7 +23,7 @@ export const GeometrySection: React.FC<GeometrySectionProps> = ({ tab, modelNode
   const run = (label: string, edit: () => void) => {
     // Each press is its own undo step.
     const error = tab.editModel(`geometry:${++geometryEdits}`, label, edit, 'model');
-    if (error) window.alert(error);
+    if (error) notifyError(error);
   };
   const button = (label: string, title: string, edit: () => void, disabled = false) => (
     <button className="forge-btn forge-btn--sm" title={title} disabled={disabled} onClick={() => run(label, edit)}>{label}</button>

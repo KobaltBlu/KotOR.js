@@ -3,6 +3,9 @@ import { ILayoutDoorHook } from "@core/interface/resource/ILayoutDoorHook";
 import { ILayoutObstacle } from "@core/interface/resource/ILayoutObstacle";
 import { ILayoutTrack } from "@core/interface/resource/ILayoutTrack";
 
+/** A number as the games read it: what can't be read is 0. */
+const readNumber = (value: string): number => parseFloat(value) || 0;
+
 /**
  * LYTObject class.
  * 
@@ -155,9 +158,9 @@ export class LYTObject {
                 this.rooms.push({
                   name: params[0],
                   position: {
-                    x: parseFloat(params[1]),
-                    y: parseFloat(params[2]),
-                    z: parseFloat(params[3])
+                    x: readNumber(params[1]),
+                    y: readNumber(params[2]),
+                    z: readNumber(params[3])
                   }
                 });
               } else {
@@ -170,9 +173,9 @@ export class LYTObject {
                 this.tracks.push({
                   name: params[0],
                   position: {
-                    x: parseFloat(params[1]),
-                    y: parseFloat(params[2]),
-                    z: parseFloat(params[3])
+                    x: readNumber(params[1]),
+                    y: readNumber(params[2]),
+                    z: readNumber(params[3])
                   }
                 });
               } else {
@@ -185,9 +188,9 @@ export class LYTObject {
                 this.obstacles.push({
                   name: params[0],
                   position: {
-                    x: parseFloat(params[1]),
-                    y: parseFloat(params[2]),
-                    z: parseFloat(params[3])
+                    x: readNumber(params[1]),
+                    y: readNumber(params[2]),
+                    z: readNumber(params[3])
                   }
                 });
               } else {
@@ -202,15 +205,15 @@ export class LYTObject {
                   room: params[0],
                   name: params[1],
                   position: {
-                    x: parseFloat(params[3]),
-                    y: parseFloat(params[4]),
-                    z: parseFloat(params[5])
+                    x: readNumber(params[3]),
+                    y: readNumber(params[4]),
+                    z: readNumber(params[5])
                   },
                   quaternion: {
-                    x: parseFloat(params[6]),
-                    y: parseFloat(params[7]),
-                    z: parseFloat(params[8]),
-                    w: parseFloat(params[9])
+                    x: readNumber(params[6]),
+                    y: readNumber(params[7]),
+                    z: readNumber(params[8]),
+                    w: readNumber(params[9])
                   }
                 });
               } else {

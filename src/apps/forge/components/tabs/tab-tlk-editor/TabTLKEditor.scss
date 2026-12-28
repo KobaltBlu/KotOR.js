@@ -9,7 +9,7 @@
   /* MenuBar is position:absolute (24px + 1px border). Reserve space like TabSSFEditor. */
   &__body {
     position: absolute;
-    top: 25px;
+    top: 0;
     right: 0;
     bottom: 0;
     left: 0;
@@ -70,7 +70,7 @@
     padding: 0.2rem 0.45rem;
     border: 1px solid var(--forge-border, rgba(255, 255, 255, 0.12));
     border-radius: 6px;
-    background: var(--forge-input-bg, rgba(0, 0, 0, 0.28));
+    background: var(--forge-bg-input, rgba(0, 0, 0, 0.28));
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 
     &:focus-within {
@@ -150,7 +150,7 @@
     }
 
     &--empty {
-      color: var(--forge-danger, rgba(240, 128, 128, 0.9));
+      color: var(--forge-danger-text);
     }
   }
 
@@ -264,7 +264,7 @@
   }
 
   &__preview-error {
-    color: var(--forge-danger, #f08080);
+    color: var(--forge-danger-text);
     font-size: 0.8rem;
   }
 
@@ -284,5 +284,42 @@
     margin-top: 0.5rem;
     font-size: var(--forge-font-size-sm, 0.8rem);
     color: var(--forge-text-muted, rgba(255, 255, 255, 0.55));
+  }
+
+  &__replace-options {
+    display: flex;
+    gap: 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  &__replace-list {
+    max-height: 40vh;
+    margin: 0;
+    padding: 0;
+    overflow: auto;
+    list-style: none;
+    border: 1px solid var(--forge-border);
+
+    li {
+      display: flex;
+      gap: 0.75rem;
+      padding: 0.3rem 0.5rem;
+      border-bottom: 1px solid var(--forge-border);
+      overflow-wrap: anywhere;
+    }
+
+    li > span:first-child {
+      flex: 0 0 4rem;
+      color: var(--forge-text-muted, rgba(255, 255, 255, 0.55));
+    }
+
+    del {
+      color: #ff9a9a;
+    }
+
+    ins {
+      color: #9be69b;
+      text-decoration: none;
+    }
   }
 }

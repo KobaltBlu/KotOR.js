@@ -16,6 +16,8 @@ import {
   type LanguageSpecSource,
 } from "./engineApiModel";
 
+const MAX_CACHED = 60;
+
 export class NSSEditorApi {
   private engineSource: LanguageSpecSource = { ...DEFAULT_LANGUAGE_SPEC };
   private engineModel: EngineApiModel | undefined;
@@ -47,11 +49,13 @@ export class NSSEditorApi {
     documentText: string,
     documentResref: string,
     includes: ReadonlyMap<string, string> | ReadonlyArray<{ resref: string; source: string }>,
-    cacheKey?: string,
   ): EngineApiModel {
-    const key = cacheKey ?? `${documentResref}|${documentText.length}|${includeKey(includes)}`;
+    const key = `${documentResref}|${textKey(documentText)}|${includeKey(includes)}`;
     const cached = this.documentCache.get(key);
     if (cached) {
+      // Used last, so it is the last to go.
+      this.documentCache.delete(key);
+      this.documentCache.set(key, cached);
       return cached;
     }
 
@@ -69,17 +73,28 @@ export class NSSEditorApi {
       isLanguageSpec,
     );
     this.documentCache.set(key, model);
+    // Every change to a script makes another one.
+    if (this.documentCache.size > MAX_CACHED) {
+      this.documentCache.delete(this.documentCache.keys().next().value!);
+    }
     return model;
   }
+}
+
+/** A text's length and a hash of it: a rename to a name as long leaves the length as it was. */
+function textKey(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}.${(hash >>> 0).toString(36)}`;
 }
 
 function includeKey(
   includes: ReadonlyMap<string, string> | ReadonlyArray<{ resref: string; source: string }>,
 ): string {
   if (!(includes instanceof Map)) {
-    return (includes as ReadonlyArray<{ resref: string; source: string }>).map((item) => `${item.resref}:${item.source.length}`).join(",");
+    return (includes as ReadonlyArray<{ resref: string; source: string }>).map((item) => `${item.resref}:${textKey(item.source)}`).join(",");
   }
-  return [...includes.entries()].map(([resref, source]) => `${resref}:${source.length}`).join(",");
+  return [...includes.entries()].map(([resref, source]) => `${resref}:${textKey(source)}`).join(",");
 }
 
 export const nssEditorApi = new NSSEditorApi();

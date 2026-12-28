@@ -12,7 +12,6 @@ import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import {
   preferredSymbols,
   rangeKey,
-  symbolDefinitionKey,
   uniqueDefinitions,
   type EngineApiModel,
   type EngineSymbol,
@@ -22,7 +21,16 @@ import {
 import { nssEditorApi } from "./NSSEditorApi";
 import { documentResref, modelForEditor } from "./nssIntelliSense";
 import type { NSSEditorTabLike, NSSLanguageHost } from "./nssLanguageHost";
-import { identifierOffsets, includeFromLine, resolveLocalIdentifier, type LocalIdentifier } from "./nssScan";
+import {
+  collectLocals,
+  isMemberName,
+  localAt,
+  NSS_RESERVED_WORDS,
+  usesOfGlobal,
+  usesOfLocal,
+  type NSSLocal,
+} from "./nssLocals";
+import { includeFromLine, maskNonCode } from "./nssScan";
 
 const LANGUAGE_ID = "nwscript";
 const NSS_SCHEME = "forge-nss";
@@ -31,7 +39,7 @@ interface IdentifierTarget {
   name: string;
   range: NSSRange;
   symbols: EngineSymbol[];
-  local?: LocalIdentifier;
+  local?: NSSLocal;
 }
 
 export function nssResourceUri(resref: string): monacoEditor.Uri {
@@ -58,17 +66,10 @@ function toNssPosition(position: monacoEditor.Position): NSSPosition {
   return { line: position.lineNumber, column: position.column };
 }
 
-function offsetToNssPosition(model: monacoEditor.editor.ITextModel, offset: number): NSSPosition {
-  const pos = model.getPositionAt(offset);
-  return { line: pos.lineNumber, column: pos.column };
-}
-
-function identifierRanges(model: monacoEditor.editor.ITextModel, name: string): monacoEditor.Range[] {
-  return identifierOffsets(model.getValue(), name).map(({ start, end }) => {
-    const s = model.getPositionAt(start);
-    const e = model.getPositionAt(end);
-    return new monacoEditor.Range(s.lineNumber, s.column, e.lineNumber, e.column);
-  });
+function offsetRange(model: monacoEditor.editor.ITextModel, start: number, end: number): monacoEditor.Range {
+  const s = model.getPositionAt(start);
+  const e = model.getPositionAt(end);
+  return new monacoEditor.Range(s.lineNumber, s.column, e.lineNumber, e.column);
 }
 
 function includeAtPosition(
@@ -91,13 +92,14 @@ function resolveIdentifierTarget(
     end: { line: position.lineNumber, column: word.endColumn },
   };
 
-  const offset = model.getOffsetAt(position);
-  const local = resolveLocalIdentifier(
-    model.getValue(),
-    offset,
-    word.word,
-    (o) => offsetToNssPosition(model, o),
-  );
+  const text = model.getValue();
+  const offset = model.getOffsetAt({ lineNumber: position.lineNumber, column: word.startColumn });
+  const masked = maskNonCode(text);
+  // Words in strings and comments, and the members of structs, only look like names of ours.
+  if (masked.slice(offset, offset + word.word.length) !== word.word || isMemberName(masked, offset)) {
+    return undefined;
+  }
+  const local = localAt(collectLocals(text), word.word, offset);
   if (local) {
     return { name: word.word, range, symbols: [], local };
   }
@@ -190,14 +192,6 @@ async function openNssAt(host: NSSLanguageHost, resref: string, range: NSSRange)
   }
 }
 
-function modelForText(
-  resref: string,
-  text: string,
-  includes?: Map<string, string>,
-): EngineApiModel {
-  return nssEditorApi.getModel(text, resref, includes ?? new Map(), `ref|${resref}|${text.length}|${[...(includes?.keys() ?? [])].join(",")}`);
-}
-
 function offsetToPosition(text: string, offset: number): NSSPosition {
   let line = 1;
   let column = 1;
@@ -212,11 +206,29 @@ function offsetToPosition(text: string, offset: number): NSSPosition {
   return { line, column };
 }
 
+interface ReferenceFile {
+  text: string;
+  resref: string;
+  path?: string;
+  model?: monacoEditor.editor.ITextModel;
+  /** Open in a tab whose editor isn't there yet. */
+  openWithoutModel?: boolean;
+}
+
+interface FileUses {
+  file: ReferenceFile;
+  uses: Array<{ start: number; end: number }>;
+  /** The names that `file` can use. */
+  api: EngineApiModel;
+  /** Where in `file` the name is declared, as offsets. */
+  declarations: Set<number>;
+}
+
 async function collectReferenceFiles(
   host: NSSLanguageHost,
   sourceModel: monacoEditor.editor.ITextModel,
-): Promise<Array<{ text: string; resref: string; path?: string; model?: monacoEditor.editor.ITextModel }>> {
-  const files = new Map<string, { text: string; resref: string; path?: string; model?: monacoEditor.editor.ITextModel }>();
+): Promise<ReferenceFile[]> {
+  const files = new Map<string, ReferenceFile>();
   const sourceResref = documentResref(sourceModel, host);
   files.set(sourceResref.toLowerCase(), {
     text: sourceModel.getValue(),
@@ -226,13 +238,14 @@ async function collectReferenceFiles(
 
   for (const tab of host.listNssTabs()) {
     const resref = tab.file?.resref;
-    if (!resref) continue;
-    const text = tab.editor?.getModel()?.getValue() ?? tab.code;
+    if (!resref || files.get(resref.toLowerCase())?.model) continue;
+    const model = tab.editor?.getModel() ?? undefined;
     files.set(resref.toLowerCase(), {
-      text,
+      text: model?.getValue() ?? tab.code,
       resref,
       path: tab.file?.path,
-      model: tab.editor?.getModel() ?? undefined,
+      model,
+      openWithoutModel: !model,
     });
   }
 
@@ -246,69 +259,212 @@ async function collectReferenceFiles(
   return [...files.values()];
 }
 
+/** The uses of a function or global in every script that means the same one. */
+async function collectGlobalUses(
+  target: IdentifierTarget,
+  sourceModel: monacoEditor.editor.ITextModel,
+  host: NSSLanguageHost,
+): Promise<FileUses[]> {
+  // By script, not by place in it: an unsaved edit moves the place.
+  const definedIn = new Set(target.symbols.map((symbol) => symbol.definition?.resref.toLowerCase()).filter((resref): resref is string => !!resref));
+  const found: FileUses[] = [];
+  if (definedIn.size === 0) return found;
+
+  const files = await collectReferenceFiles(host, sourceModel);
+  const textOf = new Map(files.map((file) => [file.resref.toLowerCase(), file.text]));
+  for (const file of files) {
+    if (!file.text.includes(target.name)) continue;
+    const includes = host.resolveIncludes ? await host.resolveIncludes(file.text) : new Map<string, string>();
+    // Open scripts are read as they stand, saved or not.
+    const current = new Map([...includes].map(([resref, text]) => [resref, textOf.get(resref.toLowerCase()) ?? text]));
+    const api = nssEditorApi.getModel(file.text, file.resref, current);
+    const visible = preferredSymbols(api, target.name)
+      .filter((symbol) => symbol.definition && definedIn.has(symbol.definition.resref.toLowerCase()));
+    if (!visible.length) continue;
+
+    const declared = new Set(
+      visible
+        .filter((symbol) => symbol.definition?.resref === file.resref)
+        .map((symbol) => rangeKey(symbol.definition!.selectionRange)),
+    );
+    const uses = usesOfGlobal(file.text, target.name);
+    const declarations = new Set(
+      uses
+        .filter(({ start, end }) => declared.has(rangeKey({
+          start: offsetToPosition(file.text, start),
+          end: offsetToPosition(file.text, end),
+        })))
+        .map(({ start }) => start),
+    );
+    if (uses.length) found.push({ file, uses, api, declarations });
+  }
+  return found;
+}
+
 async function collectReferences(
   target: IdentifierTarget,
   sourceModel: monacoEditor.editor.ITextModel,
   host: NSSLanguageHost,
   includeDeclaration: boolean,
 ): Promise<monacoEditor.languages.Location[]> {
-  if (target.local) {
-    const declarationKey = rangeKey(target.local.definition);
-    const scope = toMonacoRange(target.local.scope);
-    return identifierRanges(sourceModel, target.name)
-      .filter((range) => scope.containsRange(range))
-      .filter((range) => {
-        const key = `${range.startLineNumber}:${range.startColumn}-${range.endLineNumber}:${range.endColumn}`;
-        return includeDeclaration || key !== declarationKey;
-      })
-      .map((range) => ({ uri: sourceModel.uri, range }));
-  }
-
-  const definitionKeys = new Set(
-    target.symbols.filter((symbol) => symbol.definition).map(symbolDefinitionKey),
-  );
-  if (definitionKeys.size === 0) {
-    return [];
+  const { local } = target;
+  if (local) {
+    return usesOfLocal(sourceModel.getValue(), local)
+      .filter(({ start }) => includeDeclaration || start !== local.offset)
+      .map(({ start, end }) => ({ uri: sourceModel.uri, range: offsetRange(sourceModel, start, end) }));
   }
 
   const references: monacoEditor.languages.Location[] = [];
-  const seen = new Set<string>();
-  const files = await collectReferenceFiles(host, sourceModel);
-
-  for (const file of files) {
-    const includes = host.resolveIncludes ? await host.resolveIncludes(file.text) : new Map<string, string>();
-    const api = modelForText(file.resref, file.text, includes);
-    const visible = preferredSymbols(api, target.name);
-    if (!visible.some((symbol) => definitionKeys.has(symbolDefinitionKey(symbol)))) {
-      continue;
-    }
-
-    const declarations = new Set(
-      visible
-        .filter((symbol) => definitionKeys.has(symbolDefinitionKey(symbol)))
-        .filter((symbol) => symbol.definition?.resref === file.resref)
-        .map((symbol) => rangeKey(symbol.definition!.selectionRange)),
-    );
-
+  for (const { file, uses, declarations } of await collectGlobalUses(target, sourceModel, host)) {
     const uri = file.model?.uri ?? nssResourceUri(file.resref);
-    for (const offset of identifierOffsets(file.text, target.name)) {
-      const start = offsetToPosition(file.text, offset.start);
-      const end = offsetToPosition(file.text, offset.end);
-      const key = `${start.line}:${start.column}-${end.line}:${end.column}`;
-      if (!includeDeclaration && declarations.has(key)) {
-        continue;
+    for (const { start, end } of uses) {
+      if (!includeDeclaration && declarations.has(start)) continue;
+      const from = offsetToPosition(file.text, start);
+      const to = offsetToPosition(file.text, end);
+      references.push({ uri, range: new monacoEditor.Range(from.line, from.column, to.line, to.column) });
+    }
+  }
+  return references;
+}
+
+/** Why nothing can be called `name`, or undefined when something can. */
+function badName(name: string, host: NSSLanguageHost): string | undefined {
+  if (!/^[A-Za-z_]\w*$/.test(name)) {
+    return `${JSON.stringify(name)} is not a valid NWScript identifier.`;
+  }
+  if (NSS_RESERVED_WORDS.has(name) || host.getEngineTypes().some((type) => type.name === name)) {
+    return `"${name}" is a word of the NWScript language.`;
+  }
+  return undefined;
+}
+
+/** Why the symbols can't be renamed: what declares them isn't ours to change. */
+async function fixedDefinition(
+  symbols: EngineSymbol[],
+  model: monacoEditor.editor.ITextModel,
+  host: NSSLanguageHost,
+): Promise<string | undefined> {
+  if (symbols.every((symbol) => symbol.sourceKind === "engine")) {
+    return "Engine API symbols come from the active nwscript.nss and cannot be renamed from a script.";
+  }
+  const current = documentResref(model, host).toLowerCase();
+  const ours = new Set([current]);
+  for (const tab of host.listNssTabs()) {
+    if (tab.file?.resref && tab.file.path && !tab.file.archive_path && !tab.file.useGameFileSystem) {
+      ours.add(tab.file.resref.toLowerCase());
+    }
+  }
+  const outside = symbols
+    .map((symbol) => symbol.definition?.resref)
+    .filter((resref): resref is string => !!resref && !ours.has(resref.toLowerCase()));
+  if (!outside.length) return undefined;
+  const project = new Set((await host.listProjectNss()).map((file) => file.resref.toLowerCase()));
+  const game = outside.find((resref) => !project.has(resref.toLowerCase()));
+  return game && `This is declared in ${game}.nss, a game script that isn't in the project. Copy it into the project to rename it.`;
+}
+
+/** Put `newName` in place of each of `uses`; everything else in the text, line endings included, stays. */
+export function replaceUses(text: string, uses: ReadonlyArray<{ start: number; end: number }>, newName: string): string {
+  let out = "";
+  let from = 0;
+  for (const { start, end } of [...uses].sort((a, b) => a.start - b.start)) {
+    out += text.slice(from, start) + newName;
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+type RenameResult = monacoEditor.languages.WorkspaceEdit & monacoEditor.languages.Rejection;
+
+async function renameEdits(
+  model: monacoEditor.editor.ITextModel,
+  position: monacoEditor.Position,
+  newName: string,
+  host: NSSLanguageHost,
+): Promise<RenameResult> {
+  const reject = (rejectReason: string): RenameResult => ({ edits: [], rejectReason });
+  const target = resolveIdentifierTarget(model, position, host);
+  if (!target) return reject("No NWScript symbol at this location.");
+  if (newName === target.name) return { edits: [] };
+  const bad = badName(newName, host);
+  if (bad) return reject(bad);
+
+  const { local } = target;
+  if (local) {
+    const text = model.getValue();
+    // One of that name whose block overlaps this one's would take over some of the uses, or lose its own.
+    const taken = collectLocals(text).some((other) =>
+      other.name === newName && other.offset < local.scopeEnd && local.offset < other.scopeEnd);
+    if (taken) return reject(`This function already has a variable called ${newName}.`);
+    if (modelForEditor(model, host).symbolsByName.has(newName)) {
+      return reject(`${newName} is already the name of a function or constant.`);
+    }
+    return {
+      edits: usesOfLocal(text, local).map(({ start, end }) => ({
+        resource: model.uri,
+        versionId: model.getVersionId(),
+        textEdit: { range: offsetRange(model, start, end), text: newName },
+      })),
+    };
+  }
+
+  const fixed = await fixedDefinition(target.symbols, model, host);
+  if (fixed) return reject(fixed);
+
+  const edits: monacoEditor.languages.IWorkspaceTextEdit[] = [];
+  const closed: Array<{ path: string; before: string; after: string }> = [];
+  for (const { file, uses, api } of await collectGlobalUses(target, model, host)) {
+    if (api.symbolsByName.has(newName)) {
+      return reject(`${newName} is already the name of a function or constant in ${file.resref}.nss.`);
+    }
+    const locals = collectLocals(file.text);
+    if (uses.some(({ start }) => localAt(locals, newName, start))) {
+      return reject(`${file.resref}.nss has a variable called ${newName} where this is used.`);
+    }
+    if (file.model) {
+      for (const { start, end } of uses) {
+        edits.push({
+          resource: file.model.uri,
+          versionId: file.model.getVersionId(),
+          textEdit: { range: offsetRange(file.model, start, end), text: newName },
+        });
       }
-      const locKey = `${file.resref}|${key}`;
-      if (seen.has(locKey)) continue;
-      seen.add(locKey);
-      references.push({
-        uri,
-        range: new monacoEditor.Range(start.line, start.column, end.line, end.column),
-      });
+    } else if (file.openWithoutModel) {
+      return reject(`${file.resref}.nss is still opening. Show its tab, then rename again.`);
+    } else if (file.path && host.writeProjectFile) {
+      closed.push({ path: file.path, before: file.text, after: replaceUses(file.text, uses, newName) });
     }
   }
 
-  return references;
+  if (closed.length && host.writeProjectFile) {
+    const paths = closed.map((file) => file.path);
+    if (host.confirmRenameInFiles && !(await host.confirmRenameInFiles(paths, target.name, newName))) {
+      return reject("Nothing was renamed.");
+    }
+    const written: typeof closed = [];
+    for (const file of closed) {
+      if (await host.writeProjectFile(file.path, file.after)) {
+        written.push(file);
+        continue;
+      }
+      const stuck: string[] = [];
+      for (const done of written) {
+        if (!(await host.writeProjectFile(done.path, done.before))) stuck.push(done.path);
+      }
+      return reject(`${file.path} couldn't be saved, so nothing was renamed.`
+        + (stuck.length ? ` These couldn't be put back: ${stuck.join(", ")}.` : ""));
+    }
+    host.renamedInFiles?.(paths, async () => {
+      const now = new Map((await host.listProjectNss()).map((file) => [file.path, file.text]));
+      const kept: string[] = [];
+      for (const file of closed) {
+        const same = now.get(file.path) === file.after;
+        if (!same || !(await host.writeProjectFile!(file.path, file.before))) kept.push(file.path);
+      }
+      return kept;
+    });
+  }
+  return { edits };
 }
 
 export function registerNssNavigation(host: NSSLanguageHost): void {
@@ -344,7 +500,7 @@ export function registerNssNavigation(host: NSSLanguageHost): void {
       if (!target) return [];
 
       if (target.local) {
-        return [{ uri: model.uri, range: toMonacoRange(target.local.definition) }];
+        return [{ uri: model.uri, range: offsetRange(model, target.local.offset, target.local.offset + target.name.length) }];
       }
 
       const locations: monacoEditor.languages.Location[] = [];
@@ -367,7 +523,7 @@ export function registerNssNavigation(host: NSSLanguageHost): void {
   });
 
   monacoEditor.languages.registerRenameProvider(LANGUAGE_ID, {
-    resolveRenameLocation: (model, position) => {
+    resolveRenameLocation: async (model, position) => {
       if (includeAtPosition(model, position)) {
         return {
           rejectReason: "Rename Symbol does not rename #include resource files.",
@@ -383,87 +539,16 @@ export function registerNssNavigation(host: NSSLanguageHost): void {
           text: "",
         };
       }
-      if (!target.local && target.symbols.every((symbol) => symbol.sourceKind === "engine")) {
-        return {
-          rejectReason: "Engine API symbols come from the active nwscript.nss and cannot be renamed from a script.",
-          range: toMonacoRange(target.range),
-          text: target.name,
-        };
+      const rejectReason = target.local ? undefined : await fixedDefinition(target.symbols, model, host);
+      if (rejectReason) {
+        return { rejectReason, range: toMonacoRange(target.range), text: target.name };
       }
       return {
         range: toMonacoRange(target.range),
         text: target.name,
       };
     },
-    provideRenameEdits: async (model, position, newName) => {
-      if (!/^[A-Za-z_]\w*$/.test(newName)) {
-        return {
-          edits: [],
-          rejectReason: `${JSON.stringify(newName)} is not a valid NWScript identifier.`,
-        };
-      }
-      const target = resolveIdentifierTarget(model, position, host);
-      if (!target) {
-        return { edits: [] };
-      }
-      if (!target.local && target.symbols.every((symbol) => symbol.sourceKind === "engine")) {
-        return {
-          edits: [],
-          rejectReason: "Engine API symbols come from the active nwscript.nss and cannot be renamed from a script.",
-        };
-      }
-
-      const locations = await collectReferences(target, model, host, true);
-      const edits: monacoEditor.languages.IWorkspaceTextEdit[] = [];
-      const projectPatches = new Map<string, { replacements: NSSRange[] }>();
-      const projectFiles = await host.listProjectNss();
-
-      for (const location of locations) {
-        const openModel = monacoEditor.editor.getModel(location.uri);
-        if (openModel) {
-          edits.push({
-            resource: location.uri,
-            versionId: openModel.getVersionId(),
-            textEdit: {
-              range: location.range,
-              text: newName,
-            },
-          });
-          continue;
-        }
-
-        const resref = resrefFromUri(location.uri);
-        if (!resref) continue;
-        const project = projectFiles.find((file) => file.resref.toLowerCase() === resref.toLowerCase());
-        if (!project || !host.writeProjectFile) continue;
-        const existing = projectPatches.get(project.path) ?? { replacements: [] };
-        existing.replacements.push({
-          start: { line: location.range.startLineNumber, column: location.range.startColumn },
-          end: { line: location.range.endLineNumber, column: location.range.endColumn },
-        });
-        projectPatches.set(project.path, existing);
-      }
-
-      for (const [path, patch] of projectPatches) {
-        const project = projectFiles.find((file) => file.path === path);
-        if (!project || !host.writeProjectFile) continue;
-        const lines = project.text.split(/\r?\n/);
-        const ordered = patch.replacements.sort((a, b) =>
-          b.start.line - a.start.line || b.start.column - a.start.column,
-        );
-        for (const replacement of ordered) {
-          const lineIndex = replacement.start.line - 1;
-          const line = lines[lineIndex];
-          if (line == null) continue;
-          const start = replacement.start.column - 1;
-          const end = replacement.end.column - 1;
-          lines[lineIndex] = line.slice(0, start) + newName + line.slice(end);
-        }
-        await host.writeProjectFile(path, lines.join("\n"));
-      }
-
-      return { edits };
-    },
+    provideRenameEdits: (model, position, newName) => renameEdits(model, position, newName, host),
   });
 
   monacoEditor.languages.registerDocumentHighlightProvider(LANGUAGE_ID, {
@@ -471,34 +556,22 @@ export function registerNssNavigation(host: NSSLanguageHost): void {
       const target = resolveIdentifierTarget(model, position, host);
       if (!target) return [];
 
-      if (target.local) {
-        const declarationKey = rangeKey(target.local.definition);
-        const scope = toMonacoRange(target.local.scope);
-        return identifierRanges(model, target.name)
-          .filter((range) => scope.containsRange(range))
-          .map((range) => {
-            const key = `${range.startLineNumber}:${range.startColumn}-${range.endLineNumber}:${range.endColumn}`;
-            return {
-              range,
-              kind: key === declarationKey
-                ? monacoEditor.languages.DocumentHighlightKind.Write
-                : monacoEditor.languages.DocumentHighlightKind.Read,
-            };
-          });
-      }
-
+      const text = model.getValue();
+      const { local } = target;
       const currentResref = documentResref(model, host);
-      const declarationRanges = new Set(
+      const declarations = new Set(
         target.symbols
           .filter((symbol) => symbol.definition?.resref === currentResref)
           .map((symbol) => rangeKey(symbol.definition!.selectionRange)),
       );
-
-      return identifierRanges(model, target.name).map((range) => {
-        const key = `${range.startLineNumber}:${range.startColumn}-${range.endLineNumber}:${range.endColumn}`;
+      return (local ? usesOfLocal(text, local) : usesOfGlobal(text, target.name)).map(({ start, end }) => {
+        const range = offsetRange(model, start, end);
+        const declared = local
+          ? start === local.offset
+          : declarations.has(`${range.startLineNumber}:${range.startColumn}-${range.endLineNumber}:${range.endColumn}`);
         return {
           range,
-          kind: declarationRanges.has(key)
+          kind: declared
             ? monacoEditor.languages.DocumentHighlightKind.Write
             : monacoEditor.languages.DocumentHighlightKind.Read,
         };

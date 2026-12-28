@@ -1,3 +1,6 @@
+import { rovingIndex } from "@apps/forge/helpers/rovingKeys";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { TabModuleEditorState } from "@apps/forge/states/tabs";
 import { SceneGraphTreeView } from "@apps/forge/components/SceneGraphTreeView";
@@ -16,6 +19,8 @@ import {
   useBlueprintInfo,
 } from "@apps/forge/components/ModuleEditorInspectorParts";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { ForgeColorField, ForgeNumberField, ForgeScrubLabel, ForgeTwoDAIndexField, ForgeVector3Field } from "@apps/forge/components/ui";
 import { ForgeCreature } from "@apps/forge/module-editor/ForgeCreature";
 import { ForgeCamera } from "@apps/forge/module-editor/ForgeCamera";
@@ -279,12 +284,23 @@ export const ModuleEditorSidebarComponent = function(props: any){
       )}
       <div className="tab-host">
         <div className="tabs">
-          <ul className="tabs-menu tabs-flex-wrap" role="tablist">
+          <ul
+            className="tabs-menu tabs-flex-wrap"
+            role="tablist"
+            aria-label="Module panels"
+            onKeyDown={(e) => {
+              const next = rovingIndex(e.key, SIDEBAR_TABS.findIndex((entry) => entry.id === selectedTab), SIDEBAR_TABS.length);
+              if (next === undefined) return;
+              e.preventDefault();
+              setSelectedTab(SIDEBAR_TABS[next].id);
+              (e.currentTarget.children[next] as HTMLElement | undefined)?.focus();
+            }}
+          >
             {SIDEBAR_TABS.map((entry) => (
               <li
                 key={entry.id}
                 role="tab"
-                tabIndex={0}
+                tabIndex={selectedTab === entry.id ? 0 : -1}
                 aria-selected={selectedTab === entry.id}
                 className={`forge-tab ${selectedTab === entry.id ? 'active' : ''}`}
                 onClick={() => setSelectedTab(entry.id)}
@@ -469,7 +485,7 @@ function getGITPropertyDefinitions(gameObject: ForgeGameObject): GITPropertyDef[
 
     case 'ForgeStore':
       props = [
-        { propertyName: 'resref', label: 'ResRef', type: 'string', gitFieldLabel: 'ResRef', section: 'Identity' },
+        { propertyName: 'templateResRef', label: 'Template ResRef', type: 'string', gitFieldLabel: 'ResRef', section: 'Identity' },
         { propertyName: 'position', label: 'Position', type: 'position', section: 'Transform' },
         {
           propertyName: 'rotation',
@@ -704,7 +720,7 @@ const GITInstancePropertiesEditor = function(props: { gameObject: ForgeGameObjec
             <button className="git-instance-properties-editor__action-btn" onClick={() => {
               tab.selectGameObject(selectedObject);
               if(!tab.setPreviewWarpFromSelection()){
-                window.alert("Waypoint needs a Tag to pin as preview warp.");
+                notifyError("Waypoint needs a Tag to pin as preview warp.");
               }
             }}>Pin Preview Warp</button>
           ) : null}
@@ -878,14 +894,14 @@ const MultiPropertyEditor = function(props: {
     case 'number': {
       const shared = sharedValue(objects, (object) => Number((object as any)[propertyName]) || 0, nearlyEqual);
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <ForgeNumberField
             value={shared.value ?? 0}
             mixed={shared.mixed}
             onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'string': {
@@ -893,7 +909,7 @@ const MultiPropertyEditor = function(props: {
       const isResRef = propertyDef.gitFieldLabel === 'TemplateResRef' || propertyDef.gitFieldLabel === 'ResRef';
       const isTemplate = propertyDef.gitFieldLabel === 'TemplateResRef';
       const row = (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <MixedTextField
             value={shared.value ?? ''}
@@ -910,7 +926,7 @@ const MultiPropertyEditor = function(props: {
               <i className="fa-solid fa-folder-open"></i>
             </button>
           ) : null}
-        </div>
+        </PropertyRow>
       );
       if(!isTemplate) return row;
       return (
@@ -925,14 +941,14 @@ const MultiPropertyEditor = function(props: {
     case 'boolean': {
       const shared = sharedValue(objects, (object) => !!(object as any)[propertyName]);
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           {label}
           <MixedCheckbox
             checked={!!shared.value}
             mixed={shared.mixed}
             onCommit={(value) => commit((object) => object.setProperty(propertyName, value as any))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'position': {
@@ -943,7 +959,7 @@ const MultiPropertyEditor = function(props: {
         object.setProperty('position' as keyof ForgeGameObject, object.position as any);
       }, `-position-${axis}`);
       return (
-        <div className="property-editor-row property-editor-row--stacked">
+        <PropertyRow className="property-editor-row--stacked">
           <label className="property-editor-label">{propertyDef.label}:</label>
           <ForgeVector3Field
             value={{ x: shared.x.value ?? 0, y: shared.y.value ?? 0, z: shared.z.value ?? 0 }}
@@ -951,7 +967,7 @@ const MultiPropertyEditor = function(props: {
             onCommit={(axis, value) => setAxis(axis, objects.map(() => value))}
             onScrub={(axis, value) => setAxis(axis, offsetAll(objects.map((object) => object.position[axis]), value))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     case 'rotation': {
@@ -965,7 +981,7 @@ const MultiPropertyEditor = function(props: {
         object.setProperty('rotation' as keyof ForgeGameObject, object.rotation as any);
       }, '-rotation-z');
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             <ForgeScrubLabel
               value={shown}
@@ -981,7 +997,7 @@ const MultiPropertyEditor = function(props: {
             mixed={shared.mixed}
             onCommit={(value) => setYaw(objects.map(() => fromShown(value)))}
           />
-        </div>
+        </PropertyRow>
       );
     }
     default:
@@ -1080,7 +1096,7 @@ const StringPropertyEditor = function(props: {
   };
 
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">
         {propertyDef.label}:
       </label>
@@ -1142,7 +1158,7 @@ const StringPropertyEditor = function(props: {
           </ul>
         )}
       </div>
-    </div>
+    </PropertyRow>
   );
 };
 
@@ -1204,7 +1220,7 @@ const PropertyEditor = function(props: {
   switch(propertyDef.type){
     case 'number':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis" title={propertyDef.gitFieldLabel === 'ZOrientation' ? 'Third component of orientation vector; geometry yaw uses full X/Y/Z vector' : undefined}>
             {propertyDef.label}:
           </label>
@@ -1213,7 +1229,7 @@ const PropertyEditor = function(props: {
             value={Number(currentValue) || 0}
             onCommit={(value) => updateValue(value)}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'cameraFacing':
@@ -1224,7 +1240,7 @@ const PropertyEditor = function(props: {
         const camera = gameObject as ForgeCamera;
         const degrees = camera.getFacingYawDegrees();
         return (
-          <div className="property-editor-row">
+          <PropertyRow>
             <label
               className="property-editor-label property-editor-label--ellipsis"
               title="GIT Orientation is a yaw-only quaternion; Pitch is a separate field"
@@ -1240,7 +1256,7 @@ const PropertyEditor = function(props: {
                 onEdited?.();
               }}
             />
-          </div>
+          </PropertyRow>
         );
       }
 
@@ -1256,7 +1272,7 @@ const PropertyEditor = function(props: {
 
     case 'boolean':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
@@ -1266,14 +1282,14 @@ const PropertyEditor = function(props: {
             onChange={(e) => updateValue(e.target.checked)}
             className="property-editor-checkbox"
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'position':
       // Position is a reference to container.position, so we update it directly.
       // The vector gets its own line under the label, so every axis fits.
       return (
-        <div className="property-editor-row property-editor-row--stacked">
+        <PropertyRow className="property-editor-row--stacked">
           <label className="property-editor-label">
             {propertyDef.label}:
           </label>
@@ -1288,7 +1304,7 @@ const PropertyEditor = function(props: {
               }
             }}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'rotation':
@@ -1307,7 +1323,7 @@ const PropertyEditor = function(props: {
         };
         return (
           <>
-            <div className="property-editor-row">
+            <PropertyRow>
               <label
                 className="property-editor-label property-editor-label--ellipsis"
                 title={propertyDef.showFacingVector ? 'GIT stores XOrientation/YOrientation as a facing unit vector' : undefined}
@@ -1321,16 +1337,16 @@ const PropertyEditor = function(props: {
                 value={shownValue}
                 onCommit={commitRotation}
               />
-            </div>
+            </PropertyRow>
             {facing ? (
-              <div className="property-editor-row property-editor-row--hint">
+              <PropertyRow className="property-editor-row--hint">
                 <label className="property-editor-label property-editor-label--ellipsis">
                   XO / YO:
                 </label>
                 <span className="git-instance-properties-editor__hint">
                   {facing.x.toFixed(4)}, {facing.y.toFixed(4)}
                 </span>
-              </div>
+              </PropertyRow>
             ) : null}
           </>
         );
@@ -1338,7 +1354,7 @@ const PropertyEditor = function(props: {
       // Full rotation editor
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1350,8 +1366,8 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1363,8 +1379,8 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1376,14 +1392,14 @@ const PropertyEditor = function(props: {
                 updateValue(rot);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'quaternion':
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1395,8 +1411,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1408,8 +1424,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1421,8 +1437,8 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} W:
             </label>
@@ -1434,14 +1450,14 @@ const PropertyEditor = function(props: {
                 updateValue(quat);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'vector3':
       return (
         <>
-          <div className="property-editor-row">
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} X:
             </label>
@@ -1453,8 +1469,8 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Y:
             </label>
@@ -1466,8 +1482,8 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
-          <div className="property-editor-row">
+          </PropertyRow>
+          <PropertyRow>
             <label className="property-editor-label">
               {propertyDef.label} Z:
             </label>
@@ -1479,13 +1495,13 @@ const PropertyEditor = function(props: {
                 updateValue(vec);
               }}
             />
-          </div>
+          </PropertyRow>
         </>
       );
 
     case 'CExoLocString':
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
@@ -1493,7 +1509,7 @@ const PropertyEditor = function(props: {
             value={currentValue instanceof KotOR.CExoLocString ? currentValue : new KotOR.CExoLocString(-1)}
             onChange={(value) => updateValue(value)}
           />
-        </div>
+        </PropertyRow>
       );
 
     case 'transition':
@@ -1510,26 +1526,26 @@ const PropertyEditor = function(props: {
         return <SpawnPointArrayEditor encounter={gameObject} tab={tab} />;
       }
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
           <div className="property-editor-message property-editor-message--italic">
             Array editing is not available for this field.
           </div>
-        </div>
+        </PropertyRow>
       );
 
     default:
       return (
-        <div className="property-editor-row">
+        <PropertyRow>
           <label className="property-editor-label property-editor-label--ellipsis">
             {propertyDef.label}:
           </label>
           <div className="property-editor-message property-editor-message--italic">
             Editing for this property type is not yet implemented.
           </div>
-        </div>
+        </PropertyRow>
       );
   }
 }
@@ -1541,12 +1557,12 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
 
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Vertices:</label>
         <button className="forge-btn" onClick={() => { gameObject.addVertex(); tab.updateFile(); refresh(); }}>Add</button>
-      </div>
+      </PropertyRow>
       {gameObject.vertices.map((vertex, index) => (
-        <div key={index} className="property-editor-row">
+        <PropertyRow key={index}>
           <label className="property-editor-label">{index}</label>
           <ForgeNumberField value={vertex.x} onCommit={(value) => {
             vertex.x = value;
@@ -1578,7 +1594,7 @@ const VertexArrayEditor = function(props: { gameObject: ForgeTrigger | ForgeEnco
             }
           }}>Sel</button>
           <button className="forge-btn" onClick={() => { gameObject.removeVertex(index); tab.updateFile(); refresh(); }}>Del</button>
-        </div>
+        </PropertyRow>
       ))}
     </div>
   );
@@ -1591,12 +1607,12 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
 
   return (
     <div>
-      <div className="property-editor-row">
+      <PropertyRow>
         <label className="property-editor-label">Spawn Points:</label>
         <button className="forge-btn" onClick={() => { encounter.addSpawnPoint(); tab.updateFile(); refresh(); }}>Add</button>
-      </div>
+      </PropertyRow>
       {encounter.spawnPointList.map((point, index) => (
-        <div key={index} className="property-editor-row">
+        <PropertyRow key={index}>
           <label className="property-editor-label">{index}</label>
           <ForgeNumberField title="X" value={point.position.x} onCommit={(value) => {
             point.position.x = value;
@@ -1624,7 +1640,7 @@ const SpawnPointArrayEditor = function(props: { encounter: ForgeEncounter; tab: 
             }}
           />
           <button className="forge-btn" onClick={() => { encounter.removeSpawnPoint(index); tab.updateFile(); refresh(); }}>Del</button>
-        </div>
+        </PropertyRow>
       ))}
     </div>
   );
@@ -1648,15 +1664,17 @@ function useHistoryRevision(tab: TabModuleEditorState): number {
 
 function ScalarRow(props: { label: string; children: React.ReactNode }){
   return (
-    <div className="property-editor-row">
+    <PropertyRow>
       <label className="property-editor-label property-editor-label--ellipsis">{props.label}:</label>
       {props.children}
-    </div>
+    </PropertyRow>
   );
 }
 
-function NumberField(props: { value: number; onChange: (value: number) => void; step?: string }){
-  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={props.onChange} />;
+/** `type` is how the file stores the number: a decimal with a `step`, else a whole number. */
+function NumberField(props: { value: number; onChange: (value: number) => void; step?: string; type?: GFFDataType }){
+  const type = props.type ?? (props.step ? GFFDataType.FLOAT : GFFDataType.INT);
+  return <ForgeNumberField step={props.step || "1"} value={props.value} onCommit={(value) => props.onChange(fitNumber(type, value))} />;
 }
 
 function TextField(props: { value: string; onChange: (value: string) => void; maxLength?: number }){
@@ -1766,7 +1784,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
       <CollapsibleSection title="Identity">
       <ScalarRow label="Name">
-        <CExoLocStringEditor value={area.name} onChange={(value) => { area.name = value; mark(); }} />
+        <CExoLocStringEditor value={area.name} onChange={(value) => { area.name = value; mark("are-name"); }} />
       </ScalarRow>
       <ScalarRow label="Tag">
         <TextField value={area.tag} onChange={(value) => { area.tag = value; mark("are-tag"); }} />
@@ -1775,7 +1793,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <TextField value={area.comments} onChange={(value) => { area.comments = value; mark("comments"); }} />
       </ScalarRow>
       <ScalarRow label="Load Screen ID">
-        <NumberField value={area.loadScreenId} onChange={(value) => { area.loadScreenId = value; mark("loadScreenId"); }} />
+        <NumberField type={GFFDataType.WORD} value={area.loadScreenId} onChange={(value) => { area.loadScreenId = value; mark("loadScreenId"); }} />
       </ScalarRow>
       <ScalarRow label="Creator ID">
         <NumberField value={area.creatorId} onChange={(value) => { area.creatorId = value; mark("creatorId"); }} />
@@ -1784,7 +1802,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <NumberField value={area.id} onChange={(value) => { area.id = value; mark("are-id"); }} />
       </ScalarRow>
       <ScalarRow label="Version">
-        <NumberField value={area.version} onChange={(value) => { area.version = value; mark("are-version"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.version} onChange={(value) => { area.version = value; mark("are-version"); }} />
       </ScalarRow>
 </CollapsibleSection>
 
@@ -1829,13 +1847,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <BoolField value={area.stealthXPEnabled} onChange={(value) => { area.stealthXPEnabled = value; mark(); }} />
       </ScalarRow>
       <ScalarRow label="Stealth XP Loss">
-        <NumberField value={area.stealthXPLoss} onChange={(value) => { area.stealthXPLoss = value; mark("stealthXPLoss"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.stealthXPLoss} onChange={(value) => { area.stealthXPLoss = value; mark("stealthXPLoss"); }} />
       </ScalarRow>
       <ScalarRow label="Stealth XP Max">
-        <NumberField value={area.stealthXPMax} onChange={(value) => { area.stealthXPMax = value; mark("stealthXPMax"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.stealthXPMax} onChange={(value) => { area.stealthXPMax = value; mark("stealthXPMax"); }} />
       </ScalarRow>
       <ScalarRow label="Flags">
-        <NumberField value={area.flags} onChange={(value) => { area.flags = value; mark("flags"); }} />
+        <NumberField type={GFFDataType.DWORD} value={area.flags} onChange={(value) => { area.flags = value; mark("flags"); }} />
       </ScalarRow>
       <ScalarRow label="Alpha Test">
         <NumberField value={area.alphaTest} step="0.01" onChange={(value) => { area.alphaTest = value; mark("alphaTest"); }} />
@@ -1847,7 +1865,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <TextField value={area.defaultEnvMap} maxLength={16} onChange={(value) => { area.defaultEnvMap = value; mark("defaultEnvMap"); }} />
       </ScalarRow>
       <ScalarRow label="Lighting Scheme">
-        <NumberField value={area.lightingScheme} onChange={(value) => { area.lightingScheme = value; mark("lightingScheme"); }} />
+        <NumberField type={GFFDataType.BYTE} value={area.lightingScheme} onChange={(value) => { area.lightingScheme = value; mark("lightingScheme"); }} />
       </ScalarRow>
       <ScalarRow label="Mod Listen Check">
         <NumberField value={area.modListenCheck} onChange={(value) => { area.modListenCheck = value; mark("modListenCheck"); }} />
@@ -1856,7 +1874,7 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
         <NumberField value={area.modSpotCheck} onChange={(value) => { area.modSpotCheck = value; mark("modSpotCheck"); }} />
       </ScalarRow>
       <ScalarRow label="Shadow Opacity">
-        <NumberField value={area.shadowOpacity} onChange={(value) => { area.shadowOpacity = value; mark("shadowOpacity"); }} />
+        <NumberField type={GFFDataType.BYTE} value={area.shadowOpacity} onChange={(value) => { area.shadowOpacity = value; mark("shadowOpacity"); }} />
       </ScalarRow>
       <ScalarRow label="Dyn Ambient">
         <DwordColorField value={area.dynamicAmbientColor} onChange={(value) => { area.dynamicAmbientColor = value; mark(); }} />
@@ -2165,13 +2183,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
             MovementPerSec defaults differ by type (swoop ≈ 6, turret ≈ 90); existing values are not overwritten.
           </div>
           <ScalarRow label="Bump Plane">
-            <NumberField value={miniGame.bumpPlane} onChange={(value) => { miniGame.bumpPlane = value; mark("mg-bumpPlane"); }} />
+            <NumberField type={GFFDataType.DWORD} value={miniGame.bumpPlane} onChange={(value) => { miniGame.bumpPlane = value; mark("mg-bumpPlane"); }} />
           </ScalarRow>
           <ScalarRow label="Camera View Angle">
             <NumberField value={miniGame.cameraViewAngle} step="0.01" onChange={(value) => { miniGame.cameraViewAngle = value; mark("mg-cameraViewAngle"); }} />
           </ScalarRow>
           <ScalarRow label="DOF">
-            <NumberField value={miniGame.dof} onChange={(value) => { miniGame.dof = value; mark("mg-dof"); }} />
+            <NumberField type={GFFDataType.DWORD} value={miniGame.dof} onChange={(value) => { miniGame.dof = value; mark("mg-dof"); }} />
           </ScalarRow>
           <ScalarRow label="Do Bumping">
             <BoolField value={!!miniGame.doBumping} onChange={(value) => { miniGame.doBumping = value ? 1 : 0; mark(); }} />
@@ -2222,13 +2240,13 @@ const AreaPropertiesEditor = function(props: { tab: TabModuleEditorState }){
           {miniGame.mouse ? (
             <>
               <ScalarRow label="Mouse Axis X">
-                <NumberField value={miniGame.mouse.axisX} onChange={(value) => {
+                <NumberField type={GFFDataType.DWORD} value={miniGame.mouse.axisX} onChange={(value) => {
                   miniGame.mouse!.axisX = value;
                   mark("mg-mouse-axisX");
                 }} />
               </ScalarRow>
               <ScalarRow label="Mouse Axis Y">
-                <NumberField value={miniGame.mouse.axisY} onChange={(value) => {
+                <NumberField type={GFFDataType.DWORD} value={miniGame.mouse.axisY} onChange={(value) => {
                   miniGame.mouse!.axisY = value;
                   mark("mg-mouse-axisY");
                 }} />
@@ -2396,10 +2414,10 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
 
       <CollapsibleSection title="Identity">
       <ScalarRow label="Name">
-        <CExoLocStringEditor value={module.name} onChange={(value) => { module.name = value; mark(); }} />
+        <CExoLocStringEditor value={module.name} onChange={(value) => { module.name = value; mark("mod-name"); }} />
       </ScalarRow>
       <ScalarRow label="Description">
-        <CExoLocStringEditor value={module.description} onChange={(value) => { module.description = value; mark(); }} />
+        <CExoLocStringEditor value={module.description} onChange={(value) => { module.description = value; mark("mod-description"); }} />
       </ScalarRow>
       <ScalarRow label="Tag">
         <TextField value={module.tag} onChange={(value) => { module.tag = value; mark("mod-tag"); }} />
@@ -2484,18 +2502,18 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
       <ScalarRow label="Entry Dir Y">
         <NumberField value={module.entryDirectionY} step="0.01" onChange={(value) => { module.entryDirectionY = value; mark("entryDirY"); props.tab.updateEntryMarker(); }} />
       </ScalarRow>
-      <div className="property-editor-row" style={{ flexWrap: "wrap", gap: 4 }}>
+      <PropertyRow style={{ flexWrap: "wrap", gap: 4 }}>
         <button className="forge-btn" onClick={() => { props.tab.setEntryFromSelection(); mark(); }}>Set entry from selection</button>
         <button className="forge-btn" onClick={() => { props.tab.setEntryFromCamera(); mark(); }}>Set entry from camera</button>
         <button className="forge-btn" onClick={() => { props.tab.focusEntryMarker(); }}>Focus entry</button>
         <button className="forge-btn" onClick={() => { props.tab.placeWaypointAtEntry(); mark(); }}>Place waypoint at entry</button>
-      </div>
-      <div className="property-editor-row" style={{ flexWrap: "wrap", gap: 4 }}>
+      </PropertyRow>
+      <PropertyRow style={{ flexWrap: "wrap", gap: 4 }}>
         <button
           className="forge-btn"
           onClick={() => {
             if(!props.tab.setPreviewWarpFromSelection()){
-              window.alert("Select a waypoint with a Tag to pin as preview warp.");
+              notifyError("Select a waypoint with a Tag to pin as preview warp.");
             }else{
               refreshUi();
             }
@@ -2510,7 +2528,7 @@ const ModulePropertiesEditor = function(props: { tab: TabModuleEditorState }){
         >
           Clear preview warp
         </button>
-      </div>
+      </PropertyRow>
       {props.tab.previewWarpWaypointTag ? (
         <div className="property-editor-hint">Preview warp: {props.tab.previewWarpWaypointTag}</div>
       ) : null}

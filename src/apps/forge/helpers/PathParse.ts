@@ -62,7 +62,7 @@ export const pathParse = (filepath: string | null | undefined): ParsedPath => {
   parsed.root = root;
   
   // Split path into parts
-  const parts = normalizedPath.split('/').filter(part => part !== '');
+  const parts = normalizedPath.slice(root.length).split('/').filter(part => part !== '');
   
   // Handle case where path ends with a slash (directory path)
   const endsWithSlash = normalizedPath.endsWith('/');

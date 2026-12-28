@@ -8,7 +8,7 @@
 
 .tab-savegame-editor__host {
   position: absolute;
-  top: 25px;
+  top: 0;
   right: 0;
   bottom: 0;
   left: 0;
@@ -32,10 +32,20 @@
 }
 
 .tab-savegame-editor__overview {
-  display: grid;
-  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   gap: 1rem;
-  align-items: start;
+  align-items: flex-start;
+
+  // The screenshot, with the fields beside it, or below when both don't fit.
+  > :first-child {
+    flex: 0 1 220px;
+  }
+
+  > .tab-savegame-editor__form {
+    flex: 1 1 320px;
+    min-width: 0;
+  }
 }
 
 .tab-savegame-editor__shot {
@@ -104,7 +114,7 @@
 }
 
 .tab-savegame-editor__avail {
-  grid-template-columns: 3.5rem 5.5rem 6rem minmax(5rem, 1fr) auto;
+  grid-template-columns: minmax(6rem, 8rem) 5.5rem 6rem minmax(5rem, 1fr) auto;
 }
 
 .tab-savegame-editor__journal {
@@ -121,6 +131,21 @@
   flex-wrap: wrap;
   gap: 0.25rem;
   justify-content: flex-end;
+}
+
+.tab-savegame-editor__toolbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+
+  > :first-child {
+    flex: 1;
+    min-width: 0;
+  }
+
+  > :last-child {
+    flex: none;
+  }
 }
 
 .tab-savegame-editor__muted {

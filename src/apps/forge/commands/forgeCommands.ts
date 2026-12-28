@@ -15,6 +15,8 @@ export interface ForgeCommand {
   category: ForgeCommandCategory;
   keywords?: string[];
   keybinding?: string;
+  /** Used in a browser tab, where the browser keeps the other for itself. */
+  browserKeybinding?: string;
   when?: () => boolean;
   /** When false, the command is menu-only (not listed in the palette). Default true. */
   palette?: boolean;

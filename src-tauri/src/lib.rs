@@ -24,6 +24,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(fs_bridge::FdTable::new())
+        .manage(windows::Closing::default())
         .invoke_handler(tauri::generate_handler![
             fs_bridge::fs_open,
             fs_bridge::fs_close,
@@ -38,6 +39,7 @@ pub fn run() {
             fs_bridge::fs_access,
             fs_bridge::fs_exists,
             fs_bridge::fs_unlink,
+            fs_bridge::fs_realpath,
             fs_bridge::fs_rename,
             fs_bridge::fs_copy_file,
             dialogs::locate_game_directory,
@@ -47,6 +49,8 @@ pub fn run() {
             windows::win_minimize,
             windows::win_maximize,
             windows::win_close,
+            windows::win_closing_heard,
+            windows::win_closing_answer,
             windows::win_toggle_fullscreen,
             windows::win_toggle_devtools,
             windows::open_external,

@@ -276,7 +276,7 @@ function GFFStructProperties(props: { tab: TabGFFEditorState; struct: KotOR.GFFS
       <legend>Struct</legend>
       <ForgeInputGroup>
         <ForgeInputGroup.Text>Struct ID</ForgeInputGroup.Text>
-        <ForgeInput type="text" inputMode="numeric" value={typeText} onChange={onChange} />
+        <ForgeInput type="text" inputMode="numeric" aria-label="Struct ID" value={typeText} onChange={onChange} />
       </ForgeInputGroup>
       <div className="gff-inspector__hint">{props.struct.getFields().length} field{props.struct.getFields().length === 1 ? "" : "s"}</div>
     </fieldset>
@@ -329,10 +329,9 @@ function GFFFieldProperties(props: { tab: TabGFFEditorState; field: KotOR.GFFFie
         <CExoLocStringEditor
           value={props.field.getCExoLocString()}
           onChange={(value) => {
-            props.tab.captureUndoSnapshot();
+            props.tab.captureCoalescedUndo(props.field.uuid);
             props.field.setCExoLocString(value);
             props.tab.markUnsaved();
-            props.tab.notifyTree();
           }}
         />
       );

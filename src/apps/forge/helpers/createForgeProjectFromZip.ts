@@ -6,7 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
-import { createForgeProject } from "@apps/forge/helpers/createForgeProject";
+import { createForgeProject, discardNewProject } from "@apps/forge/helpers/createForgeProject";
 import type { CreateForgeProjectOptions } from "@apps/forge/helpers/projectCreateOptions";
 import {
   inspectProjectZip,
@@ -15,13 +15,12 @@ import {
 } from "@apps/forge/helpers/projectZip";
 import { Project } from "@apps/forge/Project";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { ForgeState } from "@apps/forge/states/ForgeState";
 import { DeepObject } from "@core/utility/DeepObject";
 
 export interface CreateForgeProjectFromZipOptions extends CreateForgeProjectOptions {
   buffer: Uint8Array;
-  /** Optional override applied after materialize (name already used for virtual folder). */
-  onProgress?: (current: number, total: number, filename: string) => void;
+  /** Told what is being done. Steps that can't be counted have no `total`. */
+  onProgress?: (progress: { step: string; current?: number; total?: number }) => void;
 }
 
 export interface CreateForgeProjectFromZipResult {
@@ -48,21 +47,24 @@ export async function createForgeProjectFromZip(
     };
   }
 
-  if (ForgeState.project instanceof Project) {
-    const closed = await ForgeState.project.close();
-    if (!closed) {
-      return { ok: false, reason: "Close the current project to continue.", inspect: inspected };
-    }
+  let project: Project;
+  options.onProgress?.({ step: "Creating the project" });
+  try {
+    project = await createForgeProject(options);
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e), inspect: inspected };
   }
-
-  const project = await createForgeProject(options);
   const materialized = await materializeProjectZip({
     files: inspected.files,
     writeFile: (rel, data) => ProjectFileSystem.writeFile(rel, data),
     mkdir: (rel, opts) => ProjectFileSystem.mkdir(rel, { recursive: !!opts?.recursive }),
-    onProgress: options.onProgress,
+    onProgress: (current, total) => options.onProgress?.({ step: "Writing the project's files", current, total }),
+  }).catch(async (e) => {
+    await discardNewProject();
+    throw e;
   });
   if (!materialized.ok) {
+    await discardNewProject();
     return {
       ok: false,
       reason: materialized.reason || "Failed to unpack project ZIP.",
@@ -83,6 +85,7 @@ export async function createForgeProjectFromZip(
   if (project.settings.module_editor) {
     project.settings.module_editor.open = false;
   }
+  options.onProgress?.({ step: "Opening the project" });
   await project.saveSettings();
   await project.open();
   await ProjectFileSystem.initializeProjectExplorer();

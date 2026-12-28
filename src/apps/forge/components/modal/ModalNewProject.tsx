@@ -20,6 +20,8 @@ interface ProjectDirectory {
   handle?: FileSystemDirectoryHandle;
 }
 
+const hasFolders = KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.BROWSER || typeof window.showDirectoryPicker === "function";
+
 function defaultStorageMode(): ProjectStorageMode {
   return KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER ? "virtual" : "local";
 }
@@ -36,6 +38,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
   const [projectDirectory, setProjectDirectory] = useState<ProjectDirectory>();
   const [storageMode, setStorageMode] = useState<ProjectStorageMode>(defaultStorageMode());
   const [creating, setCreating] = useState(false);
+  const [error, setError] = useState("");
 
   const onHide = () => {
     setShow(false);
@@ -74,6 +77,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
       return;
     }
     setCreating(true);
+    setError("");
     try {
       const project = await createForgeProject({
         name: projectName,
@@ -88,6 +92,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
       }
     } catch (e) {
       console.error("Failed to create project", e);
+      setError(e instanceof Error ? e.message : "Failed to create project.");
     } finally {
       setCreating(false);
     }
@@ -139,7 +144,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
             <ForgeInputGroup.Text>Storage</ForgeInputGroup.Text>
             <ForgeSelect value={storageMode} onChange={(e) => setStorageMode(e.target.value as ProjectStorageMode)}>
               <option value="virtual">Virtual folder</option>
-              <option value="local">Local folder</option>
+              <option value="local" disabled={!hasFolders}>{hasFolders ? "Local folder" : "Local folder (not in this browser)"}</option>
             </ForgeSelect>
           </ForgeInputGroup>
 
@@ -161,6 +166,7 @@ export const ModalNewProject = (props: BaseModalProps) => {
               <option value={GameEngineType.TSL}>TSL</option>
             </ForgeSelect>
           </ForgeInputGroup>
+          {error ? <p className="text-danger" role="alert" style={{ marginTop: 12 }}>{error}</p> : null}
         </div>
       </ForgeDialog.Body>
 

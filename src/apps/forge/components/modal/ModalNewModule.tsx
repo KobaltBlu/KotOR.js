@@ -1,3 +1,4 @@
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeInputGroup } from "@apps/forge/components/ui";
@@ -81,9 +82,12 @@ export const ModalNewModule = (props: BaseModalProps) => {
           writeFile: (path, data) => ProjectFileSystem.writeFile(path, data),
         });
         if (result.needsOverwrite) {
-          const ok = window.confirm(
-            `${result.reason || "This project already has a module."}\n\nOverwrite the existing module?`,
-          );
+          const ok = await askConfirm({
+            title: "Overwrite existing files?",
+            message: result.reason || "This project already has a module.",
+            confirmLabel: "Overwrite",
+            danger: true,
+          });
           if (!ok) {
             return;
           }
@@ -161,7 +165,7 @@ export const ModalNewModule = (props: BaseModalProps) => {
           />
           {" "}Open module editor after create
         </label>
-        {error ? <p style={{ color: "#d9534f" }}>{error}</p> : null}
+        {error ? <p style={{ color: "var(--forge-danger-text)" }}>{error}</p> : null}
       </ForgeDialog.Body>
       <ForgeDialog.Footer>
         <ForgeButton variant="secondary" onClick={() => modal.close()} disabled={busy}>Close</ForgeButton>

@@ -45,11 +45,11 @@
   }
 
   &__handle-title {
-    font-size: 10px;
+    font-size: var(--forge-font-size-sm);
     font-weight: 700;
     letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
   }
 
   &__dismiss {
@@ -62,7 +62,7 @@
     border: none;
     border-radius: 6px;
     background: transparent;
-    color: var(--forge-text-disabled);
+    color: var(--forge-text-muted);
     cursor: pointer;
     transition:
       background 0.12s ease,

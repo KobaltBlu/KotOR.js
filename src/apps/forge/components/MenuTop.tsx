@@ -33,6 +33,7 @@ export const MenuTop = memo(function MenuTop(props: MenuTopProps = {}) {
         return;
       }
       historyTab.removeEventListener('onHistoryChanged', refresh);
+      historyTab.removeEventListener('onEditorMenuChanged', refresh);
       historyTab = undefined;
     };
 
@@ -44,6 +45,7 @@ export const MenuTop = memo(function MenuTop(props: MenuTopProps = {}) {
       unbindHistoryTab();
       historyTab = tab;
       tab?.addEventListener('onHistoryChanged', refresh);
+      tab?.addEventListener('onEditorMenuChanged', refresh);
     };
 
     const refreshTabs = () => {

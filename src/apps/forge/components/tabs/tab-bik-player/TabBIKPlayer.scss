@@ -1,0 +1,65 @@
+.tab-bik-player {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: auto;
+}
+
+.tab-bik-player__stage {
+  position: relative;
+  flex: 1;
+  min-height: 200px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0a0a0a;
+}
+
+.tab-bik-player__canvas {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.tab-bik-player__error {
+  position: absolute;
+  max-width: 80%;
+  padding: 10px 14px;
+  border: 1px solid var(--forge-border);
+  border-radius: 4px;
+  background: var(--forge-bg-elevated);
+  color: var(--forge-text);
+}
+
+.tab-bik-player__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--forge-border);
+  background: var(--forge-bg-elevated);
+}
+
+.tab-bik-player__time,
+.tab-bik-player__status {
+  color: var(--forge-text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab-bik-player__seek {
+  flex: 1;
+  min-width: 120px;
+}
+
+.tab-bik-player__seek,
+.tab-bik-player__volume {
+  accent-color: var(--forge-accent);
+  cursor: pointer;
+}
+
+.tab-bik-player .tab-bik-player__volume {
+  flex: none;
+  width: 90px;
+}

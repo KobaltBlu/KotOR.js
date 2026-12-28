@@ -51,7 +51,7 @@
   border: 1px solid var(--forge-border);
   border-radius: 6px;
   box-shadow: var(--forge-shadow-menu);
-  color: var(--forge-fg);
+  color: var(--forge-text);
 }
 
 .trask-tour__tail {
@@ -77,7 +77,7 @@
 .trask-tour__name {
   font-weight: 600;
   font-size: 13px;
-  color: var(--forge-accent);
+  color: var(--forge-accent-text);
 }
 
 .trask-tour__step {

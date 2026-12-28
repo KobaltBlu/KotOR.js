@@ -115,7 +115,7 @@ export const UI3DOverlayComponent = function(props: { context: UI3DRenderer; tab
               <span>Point at the floor to place</span>
             )}<br />
             <span>
-              Sticky place: {tab.placeSticky ? 'ON' : 'OFF'} (T) — Shift+click one-shot
+              Sticky place: {tab.placeSticky ? 'ON' : 'OFF'} (T) · Shift+click places one
             </span><br />
             <span>Esc: cancel</span>
           </>

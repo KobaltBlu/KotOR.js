@@ -1,3 +1,7 @@
+import { gameFolderIsReadOnly } from "@apps/forge/helpers/BrowserFiles";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
+import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import {
   editorFileProjectRelativePath,
@@ -12,14 +16,13 @@ import { resolveProjectGame } from "@apps/forge/helpers/projectCreateOptions";
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { openImportModuleWizard } from "@apps/forge/helpers/openImportModuleWizard";
-import { packProjectModule, type PackProjectModuleResult } from "@apps/forge/helpers/exportProjectModule";
+import { describeModulePackProblems, packProjectModule, type PackProjectModuleResult } from "@apps/forge/helpers/exportProjectModule";
 import {
   compileAllNssBeforeModulePack,
   formatBulkNssCompileFailure,
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { packProjectZip } from "@apps/forge/helpers/projectZip";
 import { ModalBulkNSSCompileResultsState } from "@apps/forge/states/modal/ModalBulkNSSCompileResultsState";
-import * as fs from "fs";
 declare const dialog: any;
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
@@ -29,17 +32,22 @@ import {
   normalizeNWScriptCompileTarget,
   type NWScriptCompileTarget,
 } from "@core/nwscript/compiler/NWScriptCompileTarget";
+import { ModuleRecovery } from "@apps/forge/module-editor/recovery/ModuleRecovery";
 import { ForgeArea } from "@apps/forge/module-editor/ForgeArea";
 import { ForgeModule } from "@apps/forge/module-editor/ForgeModule";
 import { ForgeRoom } from "@apps/forge/module-editor/ForgeRoom";
 import { ForgeInitializer } from "@apps/forge/ForgeInitializer";
+import { forgetDeleted } from "@apps/forge/helpers/projectFileActions";
 import {
-  createOrOpenVirtualProjectFolder,
-  isOriginPrivateFileSystemAvailable,
   isProjectDirectoryHandle,
+  listStoredVirtualProjectFolders,
+  sanitizeVirtualProjectName,
 } from "@apps/forge/virtual/VirtualProjectFolder";
 
 const DIR_FORGE = '.forge';
+
+/** What came of opening a project; 'stopped' is the user's own choice, not a failure. */
+export type ProjectOpenOutcome = 'opened' | 'stopped' | 'failed';
 
 export class Project {
 
@@ -68,131 +76,153 @@ export class Project {
     console.log("Project Class");
     this.className = "Project";
     this.files = [];
-    this.settings = DeepObject.Merge(defaults, {});
+    this.settings = freshDefaults();
   }
   
+  /**
+   * Close the open project, if there is one, before another takes its folder:
+   * its tabs would otherwise save into the new one. False when the user keeps
+   * their unsaved files.
+   */
+  static async closeCurrent(): Promise<boolean> {
+    return ForgeState.project instanceof Project ? ForgeState.project.close() : true;
+  }
+
+  private static detachRoot(): void {
+    ProjectFileSystem.clearDirectoryCache();
+    ProjectFileSystem.isVirtual = false;
+    ProjectFileSystem.rootDirectoryPath = undefined as any;
+    ProjectFileSystem.rootDirectoryHandle = undefined as any;
+  }
+
   static async attachRootAndOpen(options: {
     path?: string;
     handle?: FileSystemDirectoryHandle;
     virtual?: boolean;
-  }): Promise<boolean> {
+  }): Promise<ProjectOpenOutcome> {
+    // Before the open project closes, and before settings are written into a folder that is gone.
+    await ProjectFileSystem.checkFolder(options);
+    if(!(await Project.closeCurrent())){
+      return 'stopped';
+    }
     ProjectFileSystem.clearDirectoryCache();
     ProjectFileSystem.isVirtual = !!options.virtual;
     ProjectFileSystem.rootDirectoryPath = (options.path || undefined) as any;
     ProjectFileSystem.rootDirectoryHandle = (options.handle || undefined) as any;
     if(!ProjectFileSystem.hasRoot()){
-      return false;
+      return 'failed';
     }
     const project = new Project();
-    await project.open();
-    if(ForgeState.project instanceof Project){
-      await ProjectFileSystem.initializeProjectExplorer();
-      return true;
+    try{
+      if(!(await project.open())){
+        return 'stopped';
+      }
+      if(ForgeState.project instanceof Project){
+        await ProjectFileSystem.initializeProjectExplorer();
+        return 'opened';
+      }
+      return 'failed';
+    }finally{
+      if(!(ForgeState.project instanceof Project)) Project.detachRoot();
     }
-    return false;
   }
   
   static OpenByDirectory() {
     ForgeFileSystem.OpenDirectory().then( async (response) => {
       if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
         if(response.paths && response.paths.length){
-          await Project.attachRootAndOpen({ path: response.paths[0], virtual: false });
+          await Project.openPicked({ path: response.paths[0], virtual: false });
         }
       }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
         if(response.handles && response.handles.length){
           const handle = response.handles[0] as FileSystemDirectoryHandle;
           console.log('ProjectFileSystem.rootDirectoryHandle', handle);
-          await Project.attachRootAndOpen({ handle, virtual: false });
+          await Project.openPicked({ handle, virtual: false });
         }
       }
     });
   }
 
+  private static async openPicked(options: { path?: string; handle?: FileSystemDirectoryHandle; virtual: boolean }): Promise<void> {
+    try{
+      ForgeState.loaderShow('Opening the project...');
+      await Project.attachRootAndOpen(options);
+    }catch(e: any){
+      console.error('Project.openPicked:', e);
+      notifyError(`The project could not be opened. ${e?.message || e}`);
+    }finally{
+      ForgeState.loaderHide();
+    }
+  }
+
+  /**
+   * Open a project from the recent list. When that fails it stays on the list,
+   * since a drive may only be unplugged: the message offers to take it off.
+   */
   static async OpenRecent(recentProject: RecentProject): Promise<boolean> {
     if(!recentProject){
       return false;
     }
     try{
-      ForgeState.loaderShow();
-      if(recentProject.virtual){
-        let handle = isProjectDirectoryHandle(recentProject.handle) ? recentProject.handle : undefined;
-        if(!handle && recentProject.name){
-          const handleKey = `project_handle_${recentProject.getIdentifier()}`;
-          try {
-            const { get } = await import('idb-keyval');
-            handle = await get(handleKey);
-          } catch(e) {
-            console.warn('Failed to restore handle from IndexedDB:', e);
-          }
-        }
-        if(!isProjectDirectoryHandle(handle)){
-          if(isOriginPrivateFileSystemAvailable() && recentProject.name){
-            const created = await createOrOpenVirtualProjectFolder(recentProject.name);
-            handle = created.handle;
-          } else {
-            await ForgeState.removeRecentProject(recentProject);
-            console.warn('Failed to reopen virtual project.');
-            return false;
-          }
-        }
-        const loaded = await Project.attachRootAndOpen({ handle, virtual: true });
-        if(!loaded){
-          await ForgeState.removeRecentProject(recentProject);
-          return false;
-        }
-        return true;
+      ForgeState.loaderShow('Opening the project...');
+      const root = await Project.recentRoot(recentProject);
+      if(!root){
+        Project.OpenByDirectory();
+        return false;
       }
-      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-        const projectPath = recentProject.path;
-        if(!projectPath){
-          throw new Error('Project path not available');
-        }
-        const loaded = await Project.attachRootAndOpen({ path: projectPath, virtual: false });
-        if(!loaded){
-          await ForgeState.removeRecentProject(recentProject);
-          console.warn('Failed to open project. It may have been moved or deleted.');
-          return false;
-        }
-        return true;
-      }
-      let handle = recentProject.handle;
-      if(!handle && recentProject.name){
-        const handleKey = `project_handle_${recentProject.getIdentifier()}`;
-        try {
-          const { get } = await import('idb-keyval');
-          handle = await get(handleKey);
-        } catch(e) {
-          console.warn('Failed to restore handle from IndexedDB:', e);
-        }
-      }
-      if(isProjectDirectoryHandle(handle)){
-        try{
-          if(typeof handle.queryPermission === 'function'){
-            await handle.queryPermission({ mode: 'read' });
-          }
-          const loaded = await Project.attachRootAndOpen({ handle, virtual: false });
-          if(!loaded){
-            throw new Error('Project failed to load');
-          }
-          await ForgeState.addRecentProject(handle);
-          return true;
-        } catch(permError){
-          console.warn('Handle permission denied or invalid, requesting new access:', permError);
-          Project.OpenByDirectory();
-          return false;
-        }
-      }
-      Project.OpenByDirectory();
-      return false;
-    }catch(e){
+      return await Project.attachRootAndOpen(root) === 'opened';
+    }catch(e: any){
       console.error('Error opening recent project:', e);
-      await ForgeState.removeRecentProject(recentProject);
+      notifyError(`${recentProject.getDisplayName()} could not be opened. ${e?.message || e}`, {
+        label: 'Remove from Recent',
+        run: () => { void ForgeState.removeRecentProject(recentProject); },
+      });
       return false;
     }finally{
       ForgeState.loaderHide();
     }
   }
 
+  /** The folder of a recent project; undefined when the browser no longer knows it and it has to be picked again. */
+  private static async recentRoot(recentProject: RecentProject): Promise<{ path?: string; handle?: FileSystemDirectoryHandle; virtual: boolean } | undefined> {
+    const virtual = !!recentProject.virtual;
+    if(!virtual && KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+      if(!recentProject.path){
+        throw new Error('Its folder is not known.');
+      }
+      return { path: recentProject.path, virtual };
+    }
+    let handle = isProjectDirectoryHandle(recentProject.handle) ? recentProject.handle : undefined;
+    if(!handle && recentProject.name){
+      try {
+        const { get } = await import('idb-keyval');
+        const kept = await get(`project_handle_${recentProject.getIdentifier()}`);
+        if(isProjectDirectoryHandle(kept)) handle = kept;
+      } catch(e) {
+        console.warn('Failed to restore handle from IndexedDB:', e);
+      }
+    }
+    if(virtual){
+      if(!handle){
+        const name = sanitizeVirtualProjectName(recentProject.name || '');
+        handle = (await listStoredVirtualProjectFolders()).find((entry) => entry.name === name)?.handle;
+      }
+      if(!handle){
+        throw new Error('It is no longer kept in this browser.');
+      }
+      return { handle, virtual };
+    }
+    if(!handle) return undefined;
+    const access = handle as any;
+    if(typeof access.queryPermission === 'function'
+      && await access.queryPermission({ mode: 'readwrite' }) !== 'granted'
+      && await access.requestPermission({ mode: 'readwrite' }) !== 'granted'){
+      throw new Error('The browser was not given access to its folder.');
+    }
+    return { handle, virtual };
+  }
+
+  /** Copy the project into a folder of the user's choice and carry on working there. */
   static async SaveToFolder(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
@@ -203,33 +233,48 @@ export class Project {
     if(response.cancelled){
       return false;
     }
-    const destPath = (response as { path?: string }).path;
-    const destHandle = isProjectDirectoryHandle((response as { handle?: FileSystemDirectoryHandle }).handle)
-      ? (response as { handle: FileSystemDirectoryHandle }).handle
-      : undefined;
-    if(!destPath && !destHandle){
+    const picked = response as { path?: string; handle?: FileSystemDirectoryHandle };
+    const handle = isProjectDirectoryHandle(picked.handle) ? picked.handle : undefined;
+    const path = handle ? undefined : picked.path;
+    if(!path && !handle){
       return false;
     }
-    const copied = await ProjectFileSystem.copyToDirectory({
-      path: destHandle ? undefined : destPath,
-      handle: destHandle,
-    });
-    if(!copied){
-      console.error('Project.SaveToFolder: copy failed');
+    const name = handle?.name || String(path).split(/[\\/]/).filter(Boolean).pop() || String(path);
+    let copied = 0;
+    try{
+      if(await ProjectFileSystem.isRoot({ path, handle })){
+        notifyError(`The project is already in ${name}. Choose another folder.`);
+        return false;
+      }
+      const there = await ProjectFileSystem.alreadyIn({ path, handle });
+      if(there.length){
+        const names = there.length > 8 ? `${there.slice(0, 8).join('\n')}\nand ${there.length - 8} more` : there.join('\n');
+        const other = there.some((file) => file.toLowerCase() === `${DIR_FORGE}/settings.json`);
+        const ok = await askConfirm({
+          title: other ? `Overwrite the project in ${name}?` : `Overwrite ${there.length === 1 ? '1 file' : `${there.length} files`} in ${name}?`,
+          message: `These are already there and are replaced by the ones of this project:\n\n${names}`,
+          confirmLabel: 'Overwrite',
+          danger: true,
+        });
+        if(!ok) return false;
+      }
+      ForgeState.loaderShow('Copying the project...');
+      copied = await whileExporting(() => ProjectFileSystem.copyToDirectory({ path, handle }));
+    }catch(e: any){
+      console.error('Project.SaveToFolder: copy failed', e);
+      notifyError(`The project was not saved to ${name}, and stays open where it was. ${e?.message || e}`);
       return false;
+    }finally{
+      ForgeState.loaderHide();
     }
     ProjectFileSystem.clearDirectoryCache();
     ProjectFileSystem.isVirtual = false;
-    if(destHandle){
-      ProjectFileSystem.rootDirectoryHandle = destHandle;
-      ProjectFileSystem.rootDirectoryPath = undefined as any;
-      await ForgeState.addRecentProject(destHandle);
-    }else if(destPath){
-      ProjectFileSystem.rootDirectoryPath = destPath;
-      ProjectFileSystem.rootDirectoryHandle = undefined as any;
-      await ForgeState.addRecentProject(destPath);
-    }
+    ProjectFileSystem.rootDirectoryHandle = handle as any;
+    ProjectFileSystem.rootDirectoryPath = path as any;
+    await ForgeState.addRecentProject((handle ?? path)!);
     await ProjectFileSystem.initializeProjectExplorer();
+    const unsaved = (ForgeState.tabManager?.tabs || []).some((tab) => tab.file?.unsaved_changes);
+    notifySuccess(`Copied ${copied === 1 ? '1 file' : `${copied} files`} to ${name}. The project is now open from there.${unsaved ? ' Changes you have not saved are not in the copy yet.' : ''}`);
     return true;
   }
 
@@ -265,9 +310,21 @@ export class Project {
     const tabs = [...(ForgeState.tabManager?.tabs || [])];
     const dirty = tabs.filter((tab) => tab.isClosable && tab.file?.unsaved_changes);
     if(dirty.length){
-      const ok = window.confirm(`You have ${dirty.length} unsaved file(s). Close the project anyway?`);
-      if(!ok){
+      const names = dirty.slice(0, 8).map((tab) => tab.tabName).join("\n");
+      const answer = await askSaveChanges({
+        title: `Save ${dirty.length === 1 ? "1 file" : `${dirty.length} files`} before closing the project?`,
+        message: `${names}${dirty.length > 8 ? `\nand ${dirty.length - 8} more` : ""}\n\nUnsaved changes are lost if you don't save them.`,
+        saveLabel: dirty.length === 1 ? "Save" : "Save All",
+      });
+      if(answer === "cancel"){
         return false;
+      }
+      if(answer === "save"){
+        await ForgeState.saveAllEditorTabs({ includeArchiveFiles: true });
+        // One that was cancelled or could not be written keeps the project open.
+        if(dirty.some((tab) => tab.file?.unsaved_changes)){
+          return false;
+        }
       }
     }
     this.#closing = true;
@@ -278,13 +335,18 @@ export class Project {
           tab.remove({ skipUnsavedConfirm: true });
         }
       }
+      // Before the folder changes: an autosave still running must not land in the next project.
+      if(this.moduleEditor instanceof TabModuleEditorState && this.moduleEditor.ownsRecovery){
+        await ModuleRecovery.clear();
+      }
+      await ModuleRecovery.idle();
       this.moduleEditor = undefined;
       this.module = undefined;
       ForgeState.project = undefined as any;
-      ProjectFileSystem.clearDirectoryCache();
-      ProjectFileSystem.isVirtual = false;
-      ProjectFileSystem.rootDirectoryPath = undefined as any;
-      ProjectFileSystem.rootDirectoryHandle = undefined as any;
+      // Their names would open files of the next project.
+      ForgeState.tabManager?.forgetClosed((file) => !!file.useProjectFileSystem || String(file.path || '').includes('//project.dir/'));
+      Project.detachRoot();
+      forgetDeleted();
       TabProjectExplorerState.Resources.splice(0, TabProjectExplorerState.Resources.length);
       ForgeState.projectExplorerTab.reload();
       const hasStart = ForgeState.tabManager.tabs.some((tab) => tab instanceof TabQuickStartState);
@@ -304,7 +366,14 @@ export class Project {
       return false;
     }
 
-    await this.initModule();
+    try{
+      await this.initModule();
+    }catch(e: any){
+      // The project still opens, so the damaged file can be replaced.
+      console.error('Project.load: the module could not be read', e);
+      this.module_ifo = this.module_are = this.module_git = undefined;
+      notifyError(`The project's module could not be read, so the module editor is not available. ${e?.message || e}`);
+    }
 
     return true;
   }
@@ -321,7 +390,7 @@ export class Project {
     }
 
     //
-    this.module_ifo = await ProjectFileSystem.openEditorFile('module.ifo');
+    this.module_ifo = await ProjectFileSystem.openEditorFile('module.ifo', { trackRecent: false });
     if(!this.module_ifo){ return false; }
 
     //load the ifo file
@@ -330,6 +399,7 @@ export class Project {
     }
 
     const ifo = new KotOR.GFFObject(this.module_ifo.buffer);
+    if(ifo.error){ throw new Error(`module.ifo: ${ifo.error.message}`); }
     if(!ifo.RootNode.hasField('Mod_Area_list')){
       return false;
     }
@@ -340,10 +410,10 @@ export class Project {
     const area_name = area_struct.getFieldByLabel('Area_Name')?.getValue();
     if(!area_name){ return false; }
 
-    this.module_are = await ProjectFileSystem.openEditorFile(`${area_name}.are`);
+    this.module_are = await ProjectFileSystem.openEditorFile(`${area_name}.are`, { trackRecent: false });
     const are_response = await this.module_are.readFile();
 
-    this.module_git = await ProjectFileSystem.openEditorFile(`${area_name}.git`);
+    this.module_git = await ProjectFileSystem.openEditorFile(`${area_name}.git`, { trackRecent: false });
     const git_response = await this.module_git.readFile();
 
     return true;
@@ -356,24 +426,21 @@ export class Project {
 
     if ( !await ProjectFileSystem.exists(`${DIR_FORGE}/settings.json`) ) {
       console.warn('Project.loadSettings', `creating default settings file: ${DIR_FORGE}/settings.json`);
-      this.settings = DeepObject.Merge(defaults, {});
+      this.settings = freshDefaults();
       ProjectFileSystem.writeFile(`${DIR_FORGE}/settings.json`, new TextEncoder().encode(JSON.stringify(this.settings, null, "\t")));
       return true;
     }
 
+    let raw: Uint8Array | undefined;
     try{
-      const buffer = await ProjectFileSystem.readFile(`${DIR_FORGE}/settings.json`);
-      let decoder = new TextDecoder('utf8');
-      this.settings = JSON.parse(
-        decoder.decode(buffer)
-      );
-
-      if(typeof this.settings != 'object'){
-        console.warn('Project.loadSettings', `Malformed ${DIR_FORGE}/settings.json file data: ${this.settings}`);
-        this.settings = {} as ProjectSettings;
+      raw = await ProjectFileSystem.readFile(`${DIR_FORGE}/settings.json`);
+      const parsed = JSON.parse(new TextDecoder('utf8').decode(raw));
+      if(!parsed || typeof parsed !== 'object' || Array.isArray(parsed)){
+        throw new Error('It does not hold project settings.');
       }
+      this.settings = parsed;
 
-      this.settings = DeepObject.Merge(defaults, this.settings);
+      this.settings = DeepObject.Merge(freshDefaults(), this.settings);
       // The game is the engine's name for it; older projects saved a number.
       this.settings.game = resolveProjectGame(this.settings.game);
       this.settings.script_compile_target = normalizeNWScriptCompileTarget(this.settings.script_compile_target);
@@ -390,16 +457,70 @@ export class Project {
       return true;
     }catch(e){
       console.error('Project.loadSettings: Failed to load settings file', e);
-      alert('Project.loadSettings: Failed to load settings file');
-      this.settings = DeepObject.Merge(defaults, {});
-      return false;
+      this.settings = freshDefaults();
+      return this.replaceBrokenSettings(raw, e);
     }
   }
 
-  //Opens a project from it's location
-  async open(deferInit = false){
+  /**
+   * The settings file can't be read. Saving defaults over it would lose what
+   * can still be repaired by hand, so it is only replaced when the user says
+   * so, and the old one is kept beside it.
+   */
+  private async replaceBrokenSettings(raw: Uint8Array | undefined, reason: any): Promise<boolean> {
+    const file = `${DIR_FORGE}/settings.json`;
+    if(!raw){
+      notifyError(`The project was not opened: its settings (${file}) could not be read. ${reason?.message || reason}`);
+      return false;
+    }
+    let kept = `${DIR_FORGE}/settings.broken.json`;
+    for(let i = 2; await ProjectFileSystem.exists(kept); i++){
+      kept = `${DIR_FORGE}/settings.broken${i}.json`;
+    }
+    const replace = await askConfirm({
+      title: "Open the project with default settings?",
+      message: `The project's settings (${file}) are damaged: ${reason?.message || reason}\n\n`
+        + `The damaged file is kept as ${kept}. Cancel leaves everything as it is.`,
+      confirmLabel: "Use Defaults",
+    });
+    if(!replace){
+      return false;
+    }
+    let copied = false;
+    try{
+      copied = await ProjectFileSystem.writeFile(kept, raw);
+    }catch(e){
+      console.error('Project.replaceBrokenSettings', e);
+    }
+    if(!copied){
+      notifyError(`The project was not opened: ${kept} could not be written.`);
+      return false;
+    }
+    await this.saveSettings();
+    return true;
+  }
+
+  /** Asks first when the project is for the game Forge doesn't have open. */
+  async #confirmGame(): Promise<boolean> {
+    const open = KotOR.ApplicationProfile.GameKey;
+    if(!open || open === this.settings.game){
+      return true;
+    }
+    const name = (game: KotOR.GameEngineType) => game === KotOR.GameEngineType.TSL ? 'KotOR II' : 'KotOR I';
+    return askConfirm({
+      title: `This is a ${name(this.settings.game)} project`,
+      message: `Forge has ${name(open)} open, so rooms, models and texts from ${name(this.settings.game)} would be missing. To work on this project, choose File > Change Game first, then open it.`,
+      confirmLabel: 'Open Anyway',
+    });
+  }
+
+  /** Opens a project from its location. False when its settings can't be used and the user left it closed. */
+  async open(deferInit = false): Promise<boolean> {
     //load project.json
-    await this.load();
+    if(!(await this.load()) || !(await this.#confirmGame())){
+      Project.detachRoot();
+      return false;
+    }
     Project.#opening++;
     try{
       console.log('project', this.settings);
@@ -410,7 +531,8 @@ export class Project {
         ForgeState.tabManager.removeTab(quickStart);
       }
 
-      await ForgeInitializer.Init(this.settings.game);
+      // The game whose files are loaded, which the user may have kept for a project of the other one.
+      await ForgeInitializer.Ensure(KotOR.ApplicationProfile.GameKey ?? this.settings.game);
       if(!deferInit){
         await this.initializeProject();
       }
@@ -426,10 +548,11 @@ export class Project {
       }
     }catch(e){
       console.error(e);
-      alert('Project Open Failed');
+      notifyError(`The project could not be opened. ${(e as any)?.message || e}`);
     }finally{
       Project.#opening--;
     }
+    return true;
 
   }
 
@@ -445,6 +568,8 @@ export class Project {
 
     // Opening each one rewrites the list from the tabs, so work from a copy.
     const openFiles = [...this.settings.open_files];
+    // Files with recovered changes first, so they are not opened again as saved.
+    ForgeState.reopenCopies((await ForgeState.recovery.offer()).restored);
     for(let i = 0, len = openFiles.length; i < len; i++){
       const uri = String(openFiles[i] ?? '').trim();
       if(!uri.length){ continue }
@@ -464,7 +589,12 @@ export class Project {
   async buildModuleExportBuffer(): Promise<PackProjectModuleResult & { cancelled?: boolean }> {
     let overrides: Record<string, Uint8Array> | undefined;
     if(this.moduleEditor instanceof TabModuleEditorState && this.moduleEditor.file?.unsaved_changes){
-      const saveFirst = window.confirm("The module editor has unsaved changes. Save before exporting?");
+      const saveFirst = await askConfirm({
+        title: "Save the module before exporting?",
+        message: "The module editor has unsaved changes. They are exported either way.",
+        confirmLabel: "Save and Export",
+        cancelLabel: "Export Without Saving",
+      });
       if(saveFirst){
         const saved = await this.moduleEditor.save();
         if(!saved){
@@ -497,7 +627,12 @@ export class Project {
         const errors = report.issues.filter((issue) => issue.severity === "error");
         const list = errors.slice(0, 8).map((issue) => `• ${issue.message}`).join("\n");
         const more = errors.length > 8 ? `\n…and ${errors.length - 8} more (see Validate).` : "";
-        const build = window.confirm(`Validate found ${errors.length} error${errors.length === 1 ? "" : "s"} in the module:\n\n${list}${more}\n\nBuild anyway?`);
+        const build = await askConfirm({
+          title: `Build with ${errors.length} error${errors.length === 1 ? "" : "s"}?`,
+          message: `Validate found:\n\n${list}${more}`,
+          confirmLabel: "Build Anyway",
+          danger: true,
+        });
         if(!build){
           return { ok: false, reason: "Build stopped: the module has errors.", filename: "module.mod", resourceCount: 0, cancelled: true };
         }
@@ -506,93 +641,148 @@ export class Project {
 
     const compile = await compileAllNssBeforeModulePack();
     if(!compile.ok){
-      const modal = new ModalBulkNSSCompileResultsState(compile.outcome);
-      modal.attachToModalManager(ForgeState.modalManager);
-      modal.open();
-      window.alert(formatBulkNssCompileFailure(compile.outcome));
-      return { ok: false, reason: "NSS compile failed.", filename: "module.mod", resourceCount: 0 };
+      const { outcome } = compile;
+      const withoutThem = !outcome.abortedReason && await askConfirm({
+        title: `Build without ${outcome.failed === 1 ? "the script that didn't" : `the ${outcome.failed} scripts that didn't`} compile?`,
+        message: `${formatBulkNssCompileFailure(outcome)}\n\nThe game uses the last version that did compile, if the project has one.`,
+        confirmLabel: "Build Anyway",
+        cancelLabel: "Show Problems",
+        danger: true,
+      });
+      if(!withoutThem){
+        const modal = new ModalBulkNSSCompileResultsState(outcome);
+        modal.attachToModalManager(ForgeState.modalManager);
+        modal.open();
+        return { ok: false, reason: "Some scripts didn't compile.", filename: "module.mod", resourceCount: 0, cancelled: true };
+      }
     }
 
     const files = await ProjectFileSystem.readdir("", { recursive: true });
-    return packProjectModule({
+    const packed = await packProjectModule({
       files,
       readFile: (rel) => ProjectFileSystem.readFile(rel),
       moduleTag: this.moduleEditor?.module?.tag || this.settings.name,
       projectName: this.settings.name,
-      overrides,
+      overrides: { ...compile.overrides, ...overrides },
     });
+    if(packed.ok && packed.problems?.length){
+      const count = packed.problems.length;
+      const build = await askConfirm({
+        title: `Build with ${count} file problem${count === 1 ? "" : "s"}?`,
+        message: `Not everything in the project can go into the module as it is:\n\n${describeModulePackProblems(packed.problems)}`,
+        confirmLabel: "Build Anyway",
+        danger: true,
+      });
+      if(!build){
+        return { ok: false, reason: "Build stopped: some files need a look.", filename: packed.filename, resourceCount: 0, cancelled: true };
+      }
+    }
+    return packed;
   }
 
   //Exports the finished project to a.mod file
-  async export(): Promise<boolean> {
+  export(): Promise<boolean> {
+    return whileExporting(() => this.#export());
+  }
+
+  async #export(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the module...');
     try{
       const result = await this.buildModuleExportBuffer();
       if(result.cancelled){
         return false;
       }
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "Export failed.");
+        notifyError(result.reason || "Export failed.");
         return false;
       }
 
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: "Export Module",
-            defaultPath: result.filename,
-            filters: [{ name: "Module", extensions: ["mod"] }],
-          });
-          if(!savePath || savePath.cancelled || !savePath.filePath){
-            return false;
-          }
-          await fs.promises.writeFile(savePath.filePath, result.buffer);
-          return true;
-        }
-        const handle = await window.showSaveFilePicker({
-          suggestedName: result.filename,
-          types: [{ description: "Module", accept: { "application/octet-stream": [".mod"] } }],
-        });
-        const ws = await handle.createWritable();
-        await ws.write(result.buffer as any);
-        await ws.close();
-        return true;
-      }catch(e){
-        console.error("Project.export", e);
-        return false;
-      }
+      return await this.#saveExport("Export Module", result.filename, result.buffer, {
+        description: "Module", extension: "mod", mime: "application/octet-stream",
+      });
+    }catch(e: any){
+      console.error("Project.export", e);
+      notifyError(`The export failed: ${e?.message || e}`);
+      return false;
     }finally{
       ForgeState.loaderHide();
     }
   }
 
+  /** Ask where an export goes and write it there. False when the user cancels; throws when it can't be written. */
+  async #saveExport(
+    title: string,
+    filename: string,
+    buffer: Uint8Array,
+    type: { description: string; extension: string; mime: `${string}/${string}` },
+  ): Promise<boolean> {
+    let place: string;
+    if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+      const savePath = await dialog.showSaveDialog({
+        title,
+        defaultPath: filename,
+        filters: [{ name: type.description, extensions: [type.extension] }],
+      });
+      if(!savePath || savePath.canceled || !savePath.filePath) return false;
+      await writeFileSafely(savePath.filePath, buffer);
+      place = savePath.filePath;
+    }else{
+      let handle: FileSystemFileHandle;
+      try{
+        handle = await window.showSaveFilePicker({
+          suggestedName: filename,
+          types: [{ description: type.description, accept: { [type.mime]: [`.${type.extension}`] } }],
+        });
+      }catch(e: any){
+        // Closing the browser's picker is a cancel, not a failure.
+        if(e?.name === "AbortError") return false;
+        throw e;
+      }
+      const ws = await handle.createWritable();
+      await ws.write(buffer as any);
+      await ws.close();
+      place = handle.name;
+    }
+    notifySuccess(`Exported to ${place}.`);
+    return true;
+  }
+
   /** Pack the project module and write it into the bound game's modules folder. */
-  async exportToGameModules(): Promise<boolean> {
+  exportToGameModules(): Promise<boolean> {
+    return whileExporting(() => this.#exportToGameModules());
+  }
+
+  async #exportToGameModules(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
     if(!ForgeState.hasBoundGameDirectory()){
-      window.alert("Locate a game install directory before exporting to Modules.");
+      notifyError("Locate a game install directory before exporting to Modules.");
       return false;
     }
 
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the module...');
     try{
       const result = await this.buildModuleExportBuffer();
       if(result.cancelled){
         return false;
       }
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "Export failed.");
+        notifyError(result.reason || "Export failed.");
         return false;
       }
 
       const relPath = `modules/${result.filename}`;
       if(await KotOR.GameFileSystem.exists(relPath)){
-        const overwrite = window.confirm(`${result.filename} already exists in Modules. Overwrite?`);
+        const overwrite = await askConfirm({
+          title: `Overwrite ${result.filename}?`,
+          message: "It already exists in the game's Modules folder.",
+          confirmLabel: "Overwrite",
+          danger: true,
+        });
         if(!overwrite){
           return false;
         }
@@ -600,7 +790,7 @@ export class Project {
 
       const written = await KotOR.GameFileSystem.writeFile(relPath, result.buffer);
       if(!written){
-        window.alert(`Failed to write ${relPath}.`);
+        notifyError(`Failed to write ${relPath}.`);
         return false;
       }
 
@@ -614,10 +804,13 @@ export class Project {
         console.warn("Project.exportToGameModules: wrote file but failed to refresh ERFManager", e);
       }
 
-      window.alert(`Exported ${result.filename} to the game Modules folder.`);
+      notifySuccess(gameFolderIsReadOnly()
+        ? `Exported ${result.filename} for the game played in this browser. Your own game folder can't be written to from here.`
+        : `Exported ${result.filename} to the game Modules folder.`);
       return true;
-    }catch(e){
+    }catch(e: any){
       console.error("Project.exportToGameModules", e);
+      notifyError(`The export failed: ${e?.message || e}`);
       return false;
     }finally{
       ForgeState.loaderHide();
@@ -625,11 +818,15 @@ export class Project {
   }
 
   /** Export the full project tree (including.forge and source) as a ZIP. */
-  async exportAsZip(): Promise<boolean> {
+  exportAsZip(): Promise<boolean> {
+    return whileExporting(() => this.#exportAsZip());
+  }
+
+  async #exportAsZip(): Promise<boolean> {
     if(!ProjectFileSystem.hasRoot()){
       return false;
     }
-    ForgeState.loaderShow();
+    ForgeState.loaderShow('Exporting the project...');
     try{
       const files = await ProjectFileSystem.readdir("", { recursive: true });
       const result = await packProjectZip({
@@ -638,35 +835,17 @@ export class Project {
         projectName: this.settings.name,
       });
       if(!result.ok || !result.buffer){
-        window.alert(result.reason || "ZIP export failed.");
+        notifyError(result.reason || "ZIP export failed.");
         return false;
       }
 
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: "Export Project as ZIP",
-            defaultPath: result.filename,
-            filters: [{ name: "ZIP Archive", extensions: ["zip"] }],
-          });
-          if(!savePath || savePath.cancelled || !savePath.filePath){
-            return false;
-          }
-          await fs.promises.writeFile(savePath.filePath, result.buffer);
-          return true;
-        }
-        const handle = await window.showSaveFilePicker({
-          suggestedName: result.filename,
-          types: [{ description: "ZIP Archive", accept: { "application/zip": [".zip"] } }],
-        });
-        const ws = await handle.createWritable();
-        await ws.write(result.buffer as any);
-        await ws.close();
-        return true;
-      }catch(e){
-        console.error("Project.exportAsZip", e);
-        return false;
-      }
+      return await this.#saveExport("Export Project as ZIP", result.filename, result.buffer, {
+        description: "ZIP Archive", extension: "zip", mime: "application/zip",
+      });
+    }catch(e: any){
+      console.error("Project.exportAsZip", e);
+      notifyError(`The export failed: ${e?.message || e}`);
+      return false;
     }finally{
       ForgeState.loaderHide();
     }
@@ -859,13 +1038,14 @@ export class Project {
 
 }
 
-const defaults: any = {
+/** A new object each time: projects change their settings, and must not share them. */
+const freshDefaults = (): any => ({
   name: '',
-  game: KotOR.GameEngineType.KOTOR,
+  game: KotOR.ApplicationProfile.GameKey ?? KotOR.GameEngineType.KOTOR,
   type: 1,
   module_editor: {
     open: false
   },
   open_files: [],
   script_compile_target: DEFAULT_NWSCRIPT_COMPILE_TARGET,
-}
+});

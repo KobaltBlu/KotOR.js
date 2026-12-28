@@ -50,7 +50,7 @@ export class TabUTMEditorState extends TabState {
         this.file.isBlueprint = true;
         this.tabName = this.file.getFilename();
   
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'gff', (response) => {
           this.store = new ForgeStore(response.buffer, file.resref);
           this.clearUndoHistory();
           this.processEventListener('onEditorFileLoad', [this]);
@@ -75,7 +75,6 @@ export class TabUTMEditorState extends TabState {
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
     if(!!resref && ext == 'utm'){
       this.store.templateResRef = resref;
-      this.store.resref = resref;
       this.updateFile({ skipHistory: true });
       return this.store.blueprint.getExportBuffer();
     }

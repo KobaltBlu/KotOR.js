@@ -11,7 +11,7 @@ import { ForgeSelect } from "@apps/forge/components/ui";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
-import { forgeDlgSettings, type DLGGraphLayout } from "@apps/forge/settings/forgeEditorsSettings";
+import { forgeDlgSettings, type DLGGraphLayout, type DLGViewMode } from "@apps/forge/settings/forgeEditorsSettings";
 
 export function DLGSettingsPage() {
   const [settings, setSettings] = useForgeSettings(forgeDlgSettings);
@@ -20,17 +20,32 @@ export function DLGSettingsPage() {
     <div className="forge-settings-page">
       <h3 className="forge-settings-page__title">Dialogue</h3>
       <p className="forge-settings-page__lead">
-        Defaults for new conversation tabs. The graph toolbar still changes the current tab only.
+        How the next conversation opens: the way the last one was left, or as set here.
       </p>
       <SettingRow
-        label="Default graph layout"
-        description="Horizontal or vertical node layout when a DLG tab opens."
+        label="View"
+        description="The graph, the tree or the list of all lines."
+        keywords={["dlg", "graph", "tree", "catalog", "conversation"]}
+      >
+        <ForgeSelect
+          value={settings.viewMode}
+          onChange={(e) => setSettings({ viewMode: e.target.value as DLGViewMode })}
+          aria-label="View"
+        >
+          <option value="graph">Graph</option>
+          <option value="tree">Tree</option>
+          <option value="catalog">Catalog</option>
+        </ForgeSelect>
+      </SettingRow>
+      <SettingRow
+        label="Graph layout"
+        description="Links from left to right, or from top to bottom."
         keywords={["dlg", "graph", "layout", "conversation"]}
       >
         <ForgeSelect
           value={settings.graphLayout}
           onChange={(e) => setSettings({ graphLayout: e.target.value as DLGGraphLayout })}
-          aria-label="Default graph layout"
+          aria-label="Graph layout"
         >
           <option value="vertical">Vertical</option>
           <option value="horizontal">Horizontal</option>

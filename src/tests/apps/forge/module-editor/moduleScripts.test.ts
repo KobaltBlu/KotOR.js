@@ -1,5 +1,8 @@
 import { describe, expect, test, jest } from "@jest/globals";
 
+/** Files put in the game's Override folder while Forge runs. */
+const override = new Set<string>();
+
 jest.mock("@apps/forge/ProjectFileSystem", () => ({
   ProjectFileSystem: {
     hasRoot: () => true,
@@ -10,17 +13,20 @@ jest.mock("@apps/forge/ProjectFileSystem", () => ({
   },
 }));
 jest.mock("@apps/forge/KotOR", () => ({
-  ResourceTypes: { ncs: 2010 },
+  ResourceTypes: { ncs: 2010, dlg: 2029 },
   ResourceLoader: {
     loadResource: jest.fn(async (_type: number, resref: string) => {
       if (resref === "k_def_spawn01") return new Uint8Array([1]);
       throw new Error("not found");
     }),
+    searchOverride: jest.fn(async (_type: number, resref: string) => (override.has(resref) ? new Uint8Array([1]) : undefined)),
   },
 }));
 
 import {
+  clearGameScriptLookups,
   indexProjectScripts,
+  locateConversation,
   locateScript,
   scriptEventLabel,
   scriptSlotsOf,
@@ -60,5 +66,18 @@ describe("module scripts", () => {
     expect(await locateScript("old_hb", project)).toBe("project");
     expect(await locateScript("k_def_spawn01", project)).toBe("game");
     expect(await locateScript("nope", project)).toBe("missing");
+  });
+
+  test("a script or conversation put in Override later is found", async () => {
+    const project = await indexProjectScripts();
+    expect(await locateScript("later", project)).toBe("missing");
+    expect(await locateConversation("later", new Map())).toBe("missing");
+    override.add("later");
+    expect(await locateScript("later", project)).toBe("game");
+    expect(await locateConversation("later", new Map())).toBe("game");
+    // Another game is opened, which doesn't have it.
+    override.clear();
+    clearGameScriptLookups();
+    expect(await locateScript("later", project)).toBe("missing");
   });
 });

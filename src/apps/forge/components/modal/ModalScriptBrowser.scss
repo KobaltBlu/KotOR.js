@@ -65,7 +65,7 @@
 
 .script-browser-source {
   flex: none;
-  font-size: 10px;
+  font-size: var(--forge-font-size-sm);
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--forge-text-muted);
@@ -75,7 +75,7 @@
   line-height: 16px;
 
   &--project {
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
     border-color: var(--forge-accent);
   }
 

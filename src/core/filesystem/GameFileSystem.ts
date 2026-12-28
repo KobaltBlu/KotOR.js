@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as fs from "fs";
 import { ApplicationProfile } from "@core/utility/ApplicationProfile";
+import { fileErrorCode, writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { ApplicationEnvironment } from "@core/enums/ApplicationEnvironment";
 import { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
 import { isUsableDirectoryHandle } from "@core/filesystem/gameDirectoryAccess";
@@ -20,9 +21,12 @@ export type GameFolderPick =
  * false for it without logging. Other failures are still reported.
  */
 export function isMissingPathError(e: unknown): boolean {
-  const err = e as { name?: string; code?: string } | null;
-  return err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError' ||
-    err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+  const err = e as { name?: string } | null;
+  if(err?.name === 'NotFoundError' || err?.name === 'TypeMismatchError'){
+    return true;
+  }
+  const code = fileErrorCode(e);
+  return code === 'ENOENT' || code === 'ENOTDIR';
 }
 
 /** The error `open` throws for a file that is not there. */
@@ -267,11 +271,13 @@ export class GameFileSystem {
   //filepath should be relative to the rootDirectoryPath or ApplicationProfile.directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
     if(ApplicationProfile.ENV == ApplicationEnvironment.ELECTRON){
-      return new Promise<boolean>((resolve) => {
-        fs.writeFile(path.join(ApplicationProfile.directory, filepath), data, (err) => {
-          resolve(!err);
-        });
-      });
+      return writeFileSafely(path.join(ApplicationProfile.directory, filepath), data).then(
+        () => true,
+        (err): boolean => {
+          console.error('GameFileSystem.writeFile', filepath, err);
+          return false;
+        },
+      );
     }
 
     try {
@@ -502,7 +508,8 @@ export class GameFileSystem {
             let currentDirHandle = ApplicationProfile.directoryHandle;
             for(let i = 0; i < dirs.length; i++){
               const canCreate = (i === dirs.length - 1) || !!opts.recursive;
-              currentDirHandle = await currentDirHandle.getDirectoryHandle(dirs[i], { create: canCreate });
+              currentDirHandle = await this.findChildDirectory(currentDirHandle, dirs[i])
+                ?? await currentDirHandle.getDirectoryHandle(dirs[i], { create: canCreate });
               if(!currentDirHandle){
                 resolve(false);
                 return;
@@ -707,6 +714,18 @@ export class GameFileSystem {
     }else{
       return await window.showSaveFilePicker({});
     }
+  }
+
+  /** The game writes "Saves" where an install may have "saves": any casing is the same folder. */
+  private static async findChildDirectory(parent: FileSystemDirectoryHandle, name: string): Promise<FileSystemDirectoryHandle | undefined> {
+    try{
+      return await parent.getDirectoryHandle(name, { create: false });
+    }catch{
+      for await (const entry of parent.values()){
+        if(entry.kind === 'directory' && entry.name.toLowerCase() === name.toLowerCase()) return entry as FileSystemDirectoryHandle;
+      }
+    }
+    return undefined;
   }
 
   private static async resolvePathDirectoryHandle(filepath: string, parent = false): Promise<FileSystemDirectoryHandle> {

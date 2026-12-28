@@ -19,7 +19,7 @@ function loadBridge(opts: { href?: string; origin?: string; platform?: string; i
   const url = new URL(opts.href ?? "http://tauri.localhost/launcher/index.html");
   const calls: { cmd: string; args: any; options: any }[] = [];
   const handler: Invoke = opts.invoke ?? (async () => undefined);
-  const listeners: Record<string, ((e: any) => void)[]> = {};
+  const listeners: { type: string; fn: (e: any) => void; capture: boolean }[] = [];
   const win: any = {
     origin: opts.origin ?? (url.href === "about:blank" ? "null" : url.origin),
     location: { protocol: url.protocol, hostname: url.hostname, href: url.href, reload: jest.fn() },
@@ -32,9 +32,20 @@ function loadBridge(opts: { href?: string; origin?: string; platform?: string; i
         },
       },
     },
-    addEventListener: (type: string, fn: (e: any) => void) => {
-      (listeners[type] ??= []).push(fn);
+    addEventListener: (type: string, fn: (e: any) => void, capture = false) => {
+      if (!listeners.some((l) => l.type === type && l.fn === fn && l.capture === capture)) listeners.push({ type, fn, capture });
     },
+    removeEventListener: (type: string, fn: (e: any) => void, capture = false) => {
+      const at = listeners.findIndex((l) => l.type === type && l.fn === fn && l.capture === capture);
+      if (at >= 0) listeners.splice(at, 1);
+    },
+    dispatchEvent: (e: Event) => {
+      for (const capture of [true, false]) {
+        listeners.filter((l) => l.type === e.type && l.capture === capture).forEach((l) => l.fn(e));
+      }
+      return !e.defaultPrevented;
+    },
+    Event, setTimeout,
     console: { warn: jest.fn(), error: jest.fn(), log: jest.fn() },
     TextEncoder, TextDecoder, Uint8Array, ArrayBuffer, Promise, Date, Error, Object, Array, String, JSON,
     btoa: (s: string) => Buffer.from(s, "latin1").toString("base64"),
@@ -43,9 +54,9 @@ function loadBridge(opts: { href?: string; origin?: string; platform?: string; i
   win.window = win;
   vm.runInNewContext(BRIDGE, win);
   const key = (init: any) => {
-    const e = { repeat: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...init,
-      preventDefault: jest.fn(), stopImmediatePropagation: jest.fn() };
-    listeners.keydown?.forEach((fn) => fn(e));
+    const e: any = { type: "keydown", repeat: false, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, defaultPrevented: false, ...init,
+      preventDefault: jest.fn(() => { e.defaultPrevented = true; }) };
+    win.dispatchEvent(e);
     return e;
   };
   return { win, calls, key };
@@ -150,6 +161,19 @@ describe("window.fs", () => {
     expect(decodeURIComponent(bin.options.headers["x-path"])).toBe("C:/Saves/ä.sav");
     expect(bin.options.headers["x-flag"]).toBe("w");
     expect(Array.from(text.args)).toEqual([104, 105]);
+  });
+
+  it("asks for the bytes to be on disk only when told to", async () => {
+    const { win, calls } = loadBridge();
+    await win.fs.promises.writeFile("C:/a", new Uint8Array([1]), { flush: true });
+    await win.fs.promises.writeFile("C:/a", new Uint8Array([1]));
+    expect(calls.map((c) => c.options.headers["x-flush"])).toEqual(["1", "0"]);
+  });
+
+  it("finds the file a link stands for", async () => {
+    const { win, calls } = loadBridge({ invoke: async () => "D:/real/a" });
+    expect(await win.fs.promises.realpath("C:/a")).toBe("D:/real/a");
+    expect(calls[0]).toMatchObject({ cmd: "fs_realpath", args: { path: "C:/a" } });
   });
 
   it("appends through the write flag", async () => {
@@ -267,6 +291,49 @@ describe("window.dialog and window.electron", () => {
     const { win, calls } = loadBridge();
     win.close();
     expect(calls.map((c) => c.cmd)).toEqual(["win_close"]);
+  });
+
+  it("leaves a key to the page when the page uses it", () => {
+    const { win, calls, key } = loadBridge({ href: "http://tauri.localhost/forge/index.html" });
+    key({ key: "w", ctrlKey: true });
+    expect(calls.map((c) => c.cmd)).toEqual(["win_close"]);
+    const closeTab = (e: any) => e.preventDefault();
+    win.addEventListener("keydown", closeTab);
+    key({ key: "w", ctrlKey: true });
+    expect(calls).toHaveLength(1);
+  });
+
+  it("asks the page before its window closes, and answers once its files are written", async () => {
+    for (const unsaved of [false, true]) {
+      const written = cb<[]>();
+      const { win, calls } = loadBridge({ invoke: async (cmd) => {
+        if (cmd === "fs_write_file") return written.done;
+        if (cmd === "fs_read_file") return new Promise(() => undefined);
+      } });
+      // Still being read when the window closes, which must not hold it up.
+      win.fs.readFile("streamvoice.wav", () => undefined);
+      await Promise.resolve();
+      calls.length = 0;
+      win.addEventListener("beforeunload", (e: any) => {
+        win.fs.writeFile("settings.json", "{}", () => undefined);
+        if (unsaved) e.preventDefault();
+      });
+      win.__KOTOR_CLOSING__();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(calls.map((c) => c.cmd)).toEqual(["win_closing_heard", "fs_write_file"]);
+      written.fn();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(calls.at(-1)).toMatchObject({ cmd: "win_closing_answer", args: { unsaved } });
+    }
+  });
+
+  it("answers within a second when work would be lost, though files are still being written", async () => {
+    const { win, calls } = loadBridge({ invoke: (cmd) => (cmd === "fs_write_file" ? new Promise(() => undefined) : Promise.resolve()) });
+    win.fs.writeFile("export.mod", "x", () => undefined);
+    win.addEventListener("beforeunload", (e: any) => e.preventDefault());
+    win.__KOTOR_CLOSING__();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    expect(calls.at(-1)).toMatchObject({ cmd: "win_closing_answer", args: { unsaved: true } });
   });
 
   it("routes window chrome and external links to the shell", async () => {

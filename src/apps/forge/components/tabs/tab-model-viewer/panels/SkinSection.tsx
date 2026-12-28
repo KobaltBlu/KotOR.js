@@ -1,4 +1,5 @@
 import React from "react";
+import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
 
@@ -12,21 +13,21 @@ export const SkinSection: React.FC<SkinSectionProps> = ({ modelNode }) => {
 
   return (
     <SectionContainer name="Skin">
-      <div className="property-editor-row">
+      <PropertyRow>
         <span className="property-editor-label">Bone Count</span>
         <span className="property-editor-value">{boneCount}</span>
-      </div>
-      <div className="property-editor-row">
+      </PropertyRow>
+      <PropertyRow>
         <span className="property-editor-label">Bone Map Size</span>
         <span className="property-editor-value">{boneMapCount}</span>
-      </div>
+      </PropertyRow>
       {modelNode.bone_parts && (
-        <div className="property-editor-row">
+        <PropertyRow>
           <span className="property-editor-label">Bone Indices</span>
           <span className="property-editor-value mvp-defines">
             {modelNode.bone_parts.filter(b => b !== 0xFFFF && b !== 65535).join(', ')}
           </span>
-        </div>
+        </PropertyRow>
       )}
     </SectionContainer>
   );

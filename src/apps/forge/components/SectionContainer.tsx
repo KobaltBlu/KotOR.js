@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useState } from "react"
 
 export interface SectionContainerProps {
@@ -21,10 +22,11 @@ export const SectionContainer = function(props: SectionContainerProps){
     <div className={`section ${collapsible && !open ? 'section-collapsed' : ''}`}>
       <div
         className={`section-header ${collapsible ? 'section-header-collapsible' : ''}`}
-        onClick={handleHeaderClick}
+        aria-expanded={collapsible ? open : undefined}
+        {...(collapsible ? pressable(handleHeaderClick) : {})}
       >
         {collapsible && (
-          <span className={`section-collapse-arrow ${open ? 'open' : ''}`}>&#9656;</span>
+          <span aria-hidden className={`section-collapse-arrow ${open ? 'open' : ''}`}>&#9656;</span>
         )}
         {props.name}
       </div>

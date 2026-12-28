@@ -1,19 +1,20 @@
 /**
- * Modal: create a new Forge project from a.mod /.rim /.erf archive.
+ * Modal: create a new Forge project from a module archive.
  *
  * @file ModalNewProjectFromMod.tsx
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
+import { CreateProgress, type CreateStep } from "@apps/forge/components/modal/CreateProgress";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import {
   ForgeButton,
   ForgeDialog,
   ForgeInput,
   ForgeInputGroup,
-  ForgeProgress,
   ForgeSelect,
 } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
@@ -27,16 +28,7 @@ import {
   createForgeProjectFromModule,
   projectNameFromModuleArchive,
 } from "@apps/forge/helpers/createForgeProjectFromModule";
-import {
-  companionRimFilename,
-  inspectModuleArchive,
-  tryReadCompanionRim,
-  type ModuleArchivePreview,
-} from "@apps/forge/helpers/importModuleArchive";
-import {
-  MODULE_ARCHIVE_EXTS,
-  readPickedModuleArchive,
-} from "@apps/forge/helpers/moduleArchivePicker";
+import { ModuleArchivePicker, type PickedModule } from "@apps/forge/components/modal/ModuleArchivePicker";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { roomNamePrefix } from "@apps/forge/module-editor/room/roomNames";
 
@@ -45,6 +37,8 @@ interface ProjectDirectory {
   name?: string;
   handle?: FileSystemDirectoryHandle;
 }
+
+const hasFolders = KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.BROWSER || typeof window.showDirectoryPicker === "function";
 
 function defaultStorageMode(): ProjectStorageMode {
   return KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER ? "virtual" : "local";
@@ -61,12 +55,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
   const [projectGame, setProjectGame] = useState<GameEngineType>(defaultProjectGame);
   const [projectDirectory, setProjectDirectory] = useState<ProjectDirectory>();
   const [storageMode, setStorageMode] = useState<ProjectStorageMode>(defaultStorageMode());
-  const [archiveName, setArchiveName] = useState("");
-  const [archiveBuffer, setArchiveBuffer] = useState<Uint8Array>();
-  const [preview, setPreview] = useState<ModuleArchivePreview>();
-  const [companionName, setCompanionName] = useState("");
-  const [companionBuffer, setCompanionBuffer] = useState<Uint8Array>();
-  const [includeCompanion, setIncludeCompanion] = useState(false);
+  const [picked, setPicked] = useState<PickedModule>();
   const [openEditorAfter, setOpenEditorAfter] = useState(true);
   const [copyRooms, setCopyRooms] = useState(false);
   /** The copies' name prefix; empty follows the project name. */
@@ -74,7 +63,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
   const effectiveRoomPrefix = roomNamePrefix(roomPrefix || projectName);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
+  const [progress, setProgress] = useState<CreateStep>();
 
   useEffect(() => {
     const onHide = () => setShow(false);
@@ -87,71 +76,10 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
     };
   }, [modal]);
 
-  const resetArchive = () => {
-    setArchiveName("");
-    setArchiveBuffer(undefined);
-    setPreview(undefined);
-    setCompanionName("");
-    setCompanionBuffer(undefined);
-    setIncludeCompanion(false);
-    setProgress(undefined);
-  };
-
-  const applyPickedArchive = async (picked: { buffer: Uint8Array; name: string; path?: string }) => {
-    setError("");
-    setBusy(true);
-    try {
-      const next = await inspectModuleArchive(picked.buffer, picked.name);
-      if (!next.hasModuleIfo) {
-        setError("Archive does not contain module.ifo. Choose a module .mod, .rim, or .erf.");
-        resetArchive();
-        return;
-      }
-      setArchiveName(picked.name);
-      setArchiveBuffer(picked.buffer);
-      setPreview(next);
-      setCompanionName("");
-      setCompanionBuffer(undefined);
-      setIncludeCompanion(false);
-      if (!String(projectName || "").trim()) {
-        setProjectName(projectNameFromModuleArchive(picked.name));
-      }
-      const companion = next.companionFilename;
-      if (picked.path && companion) {
-        const sibling = await tryReadCompanionRim(picked.path);
-        if (sibling) {
-          setCompanionName(sibling.name);
-          setCompanionBuffer(sibling.buffer);
-          setIncludeCompanion(true);
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      setError("Could not read that archive. Choose a .mod, .rim, or .erf module file.");
-      resetArchive();
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const pickArchive = async () => {
-    const response = await ForgeFileSystem.OpenFile({ ext: MODULE_ARCHIVE_EXTS });
-    const picked = await readPickedModuleArchive(response);
-    if (!picked) {
-      return;
-    }
-    await applyPickedArchive(picked);
-  };
-
-  const pickCompanion = async () => {
-    const response = await ForgeFileSystem.OpenFile({ ext: ["rim"] });
-    const picked = await readPickedModuleArchive(response);
-    if (!picked) {
-      return;
-    }
-    setCompanionName(picked.name);
-    setCompanionBuffer(picked.buffer);
-    setIncludeCompanion(true);
+  const onPicked = (next: PickedModule | undefined) => {
+    setPicked(next);
+    setError(next && !next.preview.hasModuleIfo ? `${next.name} has no module.ifo, so it is not a module on its own. Choose another.` : "");
+    if (next && !projectName.trim()) setProjectName(projectNameFromModuleArchive(next.name));
   };
 
   const handleSelectProjectDirectory = () => {
@@ -177,9 +105,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
   };
 
   const createEnabled =
-    !!archiveBuffer &&
-    !!preview &&
-    preview.hasModuleIfo &&
+    !!picked?.preview.hasModuleIfo &&
     canCreateForgeProject({
       name: projectName,
       game: projectGame,
@@ -189,7 +115,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
     !busy;
 
   const handleCreate = async () => {
-    if (!createEnabled || !archiveBuffer || !archiveName) {
+    if (!createEnabled || !picked) {
       return;
     }
     setBusy(true);
@@ -201,13 +127,12 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
         game: projectGame,
         storage: storageMode,
         directory: projectDirectory,
-        buffer: archiveBuffer,
-        filename: archiveName,
-        companionBuffer,
-        includeCompanion: includeCompanion && !!companionBuffer,
+        buffer: picked.buffer,
+        filename: picked.name,
+        companions: picked.companions.filter((item) => item.include).map((item) => item.buffer),
         openEditor: openEditorAfter,
         copyRoomsAs: copyRooms ? effectiveRoomPrefix : undefined,
-        onProgress: (current, total, filename) => setProgress({ current, total, filename }),
+        onProgress: setProgress,
       });
       if (!result.ok) {
         setError(result.reason || "Failed to create project from module.");
@@ -217,7 +142,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
         ? result.warnings
         : result.import?.warnings || [];
       if (warnings.length) {
-        window.alert(warnings.join("\n"));
+        notifyError(warnings.join("\n"));
       }
       modal.close();
     } catch (e) {
@@ -228,9 +153,6 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
       setProgress(undefined);
     }
   };
-
-  const showCompanion = !!preview && preview.kind === "rim" && !preview.isCompanionRim;
-  const companionHint = preview?.companionFilename || companionRimFilename(archiveName) || "name_s.rim";
 
   return (
     <ForgeDialog
@@ -245,60 +167,10 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
 
       <ForgeDialog.Body>
         <p>
-          Create a project and unpack a <code>.mod</code>, <code>.rim</code>, or <code>.erf</code> as loose files.
+          Make a project from the files of a module.
         </p>
 
-        <ForgeInputGroup>
-          <ForgeInputGroup.Text>Archive</ForgeInputGroup.Text>
-          <ForgeInput type="text" value={archiveName} readOnly placeholder="No file selected" />
-          <ForgeButton variant="primary" onClick={() => { void pickArchive(); }} disabled={busy}>
-            Locate
-          </ForgeButton>
-        </ForgeInputGroup>
-
-        {preview ? (
-          <p>
-            {preview.resourceCount} resource{preview.resourceCount === 1 ? "" : "s"}
-            {preview.hasModuleIfo ? " · contains module.ifo" : " · no module.ifo"}
-            {preview.entryArea ? ` · entry area ${preview.entryArea}` : ""}
-            {preview.entryArea
-              ? preview.hasLayout
-                ? " · has .lyt"
-                : preview.layoutInGame
-                  ? " · .lyt from game files"
-                  : " · missing .lyt"
-              : ""}
-          </p>
-        ) : null}
-
-        {preview?.warnings?.length ? (
-          <ul style={{ color: preview.layoutInGame || preview.visInGame ? "#c9a227" : "#d9534f", marginTop: 0 }}>
-            {preview.warnings.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        ) : null}
-
-        {showCompanion ? (
-          <div>
-            <label>
-              <input
-                type="checkbox"
-                checked={includeCompanion && !!companionBuffer}
-                disabled={!companionBuffer || busy}
-                onChange={(e) => setIncludeCompanion(e.target.checked)}
-              />
-              {" "}Include companion <code>{companionHint}</code>
-            </label>
-            <ForgeInputGroup>
-              <ForgeInputGroup.Text>Companion</ForgeInputGroup.Text>
-              <ForgeInput type="text" value={companionName} readOnly placeholder="Optional _s.rim" />
-              <ForgeButton variant="primary" onClick={() => { void pickCompanion(); }} disabled={busy}>
-                Locate
-              </ForgeButton>
-            </ForgeInputGroup>
-          </div>
-        ) : null}
+        <ModuleArchivePicker value={picked} busy={busy} onChange={onPicked} />
 
         <h3>Project Details</h3>
 
@@ -315,7 +187,7 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
             disabled={busy}
           >
             <option value="virtual">Virtual folder</option>
-            <option value="local">Local folder</option>
+            <option value="local" disabled={!hasFolders}>{hasFolders ? "Local folder" : "Local folder (not in this browser)"}</option>
           </ForgeSelect>
         </ForgeInputGroup>
 
@@ -376,18 +248,12 @@ export const ModalNewProjectFromMod = (props: BaseModalProps) => {
               onChange={(e) => setRoomPrefix(e.target.value)}
               disabled={busy}
             />
-            <ForgeInputGroup.Text>{`e.g. ${preview?.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
+            <ForgeInputGroup.Text>{`e.g. ${picked?.preview.entryArea || "m01aa"}_01a → ${effectiveRoomPrefix}_01a`}</ForgeInputGroup.Text>
           </ForgeInputGroup>
         ) : null}
 
-        {progress ? (
-          <ForgeProgress
-            value={progress.total ? (progress.current / progress.total) * 100 : 0}
-            label={`${progress.current} / ${progress.total} ${progress.filename}`}
-            animated
-          />
-        ) : null}
-        {error ? <p style={{ color: "#d9534f" }}>{error}</p> : null}
+        <CreateProgress progress={progress} />
+        {error ? <p role="alert" style={{ color: "var(--forge-danger)" }}>{error}</p> : null}
       </ForgeDialog.Body>
 
       <ForgeDialog.Footer>

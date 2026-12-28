@@ -7,9 +7,10 @@
  */
 
 import React from "react";
-import { ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
+import { ForgeSelect } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
+import { SettingNumberField } from "@apps/forge/settings/SettingFields";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useForgeSettings } from "@apps/forge/settings/useForgeSettings";
 import { forgeAudioSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -33,14 +34,12 @@ export function AudioSettingsPage() {
         description="Playback gain from 0 to 1. Applies immediately to the current player."
         keywords={["audio", "volume", "gain"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={0}
           max={1}
           step={0.05}
           value={settings.volume}
-          onChange={(e) => {
-            const volume = Number(e.target.value);
+          onCommit={(volume) => {
             setSettings({ volume });
             AudioPlayerState.SetVolume(volume);
           }}

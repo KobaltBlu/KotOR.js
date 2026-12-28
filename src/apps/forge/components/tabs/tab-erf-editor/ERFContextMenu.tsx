@@ -1,26 +1,30 @@
+import { canPickFolders } from "@apps/forge/helpers/BrowserFiles";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
 import { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
-import * as fs from "fs";
+import { openArchive, archiveEntries, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
 declare const dialog: any;
 
 const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
 
-function confirmExtractOverwrite(fileName: string, exists: boolean): boolean {
+async function confirmExtractOverwrite(fileName: string, exists: boolean): Promise<boolean> {
   if (!exists || !forgeArchivesSettings.get().confirmExtractOverwrite) {
     return true;
   }
-  return window.confirm(`${fileName} already exists. Overwrite?`);
+  return askConfirm({ title: `Overwrite ${fileName}?`, message: "It already exists in that folder.", confirmLabel: "Overwrite", danger: true });
 }
 
 export interface ERFContextMenuProps {
-  archive: KotOR.ERFObject;
-  resource: KotOR.IERFKeyEntry;
+  archive: BrowsableArchive;
+  resource: Pick<KotOR.IERFKeyEntry, "resRef" | "resType">;
 }
 
 export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMenuItem[] => {
@@ -67,45 +71,20 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
               title: 'Save File As',
               defaultPath: newFile.getFilename(),
             });
-            if(savePath && !savePath.cancelled){
-              console.log('savePath', savePath.filePath);
-              try{
-                const saveBuffer = new Uint8Array(newFile.buffer)
-                fs.writeFile(savePath.filePath, saveBuffer, () => {
-                  newFile.setPath(savePath.filePath);
-                  newFile.archive_path = undefined;
-                  newFile.archive_path2 = undefined;
-                  newFile.buffer = saveBuffer;
-                  newFile.unsaved_changes = false;
-                });
-              }catch(e){
-                console.error(e);
-              }
-            }
+            if(!savePath || savePath.canceled || !savePath.filePath) return;
+            await writeFileSafely(savePath.filePath, new Uint8Array(newFile.buffer));
           }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
             const newHandle = await window.showSaveFilePicker({
               suggestedName: newFile.getFilename()
             });
-            if(newHandle){
-              newFile.handle = newHandle;
-              console.log('handle', newHandle.name, newHandle);
-              try{
-                newFile.setPath(EditorFile.referenceURIForSystemVirtualName(newHandle.name));
-                const saveBuffer = new Uint8Array(newFile.buffer)
-                const ws: FileSystemWritableFileStream = await newHandle.createWritable();
-                await ws.write(saveBuffer || new Uint8Array(0));
-                await ws.close();
-                newFile.buffer = saveBuffer;
-                newFile.unsaved_changes = false;
-              }catch(e){
-                console.error(e);
-              }
-            }else{
-              console.error('save handle invalid');
-            }
+            const ws: FileSystemWritableFileStream = await newHandle.createWritable();
+            await ws.write(new Uint8Array(newFile.buffer));
+            await ws.close();
           }
         }catch(e: any){
+          if(e?.name === 'AbortError') return;
           console.error(e);
+          notifyError(`${newFile.getFilename()} was not exported: ${e?.message || e}`);
         }
       }
     }
@@ -117,35 +96,33 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
       {
         id: 'export-all-files',
         label: `${resource.resRef}: Export All Files`,
-        onClick: async () => {
+        onClick: () => whileExporting(async () => {
           const exportBufferArchive = await archive.getResourceBufferByResRef(resource.resRef, resource.resType);
-          if(resource.resType == KotOR.ResourceTypes['erf'] || resource.resType == KotOR.ResourceTypes['mod'] || resource.resType == KotOR.ResourceTypes['sav']){
-            const erf = resource.resType == KotOR.ResourceTypes['rim'] ? new KotOR.RIMObject(exportBufferArchive) : new KotOR.ERFObject(exportBufferArchive);
-            await erf.load();
+          try {
+            const erf = await openArchive(exportBufferArchive);
             if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
               const savePath = await dialog.showSaveDialog({
                 title: 'Choose export directory',
                 properties: ['openDirectory', 'createDirectory'],
               });
-              if(!savePath || savePath.cancelled){
+              if(!savePath || savePath.canceled || !savePath.filePath){
                 console.error('save path invalid');
                 return;
               }
               console.log('savePath', savePath.filePath);
-              const resources = (erf as any).keyList ? (erf as any).keyList : (erf as any).resources;
+              const resources = archiveEntries(erf);
               for(const key of resources){
                 const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
                 const dest = savePath.filePath + '/' + fileName;
                 const exists = await ForgeFileSystem.pathExists(dest);
-                if(!confirmExtractOverwrite(fileName, exists)){
+                if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
-                fs.writeFile(dest, exportBuffer, () => {
-                  console.log('exported file', fileName);
-                });
+                await writeFileSafely(dest, exportBuffer);
               }
             }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
+              if(!canPickFolders()) return;
               const directoryHandle = await window.showDirectoryPicker({
                 mode: 'readwrite',
               });
@@ -153,7 +130,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 console.error('directory handle invalid');
                 return;
               }
-              const resources = (erf as any).keyList ? (erf as any).keyList : (erf as any).resources;
+              const resources = archiveEntries(erf);
               for(const key of resources){
                 const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
                 const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
@@ -164,7 +141,7 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 } catch {
                   exists = false;
                 }
-                if(!confirmExtractOverwrite(fileName, exists)){
+                if(!(await confirmExtractOverwrite(fileName, exists))){
                   continue;
                 }
                 const fileHandle = await directoryHandle.getFileHandle(fileName, { create: true });
@@ -177,8 +154,12 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
                 await ws.close();
               }
             }
+          }catch(e: any){
+            if(e?.name === 'AbortError') return;
+            console.error(e);
+            notifyError(`${resource.resRef}: files were not exported. ${e?.message || e}`);
           }
-        }
+        })
       }
     ]);
   }

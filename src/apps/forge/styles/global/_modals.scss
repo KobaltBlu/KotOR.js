@@ -15,7 +15,7 @@
 .forge-dialog {
   display: flex;
   flex-direction: column;
-  min-width: 360px;
+  min-width: min(360px, calc(100vw - 48px));
   max-width: min(720px, calc(100vw - 48px));
   max-height: calc(100vh - 48px);
   background: var(--forge-bg-elevated);
@@ -25,19 +25,19 @@
   color: var(--forge-text);
 
   &--lg {
-    min-width: 560px;
+    min-width: min(560px, calc(100vw - 48px));
     max-width: min(900px, calc(100vw - 48px));
   }
 
   &--xl {
-    min-width: 720px;
+    min-width: min(720px, calc(100vw - 48px));
     width: min(920px, calc(100vw - 48px));
     height: min(640px, calc(100vh - 48px));
     max-width: min(920px, calc(100vw - 48px));
   }
 
   &--sm {
-    min-width: 280px;
+    min-width: min(280px, calc(100vw - 48px));
   }
 }
 
@@ -83,6 +83,7 @@
 
 .forge-dialog__footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 6px;
   padding: 8px 10px;

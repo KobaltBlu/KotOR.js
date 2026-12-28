@@ -1,3 +1,5 @@
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
+import { isPickCancelled, readPickedFile, writePickedFile } from "@apps/forge/helpers/pickedFile";
 import React from "react";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import { EditorFile } from "@apps/forge/EditorFile";
@@ -54,54 +56,7 @@ function gffSaveTypesForExt(ext?: string): FilePickerAcceptType[] {
   ];
 }
 
-async function writeTextFile(suggestedName: string, text: string, description: string): Promise<void> {
-  const bytes = new TextEncoder().encode(text);
-  if (typeof window !== "undefined" && typeof window.showSaveFilePicker === "function") {
-    const handle = await window.showSaveFilePicker({
-      suggestedName,
-      types: [{ description, accept: { "application/json": [".json"] } }],
-    });
-    const writable = await handle.createWritable();
-    await writable.write(bytes);
-    await writable.close();
-    return;
-  }
-  const blob = new Blob([bytes], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = suggestedName;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
-async function readTextFile(acceptExt: string): Promise<string | undefined> {
-  if (typeof window !== "undefined" && typeof window.showOpenFilePicker === "function") {
-    const handles = await window.showOpenFilePicker({
-      multiple: false,
-      types: [{ description: "JSON", accept: { "application/json": [".json"] } }],
-    });
-    const file = await handles[0].getFile();
-    return await file.text();
-  }
-  return await new Promise((resolve) => {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = acceptExt;
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) {
-        resolve(undefined);
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ""));
-      reader.onerror = () => resolve(undefined);
-      reader.readAsText(file);
-    };
-    input.click();
-  });
-}
+const JSON_FILE = { description: "GFF JSON", mime: "application/json", extension: ".json" } as const;
 
 export type TabGFFEditorStateEventListenerTypes =
 TabStateEventListenerTypes |
@@ -153,7 +108,7 @@ export class TabGFFEditorState extends TabState {
         }
         this.saveTypes = gffSaveTypesForExt(ext);
 
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'gff', (response) => {
           const emptyNew = !(response.buffer instanceof Uint8Array && response.buffer.length)
             && !file.path
             && !file.archive_path;
@@ -427,7 +382,6 @@ export class TabGFFEditorState extends TabState {
   }
 
   async pasteInto(path?: string): Promise<boolean> {
-    const targetPath = path ?? this.selectedPath;
     let payload = getGffMemoryClipboard();
     try {
       const text = await navigator.clipboard?.readText?.();
@@ -439,9 +393,11 @@ export class TabGFFEditorState extends TabState {
     } catch {
       /* clipboard permission */
     }
-    if (!payload) {
-      return false;
-    }
+    return payload ? this.insertCopy(payload, path ?? this.selectedPath) : false;
+  }
+
+  /** Put a copy in at `targetPath`: inside a struct or list, after a field or a list's struct. */
+  private insertCopy(payload: GFFClipboardPayload, targetPath: string): boolean {
     const target = findGffNode(this.gff?.RootNode, targetPath);
     if (!target) {
       return false;
@@ -482,11 +438,13 @@ export class TabGFFEditorState extends TabState {
   }
 
   duplicatePath(path: string): void {
-    const payload = this.copyPath(path);
-    if (!payload) {
-      return;
+    const node = findGffNode(this.gff?.RootNode, path);
+    // What was copied before stays on the clipboard.
+    if (isGffField(node)) {
+      this.insertCopy({ kind: "field", field: serializeGffField(node) }, path);
+    } else if (isGffStruct(node)) {
+      this.insertCopy({ kind: "struct", struct: serializeGffStruct(node) }, path);
     }
-    void this.pasteInto(path);
   }
 
   changeFieldType(path: string, type: number): void {
@@ -506,10 +464,20 @@ export class TabGFFEditorState extends TabState {
     if (!isGffField(field)) {
       return;
     }
-    this.beginMutation();
-    field.setLabel(label.slice(0, 16));
+    const next = label.slice(0, 16);
     const parentPath = parentGffPath(path) ?? GFF_ROOT_PATH;
     this.renamingPath = null;
+    const parent = findGffNode(this.gff?.RootNode, parentPath);
+    const taken = isGffStruct(parent) && parent.getFields().some((other) => other !== field && other.getLabel() === next);
+    if (!next.trim() || taken) {
+      notifyError(taken
+        ? `${field.getLabel()} was not renamed: there is already a field called ${next} here.`
+        : `${field.getLabel()} was not renamed: a field needs a name.`);
+      this.notifyTree();
+      return;
+    }
+    this.beginMutation();
+    field.setLabel(next);
     this.setSelectedPath(parentPath ? `${parentPath}.${field.getLabel()}` : field.getLabel(), field);
   }
 
@@ -531,27 +499,37 @@ export class TabGFFEditorState extends TabState {
     try {
       const doc = gffToDocumentJson(this.gff);
       const base = this.file?.resref || this.file?.getFilename?.() || "gff";
-      await writeTextFile(`${base}.json`, JSON.stringify(doc, null, 2) + "\n", "GFF JSON");
+      await writePickedFile(`${base}.json`, JSON.stringify(doc, null, 2) + "\n", JSON_FILE);
     } catch (error) {
-      if ((error as { name?: string })?.name === "AbortError") {
+      if (isPickCancelled(error)) {
         return;
       }
-      throw error;
+      console.error("exportJson", error);
+      notifyError(`The JSON was not exported. ${(error as Error)?.message || error}`);
     }
   }
 
   async importJson(): Promise<void> {
     try {
-      const text = await readTextFile(".json");
-      if (text === undefined) {
+      const bytes = await readPickedFile(JSON_FILE);
+      if (!bytes) {
         return;
       }
-      this.applyDocumentJson(parseGffDocumentJson(text));
+      const doc = parseGffDocumentJson(new TextDecoder().decode(bytes));
+      const [from, to] = [String(doc.fileType || "GFF ").trim(), String(this.gff?.FileType || "").trim()];
+      if (to && from !== to && !(await askConfirm({
+        title: `Replace this ${to} with a ${from}?`,
+        message: `The JSON is of a ${from} file, and this file is a ${to}. The game couldn't read it under its present name.`,
+        confirmLabel: "Replace",
+        danger: true,
+      }))) return;
+      this.applyDocumentJson(doc);
     } catch (error) {
-      if ((error as { name?: string })?.name === "AbortError") {
+      if (isPickCancelled(error)) {
         return;
       }
-      window.alert("Could not import GFF JSON.");
+      console.error("importJson", error);
+      notifyError(`The JSON was not imported, and nothing was changed. ${(error as Error)?.message || error}`);
     }
   }
 

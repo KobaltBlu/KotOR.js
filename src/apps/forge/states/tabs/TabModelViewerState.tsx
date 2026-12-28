@@ -1,4 +1,5 @@
-import * as fs from "fs";
+import type { ModalExtractionProgressState } from "@apps/forge/states/modal/ModalExtractionProgressState";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { TabState, TabStateEventListenerTypes, TabStateEventListeners } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
@@ -9,6 +10,8 @@ import { UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRe
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { BinaryReader } from "@core/binary/BinaryReader";
+import { missingMdxBytes } from "@apps/forge/helpers/missingMdx";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { SceneGraphNode } from "@apps/forge/SceneGraphNode";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
 import {
@@ -873,7 +876,7 @@ export class TabModelViewerState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, undefined, (response) => {
           if(!isNonEmptyEditorBuffer(response?.buffer)){
             console.warn('TabModelViewerState: empty MDL buffer', this.file?.getFilename());
             this.processEventListener('onEditorFileLoad', [this]);
@@ -886,7 +889,15 @@ export class TabModelViewerState extends TabState {
             this.mdl.subarray(0, Math.min(512, this.mdl.length)),
           );
           const asciiMdl = /\b(beginmodelgeom|newmodel|# MODEL ASCII)\b/i.test(head);
+          // A compiled model starts with four zero bytes.
+          if(!asciiMdl && (this.mdl.length < 12 || this.mdl.subarray(0, 4).some((byte) => byte !== 0))){
+            throw new Error('It is damaged, or not a model.');
+          }
           this.modelFormat = asciiMdl ? 'ascii' : 'binary';
+          if(!asciiMdl && missingMdxBytes(this.mdl, this.mdx)){
+            const name = file!.resref || this.tabName;
+            notifyError(`${name}.mdx is missing or incomplete, so the meshes of ${name}.mdl are empty. Put it next to the .mdl and open the model again. Saving now would lose them.`);
+          }
           const odysseyModel = asciiMdl
             ? KotOR.parseOdysseyModelAscii(new TextDecoder("utf-8").decode(this.mdl))
             : new KotOR.OdysseyModel(
@@ -1678,19 +1689,21 @@ export class TabModelViewerState extends TabState {
       return fetchModelBuffers(resref);
     };
 
-    const { exportedFiles, skippedFiles, failedFiles } = await exportCollectedAssets(
-      allModels, allTextures, target, overrideFetch,
-      (cur, tot, msg) => progress.setProgress(cur, tot, msg),
-    );
-
-    showExtractionResults({
-      modelName,
-      modelCount: allModels.size,
-      textureCount: allTextures.size,
-      exportedFiles,
-      skippedFiles,
-      failedFiles,
-    }, progress);
+    const run = async (shown: ModalExtractionProgressState, replace?: ReadonlySet<string>): Promise<void> => {
+      const written = await exportCollectedAssets(
+        allModels, allTextures, target, overrideFetch,
+        (cur, tot, msg) => shown.setProgress(cur, tot, msg),
+        replace,
+      );
+      showExtractionResults({
+        modelName,
+        modelCount: allModels.size,
+        textureCount: allTextures.size,
+        ...written,
+        replaceSkipped: () => run(createProgressModal(), new Set(written.skippedFiles)),
+      }, shown);
+    };
+    await run(progress);
   }
 
   /** The model as its file holds it: ASCII text, or a binary MDL and its MDX. */
@@ -1699,6 +1712,19 @@ export class TabModelViewerState extends TabState {
       return { mdl: new TextEncoder().encode(KotOR.exportOdysseyModelAscii(this.odysseyModel)) };
     }
     return KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game: this.binaryGame });
+  }
+
+  async getUnsavedFiles(): Promise<Record<string, Uint8Array>> {
+    // The game reads binary models only; a text one is not part of a build.
+    if (!this.odysseyModel || this.modelFormat === 'ascii') return {};
+    const files = this.writeModelFiles();
+    return { mdl: files.mdl, ...(files.mdx ? { mdx: files.mdx } : {}) };
+  }
+
+  async getRecoveryFiles(): Promise<{ buffer?: Uint8Array; buffer2?: Uint8Array }> {
+    if (!this.odysseyModel) return {};
+    const files = this.writeModelFiles();
+    return { buffer: files.mdl, buffer2: files.mdx };
   }
 
   /**
@@ -1723,11 +1749,17 @@ export class TabModelViewerState extends TabState {
   async save(): Promise<boolean> {
     const file = this.getFile();
     if (!this.odysseyModel || !file) return false;
-    if (file.archive_path || file.archive_path2 || !file.path) return this.saveAs();
+    if (!file.hasPlace()) return this.saveWithoutPlace();
+    const answer = await this.mayOverwrite([file], { elsewhere: true });
+    if (answer === 'elsewhere') return this.saveAs();
+    if (answer === 'cancel') return false;
     try {
       await this.followFilename(file.getFilename());
       const files = this.writeModelFiles();
-      if (!(await file.writeBuffer(files.mdl))) return this.saveAs();
+      if (!(await file.writeBuffer(files.mdl))) {
+        this.reportNotSaved();
+        return false;
+      }
       if (files.mdx && !(await this.writeMdxBeside(file, files.mdx))) {
         file.unsaved_changes = true;
         return false;
@@ -1737,6 +1769,7 @@ export class TabModelViewerState extends TabState {
       return true;
     } catch (e) {
       console.error('TabModelViewerState.save', e);
+      this.reportNotSaved(` ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
   }
@@ -1784,13 +1817,14 @@ export class TabModelViewerState extends TabState {
         const mdlPath = result.filePath.replace(/\\/g, '/');
         await this.followFilename(mdlPath);
         const files = this.writeModelFiles();
-        await fs.promises.writeFile(mdlPath, files.mdl);
+        const edits = file.edits;
+        await writeFileSafely(mdlPath, files.mdl);
         let mdxPath: string | undefined;
         if (files.mdx) {
           mdxPath = mdlPath.replace(/\.mdl$/i, '') + '.mdx';
-          await fs.promises.writeFile(mdxPath, files.mdx);
+          await writeFileSafely(mdxPath, files.mdx);
         }
-        this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files });
+        this.adoptSavedFile(file, { path: mdlPath, path2: mdxPath, files, edits });
         return true;
       }
 
@@ -1803,6 +1837,7 @@ export class TabModelViewerState extends TabState {
       });
       await this.followFilename(handle.name);
       const files = this.writeModelFiles();
+      const edits = file.edits;
       await TabModelViewerState.writeHandle(handle, files.mdl);
       let handle2: FileSystemFileHandle | undefined;
       if (files.mdx) {
@@ -1812,10 +1847,13 @@ export class TabModelViewerState extends TabState {
         });
         await TabModelViewerState.writeHandle(handle2, files.mdx);
       }
-      this.adoptSavedFile(file, { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, handle2, files });
+      this.adoptSavedFile(file, { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, handle2, files, edits });
       return true;
     } catch (e: any) {
-      if (e?.name !== 'AbortError') console.error('TabModelViewerState.saveAs', e);
+      if (e?.name !== 'AbortError') {
+        console.error('TabModelViewerState.saveAs', e);
+        notifyError(`"${this.tabName}" was not saved: ${e?.message || e}`);
+      }
       return false;
     }
   }
@@ -1829,21 +1867,18 @@ export class TabModelViewerState extends TabState {
   /** Point the tab's file at where the model was just saved. */
   private adoptSavedFile(
     file: EditorFile,
-    saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array } },
+    saved: { path: string; path2?: string; handle?: FileSystemFileHandle; handle2?: FileSystemFileHandle; files: { mdl: Uint8Array; mdx?: Uint8Array }; edits: number },
   ): void {
-    if (file.getPath()) ForgeState.addRecentFile(EditorFile.From(file));
-    file.archive_path = undefined;
-    file.archive_path2 = undefined;
-    file.useProjectFileSystem = false;
-    file.useGameFileSystem = false;
-    file.mdlAsciiOnly = false;
-    file.handle = saved.handle;
-    file.handle2 = saved.handle2;
-    file.path2 = saved.path2;
-    file.setPath(saved.path);
-    file.buffer = saved.files.mdl;
-    file.buffer2 = saved.files.mdx;
-    file.unsaved_changes = false;
+    if (file.getPath()) ForgeState.addRecentFile(file);
+    file.retarget({
+      path: saved.path,
+      path2: saved.path2,
+      handle: saved.handle,
+      handle2: saved.handle2,
+      buffer: saved.files.mdl,
+      buffer2: saved.files.mdx,
+      edits: saved.edits,
+    });
     this.mdl = saved.files.mdl;
     this.mdx = saved.files.mdx ?? new Uint8Array(0);
     this.tabName = file.getFilename();
@@ -1869,7 +1904,7 @@ export class TabModelViewerState extends TabState {
         filters: [{ name: "MDL ASCII", extensions: ["mdl.ascii", "mdl"] }],
       });
       if (!savePath?.canceled && typeof savePath?.filePath === "string") {
-        await fs.promises.writeFile(savePath.filePath, payload);
+        await writeFileSafely(savePath.filePath, payload);
       }
       return;
     }
@@ -1928,8 +1963,8 @@ export class TabModelViewerState extends TabState {
       if (!savePath?.canceled && typeof savePath?.filePath === "string") {
         const mdlPath = savePath.filePath;
         const mdxPath = mdlPath.replace(/\.mdl$/i, "") + ".mdx";
-        await fs.promises.writeFile(mdlPath, buffers.mdl);
-        await fs.promises.writeFile(mdxPath, buffers.mdx);
+        await writeFileSafely(mdlPath, buffers.mdl);
+        await writeFileSafely(mdxPath, buffers.mdx);
       }
       return;
     }

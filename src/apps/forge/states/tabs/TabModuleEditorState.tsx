@@ -1,3 +1,4 @@
+import { askConfirm, askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { CAMERA_VIEW_PRESETS, CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes, GroupType, ObjectType } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -6,7 +7,9 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { Box3, Color, type Intersection, MathUtils, Plane, Raycaster, Vector2, Vector3 } from "@math";
 import { entryCameraDistance } from "@apps/forge/helpers/entryCameraDistance";
 import { FloorFollower, floorBelow } from "@apps/forge/module-editor/FloorFollower";
+import { LoadedObjects, sameBytes } from "@apps/forge/module-editor/LoadedObjects";
 import { cameraFacing, type PreviewSpawnPoint } from "@apps/forge/module-editor/previewSpawn";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { wrapAngle } from "@apps/forge/module-editor/angles";
 import { humanizeKey, objectsLabel } from "@apps/forge/helpers/historyLabels";
 import { createHelperNode, type HelperNode } from "@apps/forge/module-editor/ForgeGameObject";
@@ -43,7 +46,6 @@ import {
 } from "@apps/forge/settings/forgeEditorsSettings";
 import { ModuleEditorTabMode } from "@apps/forge/enum/ModuleEditorTabMode";
 import {
-  CommandHistory,
   EditorTool,
   PerformanceBaseline,
   PickService,
@@ -68,6 +70,7 @@ import {
   nextBlueprintName,
   resetBlueprintFields as resetBlueprintFieldsInFile,
 } from "@apps/forge/module-editor/blueprints/blueprintClone";
+import { buildKeepingText } from "@apps/forge/helpers/lostCharacters";
 import { openBlueprintFile } from "@apps/forge/helpers/openBlueprintFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { invalidateBlueprintSuggestCache } from "@apps/forge/helpers/blueprintResRefSuggest";
@@ -78,7 +81,6 @@ import type { ValidationIssue, ValidationReport } from "@apps/forge/module-edito
 import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import type { ScreenRect } from "@apps/forge/module-editor/kernel/PickService";
 import { EditorMode } from "@apps/forge/module-editor/kernel/EditorMode";
-import type { EditorCommandDescriptor } from "@apps/forge/module-editor/kernel/EditorCommand";
 import { ProjectVFS } from "@apps/forge/module-editor/vfs/ProjectVFS";
 import { DEFAULT_MODULE_WORKSPACE, type ModuleWorkspaceState } from "@apps/forge/module-editor/workspace/ModuleWorkspaceState";
 import { TabModuleEditorControlMode, GameObjectType } from "@apps/forge/states/tabs/TabModuleEditorTypes";
@@ -150,15 +152,6 @@ function defaultPaintMaterial(): number {
   if(stone >= 0) return stone;
   const walkable = materials.findIndex((m) => m?.walk);
   return walkable >= 0 ? walkable : 0;
-}
-
-function sameBytes(a?: Uint8Array, b?: Uint8Array): boolean {
-  if(a === b) return true;
-  if(!a || !b || a.length !== b.length) return false;
-  for(let i = 0; i < a.length; i++){
-    if(a[i] !== b[i]) return false;
-  }
-  return true;
 }
 
 /** Whether two snapshots hold the same module. */
@@ -270,6 +263,8 @@ export class TabModuleEditorState extends TabState {
   selectedGameObject: ForgeGameObject | undefined;
   selectedGameObjects: ForgeGameObject[] = [];
   private snapshotRestore: Promise<void> = Promise.resolve();
+  /** The state the undo or redo under way ends at. */
+  private restoringTo: ModuleEditorSnapshot | undefined;
   private ctrlSnapToggle: boolean = false;
   private shiftSelecting: boolean = false;
   private pathOverlayGroup: KotOR.Gpu.Group = new KotOR.Gpu.Group();
@@ -282,7 +277,6 @@ export class TabModuleEditorState extends TabState {
   private floorFollower = new FloorFollower<KotOR.Gpu.Node>((x, y, fromZ) => this.castFloorDown(x, y, fromZ));
 
   /** Phase 0+ editor kernel services. */
-  readonly commandHistory = new CommandHistory();
   /** The module as of the last recorded edit (or load / undo). */
   private undoBaseline: ModuleEditorSnapshot | undefined;
   /** The module as last loaded or saved; back at it (by undo) the tab is clean again. */
@@ -522,11 +516,86 @@ export class TabModuleEditorState extends TabState {
   }
 
   async writeRecoverySnapshot(reason: "autosave" | "crash" | "manual" = "autosave"): Promise<boolean> {
-    const buffers = this.serializeModuleBuffers();
-    if (!buffers) {
+    // With nothing unsaved the project's own files are the copy.
+    if (reason === "autosave" && !this.hasUnsavedModule()) {
       return false;
     }
-    return ModuleRecovery.saveSnapshot(buffers, reason);
+    const buffers = this.serializeModuleBuffers();
+    if (!buffers || !this.module?.area) {
+      return false;
+    }
+    if (sameModuleSnapshot(buffers, this.recoverySnapshot)) {
+      return true;
+    }
+    // Claimed before writing, so closing the editor meanwhile still removes it.
+    const previous = this.recoverySnapshot;
+    this.recoverySnapshot = buffers;
+    const saved = await ModuleRecovery.saveSnapshot(buffers, {
+      area: this.module.area.getLayoutResRef(),
+      reason,
+      roomCopies: [...this.roomCopies],
+    });
+    if (!saved && this.recoverySnapshot === buffers) {
+      this.recoverySnapshot = previous;
+    }
+    return saved;
+  }
+
+  /** The state last kept as a recovery copy by this editor, or restored from one. */
+  private recoverySnapshot?: ModuleEditorSnapshot;
+
+  /** True when the recovery copy on disk is this editor's, to be removed once it is saved or closed. */
+  get ownsRecovery(): boolean {
+    return !!this.recoverySnapshot;
+  }
+
+  private hasUnsavedModule(): boolean {
+    return [this.file, this.areFile, this.gitFile].some((file) => file instanceof EditorFile && file.unsaved_changes);
+  }
+
+  private async clearRecovery(): Promise<void> {
+    this.recoverySnapshot = undefined;
+    await ModuleRecovery.clear().catch((error) => console.warn("Failed to clear the recovery copy", error));
+  }
+
+  /**
+   * Work kept by autosave that never reached the project's files (the page or
+   * app went away first): offer to bring it back, as unsaved changes that can
+   * be undone.
+   */
+  private async offerRecovery(): Promise<void> {
+    const area = this.module?.area?.getLayoutResRef();
+    if (!area) return;
+    const copy = await ModuleRecovery.load(area).catch((error): undefined => {
+      console.warn("Failed to read the recovery copy", error);
+      return undefined;
+    });
+    if (!copy) return;
+    if (sameModuleSnapshot(copy.snapshot, this.savedState)) {
+      await this.clearRecovery();
+      return;
+    }
+    const restore = await askConfirm({
+      title: `Restore unsaved changes to ${area}?`,
+      message: `Changes from ${new Date(copy.manifest.savedAt).toLocaleString()} were recovered. They come back as unsaved changes.\n\n`
+        + "Otherwise the module opens as it was last saved, and the recovered copy is kept until you change the module.",
+      confirmLabel: "Restore",
+      cancelLabel: "Open Last Save",
+    });
+    if (!restore) return;
+    const before = new Map(this.roomCopies);
+    try {
+      this.roomCopies = new Map(copy.manifest.roomCopies ?? []);
+      this.captureUndoSnapshot(undefined, "Restore recovered changes");
+      await this.applyModuleSnapshot(copy.snapshot);
+      this.recoverySnapshot = copy.snapshot;
+    } catch (error) {
+      console.error("Failed to restore the recovery copy", error);
+      this.roomCopies = before;
+      if (this.savedState) await this.applyModuleSnapshot(this.savedState);
+      this.clearUndoHistory();
+      notifyError("The recovered changes could not be restored. The copy is still in .forge/recovery.");
+    }
   }
 
   getWorkspace(): ModuleWorkspaceState {
@@ -546,24 +615,6 @@ export class TabModuleEditorState extends TabState {
     setModuleSettings({ workspace: next });
     this.processEventListener("onWorkspaceChanged", [next]);
     return next;
-  }
-
-  /**
-   * Push a named transactional command. Still captures a snapshot when
-   * command history is disabled or as a compatibility safety net.
-   */
-  pushEditorCommand(descriptor: EditorCommandDescriptor, captureSnapshot = true): void {
-    const settings = forgeModuleSettings.get();
-    if (settings.commandHistoryEnabled) {
-      this.commandHistory.push(descriptor);
-    }
-    if (captureSnapshot && !settings.commandHistoryEnabled) {
-      if (descriptor.coalesceKey) {
-        this.captureCoalescedUndo(descriptor.coalesceKey);
-      } else {
-        this.captureUndoSnapshot();
-      }
-    }
   }
 
   /** The live objects an issue is about (those still in the area). */
@@ -630,7 +681,7 @@ export class TabModuleEditorState extends TabState {
           void this.assetIndex.rebuild().catch((): undefined => undefined);
           await this.reloadBlueprintUsers(fix.resref, fix.ext);
         }catch(e){
-          window.alert(`Couldn't copy ${fix.resref}.${fix.ext}: ${e instanceof Error ? e.message : String(e)}`);
+          notifyError(`Couldn't copy ${fix.resref}.${fix.ext}: ${e instanceof Error ? e.message : String(e)}`);
         }
         break;
       }
@@ -1063,9 +1114,10 @@ export class TabModuleEditorState extends TabState {
     this.pathOverlayGroup.visible = this.isSceneLayerVisible('paths');
   }
 
-  remove(options?: { skipUnsavedConfirm?: boolean }){
+  protected onRemoved(): void {
     const project = ForgeState.project instanceof Project ? ForgeState.project : undefined;
-    super.remove(options);
+    // Closed, saved or not: nothing is left to recover. A closing project clears its own.
+    if(this.ownsRecovery && !project?.isClosing) void this.clearRecovery();
     project?.onModuleEditorClosed(this);
   }
 
@@ -1108,9 +1160,9 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     if(this.selectedEntryPoint && this.module){
-      if((this.ui3DRenderer.transformControls as any).dragging){
-        this.keepFollowersOnFloor();
-      }
+      // Selecting the entry point, or pointing at its handles, is not a move.
+      if(!(this.ui3DRenderer.transformControls as any).dragging) return;
+      this.keepFollowersOnFloor();
       this.module.entryX = this.entryMarker.position.x;
       this.module.entryY = this.entryMarker.position.y;
       this.module.entryZ = this.entryMarker.position.z;
@@ -1334,7 +1386,7 @@ export class TabModuleEditorState extends TabState {
       }
     }
     if(failed.length){
-      window.alert(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+      notifyError(`Couldn't turn ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
     }
     if(!turned.length) return 0;
     const direction = ((Math.round(quarterTurns) % 4) + 4) % 4 === 3 ? 'Right' : 'Left';
@@ -2273,7 +2325,7 @@ export class TabModuleEditorState extends TabState {
     if(!gameObjectType || gameObjectType === GameObjectType.ROOM){
       return undefined;
     }
-    const clone = this.instantiateGITCopy(gameObjectType, (gameObject as any).getGITInstance(), 0.5);
+    const clone = this.instantiateGITCopy(gameObjectType, gameObject.instanceForSaving()!, 0.5);
     if(!clone){
       return undefined;
     }
@@ -2291,8 +2343,7 @@ export class TabModuleEditorState extends TabState {
     if(!clone){
       return undefined;
     }
-    clone.setGITInstance(instance);
-    clone.hasInstanceValues = true;
+    clone.readInstance(instance);
     clone.position.x += offset;
     clone.position.y += offset;
     // Only types whose GIT keeps a tag (doors, waypoints) can hold a new one;
@@ -2322,7 +2373,7 @@ export class TabModuleEditorState extends TabState {
     for(const object of this.selectionList()){
       const type = this.getGameObjectTypeFromGameObject(object);
       if(!type || type === GameObjectType.ROOM || typeof (object as any).getGITInstance !== 'function') continue;
-      items.push({ type, instance: (object as any).getGITInstance() });
+      items.push({ type, instance: object.instanceForSaving()! });
     }
     if(items.length){
       moduleClipboard.items = items;
@@ -2566,7 +2617,7 @@ export class TabModuleEditorState extends TabState {
       if(clone) clones.push(clone);
     }
     if(failed.length){
-      window.alert(`Couldn't copy ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
+      notifyError(`Couldn't copy ${failed.length === 1 ? 'this room' : 'these rooms'}:\n\n${failed.join('\n')}`);
     }
     if(!clones.length) return;
     this.updateFile({ label: `Duplicate ${this.selectionHistoryName(sources)}` });
@@ -2638,7 +2689,7 @@ export class TabModuleEditorState extends TabState {
    * its own placement and instance values. Returns how many changed.
    */
   replaceBlueprint(objects: ForgeGameObject[], resref: string, ext: BlueprintExt): number {
-    const next = cleanBlueprintResRef(resref);
+    const next = sanitizeResRef(resref.trim());
     if(!next) return 0;
     const targets = objects.filter((object) => this.blueprintExtOf(object) === ext
       && String(object.templateResRef || '').toLowerCase() !== next);
@@ -2697,14 +2748,14 @@ export class TabModuleEditorState extends TabState {
       return !!file?.useProjectFileSystem && String(file.path || '').replace(/\\/g, '/').toLowerCase() === path;
     }) : undefined;
     if(openTab?.getFile?.()?.unsaved_changes){
-      window.alert(`${resref}.${ext} has unsaved changes in its editor. Save or close it first.`);
+      notifyError(`${resref}.${ext} has unsaved changes in its editor. Save or close it first.`);
       return [];
     }
     let reset: string[] = [];
     try{
       reset = await resetBlueprintFieldsInFile(resref, ext, labels);
     }catch(e){
-      window.alert(`Couldn't reset ${resref}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't reset ${resref}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
       return [];
     }
     if(!reset.length) return reset;
@@ -2730,7 +2781,7 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     if(located.location === 'missing'){
-      window.alert(`There's no blueprint named ${resref}.${ext} in the project or the game.`);
+      notifyError(`There's no blueprint named ${resref}.${ext} in the project or the game.`);
       return false;
     }
     if(!ProjectFileSystem.hasRoot()){
@@ -2738,7 +2789,12 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     const where = located.location === 'module' ? "this module's archive" : 'the game';
-    if(!window.confirm(`${resref}.${ext} comes from ${where}. Copy it into the project to change it?\n\nOK copies it under a name of its own and uses the copy here. Cancel opens the original to look at.`)){
+    if(!(await askConfirm({
+      title: `Copy ${resref}.${ext} into the project?`,
+      message: `It comes from ${where}. To change it, copy it under a name of its own: the copy is used here.`,
+      confirmLabel: 'Copy',
+      cancelLabel: 'View Original',
+    }))){
       void openBlueprintFile({ resref, ext, buffer: located.buffer });
       return true;
     }
@@ -2786,11 +2842,16 @@ export class TabModuleEditorState extends TabState {
       return true;
     }
     if(located.location === 'missing'){
-      window.alert(`There's no blueprint named ${lower}.${ext} in the project or the game.`);
+      notifyError(`There's no blueprint named ${lower}.${ext} in the project or the game.`);
       return false;
     }
     const where = located.location === 'module' ? "a module's archive" : 'the game';
-    if(!ProjectFileSystem.hasRoot() || !window.confirm(`${lower}.${ext} comes from ${where}. Clone it into the project to change it?\n\nOK clones it under a name of its own. Cancel opens the original to look at.`)){
+    if(!ProjectFileSystem.hasRoot() || !(await askConfirm({
+      title: `Clone ${lower}.${ext} into the project?`,
+      message: `It comes from ${where}. To change it, clone it under a name of its own.`,
+      confirmLabel: 'Clone',
+      cancelLabel: 'View Original',
+    }))){
       void openBlueprintFile({ resref: lower, ext, buffer: located.buffer });
       return true;
     }
@@ -2825,7 +2886,7 @@ export class TabModuleEditorState extends TabState {
     if(!copy) return undefined;
     const copies: ForgeGameObject[] = [];
     for(const target of targets){
-      const instance: KotOR.GFFStruct = (target as any).getGITInstance();
+      const instance: KotOR.GFFStruct = target.instanceForSaving()!;
       if(instance.hasField('TemplateResRef')){
         instance.getFieldByLabel('TemplateResRef').setValue(copy);
       }else{
@@ -2847,7 +2908,7 @@ export class TabModuleEditorState extends TabState {
    */
   async cloneBlueprint(source: string, ext: BlueprintExt, options?: { open?: boolean }): Promise<string | undefined> {
     if(!ProjectFileSystem.hasRoot()){
-      window.alert('Open a project first: blueprint clones are saved into it.');
+      notifyError('Open a project first: blueprint clones are saved into it.');
       return undefined;
     }
     const isTaken = await blueprintNameChecker(ext);
@@ -2857,7 +2918,13 @@ export class TabModuleEditorState extends TabState {
     }catch{
       // Every numbered name is taken: the user types one.
     }
-    const typed = window.prompt(`Clone ${source}.${ext} as (up to 16 letters, digits and _):`, suggested);
+    const typed = await askText({
+      title: `Clone ${source}.${ext}`,
+      label: 'New name (up to 16 letters, digits and _)',
+      value: suggested,
+      maxLength: 16,
+      confirmLabel: 'Clone',
+    });
     if(typed == null) return undefined;
     const name = cleanBlueprintResRef(typed);
     try{
@@ -2870,7 +2937,7 @@ export class TabModuleEditorState extends TabState {
       }
       return copy.resref;
     }catch(e){
-      window.alert(`Couldn't clone ${source}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't clone ${source}.${ext}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
   }
@@ -3071,6 +3138,7 @@ export class TabModuleEditorState extends TabState {
       return false;
     }
     this.module = module;
+    this.editorFileUpdated();
     this.module.setContext(this.ui3DRenderer);
     await this.module.load();
     this.rebuildAreaHighlights();
@@ -3081,6 +3149,7 @@ export class TabModuleEditorState extends TabState {
     this.resetUndoBaseline();
     this.savedState = this.undoBaseline;
     this.processEventListener('onModuleLoaded', [this.module]);
+    await this.offerRecovery();
     return true;
   }
 
@@ -3097,8 +3166,9 @@ export class TabModuleEditorState extends TabState {
     let buffer: Uint8Array | undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(`${resref}.pth`)){
-        buffer = await ProjectFileSystem.readFile(`${resref}.pth`);
+      const file = await ProjectFileSystem.locate(`${resref}.pth`);
+      if(file){
+        buffer = await ProjectFileSystem.readFile(file);
       }
     }catch(e){
       console.warn('Failed to read the project path file', e);
@@ -3553,8 +3623,8 @@ export class TabModuleEditorState extends TabState {
     area.mapImage = undefined;
     try{
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      const file = `${this.areaMapResRef()}.tga`;
-      if(ProjectFileSystem.hasRoot() && await ProjectFileSystem.exists(file)){
+      const file = await ProjectFileSystem.locate(`${this.areaMapResRef()}.tga`);
+      if(file){
         area.mapImage = await ProjectFileSystem.readFile(file);
       }
     }catch(e){
@@ -3984,14 +4054,14 @@ export class TabModuleEditorState extends TabState {
       return;
     }
     const resref = area.getLayoutResRef();
-    const filename = `${resref}.pth`;
     const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
     const { TabPTHEditorState } = await import("@apps/forge/states/tabs/TabPTHEditorState");
     const { ForgeState } = await import("@apps/forge/states/ForgeState");
     const { EditorFile } = await import("@apps/forge/EditorFile");
     const { ResourceTypes } = await import("@core/resource/ResourceTypes");
 
-    if(await ProjectFileSystem.exists(filename)){
+    const filename = await ProjectFileSystem.locate(`${resref}.pth`);
+    if(filename){
       const editorFile = await ProjectFileSystem.openEditorFile(filename);
       ForgeState.tabManager.addTab(new TabPTHEditorState({ editorFile }));
       return;
@@ -4015,14 +4085,14 @@ export class TabModuleEditorState extends TabState {
     if (!resref) {
       return;
     }
-    const filename = `${resref}.wok`;
     const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
     const { TabWOKEditorState } = await import("@apps/forge/states/tabs/TabWOKEditorState");
     const { ForgeState } = await import("@apps/forge/states/ForgeState");
     const { EditorFile } = await import("@apps/forge/EditorFile");
     const { ResourceTypes } = await import("@core/resource/ResourceTypes");
 
-    if (await ProjectFileSystem.exists(filename)) {
+    const filename = await ProjectFileSystem.locate(`${resref}.wok`);
+    if (filename) {
       const editorFile = await ProjectFileSystem.openEditorFile(filename);
       ForgeState.tabManager.addTab(new TabWOKEditorState({ editorFile }));
       return;
@@ -4121,7 +4191,7 @@ export class TabModuleEditorState extends TabState {
     try{
       await room.copyFrom(source);
     }catch(e){
-      window.alert(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't copy ${source}: ${e instanceof Error ? e.message : String(e)}`);
       return undefined;
     }
     room.setAmbientScale(sound?.ambientScale ?? 1);
@@ -4150,7 +4220,7 @@ export class TabModuleEditorState extends TabState {
     try{
       if(!(await room.retextureRoom({ [from]: to }))) return false;
     }catch(e){
-      window.alert(`Couldn't reskin ${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
+      notifyError(`Couldn't reskin ${room.roomName}: ${e instanceof Error ? e.message : String(e)}`);
       return false;
     }
     this.updateFile({ label: `Reskin ${room.roomName}` });
@@ -4185,7 +4255,9 @@ export class TabModuleEditorState extends TabState {
   }
 
   protected captureUndoState(): ModuleEditorSnapshot | undefined {
-    return this.serializeModuleBuffers();
+    // While an undo or redo is still loading, the state is the one it goes to,
+    // not the half-loaded module.
+    return this.restoringTo ?? this.serializeModuleBuffers();
   }
 
   /**
@@ -4203,9 +4275,14 @@ export class TabModuleEditorState extends TabState {
   }
 
   protected applyUndoState(state: ModuleEditorSnapshot): void {
+    this.restoringTo = state;
     this.snapshotRestore = this.snapshotRestore
       .then(() => this.applyModuleSnapshot(state))
-      .catch((error) => console.error('Failed to restore module editor snapshot', error));
+      .catch((error) => {
+        console.error('Failed to restore module editor snapshot', error);
+        notifyError(`The module couldn't be put back as it was: ${error instanceof Error ? error.message : String(error)}`);
+      })
+      .then(() => { if(this.restoringTo === state) this.restoringTo = undefined; });
   }
 
   /**
@@ -4235,13 +4312,20 @@ export class TabModuleEditorState extends TabState {
     return slots;
   }
 
+  /** Objects of the area, each with where it sits in its list. */
+  private objectsWithSlots(objects: Iterable<ForgeGameObject>): { object: ForgeGameObject; slot: { list: typeof AREA_OBJECT_LISTS[number]; index: number } }[] {
+    return [...objects].flatMap((object) => this.objectSlots([object]).map((slot) => ({ object, slot })));
+  }
+
   private async applyModuleSnapshot(state: ModuleEditorSnapshot): Promise<void> {
     // Select what was selected in that state (a duplicate's undo selects its
     // originals, its redo the copies), else keep the current selection.
     const selection = (state.selection ?? this.selectionSlots()) as { list: typeof AREA_OBJECT_LISTS[number]; index: number }[];
     // Hidden and locked objects stay so after undo and redo.
-    const hiddenSlots = this.objectSlots(this.hiddenObjects);
-    const lockedSlots = this.objectSlots(this.lockedObjects);
+    const hidden = this.objectsWithSlots(this.hiddenObjects);
+    const locked = this.objectsWithSlots(this.lockedObjects);
+    const now = this.serializeModuleBuffers();
+    const loaded = this.module?.area && now ? new LoadedObjects(this.module.area, now, state) : undefined;
     this.hiddenObjects.clear();
     this.lockedObjects.clear();
     this.highlightService.clear();
@@ -4254,6 +4338,7 @@ export class TabModuleEditorState extends TabState {
     module.area = new ForgeArea(git, are);
     module.area.module = module;
     module.area.layoutOverride = state.lyt;
+    module.area.loadedObjects = loaded;
     module.area.beforeRoomLoad = (room) => {
       const name = room.roomName.toLowerCase();
       room.copiedFrom ??= this.roomCopies.get(name);
@@ -4266,6 +4351,7 @@ export class TabModuleEditorState extends TabState {
     await this.module.load();
     module.area.layoutOverride = undefined;
     module.area.beforeRoomLoad = undefined;
+    module.area.loadedObjects = undefined;
     if(state.lyt){
       this.module.area.layout = new KotOR.LYTObject(state.lyt);
       if(!this.module.area.layoutPresentOnDisk && !this.module.area.layoutLoadedFromGame){
@@ -4299,7 +4385,7 @@ export class TabModuleEditorState extends TabState {
       room.replaceModel(state.models?.[room.roomName.toLowerCase()]).catch((e) => console.error(e))));
     for(const [name, wok] of Object.entries(state.woks ?? {})){
       const room = this.module.area.rooms.find((candidate) => candidate.roomName.toLowerCase() === name);
-      if(!room) continue;
+      if(!room || (room.walkmeshEdited && sameBytes(room.walkmeshBuffer(), wok))) continue;
       room.replaceWalkmesh(wok, true);
       if(room.copiedFrom) await room.addSourceDoorways();
     }
@@ -4314,15 +4400,21 @@ export class TabModuleEditorState extends TabState {
     const area = this.module.area;
     const objectAt = ({ list, index }: { list: typeof AREA_OBJECT_LISTS[number]; index: number }) =>
       (area[list] as ForgeGameObject[])[index] as ForgeGameObject | undefined;
-    for(const slot of hiddenSlots){
-      const object = objectAt(slot);
+    // The object itself where it is still in the area, else the one that took its place.
+    const nowOf = ({ object, slot }: { object: ForgeGameObject; slot: { list: typeof AREA_OBJECT_LISTS[number]; index: number } }) => {
+      if((area[slot.list] as ForgeGameObject[]).includes(object)) return object;
+      const there = objectAt(slot);
+      return there && !loaded?.has(there) ? there : undefined;
+    };
+    for(const entry of hidden){
+      const object = nowOf(entry);
       if(object){
         this.hiddenObjects.add(object);
         this.applyObjectHidden(object);
       }
     }
-    for(const slot of lockedSlots){
-      const object = objectAt(slot);
+    for(const entry of locked){
+      const object = nowOf(entry);
       if(object) this.lockedObjects.add(object);
     }
     this.applyRoomVisPreview();
@@ -4457,10 +4549,14 @@ export class TabModuleEditorState extends TabState {
   }
 
   async save(): Promise<boolean> {
-    const buffers = this.serializeModuleBuffers();
-    if(!buffers){
+    if(!this.module?.area){
       return super.save();
     }
+    const files = [this.file, this.areFile, this.gitFile].filter((file) => file instanceof EditorFile);
+    if((await this.mayOverwrite(files)) === 'cancel') return false;
+    const buffers = await buildKeepingText("the module", () => this.serializeModuleBuffers());
+    if(!buffers) return false;
+    const baseline = this.undoBaseline;
     let ok = true;
     if(this.file instanceof EditorFile){
       ok = (await this.file.writeBuffer(buffers.ifo)) && ok;
@@ -4472,12 +4568,12 @@ export class TabModuleEditorState extends TabState {
       ok = (await this.gitFile.writeBuffer(buffers.git)) && ok;
     }
     if(this.module.area.shouldPersistLayout()){
-      await this.module.area.flushLayoutAndVis();
+      ok = (await this.module.area.flushLayoutAndVis()) && ok;
     }
     // The path is written when it changed (one only read from the game stays there).
     if(buffers.pth && !sameBytes(buffers.pth, this.savedState?.pth)){
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${this.module.area.getLayoutResRef()}.pth`, buffers.pth).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${this.module.area.getLayoutResRef()}.pth`), buffers.pth).then((written) => written, (e) => {
         console.error('Failed to write the area path', e);
         return false;
       })) && ok;
@@ -4485,7 +4581,7 @@ export class TabModuleEditorState extends TabState {
     // The map image the editor drew, when it changed.
     if(buffers.map && !sameBytes(buffers.map, this.savedState?.map)){
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${this.areaMapResRef()}.tga`, buffers.map).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${this.areaMapResRef()}.tga`), buffers.map).then((written) => written, (e) => {
         console.error('Failed to write the area map', e);
         return false;
       })) && ok;
@@ -4494,7 +4590,7 @@ export class TabModuleEditorState extends TabState {
     for(const [name, wok] of Object.entries(buffers.woks ?? {})){
       if(sameBytes(wok, this.savedState?.woks?.[name])) continue;
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
-      ok = (await ProjectFileSystem.writeFile(`${name}.wok`, wok).then((written) => written, (e) => {
+      ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${name}.wok`), wok).then((written) => written, (e) => {
         console.error(`Failed to write the walkmesh ${name}.wok`, e);
         return false;
       })) && ok;
@@ -4505,7 +4601,7 @@ export class TabModuleEditorState extends TabState {
       if(sameBytes(model.mdl, saved?.mdl) && sameBytes(model.mdx, saved?.mdx)) continue;
       const { ProjectFileSystem } = await import("@apps/forge/ProjectFileSystem");
       for(const [ext, bytes] of [['mdl', model.mdl], ['mdx', model.mdx]] as const){
-        ok = (await ProjectFileSystem.writeFile(`${name}.${ext}`, bytes).then((written) => written, (e) => {
+        ok = (await ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(`${name}.${ext}`), bytes).then((written) => written, (e) => {
           console.error(`Failed to write the room model ${name}.${ext}`, e);
           return false;
         })) && ok;
@@ -4518,9 +4614,16 @@ export class TabModuleEditorState extends TabState {
     }
     if(ok){
       this.savedState = buffers;
-      if(this.file instanceof EditorFile) this.file.unsaved_changes = false;
-      if(this.areFile instanceof EditorFile) this.areFile.unsaved_changes = false;
-      if(this.gitFile instanceof EditorFile) this.gitFile.unsaved_changes = false;
+      // Edits made while the files were being written are still unsaved.
+      const unsaved = baseline !== this.undoBaseline && !sameModuleSnapshot(this.undoBaseline, buffers);
+      for(const file of [this.file, this.areFile, this.gitFile]){
+        if(file instanceof EditorFile) file.unsaved_changes = unsaved;
+      }
+      if(!unsaved) await this.clearRecovery();
+    }else{
+      // The files that were written cleared their own mark; the module as a whole is not saved.
+      if(this.file instanceof EditorFile) this.file.unsaved_changes = true;
+      notifyError('Some of the module could not be saved. Check that the project folder can be written to, then save again.');
     }
     return ok;
   }
@@ -4536,13 +4639,13 @@ export class TabModuleEditorState extends TabState {
   async startPlayablePreview(): Promise<boolean> {
     const host = this.previewHostElement;
     if(!host){
-      window.alert("Preview host is not ready. Open the Module Editor viewport and try again.");
+      notifyError("Preview host is not ready. Open the Module Editor viewport and try again.");
       return false;
     }
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     const result = await ModulePreviewSession.start(this, host);
     if(!result.ok){
-      window.alert(result.reason || "Failed to start playable preview.");
+      notifyError(result.reason || "Failed to start playable preview.");
       this.tabMode = ModuleEditorTabMode.EDIT;
       this.processEventListener("onPreviewModeChange", [false]);
       return false;
@@ -4560,7 +4663,7 @@ export class TabModuleEditorState extends TabState {
     const { ModulePreviewSession } = await import("@apps/forge/module-editor/ModulePreviewSession");
     const result = await ModulePreviewSession.warmReload(this);
     if(!result.ok){
-      window.alert(result.reason || "Failed to reload preview.");
+      notifyError(result.reason || "Failed to reload preview.");
       return false;
     }
     if(result.skippedNss?.length){
@@ -4681,6 +4784,14 @@ export class TabModuleEditorState extends TabState {
       return undefined;
     }
     const git = new KotOR.GFFObject(gitFile.buffer);
+
+    // Shown empty, the area would be saved over the damaged file.
+    const damaged = ([[project.module_ifo, ifo], [project.module_are, are], [project.module_git, git]] as const)
+      .find(([, gff]) => gff.error);
+    if(damaged){
+      notifyError(`The module could not be opened. ${damaged[0]?.getFilename()}: ${damaged[1].error?.message}`);
+      return undefined;
+    }
 
     /**
      * Create the area

@@ -36,7 +36,31 @@
     var core = window.__TAURI__ && window.__TAURI__.core;
     var call = core ? core.invoke : window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke;
     if (typeof call !== 'function') return Promise.reject(new Error('Desktop bridge unavailable'));
-    return call(cmd, args || {}, options);
+    var result = call(cmd, args || {}, options);
+    if (CHANGES_FILES.test(cmd)) {
+      fileWork++;
+      var done = function () { fileWork--; };
+      result.then(done, done);
+    }
+    return result;
+  }
+
+  /** Reading goes on in the background for a long time and may be cut off. */
+  var CHANGES_FILES = /^fs_(write_file|copy_file|rename|mkdir|rmdir|rm|unlink)$/;
+
+  /** Changes to files the shell has not answered yet. */
+  var fileWork = 0;
+
+  /** Resolves once no file has been changing for a moment, or after so many checks. */
+  function filesSettled(most) {
+    return new Promise(function (resolve) {
+      var checks = 0, quiet = 0;
+      (function check() {
+        quiet = fileWork ? 0 : quiet + 1;
+        if (quiet > 2 || ++checks > most) resolve();
+        else setTimeout(check, 50);
+      })();
+    });
   }
 
   /** A Node-style error (`err.code === 'ENOENT'`) from a command failure. */
@@ -189,7 +213,11 @@
     writeFile: function (path, data, options) {
       var flag = options && typeof options === 'object' && options.flag ? options.flag : 'w';
       return invoke('fs_write_file', toBytes(data, encodingOf(options)), {
-        headers: { 'x-path': encodeURIComponent(String(path)), 'x-flag': encodeURIComponent(flag) }
+        headers: {
+          'x-path': encodeURIComponent(String(path)),
+          'x-flag': encodeURIComponent(flag),
+          'x-flush': options && options.flush ? '1' : '0'
+        }
       }).catch(rejectAsError);
     },
     appendFile: function (path, data, options) {
@@ -226,6 +254,9 @@
     },
     unlink: function (path) {
       return invoke('fs_unlink', { path: String(path) }).catch(rejectAsError);
+    },
+    realpath: function (path) {
+      return invoke('fs_realpath', { path: String(path) }).catch(rejectAsError);
     },
     rename: function (from, to) {
       return invoke('fs_rename', { from: String(from), to: String(to) }).catch(rejectAsError);
@@ -361,12 +392,29 @@
   window.close = function () { invoke('win_close'); };
 
   /**
+   * The shell calls this before a game or Forge window closes. Closing it
+   * from outside skips the page's own `beforeunload`, which saves settings
+   * and says whether work would be lost, so that runs here.
+   */
+  window.__KOTOR_CLOSING__ = function () {
+    invoke('win_closing_heard');
+    var leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    // With a question to ask, it should come up soon even while an export writes.
+    filesSettled(leaving.defaultPrevented ? 10 : 60).then(function () {
+      invoke('win_closing_answer', { unsaved: leaving.defaultPrevented });
+    });
+  };
+
+  /**
    * The keys Electron's default application menu answers in every window,
-   * so they keep working. macOS gets the system menu from the shell, which
+   * so they keep working. As there, a key the page uses itself is the
+   * page's: Ctrl+W closes a tab in Forge, not the window. macOS gets the system menu from the shell, which
    * already covers close, minimise, quit and full screen there.
    */
   var mac = PLATFORM === 'macos';
-  window.addEventListener('keydown', function (e) {
+  var onKey = function (e) {
+    if (e.defaultPrevented) return;
     var mod = mac ? e.metaKey : e.ctrlKey;
     var key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     var act = null;
@@ -377,7 +425,11 @@
     else if (!mac && mod && !e.shiftKey && !e.altKey && key === 'm') act = function () { invoke('win_minimize'); };
     if (!act || e.repeat) return;
     e.preventDefault();
-    e.stopImmediatePropagation();
     act();
+  };
+  // Added anew for each key, so it runs after every listener of the page.
+  window.addEventListener('keydown', function () {
+    window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey);
   }, true);
 })();

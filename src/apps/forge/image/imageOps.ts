@@ -7,7 +7,8 @@
  */
 
 import { clearPsdPassthrough, hasPaintBuffer, isSelected, transparentPixels } from "@apps/forge/image/imageDocument";
-import type { ImageDocument, ImageLayer, ImageRect } from "@apps/forge/image/imageTypes";
+import { moveMask, placePicture, wholePicture } from "@apps/forge/image/imageLayerParts";
+import type { ImageDocument, ImageLayer, ImageMask, ImageRect } from "@apps/forge/image/imageTypes";
 
 function pixelCount(width: number, height: number): number {
   return width * height * 4;
@@ -121,11 +122,37 @@ function transformSelection(
   return next;
 }
 
+/** The mask with each pixel at `map`'s place for it. The whole canvas must be covered. */
+function mapMask(
+  mask: ImageMask | undefined, width: number, height: number,
+  map: (x: number, y: number) => { x: number; y: number }, outW: number, outH: number,
+): ImageMask | undefined {
+  return mask && { pixels: transformSelection(mask.pixels, width, height, map, outW, outH)!, outside: mask.outside };
+}
+
+/** Resize one value per pixel. */
+function resizeValues(values: Uint8Array, srcW: number, srcH: number, dstW: number, dstH: number): Uint8Array {
+  const rgba = new Uint8ClampedArray(srcW * srcH * 4);
+  for (let i = 0; i < values.length; i++) rgba[i * 4] = values[i];
+  const scaled = resizeBilinear(rgba, srcW, srcH, dstW, dstH);
+  const out = new Uint8Array(dstW * dstH);
+  for (let i = 0; i < out.length; i++) out[i] = scaled[i * 4];
+  return out;
+}
+
 export function flipDocumentHorizontal(doc: ImageDocument): void {
   clearPsdPassthrough(doc, { dropNonRaster: true });
   for (let i = 0; i < doc.layers.length; i++) {
-    if (!hasPaintBuffer(doc.layers[i], doc.width, doc.height)) continue;
-    flipHorizontal(doc.layers[i].pixels, doc.width, doc.height);
+    const layer = doc.layers[i];
+    layer.mask = mapMask(layer.mask, doc.width, doc.height, (x, y) => ({ x: doc.width - 1 - x, y }), doc.width, doc.height);
+    if (!hasPaintBuffer(layer, doc.width, doc.height)) continue;
+    flipHorizontal(layer.pixels, doc.width, doc.height);
+    const over = layer.overflow;
+    if (over) {
+      const pixels = new Uint8ClampedArray(over.pixels);
+      flipHorizontal(pixels, over.width, over.height);
+      layer.overflow = { ...over, x: doc.width - over.x - over.width, pixels };
+    }
   }
   doc.selection = transformSelection(
     doc.selection,
@@ -140,8 +167,16 @@ export function flipDocumentHorizontal(doc: ImageDocument): void {
 export function flipDocumentVertical(doc: ImageDocument): void {
   clearPsdPassthrough(doc, { dropNonRaster: true });
   for (let i = 0; i < doc.layers.length; i++) {
-    if (!hasPaintBuffer(doc.layers[i], doc.width, doc.height)) continue;
-    flipVertical(doc.layers[i].pixels, doc.width, doc.height);
+    const layer = doc.layers[i];
+    layer.mask = mapMask(layer.mask, doc.width, doc.height, (x, y) => ({ x, y: doc.height - 1 - y }), doc.width, doc.height);
+    if (!hasPaintBuffer(layer, doc.width, doc.height)) continue;
+    flipVertical(layer.pixels, doc.width, doc.height);
+    const over = layer.overflow;
+    if (over) {
+      const pixels = new Uint8ClampedArray(over.pixels);
+      flipVertical(pixels, over.width, over.height);
+      layer.overflow = { ...over, y: doc.height - over.y - over.height, pixels };
+    }
   }
   doc.selection = transformSelection(
     doc.selection,
@@ -162,8 +197,20 @@ export function rotateDocument90(doc: ImageDocument, times = 1): void {
     const width = doc.width;
     const height = doc.height;
     for (let i = 0; i < doc.layers.length; i++) {
-      if (!hasPaintBuffer(doc.layers[i], width, height)) continue;
-      doc.layers[i].pixels = rotate90(doc.layers[i].pixels, width, height);
+      const layer = doc.layers[i];
+      layer.mask = mapMask(layer.mask, width, height, (x, y) => ({ x: height - 1 - y, y: x }), height, width);
+      if (!hasPaintBuffer(layer, width, height)) continue;
+      layer.pixels = rotate90(layer.pixels, width, height);
+      const over = layer.overflow;
+      if (over) {
+        layer.overflow = {
+          x: height - over.y - over.height,
+          y: over.x,
+          width: over.height,
+          height: over.width,
+          pixels: rotate90(over.pixels, over.width, over.height),
+        };
+      }
     }
     doc.selection = transformSelection(
       doc.selection,
@@ -215,23 +262,29 @@ export function resizeDocument(doc: ImageDocument, width: number, height: number
   }
   clearPsdPassthrough(doc, { dropNonRaster: true });
   for (let i = 0; i < doc.layers.length; i++) {
-    if (!hasPaintBuffer(doc.layers[i], doc.width, doc.height)) continue;
-    doc.layers[i].pixels = resizeBilinear(doc.layers[i].pixels, doc.width, doc.height, w, h);
+    const layer = doc.layers[i];
+    if (layer.mask) {
+      layer.mask = { pixels: resizeValues(layer.mask.pixels, doc.width, doc.height, w, h), outside: layer.mask.outside };
+    }
+    if (!hasPaintBuffer(layer, doc.width, doc.height)) continue;
+    layer.pixels = resizeBilinear(layer.pixels, doc.width, doc.height, w, h);
+    const over = layer.overflow;
+    if (over) {
+      const width = Math.max(1, Math.round(over.width * w / doc.width));
+      const height = Math.max(1, Math.round(over.height * h / doc.height));
+      layer.overflow = {
+        x: Math.round(over.x * w / doc.width),
+        y: Math.round(over.y * h / doc.height),
+        width,
+        height,
+        pixels: resizeBilinear(over.pixels, over.width, over.height, width, height),
+      };
+    }
   }
   if (doc.selection) {
-    const maskRgba = new Uint8ClampedArray(doc.width * doc.height * 4);
-    for (let i = 0; i < doc.selection.length; i++) {
-      const v = doc.selection[i];
-      const o = i * 4;
-      maskRgba[o] = v;
-      maskRgba[o + 1] = v;
-      maskRgba[o + 2] = v;
-      maskRgba[o + 3] = 255;
-    }
-    const scaled = resizeBilinear(maskRgba, doc.width, doc.height, w, h);
-    const next = new Uint8Array(w * h);
+    const next = resizeValues(doc.selection, doc.width, doc.height, w, h);
     for (let i = 0; i < next.length; i++) {
-      next[i] = scaled[i * 4] > 127 ? 255 : 0;
+      next[i] = next[i] > 127 ? 255 : 0;
     }
     doc.selection = next;
   }
@@ -249,7 +302,14 @@ export function canvasSize(doc: ImageDocument, width: number, height: number, an
   const ox = Math.round((w - doc.width) * anchorX);
   const oy = Math.round((h - doc.height) * anchorY);
   for (let i = 0; i < doc.layers.length; i++) {
-    if (!hasPaintBuffer(doc.layers[i], doc.width, doc.height)) continue;
+    const layer = doc.layers[i];
+    layer.mask = layer.mask && moveMask(layer.mask, doc.width, doc.height, ox, oy, w, h);
+    if (!hasPaintBuffer(layer, doc.width, doc.height)) continue;
+    if (layer.overflow) {
+      const whole = wholePicture(layer, doc.width, doc.height);
+      placePicture(layer, { ...whole, x: whole.x + ox, y: whole.y + oy }, w, h);
+      continue;
+    }
     const src = doc.layers[i].pixels;
     const next = transparentPixels(w, h);
     copyRect(src, doc.width, doc.height, 0, 0, doc.width, doc.height, next, w, ox, oy);
@@ -279,7 +339,10 @@ export function cropDocument(doc: ImageDocument, rect: ImageRect): void {
   const h = Math.max(1, Math.min(doc.height - y, Math.round(rect.h)));
   clearPsdPassthrough(doc, { dropNonRaster: true });
   for (let i = 0; i < doc.layers.length; i++) {
-    if (!hasPaintBuffer(doc.layers[i], doc.width, doc.height)) continue;
+    const layer = doc.layers[i];
+    layer.mask = layer.mask && moveMask(layer.mask, doc.width, doc.height, -x, -y, w, h);
+    layer.overflow = undefined;
+    if (!hasPaintBuffer(layer, doc.width, doc.height)) continue;
     const next = transparentPixels(w, h);
     copyRect(doc.layers[i].pixels, doc.width, doc.height, x, y, w, h, next, w, 0, 0);
     doc.layers[i].pixels = next;
@@ -332,6 +395,13 @@ export function copyRect(
 export function translateLayerPixels(layer: ImageLayer, doc: ImageDocument, dx: number, dy: number): void {
   if (!dx && !dy) return;
   if (!hasPaintBuffer(layer, doc.width, doc.height)) return;
+  // A mask goes with its layer.
+  layer.mask = layer.mask && moveMask(layer.mask, doc.width, doc.height, dx, dy, doc.width, doc.height);
+  if (layer.overflow) {
+    const whole = wholePicture(layer, doc.width, doc.height);
+    placePicture(layer, { ...whole, x: whole.x + dx, y: whole.y + dy }, doc.width, doc.height);
+    return;
+  }
   const next = transparentPixels(doc.width, doc.height);
   copyRect(layer.pixels, doc.width, doc.height, 0, 0, doc.width, doc.height, next, doc.width, dx, dy);
   layer.pixels = next;

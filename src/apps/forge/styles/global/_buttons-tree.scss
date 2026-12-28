@@ -43,7 +43,7 @@
   }
 
   &--primary {
-    color: var(--forge-text-bright);
+    color: var(--forge-on-accent);
     background: var(--forge-accent);
     border-color: var(--forge-accent);
 
@@ -54,7 +54,7 @@
   }
 
   &--danger {
-    color: var(--forge-text-bright);
+    color: var(--forge-on-danger);
     background: var(--forge-danger);
     border-color: var(--forge-danger);
 
@@ -162,11 +162,11 @@ button.btn.btn-danger {
 // =============================================================================
 
 .entrynode {
-  color: var(--forge-danger);
+  color: var(--forge-danger-text);
 }
 
 .replynode {
-  color: var(--forge-accent);
+  color: var(--forge-accent-text);
 }
 
 .linknode {

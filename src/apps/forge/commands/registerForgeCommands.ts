@@ -6,12 +6,17 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { registerCommand } from "@apps/forge/commands/forgeCommands";
 import { CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
+import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
+import { ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
+import { openProjectUrl } from "@apps/forge/helpers/openProjectUrl";
+import { TraskTourState } from "@apps/forge/tutorial/TraskTourState";
 import { ModalSettingsState } from "@apps/forge/components/modal/ModalSettingsState";
 import { compileAllNssInProject } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { openImportModuleWizard } from "@apps/forge/helpers/openImportModuleWizard";
@@ -105,6 +110,33 @@ export function registerForgeCommands(): void {
     keywords: ["palette", "commands", "search"],
     keybinding: "Mod+Shift+P",
     run: () => CommandPaletteState.Toggle(),
+  });
+
+  registerCommand({
+    id: "forge.file.quickOpen",
+    title: "Quick Open...",
+    category: "File",
+    keywords: ["go to file", "find file", "open by name"],
+    keybinding: "Mod+P",
+    run: () => CommandPaletteState.Toggle("files"),
+  });
+
+  registerCommand({
+    id: "forge.edit.searchInFiles",
+    title: "Search in Files...",
+    category: "Edit",
+    keywords: ["find", "grep", "project", "content", "text"],
+    keybinding: "Mod+Shift+F",
+    run: () => TabSearchState.Open(),
+  });
+
+  registerCommand({
+    id: "forge.edit.findUses",
+    title: "Where Is This File Used?",
+    category: "Edit",
+    keywords: ["references", "usages", "find uses", "who uses"],
+    when: () => !!currentTab()?.file?.resref,
+    run: () => TabSearchState.FindUses(currentTab()?.file?.getFilename() ?? ""),
   });
 
   registerCommand({
@@ -207,8 +239,49 @@ export function registerForgeCommands(): void {
     title: "Close Editor",
     category: "File",
     keybinding: "Mod+W",
+    browserKeybinding: "Alt+W",
     when: hasClosableTab,
     run: () => currentTab()?.remove(),
+  });
+
+  registerCommand({
+    id: "forge.file.reopenClosed",
+    title: "Reopen Closed Editor",
+    category: "File",
+    keywords: ["undo close", "restore tab", "closed tab"],
+    keybinding: "Mod+Shift+T",
+    browserKeybinding: "Alt+Shift+T",
+    when: () => ForgeState.tabManager.canReopenClosed(),
+    run: () => ForgeState.tabManager.reopenClosed(),
+  });
+
+  registerCommand({
+    id: "forge.view.splitEditor",
+    title: "Move Editor to the Side",
+    category: "View",
+    keywords: ["split", "side by side", "two editors", "right", "compare"],
+    keybinding: "Mod+\\",
+    when: () => ForgeState.tabManager.canSplit(currentTab()),
+    run: () => { const tab = currentTab(); if (tab) ForgeState.tabManager.splitWith(tab); },
+  });
+
+  registerCommand({
+    id: "forge.view.otherSide",
+    title: "Go to the Other Side",
+    category: "View",
+    keywords: ["split", "switch", "focus", "pane"],
+    keybinding: "Mod+Alt+\\",
+    when: () => !!ForgeState.tabManager.sideTab,
+    run: () => ForgeState.tabManager.focusOtherSide(),
+  });
+
+  registerCommand({
+    id: "forge.view.closeSplit",
+    title: "Show One Editor",
+    category: "View",
+    keywords: ["split", "unsplit", "join", "side by side"],
+    when: () => !!ForgeState.tabManager.sideTab,
+    run: () => ForgeState.tabManager.unsplit(),
   });
 
   registerCommand({
@@ -275,7 +348,7 @@ export function registerForgeCommands(): void {
         await exportForgeThemeToFile();
       } catch (error) {
         console.error(error);
-        window.alert("Could not export this color theme.");
+        notifyError("Could not export this color theme.");
       }
     },
   });
@@ -291,7 +364,7 @@ export function registerForgeCommands(): void {
       } catch (error) {
         console.error(error);
         const message = error instanceof Error ? error.message : "Could not install this color theme.";
-        window.alert(message);
+        notifyError(message);
       }
     },
   });
@@ -308,12 +381,12 @@ export function registerForgeCommands(): void {
     }
     if (bound === "invalid" && ForgeState.lastGameFolderProblem) {
       // Forge is opened for one game; the other game is a separate Forge launch.
-      window.alert(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
+      notifyError(describeGameFolderProblem(ForgeState.lastGameFolderProblem));
       return;
     }
       const loaded = await ForgeState.attachGameData();
       if (!loaded) {
-        window.alert("Could not load game archives from that folder. Editors will stay in fallback mode.");
+        notifyError("Could not load game archives from that folder. Editors will stay in fallback mode.");
       }
     },
   });
@@ -326,11 +399,11 @@ export function registerForgeCommands(): void {
     when: () => ForgeState.hasBoundGameDirectory(),
     run: async () => {
       const label = ForgeState.getBoundGameDirectoryLabel();
-      const confirmed = window.confirm(
-        label
-          ? `Remove the bound game directory (${label})? Forge will work offline until you choose a folder again.`
-          : "Remove the bound game directory? Forge will work offline until you choose a folder again.",
-      );
+      const confirmed = await askConfirm({
+        title: "Remove the game directory?",
+        message: `${label ? `Forge stops using ${label}. ` : ""}Nothing in the folder is deleted. Forge works offline until you choose a folder again.`,
+        confirmLabel: "Remove",
+      });
       if (!confirmed) {
         return;
       }
@@ -363,13 +436,10 @@ export function registerForgeCommands(): void {
     title: "Exit",
     category: "File",
     run: () => {
-      (window as any).canUnload = true;
-      // An installed web app keeps one window, so exit goes back to the launcher.
-      if (WebAppWindow.isInstalled()) {
-        WebAppWindow.returnToLauncher();
-        return;
-      }
-      window.close();
+      // A browser only closes tabs that a page opened, so any other goes back to the launcher.
+      const desktop = KotOR.ApplicationProfile.ENV === KotOR.ApplicationEnvironment.ELECTRON;
+      if (desktop) window.close();
+      else if (!WebAppWindow.exit()) WebAppWindow.returnToLauncher();
     },
   });
 
@@ -826,7 +896,7 @@ export function registerForgeCommands(): void {
     run: () => {
       const tab = currentModuleEditor();
       if(tab && !tab.setPreviewWarpFromSelection()){
-        window.alert("Select a waypoint that has a Tag to use as the preview warp.");
+        notifyError("Select a waypoint that has a Tag to use as the preview warp.");
       }
     },
   });
@@ -1095,7 +1165,7 @@ export function registerForgeCommands(): void {
     keywords: ["build", "batch"],
     when: hasProject,
     run: async () => {
-      ForgeState.loaderShow();
+      ForgeState.loaderShow('Compiling scripts...');
       try {
         const outcome = await compileAllNssInProject();
         const modal = new ModalBulkNSSCompileResultsState(outcome);
@@ -1123,6 +1193,43 @@ export function registerForgeCommands(): void {
     keywords: ["nss", "ncs", "compiler", "target", "enhanced", "fixes"],
     when: () => hasProject() && ForgeState.project.scriptCompileTarget !== "enhanced",
     run: () => ForgeState.project.setScriptCompileTarget("enhanced"),
+  });
+
+  registerCommand({
+    id: "forge.help.guide",
+    title: "How to Use Forge",
+    category: "Help",
+    keywords: ["help", "docs", "documentation", "guide", "getting started", "manual"],
+    keybinding: "F1",
+    run: () => {
+      const modal = new ModalGuideState();
+      ForgeState.modalManager.addModal(modal);
+      modal.open();
+    },
+  });
+
+  registerCommand({
+    id: "forge.help.shortcuts",
+    title: "Keyboard Shortcuts",
+    category: "Help",
+    keywords: ["keys", "keybindings", "hotkeys", "customize"],
+    run: () => ModalSettingsState.Show("keyboard"),
+  });
+
+  registerCommand({
+    id: "forge.help.tour",
+    title: "Replay Trask's Tour",
+    category: "Help",
+    keywords: ["trask", "tutorial", "introduction", "tour"],
+    run: () => TraskTourState.replay(),
+  });
+
+  registerCommand({
+    id: "forge.help.reportProblem",
+    title: "Report a Problem (opens GitHub)",
+    category: "Help",
+    keywords: ["bug", "issue", "feedback", "github"],
+    run: () => openProjectUrl("https://github.com/KobaltBlu/KotOR.js/issues/new?template=forge---bug-report.md"),
   });
 
   registerCommand({

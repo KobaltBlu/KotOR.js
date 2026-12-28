@@ -1,5 +1,7 @@
 import * as fs from "fs";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import * as path from "path";
+import { canPickFolders } from "@apps/forge/helpers/BrowserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 declare const dialog: any;
 
@@ -188,6 +190,10 @@ export class ForgeFileSystem {
           });
         })
       }else{
+        if(!canPickFolders()){
+          resolve({ type: ForgeFileSystemResponseType.FILE_SYSTEM_HANDLE, handles: [], multiple: false });
+          return;
+        }
         window.showDirectoryPicker({
           mode: "readwrite"
         }).then( (handle: FileSystemDirectoryHandle) => {
@@ -299,6 +305,9 @@ export class ForgeFileSystem {
     }
     
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
+      if(!canPickFolders()){
+        return { cancelled: true, type: responseType, path: undefined as string | undefined, handle: undefined as FileSystemDirectoryHandle | undefined };
+      }
       try{
         const result = await window.showDirectoryPicker({
           mode: options.mode || "readwrite"
@@ -331,7 +340,7 @@ export class ForgeFileSystem {
       throw new Error('writeUint8ArrayToPath is only supported in the desktop app');
     }
     await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
-    await fs.promises.writeFile(fullPath, data);
+    await writeFileSafely(fullPath, data);
   }
 
   /**

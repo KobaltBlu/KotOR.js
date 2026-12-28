@@ -37,14 +37,18 @@ export interface ModuleArchivePreview {
   visInGame: boolean;
   warnings: string[];
   isCompanionRim: boolean;
-  companionFilename?: string;
+}
+
+export interface NamedArchive {
+  name: string;
+  buffer: Uint8Array;
 }
 
 export interface ImportModuleArchiveOptions {
   buffer: Uint8Array;
   filename: string;
-  companionBuffer?: Uint8Array;
-  includeCompanion?: boolean;
+  /** The module's other archives, unpacked after the main one. */
+  companions?: Uint8Array[];
   overwriteExisting?: boolean;
   exists?: (path: string) => Promise<boolean>;
   writeFile?: (path: string, data: Uint8Array) => Promise<boolean>;
@@ -64,6 +68,9 @@ export interface ImportModuleArchiveResult {
   visInGame?: boolean;
   warnings?: string[];
 }
+
+/** Browsers take a while to finish each file, but do many side by side. */
+const WRITES_AT_ONCE = 16;
 
 const IFO_TYPE = ResourceTypes.ifo;
 const LYT_TYPE = ResourceTypes.lyt;
@@ -94,17 +101,12 @@ export function isCompanionRimFilename(filename: string): boolean {
   return ext === "rim" && name.endsWith("_s");
 }
 
-export function companionRimFilename(filename: string): string | undefined {
+/** Names of the archives the rest of a .rim module can be in. */
+export function companionFilenames(filename: string): string[] {
   const base = basenameNoDir(filename);
+  if (extensionOf(base).toLowerCase() !== "rim") return [];
   const name = stripExtension(base);
-  const ext = extensionOf(base).toLowerCase();
-  if (ext !== "rim") {
-    return undefined;
-  }
-  if (name.toLowerCase().endsWith("_s")) {
-    return undefined;
-  }
-  return `${name}_s.rim`;
+  return [`${name}_s.rim`, `${name}_dlg.erf`];
 }
 
 function basenameNoDir(filename: string): string {
@@ -141,7 +143,8 @@ function resourceFilename(resRef: string, resType: number): string | undefined {
   return `${ref}.${ext}`;
 }
 
-export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<ModuleArchiveEntry[]> {
+/** @param leftOut Told of each resource that can't be a file here, as its type isn't known. */
+export async function loadModuleArchiveEntries(buffer: Uint8Array, leftOut?: string[]): Promise<ModuleArchiveEntry[]> {
   const bytes = buffer.slice();
   const magic = archiveMagic(bytes);
   if (magic === "RIM ") {
@@ -152,6 +155,7 @@ export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<Modu
       const res = rim.resources[i];
       const filename = resourceFilename(res.resRef, res.resType);
       if (!filename) {
+        leftOut?.push(`${res.resRef || "(no name)"} (type ${res.resType})`);
         continue;
       }
       out.push({
@@ -174,6 +178,7 @@ export async function loadModuleArchiveEntries(buffer: Uint8Array): Promise<Modu
     }
     const filename = resourceFilename(key.resRef, key.resType);
     if (!filename) {
+      leftOut?.push(`${key.resRef || "(no name)"} (type ${key.resType})`);
       continue;
     }
     const data = res.data instanceof Uint8Array && res.data.byteLength
@@ -243,21 +248,15 @@ export function layoutPresenceForEntries(
   const hasVis = archiveHasRes(entries, area, VIS_TYPE);
   const layoutInGame = !hasLayout && gameHasResource(area, LYT_TYPE);
   const visInGame = !hasVis && gameHasResource(area, VIS_TYPE);
+  // The game keeps the layouts of its own modules outside their archives, so a
+  // layout the game provides is the usual case and nothing to warn about.
   const warnings: string[] = [];
-  if (!hasLayout && layoutInGame) {
-    warnings.push(
-      `Entry area "${area}" has no .lyt in the archive; original game files provide it (incomplete module restore).`,
-    );
-  } else if (!hasLayout) {
+  if (!hasLayout && !layoutInGame) {
     warnings.push(
       `Entry area "${area}" has no .lyt in the archive or game files (would load 0 layout rooms).`,
     );
   }
-  if (!hasVis && visInGame) {
-    warnings.push(
-      `Entry area "${area}" has no .vis in the archive; original game files provide it.`,
-    );
-  } else if (!hasVis) {
+  if (!hasVis && !visInGame) {
     warnings.push(`Entry area "${area}" has no .vis in the archive or game files.`);
   }
   return { hasLayout, hasVis, warnings, layoutInGame, visInGame };
@@ -283,26 +282,22 @@ export async function inspectModuleArchive(
     visInGame: layout.visInGame,
     warnings: layout.warnings,
     isCompanionRim: isCompanionRimFilename(filename),
-    companionFilename: companionRimFilename(filename),
   };
 }
 
-export async function tryReadCompanionRim(
-  primaryPath: string,
-): Promise<{ buffer: Uint8Array; name: string } | undefined> {
-  const name = companionRimFilename(primaryPath);
-  if (!name || !primaryPath) {
-    return undefined;
+/** Desktop app only: the companions next to an archive on disk. */
+export async function readCompanions(primaryPath: string): Promise<NamedArchive[]> {
+  const fs = await import("fs");
+  const path = await import("path");
+  const found: NamedArchive[] = [];
+  for (const name of companionFilenames(primaryPath)) {
+    try {
+      found.push({ name, buffer: new Uint8Array(await fs.promises.readFile(path.join(path.dirname(primaryPath), name))) });
+    } catch {
+      // Not every module has one.
+    }
   }
-  try {
-    const fs = await import("fs");
-    const path = await import("path");
-    const sibling = path.join(path.dirname(primaryPath), name);
-    const buf = await fs.promises.readFile(sibling);
-    return { buffer: new Uint8Array(buf), name };
-  } catch {
-    return undefined;
-  }
+  return found;
 }
 
 async function defaultExists(path: string): Promise<boolean> {
@@ -315,6 +310,15 @@ async function defaultWriteFile(path: string, data: Uint8Array): Promise<boolean
   return ProjectFileSystem.writeFile(path, data);
 }
 
+/** The first few names, and how many more there are. */
+function someOf(names: string[]): string {
+  return names.slice(0, 3).join(", ") + (names.length > 3 ? ` and ${names.length - 3} more` : "");
+}
+
+function notWrittenReason(failed: string[], total: number): string {
+  return `${failed.length} of the module's ${total} files could not be written to the project: ${someOf(failed)}. Check that the disk has room and that no other program has them open, then import again.`;
+}
+
 export async function importModuleArchive(
   options: ImportModuleArchiveOptions,
 ): Promise<ImportModuleArchiveResult> {
@@ -322,7 +326,8 @@ export async function importModuleArchive(
   const exists = options.exists || defaultExists;
   const writeFile = options.writeFile || defaultWriteFile;
 
-  const primary = await loadModuleArchiveEntries(options.buffer);
+  const leftOut: string[] = [];
+  const primary = await loadModuleArchiveEntries(options.buffer, leftOut);
   const ifo = findModuleIfo(primary);
   const projectHasIfo = await exists("module.ifo");
   const isCompanion = isCompanionRimFilename(filename);
@@ -359,27 +364,60 @@ export async function importModuleArchive(
   }
 
   const merged = [...primary];
-  if (options.includeCompanion && options.companionBuffer && options.companionBuffer.byteLength) {
-    const companion = await loadModuleArchiveEntries(options.companionBuffer);
-    for (let i = 0; i < companion.length; i++) {
-      merged.push(companion[i]);
-    }
+  for (const companion of options.companions ?? []) {
+    merged.push(...await loadModuleArchiveEntries(companion, leftOut));
   }
 
   const layout = layoutPresenceForEntries(merged, entryArea);
-
-  const written: string[] = [];
-  for (let i = 0; i < merged.length; i++) {
-    const entry = merged[i];
-    options.onProgress?.(i + 1, merged.length, entry.filename);
-    const saved = await writeFile(entry.filename, entry.data);
-    if (saved) {
-      written.push(entry.filename);
-    }
+  if (leftOut.length) {
+    layout.warnings.push(`${leftOut.length} of the archive's files left out, as Forge doesn't know their type: ${someOf(leftOut)}.`);
   }
 
+  const written: string[] = [];
+  // The last archive wins, as when they were written one after another.
+  const files = [...new Map(merged.map((entry) => [entry.filename.toLowerCase(), entry])).values()];
+  if (!options.overwriteExisting) {
+    const there: string[] = [];
+    for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
+      const some = files.slice(i, i + WRITES_AT_ONCE);
+      const found = await Promise.all(some.map((entry) => exists(entry.filename)));
+      there.push(...some.filter((_, at) => found[at]).map((entry) => entry.filename));
+    }
+    if (there.length) {
+      return {
+        ok: false,
+        reason: `The project already has ${there.length === 1 ? "one of these files" : `${there.length} of these files`}: ${someOf(there)}. Importing replaces ${there.length === 1 ? "it" : "them"}.`,
+        needsOverwrite: true,
+        written: [],
+        hasModuleIfo: !!ifo || projectHasIfo,
+        entryArea,
+        hasLayout: layout.hasLayout,
+        hasVis: layout.hasVis,
+        layoutInGame: layout.layoutInGame,
+        visInGame: layout.visInGame,
+        warnings: layout.warnings,
+      };
+    }
+  }
+  for (let i = 0; i < files.length; i += WRITES_AT_ONCE) {
+    const some = files.slice(i, i + WRITES_AT_ONCE);
+    const saved = await Promise.all(some.map(async (entry) => {
+      try {
+        return await writeFile(entry.filename, entry.data);
+      } catch (e) {
+        console.error("importModuleArchive: could not write", entry.filename, e);
+        return false;
+      }
+    }));
+    options.onProgress?.(i + some.length, files.length, some[some.length - 1].filename);
+    written.push(...some.filter((_, at) => saved[at]).map((entry) => entry.filename));
+  }
+
+  const done = new Set(written);
+  const failed = files.map((entry) => entry.filename).filter((name) => !done.has(name));
   return {
-    ok: true,
+    ok: !failed.length,
+    reason: failed.length ? notWrittenReason(failed, files.length) : undefined,
     written,
     hasModuleIfo: !!ifo || projectHasIfo,
     entryArea,

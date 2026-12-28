@@ -1,4 +1,6 @@
-import React, { useRef, useState, useEffect, useCallback } from "react"
+import { ForgeNumberField } from "@apps/forge/components/ui/ForgeNumberField";
+import { SubTab, SubTabHost } from "@apps/forge/components/sub-tab-host/SubTabHost";
+import React, { useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTSEditorState } from "@apps/forge/states/tabs";
 import * as KotOR from "@apps/forge/KotOR";
@@ -6,6 +8,8 @@ import "@/apps/forge/components/tabs/tab-uts-editor/tab-uts-editor.scss";
 import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { FormField } from "@apps/forge/components/form-field/FormField";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
@@ -15,7 +19,6 @@ export const TabUTSEditor = function(props: BaseTabProps){
 
   const tab: TabUTSEditorState = props.tab as TabUTSEditorState;
   useForgeHasGameData();
-  const [selectedTab, setSelectedTab] = useState<string>('basic');
 
   const [locName, setLocName] = useState<KotOR.CExoLocString>(new KotOR.CExoLocString());
   const [tag, setTag] = useState<string>('');
@@ -44,7 +47,8 @@ export const TabUTSEditor = function(props: BaseTabProps){
   const [hours, setHours] = useState<number>(0);
   const [times, setTimes] = useState<number>(0);
 
-  const audioBugfferRef = useRef<AudioBufferSourceNode|null>(null);
+  const [soundPreview] = useState(() => new SoundPreview());
+  useEffect(() => () => soundPreview.stop(), [soundPreview]);
 
   const onBtnAddSound = (resRef: string) => {
     tab.addSound(resRef);
@@ -57,32 +61,16 @@ export const TabUTSEditor = function(props: BaseTabProps){
 
   const onBtnPlaySound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {
     e.preventDefault();
-    
-    if(audioBugfferRef.current){
-      audioBugfferRef.current.disconnect();
-      audioBugfferRef.current = null;
-    }
-
     const resRef = sounds[index];
-    KotOR.AudioLoader.LoadSound(resRef).then((data: any) => {
-      return KotOR.AudioEngine.GetAudioEngine().audioCtx.decodeAudioData(data.buffer as ArrayBuffer).then((buffer: AudioBuffer) => {
-        const bufferSourceNode = KotOR.AudioEngine.GetAudioEngine().audioCtx.createBufferSource();
-        bufferSourceNode.buffer = buffer;
-        bufferSourceNode.connect(KotOR.AudioEngine.sfxChannel.getGainNode());
-        bufferSourceNode.start(0, 0);
-        audioBugfferRef.current = bufferSourceNode;
-      });
-    }).catch((error) => {
+    soundPreview.play(resRef).catch((error) => {
       console.warn(`Failed to play sound ${resRef}`, error);
+      notifyError(`${resRef} couldn't be played. ${error?.message || error}`);
     });
   }
 
   const onBtnStopSound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {
     e.preventDefault();
-    if(audioBugfferRef.current){
-      audioBugfferRef.current.disconnect();
-      audioBugfferRef.current = null;
-    }
+    soundPreview.stop();
   }
 
   const onBtnMoveUpSound = (e: React.MouseEvent<HTMLButtonElement>, index: number) => {
@@ -107,6 +95,9 @@ export const TabUTSEditor = function(props: BaseTabProps){
   
   const onUpdateNumberField = (setter: (value: number) => void, property: keyof ForgeSound, parser: (value: number) => number = (v) => v) => 
     tab.sound.createNumberFieldHandler(setter, property, tab.sound, tab, parser);
+
+  const onUpdateDecimalField = (setter: (value: number) => void, property: keyof ForgeSound) => 
+    tab.sound.createDecimalFieldHandler(setter, property, tab.sound, tab);
   
   const onUpdateBooleanField = (setter: (value: boolean) => void, property: keyof ForgeSound) => 
     tab.sound.createBooleanFieldHandler(setter, property, tab.sound, tab);
@@ -138,21 +129,11 @@ export const TabUTSEditor = function(props: BaseTabProps){
     setPriority(tab.sound.priority);
   }, [tab]);
 
-  const toggleSoundType = (type: string) => {
-    if(type == 'global'){
-      tab.sound.positional = !tab.sound.positional;
-      if(!tab.sound.positional){
-        tab.sound.randomPosition = false;
-      }
-    }else if(type == 'positional'){
-      tab.sound.positional = !tab.sound.positional;
-      if(!tab.sound.positional){
-        tab.sound.randomPosition = false;
-      }
-    }else if(type == 'randomPosition'){
-      tab.sound.randomPosition = !tab.sound.randomPosition;
-      tab.sound.positional = true;
-    }
+  /** Area-wide, positional, or positional with a random offset. Random Position turns off again on a second click. */
+  const pickSoundType = (type: 'global' | 'positional' | 'randomPosition') => {
+    if(type === 'global' ? !tab.sound.positional : type === 'positional' && tab.sound.positional) return;
+    tab.sound.positional = type !== 'global';
+    tab.sound.randomPosition = type === 'randomPosition' && !tab.sound.randomPosition;
     setPositional(tab.sound.positional);
     setRandomPosition(tab.sound.randomPosition);
     tab.sound.calculatePriority();
@@ -179,208 +160,158 @@ export const TabUTSEditor = function(props: BaseTabProps){
     };
   }, [tab, onSoundChange]);
 
-  return <>
-<div style={{height: '100%'}}>
-  <div className="vertical-tabs" style={{height: '100%'}}>
-    <div className="vertical-tabs-nav" role="navigation">
-      <ul className="tabs-menu" style={{textAlign: 'center'}}>
-        <li className={`forge-tab ${selectedTab == 'basic' ? 'active' : ''}`} onClick={() => setSelectedTab('basic')}><a>Basic</a></li>
-        <li className={`forge-tab ${selectedTab == 'position' ? 'active' : ''}`} onClick={() => setSelectedTab('position')}><a>Position</a></li>
-      </ul>
-    </div>
-    <div className="vertical-tabs-container">
-      <div className="tabs" style={{position: 'absolute', top:0, bottom: 0, left: 0, right: 0, overflowY: 'auto', padding: '0 10px'}}>
-        <div className="tab-pane" style={{display: (selectedTab == 'basic' ? 'block' : 'none')}}>
-          <h3>Basic</h3>
-          <hr />
-          <table style={{width: '100%'}}>
-            <tbody>
-              <tr>
-                <td><label>Emitter</label></td>
-                <td>
-                  <div className="forge-btn-group">
-                    <button className="forge-btn forge-btn--primary" onClick={() => tab.startEmitter()}>Start</button>
-                    <button className="forge-btn forge-btn--primary" onClick={() => tab.stopEmitter()}>Stop</button>
-                  </div>
-                </td>
-              </tr>
-              <FormField 
-                label="Name" 
-                info="The display name of the door/trigger. This is what players will see in-game and can be localized for different languages."
-              >
-                <CExoLocStringEditor 
-                  value={locName}
-                  onChange={onUpdateCExoLocStringField(setLocName, 'locName')}
+  const tabs: SubTab[] = [
+    {
+      id: 'basic',
+      label: 'Basic',
+      headerIcon: 'fa-volume-high',
+      headerTitle: 'Basic',
+      content: (
+        <table style={{width: '100%'}}>
+          <tbody>
+            <FormField label="Emitter">
+              <div className="forge-btn-group">
+                  <button className="forge-btn forge-btn--primary" onClick={() => tab.startEmitter()}>Start</button>
+                  <button className="forge-btn forge-btn--primary" onClick={() => tab.stopEmitter()}>Stop</button>
+                </div>
+            </FormField>
+            <FormField 
+              label="Name" 
+              info="The name of the sound object. This is what players will see in-game and can be localized for different languages."
+            >
+              <CExoLocStringEditor 
+                value={locName}
+                onChange={onUpdateCExoLocStringField(setLocName, 'locName')}
+              />
+            </FormField>
+            <FormField label="Tag">
+              <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
+            </FormField>
+            <FormField label="Comments">
+              <textarea value={comments} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>
+            </FormField>
+            <FormField label="Active">
+              <input type="checkbox" checked={active} onChange={onUpdateBooleanField(setActive, 'active')} />
+            </FormField>
+            <FormField label="Priority">
+              <ForgeTwoDAIndexField
+                  table="prioritygroups"
+                  value={priority}
+                  emptyLabel="prioritygroups.2da not loaded"
+                  onChange={(value) => {
+                    const next = clampByte(value);
+                    setPriority(next);
+                    tab.sound.setProperty('priority', next);
+                    tab.updateFile();
+                  }}
                 />
-              </FormField>
-              <tr>
-                <td><label>Tag</label></td>
-                <td><input type="text" maxLength={16} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} /></td>
-              </tr>
-              <tr>
-                <td><label>Comments</label></td>
-                <td><textarea value={comments} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea></td>
-              </tr>
-              <tr>
-                <td><label>Active</label></td>
-                <td><input type="checkbox" checked={active} onChange={onUpdateBooleanField(setActive, 'active')} /></td>
-              </tr>
-              <tr>
-                <td><label>Priority</label></td>
-                <td>
-                  <ForgeTwoDAIndexField
-                    table="prioritygroups"
-                    value={priority}
-                    emptyLabel="prioritygroups.2da not loaded"
-                    onChange={(value) => {
-                      const next = clampByte(value);
-                      setPriority(next);
-                      tab.sound.setProperty('priority', next);
-                      tab.updateFile();
-                    }}
-                  />
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <label>Sounds</label>
-                </td>
-                <td>
-                  <div className="forge-btn-group">
-                    <button className="forge-btn forge-btn--primary" onClick={() => openResRefBrowser('wav', (resRef) => onBtnAddSound(resRef))}>
-                      <i className="fa-solid fa-plus"></i> Add Sound
-                    </button>
-                  </div>
-                  <div className="sound-items">
-                    {sounds.map((sound, index) => (
-                      <div className="sound-item" key={`sound-item-${index}-${sound}`}>
-                        <label>{sound}</label>
-                        <div className="sound-item-buttons">
-                          <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnPlaySound(e, index)} title="Play Sound"><i className="fa-solid fa-play"></i></button>
-                          <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnStopSound(e, index)} title="Stop Sound"><i className="fa-solid fa-stop"></i></button>
-                          <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnMoveUpSound(e, index)} title="Move Up"><i className="fa-solid fa-up-long"></i></button>
-                          <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnMoveDownSound(e, index)} title="Move Down"><i className="fa-solid fa-down-long"></i></button>
-                          <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnRemoveSound(e, index)} title="Remove Sound"><i className="fa-solid fa-xmark"></i></button>
-                        </div>
+            </FormField>
+            <FormField label="Sounds">
+              <div className="forge-btn-group">
+                  <button className="forge-btn forge-btn--primary" onClick={() => openResRefBrowser('wav', (resRef) => onBtnAddSound(resRef))}>
+                    <i className="fa-solid fa-plus"></i> Add Sound
+                  </button>
+                </div>
+                <div className="sound-items">
+                  {sounds.map((sound, index) => (
+                    <div className="sound-item" key={`sound-item-${index}-${sound}`}>
+                      <span className="sound-item-name">{sound}</span>
+                      <div className="sound-item-buttons">
+                        <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnPlaySound(e, index)} title="Play Sound" aria-label={`Play Sound: ${sound}`}><i className="fa-solid fa-play" aria-hidden></i></button>
+                        <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnStopSound(e, index)} title="Stop Sound" aria-label={`Stop Sound: ${sound}`}><i className="fa-solid fa-stop" aria-hidden></i></button>
+                        <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnMoveUpSound(e, index)} title="Move Up" aria-label={`Move Up: ${sound}`}><i className="fa-solid fa-up-long" aria-hidden></i></button>
+                        <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnMoveDownSound(e, index)} title="Move Down" aria-label={`Move Down: ${sound}`}><i className="fa-solid fa-down-long" aria-hidden></i></button>
+                        <button className="forge-btn forge-btn--primary" onClick={(e) => onBtnRemoveSound(e, index)} title="Remove Sound" aria-label={`Remove Sound: ${sound}`}><i className="fa-solid fa-xmark" aria-hidden></i></button>
                       </div>
-                    ))}
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <label>Volume</label>
-                </td>
-                <td>
-                  <div className="flex-horizontal">
-                    <label className="form-label pr-2" style={{width: '100px'}}>{volume}</label>
-                    <input type="range" min="0" max="127" step="1" value={volume} onChange={(e) => { setVolume(Number(e.target.value)); tab.sound.volume = Number(e.target.value); tab.updateFile({ coalesceKey: 'volume' }); }} title={volume.toString()} />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <label>Volume Variation</label>
-                </td>
-                <td>
-                  <div className="flex-horizontal">
-                    <label className="form-label pr-2" style={{width: '100px'}}>{volumeVariation}</label>
-                    <input type="range" min="0" max="127" step="1" value={volumeVariation} onChange={(e) => { setVolumeVariation(Number(e.target.value)); tab.sound.volumeVariation = Number(e.target.value); tab.updateFile({ coalesceKey: 'volumeVariation' }); }} title={volumeVariation.toString()} />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td>
-                  <label>Pitch Variation</label>
-                </td>
-                <td>
-                  <div className="flex-horizontal">
-                    <label className="form-label pr-2" style={{width: '100px'}}>{pitchVariation.toFixed(2)}</label>
-                    <input type="range" min="0" max="1" step="0.01" value={pitchVariation} onChange={(e) => { setPitchVariation(Number(e.target.value)); tab.sound.pitchVariation = Number(e.target.value); tab.updateFile({ coalesceKey: 'pitchVariation' }); }} title={pitchVariation.toFixed(2)} />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td><label>Interval</label></td>
-                <td>
-                  <div className="flex-horizontal">
-                    <label className="form-label pr-2" style={{width: '100px'}}>{interval}</label>
-                    <input type="number" min="0" step="0.01" value={interval} onChange={onUpdateNumberField(setInterval, 'interval')} title={interval.toString()} />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td><label>Interval Variation</label></td>
-                <td>
-                  <div className="flex-horizontal">
-                    <label className="form-label pr-2" style={{width: '100px'}}>{intervalVariation}</label>
-                    <input type="number" min="0" step="0.01" value={intervalVariation} onChange={onUpdateNumberField(setIntervalVariation, 'intervalVariation')} title={intervalVariation.toString()} />
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td><label>Play Style</label></td>
-                <td>
-                  <div className="forge-btn-group">
-                    <button className={`forge-btn ${!looping ? 'forge-btn--primary is-active' : ''}`} onClick={() => { onUpdateLooping(false); }}>Single Shot</button>
-                    <button className={`forge-btn ${looping ? 'forge-btn--primary is-active' : ''}`} onClick={() => { onUpdateLooping(true); }}>Looping</button>
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td><label>Play Order</label></td>
-                <td>
-                  <div className="forge-btn-group">
-                    <button className={`forge-btn ${!random ? 'forge-btn--primary is-active' : ''}`} onClick={() => { tab.sound.random = false; setRandom(tab.sound.random); tab.updateFile(); }}>Sequential</button>
-                    <button className={`forge-btn ${random ? 'forge-btn--primary is-active' : ''}`} onClick={() => { tab.sound.random = true; setRandom(tab.sound.random); tab.updateFile(); }}>Random</button>
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div className="tab-pane" style={{display: (selectedTab == 'position' ? 'block' : 'none')}}>
-          <h3>Position</h3>
-          <hr />
-          <table style={{width: '100%'}}>
-            <tbody>
-              <tr>
-                <td></td>
-                <td style={{textAlign: 'center'}}>
-                  {/* position typebutton group */}
-                  <div className="forge-btn-group">
-                    <button className={`forge-btn ${positional == false ? 'forge-btn--primary is-active' : ''}`} onClick={() => toggleSoundType('global')}>Area-Wide</button>
-                    <button className={`forge-btn ${positional == true ? 'forge-btn--primary is-active' : ''}`} onClick={() => toggleSoundType('positional')}>Positional</button>
-                    <button className={`forge-btn ${randomPosition == true ? 'forge-btn--primary is-active' : ''}`} onClick={() => toggleSoundType('randomPosition')}>Random Position</button>
-                  </div>
-                </td>
-              </tr>
-              <tr>
-                <td><label>Min Distance</label></td>
-                <td><input type="number" min="0" step="0.01" value={minDistance} onChange={onUpdateNumberField(setMinDistance, 'minDistance')} disabled={!positional} /></td>
-              </tr>
-              <tr>
-                <td><label>Max Distance</label></td>
-                <td><input type="number" min="0" step="0.01" value={maxDistance} onChange={onUpdateNumberField(setMaxDistance, 'maxDistance')} disabled={!positional} /></td>
-              </tr>
-              <tr>
-                <td><label>Elevation</label></td>
-                <td><input type="number" step="0.01" value={elevation} onChange={onUpdateNumberField(setElevation, 'elevation')} disabled={!positional} /></td>
-              </tr>
-              <tr>
-                <td><label>Random Range X</label></td>
-                <td><input type="number" min="0" step="0.01" value={randomRangeX} onChange={onUpdateNumberField(setRandomRangeX, 'randomRangeX')} disabled={!randomPosition} /></td>
-              </tr>
-              <tr>
-                <td><label>Random Range Y</label></td>
-                <td><input type="number" min="0" step="0.01" value={randomRangeY} onChange={onUpdateNumberField(setRandomRangeY, 'randomRangeY')} disabled={!randomPosition} /></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  </div>
-</div>
-  </>;
+                    </div>
+                  ))}
+                </div>
+            </FormField>
+            <FormField label="Volume">
+              <div className="flex-horizontal">
+                  <span className="form-label pr-2" style={{width: '100px'}}>{volume}</span>
+                  <input type="range" min="0" max="127" step="1" value={volume} onChange={(e) => { setVolume(Number(e.target.value)); tab.sound.volume = Number(e.target.value); tab.updateFile({ coalesceKey: 'volume' }); }} title={volume.toString()} />
+                </div>
+            </FormField>
+            <FormField label="Volume Variation">
+              <div className="flex-horizontal">
+                  <span className="form-label pr-2" style={{width: '100px'}}>{volumeVariation}</span>
+                  <input type="range" min="0" max="127" step="1" value={volumeVariation} onChange={(e) => { setVolumeVariation(Number(e.target.value)); tab.sound.volumeVariation = Number(e.target.value); tab.updateFile({ coalesceKey: 'volumeVariation' }); }} title={volumeVariation.toString()} />
+                </div>
+            </FormField>
+            <FormField label="Pitch Variation">
+              <div className="flex-horizontal">
+                  <span className="form-label pr-2" style={{width: '100px'}}>{pitchVariation.toFixed(2)}</span>
+                  <input type="range" min="0" max="1" step="0.01" value={pitchVariation} onChange={(e) => { setPitchVariation(Number(e.target.value)); tab.sound.pitchVariation = Number(e.target.value); tab.updateFile({ coalesceKey: 'pitchVariation' }); }} title={pitchVariation.toFixed(2)} />
+                </div>
+            </FormField>
+            <FormField label="Interval">
+              <div className="flex-horizontal">
+                  <span className="form-label pr-2" style={{width: '100px'}}>{interval}</span>
+                  <input type="number" min="0" step="0.01" value={interval} onChange={onUpdateNumberField(setInterval, 'interval')} title={interval.toString()} />
+                </div>
+            </FormField>
+            <FormField label="Interval Variation">
+              <div className="flex-horizontal">
+                  <span className="form-label pr-2" style={{width: '100px'}}>{intervalVariation}</span>
+                  <input type="number" min="0" step="0.01" value={intervalVariation} onChange={onUpdateNumberField(setIntervalVariation, 'intervalVariation')} title={intervalVariation.toString()} />
+                </div>
+            </FormField>
+            <FormField label="Play Style">
+              <div className="forge-btn-group">
+                  <button className={`forge-btn ${!looping ? 'forge-btn--primary is-active' : ''}`} aria-pressed={!looping} onClick={() => { onUpdateLooping(false); }}>Single Shot</button>
+                  <button className={`forge-btn ${looping ? 'forge-btn--primary is-active' : ''}`} aria-pressed={looping} onClick={() => { onUpdateLooping(true); }}>Looping</button>
+                </div>
+            </FormField>
+            <FormField label="Play Order">
+              <div className="forge-btn-group">
+                  <button className={`forge-btn ${!random ? 'forge-btn--primary is-active' : ''}`} aria-pressed={!random} onClick={() => { tab.sound.random = false; setRandom(tab.sound.random); tab.updateFile(); }}>Sequential</button>
+                  <button className={`forge-btn ${random ? 'forge-btn--primary is-active' : ''}`} aria-pressed={random} onClick={() => { tab.sound.random = true; setRandom(tab.sound.random); tab.updateFile(); }}>Random</button>
+                </div>
+            </FormField>
+          </tbody>
+        </table>
+      )
+    },
+    {
+      id: 'position',
+      label: 'Position',
+      headerIcon: 'fa-location-dot',
+      headerTitle: 'Position',
+      content: (
+        <table style={{width: '100%'}}>
+          <tbody>
+            <tr>
+              <td></td>
+              <td style={{textAlign: 'center'}}>
+                {/* position typebutton group */}
+                <div className="forge-btn-group">
+                  <button className={`forge-btn ${positional == false ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == false} onClick={() => pickSoundType('global')}>Area-Wide</button>
+                  <button className={`forge-btn ${positional == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={positional == true} onClick={() => pickSoundType('positional')}>Positional</button>
+                  <button className={`forge-btn ${randomPosition == true ? 'forge-btn--primary is-active' : ''}`} aria-pressed={randomPosition == true} onClick={() => pickSoundType('randomPosition')}>Random Position</button>
+                </div>
+              </td>
+            </tr>
+            <FormField label="Min Distance">
+              <ForgeNumberField className="" min={0} step="0.01" value={minDistance} onCommit={onUpdateDecimalField(setMinDistance, 'minDistance')} disabled={!positional} />
+            </FormField>
+            <FormField label="Max Distance">
+              <ForgeNumberField className="" min={0} step="0.01" value={maxDistance} onCommit={onUpdateDecimalField(setMaxDistance, 'maxDistance')} disabled={!positional} />
+            </FormField>
+            <FormField label="Elevation">
+              <ForgeNumberField className="" step="0.01" value={elevation} onCommit={onUpdateDecimalField(setElevation, 'elevation')} disabled={!positional} />
+            </FormField>
+            <FormField label="Random Range X">
+              <ForgeNumberField className="" min={0} step="0.01" value={randomRangeX} onCommit={onUpdateDecimalField(setRandomRangeX, 'randomRangeX')} disabled={!randomPosition} />
+            </FormField>
+            <FormField label="Random Range Y">
+              <ForgeNumberField className="" min={0} step="0.01" value={randomRangeY} onCommit={onUpdateDecimalField(setRandomRangeY, 'randomRangeY')} disabled={!randomPosition} />
+            </FormField>
+          </tbody>
+        </table>
+      )
+    },
+  ];
+
+  return <SubTabHost tabs={tabs} defaultTab="basic" />;
 };
