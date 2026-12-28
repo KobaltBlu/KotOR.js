@@ -14,6 +14,8 @@ export enum ReplicaFlag {
   Destroying = 1 << 4,
   /** The weapons in a creature's hands are switched on: a lightsaber's blade is out. */
   Powered = 1 << 5,
+  /** Whatever happens, one point of their health is left. */
+  Protected = 1 << 6,
 }
 
 /** Everything about one object that changes as the game runs and that a player can see. */

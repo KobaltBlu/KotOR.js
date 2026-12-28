@@ -24,6 +24,7 @@ class FakeCreature {
   syncAnimationFlagSideEffects(){}
   equipment: { RIGHTHAND?: { poweredDesired: boolean; hasModel: boolean } } = {};
   maxHp = 12;
+  min1HP = false;
   maxFp = 0;
   #hurt = 0;
   #spent = 0;
@@ -78,6 +79,16 @@ describe('WorldApplier', () => {
     expect(hero.getFP()).toBe(100);
     guest.drive(hero as any, 0);
     expect([hero.getHP(), hero.getFP()]).toEqual([20, 50]);
+  });
+
+  it('lets nobody die whom the host still protects, and lets them once the host does', () => {
+    player.min1HP = true;
+    tell({ [PLAYER]: { hp: 1, flags: ReplicaFlag.Protected }, [HERO]: {} });
+    guest.drive(player as any, 0);
+    expect(player.min1HP).toBe(true);
+    tell({ [PLAYER]: { hp: -11, flags: ReplicaFlag.Dead }, [HERO]: {} });
+    guest.drive(player as any, 0);
+    expect([player.min1HP, player.getHP()]).toEqual([false, -11]);
   });
 
   it('switches a lightsaber on and off with the host, even when its model loads late', () => {

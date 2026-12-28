@@ -206,7 +206,8 @@ export class WorldApplier {
   }
 
   /** Levels and gear change the maximum these are counted from, and may arrive later than they do. */
-  #matchVitals(creature: Creature, { hp, fp }: ObjectState): void {
+  #matchVitals(creature: Creature, { hp, fp, flags }: ObjectState): void {
+    creature.min1HP = !!(flags & ReplicaFlag.Protected);
     if((creature.getHP() | 0) !== hp) creature.setHP(hp);
     if((creature.getFP() | 0) !== fp) creature.setFP(fp);
   }
