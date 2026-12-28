@@ -579,7 +579,6 @@ export class ActionItemCastSpell extends Action {
       combatRound.decrementRoundLength(timing.pauseMs);
 
       if(timing.grenade || hostile){
-        this.owner.broadcastCombatStateToParty(this.owner);
         this.owner.setExcitedState(ExcitedDurationRow.SpellCast);
         this.owner.removeCombatInvisibilityEffects();
       }
