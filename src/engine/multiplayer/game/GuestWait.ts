@@ -7,14 +7,16 @@ export interface GuestWaitState {
   stage: HostStage;
   /** Their character is finished. */
   isDone: boolean;
+  /** There is a lobby to go back to. */
+  hasLobby?: boolean;
   /** They look at the multiplayer screen. */
   isInLobby: boolean;
   /** The host's game is on its way here. */
   isReceiving: boolean;
 }
 
-/** What a guest without a game to play is shown: a box over their character, or the load screen. */
-export type WaitView = 'none' | 'box' | 'load';
+/** What a guest without a game to play is shown: a box over their character, the lobby, or the load screen. */
+export type WaitView = 'none' | 'box' | 'lobby' | 'load';
 
 export class GuestWait {
   #loads = false;
@@ -22,7 +24,7 @@ export class GuestWait {
 
   constructor(private now: () => number){}
 
-  look({ stage, isDone, isInLobby, isReceiving }: GuestWaitState): WaitView {
+  look({ stage, isDone, isInLobby, isReceiving, hasLobby }: GuestWaitState): WaitView {
     if(stage === HostStage.Loading){
       if(isDone || isInLobby) this.#loads = true;
       this.#hostInSince = undefined;
@@ -33,7 +35,10 @@ export class GuestWait {
       // A scene or a minigame may keep them out for long.
       if(this.now() - this.#hostInSince > GIVE_UP_AFTER) this.#loads = false;
     }
-    return this.#loads ? 'load' : isDone ? 'box' : 'none';
+    if(this.#loads) return 'load';
+    if(!isDone) return 'none';
+    // Until the host starts something there is more to do in the lobby than to wait.
+    return stage === HostStage.Idle && hasLobby ? 'lobby' : 'box';
   }
 
   reset(): void {

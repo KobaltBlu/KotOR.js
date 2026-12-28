@@ -41,6 +41,8 @@ export class MenuSaveLoad extends GameMenu {
 
   mode: MenuSaveLoadMode;
   selected: SaveGame;
+  /** Set while a save is only being chosen, for the lobby. */
+  private onPicked?: (save?: SaveGame) => void;
 
   protected static readonly STRREF_CONFIRM_DELETE = 1592;
   protected static readonly STRREF_CONFIRM_OVERWRITE = 1591;
@@ -67,7 +69,7 @@ export class MenuSaveLoad extends GameMenu {
   // KotOR lets you delete in both Save and Load screens.
   // Only disallow deleting the "New Save" row.
   protected canDeleteSelected(): boolean {
-    if (!(this.selected instanceof SaveGame)) return false;
+    if (this.onPicked || !(this.selected instanceof SaveGame)) return false;
     if (this.selected instanceof NewSaveItem) return false;
     // Read-only folder access: saves in the install folder can't be removed.
     if (this.selected.readOnly) return false;
@@ -98,7 +100,11 @@ export class MenuSaveLoad extends GameMenu {
   protected async loadSelectedSave(): Promise<void> {
     const savegame = this.selected;
     if(!(savegame instanceof SaveGame) || savegame instanceof NewSaveItem) return;
+    await this.loadGame(savegame);
+  }
 
+  /** Leaves everything that is open and goes on with this save. */
+  async loadGame(savegame: SaveGame): Promise<void> {
     GameState.GameOverManager?.Reset?.();
     this.manager.ClearMenus();
     if (GameState.module instanceof Module) {
@@ -143,6 +149,13 @@ export class MenuSaveLoad extends GameMenu {
 
   protected onSaveLoadClicked() {
     const savegame = this.selected;
+
+    if (this.onPicked) {
+      const { onPicked } = this;
+      this.close();
+      onPicked(savegame instanceof NewSaveItem ? undefined : savegame);
+      return;
+    }
 
     if (this.mode === MenuSaveLoadMode.LOADGAME) {
       this.verifyLoadSelected();
@@ -210,6 +223,18 @@ export class MenuSaveLoad extends GameMenu {
     if(!isRefused) super.open();
   }
 
+  /** Lets the player choose a save, or a new game, without loading it. */
+  pick(onPicked: (save?: SaveGame) => void): void {
+    this.mode = MenuSaveLoadMode.LOADGAME;
+    this.onPicked = onPicked;
+    this.open();
+  }
+
+  close() {
+    this.onPicked = undefined;
+    super.close();
+  }
+
   show() {
     super.show();
     this.selectedControl = this.LB_GAMES;
@@ -227,7 +252,10 @@ export class MenuSaveLoad extends GameMenu {
       this.BTN_SAVELOAD.setText(tlk.GetStringById(MenuSaveLoad.STRREF_LOAD)?.Value ?? '');
       this.LBL_PANELNAME?.setText?.(tlk.GetStringById(MenuSaveLoad.STRREF_TITLE_LOAD)?.Value ?? '');
       // Nothing to load: back out and say so.
-      if(!this.getSaveGames().length){
+      if(this.onPicked){
+        this.LBL_PANELNAME?.setText?.('Choose a Campaign');
+        this.BTN_SAVELOAD.setText('Choose');
+      }else if(!this.getSaveGames().length){
         this.close();
         this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_NO_SAVES);
         return;
@@ -252,6 +280,7 @@ export class MenuSaveLoad extends GameMenu {
 
   reloadSaves(){
     const saves = this.getSaveGames();
+    if(this.onPicked) saves.unshift(new NewGameItem());
     this.LB_GAMES.setItems(saves, { selectIndex: 0 } as any);
     this.selected = saves[0];
     this.UpdateSelected();
@@ -287,7 +316,7 @@ export class MenuSaveLoad extends GameMenu {
       this.LB_GAMES.selectItem(this.selected);
 
       if (this.selected instanceof NewSaveItem) {
-        this.LBL_SCREENSHOT.setText(GameState.TLKManager.GetStringById(MenuSaveLoad.STRREF_NEW_SLOT)?.Value ?? '');
+        this.LBL_SCREENSHOT.setText(this.selected.getFullName());
       } else {
         this.selected.getThumbnail().then((t: OdysseyTexture) => {
           this.LBL_SCREENSHOT.setFillTexture(t);
@@ -342,4 +371,11 @@ export class NewSaveItem extends SaveGame {
   async loadGlobalVARS(): Promise<void> {}
   async loadInventory(): Promise<void> {}
   async loadPartyTable(): Promise<void> {}
+}
+
+/** The row that stands for a new game while a campaign is chosen. */
+export class NewGameItem extends NewSaveItem {
+  getFullName(){
+    return 'New Game';
+  }
 }

@@ -28,7 +28,7 @@ import { isAwaitingTraining, takeJediGear, trainHero } from "@engine/multiplayer
 import { isGuestHero, storyParty } from "@engine/multiplayer/hero/storyParty";
 import { giveCredits, giveItem } from "@engine/multiplayer/orders/giveItem";
 import { clipText } from "@engine/multiplayer/wire/messages";
-import type { HeroChoices } from "@engine/multiplayer/wire/messages";
+import type { HeroChoices, HeroLook } from "@engine/multiplayer/wire/messages";
 import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
@@ -37,6 +37,9 @@ import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { heroEntered, welcomeHero } from "@engine/multiplayer/mods/heroScripts";
 import { readModScript } from "@engine/multiplayer/mods/multiplayerMods";
 import { contentsKey } from "@engine/multiplayer/orders/takeFrom";
+import { lookOfChoices } from "@engine/multiplayer/lobby/heroLook";
+import type { Campaign } from "@engine/multiplayer/lobby/campaign";
+import { NO_HERO } from "@engine/multiplayer/session/campaignInfo";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
 import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
@@ -262,6 +265,8 @@ export class HostGame {
   #begin?: () => void;
   /** The area that is about to load. */
   #nextArea = '';
+  /** What the lobby is about to start. */
+  #campaign?: Campaign;
   #loadBegins = ({ name }: { name: string }) => { this.#nextArea = name; this.tellStage(true); };
 
   constructor(identity: GameIdentity, name: string, private events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
@@ -275,7 +280,7 @@ export class HostGame {
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
         if(seat) seat.isMaking = open;
-        this.events.lobbyChanged?.();
+        this.session.sendLobby();
       },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
@@ -292,6 +297,8 @@ export class HostGame {
         this.#sendPause();
       },
     });
+    this.session.lookOf = (playerId) => this.#lookOf(playerId);
+    this.session.isMaking = (playerId) => this.isMaking(playerId);
     setMultiplayerRole('host', {
       drive: (creature, delta) => this.#drive(creature, delta),
       container: (creature, container) => {
@@ -386,6 +393,21 @@ export class HostGame {
     this.#seatGuests();
   }
 
+  setCampaign(campaign: Campaign): void {
+    this.#campaign = campaign;
+    this.session.setCampaign(campaign.info, campaign.picture);
+  }
+
+  /** Who this player is about to play, as far as anyone knows yet. */
+  #lookOf(playerId: number): HeroLook {
+    if(playerId === HOST_PLAYER_ID) return this.#campaign?.host ?? NO_HERO;
+    const seat = this.#seats.get(playerId);
+    // Not from the list of players, which asks for this in turn.
+    const name = this.session.guests.find((g) => g.id === playerId)?.name ?? '';
+    const known = this.#campaign?.guests.get(name);
+    return known ?? (seat?.choices && !seat.isUsed ? lookOfChoices(seat.choices) : NO_HERO);
+  }
+
   /** Whether this guest has yet to finish a character. */
   isMaking(playerId: number): boolean {
     const seat = this.#seats.get(playerId);
@@ -423,7 +445,15 @@ export class HostGame {
   #askForNewGame(): void {
     for(const guest of this.session.guests){
       const seat = this.#seats.get(guest.id);
-      if(!seat || (seat.choices && !seat.isUsed)) continue;
+      if(!seat) continue;
+      if(seat.choices && !seat.isUsed){
+        // The host went ahead, and they have nothing left to do.
+        if(!guest.ready && !seat.isMaking){
+          guest.ready = true;
+          this.session.sendLobby();
+        }
+        continue;
+      }
       seat.choices = undefined;
       this.#askHero(guest, seat);
     }

@@ -4,7 +4,7 @@ import { HostStage } from '@engine/multiplayer/session/HostStage';
 
 let now: number;
 let wait: GuestWait;
-const look = (stage: HostStage, state: { isDone?: boolean; isInLobby?: boolean; isReceiving?: boolean } = {}) =>
+const look = (stage: HostStage, state: { isDone?: boolean; isInLobby?: boolean; isReceiving?: boolean; hasLobby?: boolean } = {}) =>
   wait.look({ stage, isDone: false, isInLobby: false, isReceiving: false, ...state });
 const done = { isDone: true };
 
@@ -17,6 +17,14 @@ describe('a guest who waits for the host', () => {
   it.each([HostStage.Idle, HostStage.MakingHero, HostStage.Waiting, HostStage.Playing])('holds on their character (stage %i)', (stage) => {
     expect(look(stage, done)).toBe('box');
     expect(look(stage)).toBe('none');
+  });
+
+  it('has them back in the lobby until the host starts something', () => {
+    const isIn = { ...done, hasLobby: true };
+    expect(look(HostStage.Idle, isIn)).toBe('lobby');
+    expect(look(HostStage.MakingHero, isIn)).toBe('box');
+    expect(look(HostStage.Waiting, isIn)).toBe('box');
+    expect(look(HostStage.Idle, { hasLobby: true })).toBe('none');
   });
 
   it('goes to the load screen with the host, and stays until the game arrives', () => {

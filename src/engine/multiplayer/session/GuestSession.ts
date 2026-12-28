@@ -16,6 +16,8 @@ export interface GuestEvents {
   snapshotProgress?(progress: number): void;
   /** The host's multiplayer mods; they come before the first snapshot. */
   mods?(data: Uint8Array): void;
+  /** What the save the host is about to load looks like. */
+  picture?(id: number, data: Uint8Array): void;
   /** Load this, then call `snapshotLoaded`. */
   snapshot?(snapshotId: number, data: Uint8Array): void;
   /** The host needs a character from this player; `reason` says what was wrong with the last one. */
@@ -47,6 +49,7 @@ export class GuestSession {
   #receiver = new SnapshotReceiver();
   #saves = new SnapshotReceiver();
   #mods = new SnapshotReceiver();
+  #picture = new SnapshotReceiver();
   #incoming = 0;
   #nextCommand = 1;
 
@@ -177,6 +180,15 @@ export class GuestSession {
       case MessageKind.ModsChunk: {
         const whole = this.#mods.chunk(body as MessageBody<MessageKind.ModsChunk>);
         if(whole) this.events.mods?.(whole);
+        return;
+      }
+      case MessageKind.PictureStart:
+        this.#picture.start(body as MessageBody<MessageKind.PictureStart>);
+        return;
+      case MessageKind.PictureChunk: {
+        const chunk = body as MessageBody<MessageKind.PictureChunk>;
+        const whole = this.#picture.chunk(chunk);
+        if(whole) this.events.picture?.(chunk.transferId, whole);
         return;
       }
       case MessageKind.World: {

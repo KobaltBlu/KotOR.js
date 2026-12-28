@@ -7,8 +7,34 @@ import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
 
 export const MAX_NAME_BYTES = 64;
 export const MAX_CHAT_BYTES = 512;
+export const MAX_PLACE_BYTES = 256;
 const ABILITY_COUNT = 6;
 const SKILL_COUNT = 8;
+
+/** A character as the lobby shows it. Without a name there is none yet. */
+const heroLook = struct({
+  name: text(MAX_NAME_BYTES),
+  classId: u8,
+  level: u8,
+  portrait: text(32),
+  /** They were in this campaign before, and get this character back. */
+  isReturning: bool,
+});
+
+const campaign = struct({
+  /** A `CampaignKind`. */
+  kind: u8,
+  /** What the save calls the area, as in "Dantooine - Courtyard". */
+  place: text(MAX_PLACE_BYTES),
+  title: text(MAX_PLACE_BYTES),
+  secondsPlayed: u32,
+  /** Unix time in seconds. */
+  savedAt: u32,
+  /** The game's own picture of the area, for when the save has none. */
+  art: text(32),
+  /** Number of the picture that was sent along; 0 without one. */
+  picture: u32,
+});
 
 const player = struct({
   id: u8,
@@ -20,6 +46,8 @@ const player = struct({
   creatureId: u32,
   /** Everyone this player may play: their hero, and a companion if they have one. */
   characters: list(u32, 2),
+  isMaking: bool,
+  hero: heroLook,
 });
 
 /** The body layout of every message kind. */
@@ -42,6 +70,7 @@ export const MESSAGE_CODECS = {
     /** The area the host is loading, for its load screen. */
     area: text(32),
     players: list(player, 16),
+    campaign,
   }),
   [MessageKind.SetReady]: struct({ ready: bool }),
   [MessageKind.Chat]: struct({ playerId: u8, text: text(MAX_CHAT_BYTES) }),
@@ -51,6 +80,8 @@ export const MESSAGE_CODECS = {
   [MessageKind.SaveChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.ModsStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
   [MessageKind.ModsChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
+  [MessageKind.PictureStart]: struct({ transferId: u32, totalBytes: u32, checksum: u32 }),
+  [MessageKind.PictureChunk]: struct({ transferId: u32, offset: u32, data: bytes }),
   [MessageKind.Movie]: struct({
     serial: u32, name: text(64), skippable: bool, playing: bool,
     audience: list(u8, 16), done: list(u8, 16), skips: list(u8, 16),
@@ -95,6 +126,8 @@ export const MESSAGE_CODECS = {
 
 export type MessageBody<K extends MessageKind> = CodecValue<(typeof MESSAGE_CODECS)[K]>;
 export type PlayerEntry = CodecValue<typeof player>;
+export type HeroLook = CodecValue<typeof heroLook>;
+export type CampaignInfo = CodecValue<typeof campaign>;
 export type HeroChoices = MessageBody<MessageKind.Hero>;
 export type LobbyBody = MessageBody<MessageKind.Lobby>;
 

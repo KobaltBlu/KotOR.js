@@ -85,6 +85,8 @@ export class GuestGame {
   /** Their character is finished, and stays on screen until the host's game is here. */
   #isDone = false;
   #isReceiving = false;
+  /** On the way from their finished character to the lobby. */
+  #isReturning = false;
   #wait = new GuestWait(() => this.now());
   /** The last change of menus; a game that loads meanwhile would end up behind them. */
   #menus: Promise<unknown> = Promise.resolve();
@@ -218,6 +220,7 @@ export class GuestGame {
       }
       return;
     }
+    this.#isDone = false;
     this.#shared?.end();
     this.#shared = undefined;
     if(GameState.module) GameState.GameOverManager.LeaveGame();
@@ -258,15 +261,25 @@ export class GuestGame {
   /** Holds the player on their character, or on the load screen once the host is loading. */
   #showWait(): void {
     if(this.#busy) return;
-    const { activeModals, InGameWaitBox, InGameWaitScreen, MenuMultiplayer } = GameState.MenuManager;
+    const { activeModals, InGameWaitBox, InGameWaitScreen, MenuLobby, MenuMultiplayer } = GameState.MenuManager;
     const { lobby } = this.session;
     const view = !lobby || GameState.module ? 'none' : this.#wait.look({
       stage: lobby.stage, isDone: this.#isDone, isReceiving: this.#isReceiving,
-      isInLobby: MenuMultiplayer.isVisible() && !activeModals.length,
+      hasLobby: !!MenuLobby, isInLobby: (MenuMultiplayer.isVisible() || !!MenuLobby?.isVisible()) && !activeModals.length,
     });
+    if(view === 'lobby') this.#returnToLobby();
     InGameWaitBox?.tell(view === 'box' && lobby ? this.#waitLook(lobby.stage) : undefined);
     if(view === 'load') void InGameWaitScreen?.await(lobby?.area ?? '', guestWaitNotice(HostStage.Loading, this.session.hostName));
     else InGameWaitScreen?.uncover();
+  }
+
+  #returnToLobby(): void {
+    if(this.#isReturning || !GameState.CharGenManager.isOpen()) return;
+    this.#isReturning = true;
+    const { MainMenu, MenuMultiplayer } = GameState.MenuManager;
+    this.#menus = MainMenu.Start().then(() => {
+      if(!this.#busy && !this.session.connection.closed) MenuMultiplayer.open();
+    }).catch((e: unknown) => console.error('Could not go back to the lobby', e)).finally(() => { this.#isReturning = false; });
   }
 
   #waitLook(stage: HostStage): WaitLook {
@@ -275,7 +288,10 @@ export class GuestGame {
     return {
       message: guestWaitNotice(stage, this.session.hostName),
       main: { label: 'Leave Game', act: () => { asksBeforeLeaving(() => void GameState.MenuManager.MainMenu.Start()); } },
-      back: mayChange ? { label: 'Change Character', act: () => { this.#isDone = false; } } : undefined,
+      back: mayChange ? { label: 'Change Character', act: () => {
+        this.#isDone = false;
+        if(!GameState.CharGenManager.isOpen()) this.makeHero();
+      } } : undefined,
     };
   }
 

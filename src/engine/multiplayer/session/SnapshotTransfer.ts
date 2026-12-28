@@ -26,7 +26,8 @@ export const SAVE = { start: MessageKind.SaveStart, chunk: MessageKind.SaveChunk
 
 /** Sent on arrival, before the first snapshot. */
 export const MODS = { start: MessageKind.ModsStart, chunk: MessageKind.ModsChunk, most: MAX_BUFFERED_BYTES } as const;
-type Kinds = typeof SNAPSHOT | typeof SAVE | typeof MODS;
+export const PICTURE = { start: MessageKind.PictureStart, chunk: MessageKind.PictureChunk, most: 128 * 1024 } as const;
+type Kinds = typeof SNAPSHOT | typeof SAVE | typeof MODS | typeof PICTURE;
 
 /** Sends one snapshot in chunks, a few each time `pump` runs. */
 export class SnapshotSender {

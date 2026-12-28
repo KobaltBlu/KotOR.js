@@ -51,6 +51,7 @@ export { MenuLevelUp } from "@engine/games/tsl/menu/MenuLevelUp";
 export { MenuMap } from "@engine/games/tsl/menu/MenuMap";
 export { MenuMessages } from "@engine/games/tsl/menu/MenuMessages";
 export { MenuMouse } from "@engine/games/tsl/menu/MenuMouse";
+export { MenuLobby } from "@engine/games/tsl/menu/MenuLobby";
 export { MenuMultiplayer } from "@engine/games/tsl/menu/MenuMultiplayer";
 export { MenuOptions } from "@engine/games/tsl/menu/MenuOptions";
 export { MenuPartySelection } from "@engine/games/tsl/menu/MenuPartySelection";

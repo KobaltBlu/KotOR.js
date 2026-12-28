@@ -74,12 +74,16 @@ function askService(screen: LobbyScreen): void {
   });
 }
 
+function removeRow(player: PlayerEntry, onDone?: () => void): LobbyRow {
+  return row(`Remove ${player.name}`, 'Sends them out of the game. They have to ask again to come back.', () => {
+    GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Remove ${player.name} from the game?`), () => { Lobby.remove(player.id); onDone?.(); });
+  });
+}
+
 function guestPage(screen: LobbyScreen, player: PlayerEntry): LobbyRow[] {
   return [
     row(`Plays: ${characterOf(player) || 'nobody'}`, 'To let them have a companion too, leave a place open on the party screen.'),
-    row(`Remove ${player.name}`, 'Sends them out of the game. They have to ask again to come back.', () => {
-      GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Remove ${player.name} from the game?`), () => { Lobby.remove(player.id); screen.openPlayer(undefined); });
-    }),
+    removeRow(player, () => screen.openPlayer(undefined)),
   ];
 }
 
@@ -119,6 +123,21 @@ function guestRows(screen: LobbyScreen): LobbyRow[] {
     ...Lobby.players.map((p) => playerRow(p)),
     chatRow(screen),
     leave,
+  ];
+}
+
+/** What can be set from the lobby. Nothing once it is over. */
+export function settingsRows(): LobbyRow[] {
+  if(!Lobby.isGathering) return [];
+  const session = MultiplayerManager.host?.session;
+  const mayPause = session?.guestsMayPause ?? MultiplayerManager.guest?.session.lobby?.guestsMayPause;
+  return [
+    row(`Others may pause: ${mayPause ? 'Yes' : 'No'}`, session ? 'Whether players other than you can pause the game.' : 'Whether players other than the host can pause the game. The host decides.',
+      session && (() => Lobby.setGuestsMayPause(!mayPause))),
+    // The lobby itself shows the first.
+    ...Lobby.invite.slice(1).map((invite) => row(`Copy Address: ${invite}`, 'Another address of this computer. Try it if the first one does not work.', () => void Lobby.copyInvite(invite))),
+    ...(session ? Lobby.players.filter((p) => !p.isHost).map((p) => removeRow(p)) : []),
+    row('Game Options', 'Graphics, sound and controls on this computer.', () => GameState.MenuManager.MainOptions.open()),
   ];
 }
 

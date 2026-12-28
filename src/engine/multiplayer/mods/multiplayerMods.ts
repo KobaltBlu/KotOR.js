@@ -76,6 +76,19 @@ export async function multiplayerArchives(moduleName: string): Promise<ERFObject
   return archives;
 }
 
+/** A file that is needed before any module is loaded. A guest may not have the host's mods yet, and takes it from their own. */
+export async function readModFile(name: string, type: number): Promise<Uint8Array | undefined> {
+  const loose = await ResourceLoader.searchOverride(type, name);
+  if(loose) return loose;
+  for(const files of [mods, await readHostMods()]){
+    const data = files.get(FOR_ALL + SUFFIX);
+    if(!data) continue;
+    const archive = await new ERFObject(data).load();
+    if(archive.getResource(name, type)) return archive.getResourceBufferByResRef(name, type);
+  }
+  return undefined;
+}
+
 /** A script as it is for another module than the one that is loaded. */
 export async function readModScript(moduleName: string, scriptName: string): Promise<NWScriptInstance | undefined> {
   let data = await ResourceLoader.searchOverride(ResourceTypes.ncs, scriptName);

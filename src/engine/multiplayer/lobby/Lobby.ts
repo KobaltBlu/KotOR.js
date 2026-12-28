@@ -11,12 +11,17 @@ import { LEFT_GAME } from "@engine/multiplayer/session/GuestSession";
 import type { JoinRequest } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { LAN_PORT, lanAddressUrl, SocketTransport } from "@engine/multiplayer/transport/SocketTransport";
+import { listNames } from "@engine/multiplayer/shared/ConversationSeat";
 import { AwayReason } from "@engine/multiplayer/shared/sharedEvents";
 import { LanHost } from "@engine/multiplayer/transport/LanHost";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
-import type { PlayerEntry } from "@engine/multiplayer/wire/messages";
+import { chooseFirstCampaign, readCampaign } from "@engine/multiplayer/lobby/campaign";
+import { forgetPicture, keepPicture } from "@engine/multiplayer/lobby/campaignPicture";
+import { NO_CAMPAIGN } from "@engine/multiplayer/session/campaignInfo";
+import type { CampaignInfo, PlayerEntry } from "@engine/multiplayer/wire/messages";
 import { GameState } from "@engine/runtime/GameState";
+import type { SaveGame } from "@engine/save/SaveGame";
 
 export type HostingWay = 'internet' | 'lan' | 'window';
 const WINDOW_ROOM = 'game';
@@ -57,7 +62,13 @@ export class Lobby {
   static requests: JoinRequest[] = [];
   /** Tells the open screen to draw itself again. */
   static onChanged?: () => void;
+  /** That screen has the requests to join in it, so the host is not asked. */
+  static listsRequests = false;
+  /** Host: the save to go on with; undefined for a new game. */
+  static save?: SaveGame;
 
+  /** Raised by each choice of campaign, as an earlier one may still be read. */
+  static #choice = 0;
   static #online?: HostedLobby;
   static #lan?: LanHost;
   /** Raised to drop whatever is still being set up. */
@@ -73,6 +84,15 @@ export class Lobby {
 
   static get isActive(): boolean {
     return !!(MultiplayerManager.host || MultiplayerManager.guest);
+  }
+
+  /** Everyone is in, and no game has begun on this machine. */
+  static get isGathering(): boolean {
+    return !Lobby.busy && !GameState.module && !GameState.loadingModule && !!(MultiplayerManager.host || MultiplayerManager.guest?.session.lobby);
+  }
+
+  static get campaign(): CampaignInfo {
+    return MultiplayerManager.host?.session.campaign ?? MultiplayerManager.guest?.session.lobby?.campaign ?? NO_CAMPAIGN;
   }
 
   /** A guest whose link dropped may take the same place again. */
@@ -150,13 +170,19 @@ export class Lobby {
         guestJoined: (guest) => Lobby.#say(`${guest.name} joined.`),
         heroAsked: (guest) => Lobby.#say(`${guest.name} is making a character.`),
         heroMade: (guest, { name }) => Lobby.#say(`${guest.name} is ready to play ${name}.`),
-        guestLeft: (guest, reason) => Lobby.#say(`${guest.name} ${reason === LEFT_GAME ? 'left' : 'lost the connection'}. The game plays for them until they are back.`),
-        guestRemoved: (guest) => Lobby.#say(`${guest.name} was removed.`),
+        guestLeft: (guest, reason) => {
+          const went = reason === LEFT_GAME ? 'left' : 'lost the connection';
+          const isStarted = !!GameState.module || GameState.loadingModule;
+          Lobby.#say(`${guest.name} ${went}.${isStarted ? ' The game plays for them until they are back.' : ''}`);
+          // Nobody has begun, so their place is free again.
+          if(reason === LEFT_GAME && !isStarted && !GameState.CharGenManager.isOpen()) host.session.remove(guest.id);
+        },
       });
       if(!current()) return;
       onLeaveMultiplayer(() => Lobby.leave());
       if(!hasMultiplayerMods()) Lobby.#say('This program came without its multiplayer mods. Others start without any gear.');
       const accept = (transport: Transport) => host.session.accept(transport);
+      if(!GameState.module) void Lobby.choose(chooseFirstCampaign());
       if(way === 'window'){
         MultiplayerManager.listenToWindows(WINDOW_ROOM);
         Lobby.invite = [];
@@ -216,6 +242,7 @@ export class Lobby {
           last.token = '';
         },
         lobbyChanged: () => Lobby.#changed(),
+        picture: (id, data) => { keepPicture(id, data); Lobby.#changed(); },
         chat: (id, text) => Lobby.#chatted(id, text),
         characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : watchingNotice()),
         hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
@@ -242,12 +269,13 @@ export class Lobby {
     Lobby.#tell(why);
   }
 
-  /** The open lobby screen lists the requests itself; anywhere else the host is asked. */
+  /** A list screen has the requests in it; anywhere else the host is asked. */
   static #askNext(): void {
     clearTimeout(Lobby.#askAgain);
     const request = Lobby.requests[0];
     if(!request || Lobby.#asked) return;
-    if(Lobby.onChanged || GameState.loadingModule || GameState.MenuManager.InGameConfirm.isVisible()){
+    const { InGameConfirm, MenuTextEntry } = GameState.MenuManager;
+    if(Lobby.listsRequests || GameState.loadingModule || InGameConfirm.isVisible() || MenuTextEntry.isVisible()){
       Lobby.#askAgain = setTimeout(() => Lobby.#askNext(), ASK_AGAIN_MS);
       return;
     }
@@ -270,8 +298,38 @@ export class Lobby {
     setTimeout(() => Lobby.#askNext());
   }
 
+  /** Host: what to play. Everyone sees it in the lobby. */
+  static async choose(choice: SaveGame | undefined | Promise<SaveGame | undefined>): Promise<void> {
+    const turn = ++Lobby.#choice;
+    const save = await choice;
+    const campaign = await readCampaign(save);
+    if(turn !== Lobby.#choice || !MultiplayerManager.host) return;
+    Lobby.save = save;
+    MultiplayerManager.host.setCampaign(campaign);
+  }
+
+  /** Host: takes everyone into the game that was chosen. */
+  static launch(): void {
+    const late = Lobby.players.filter((p) => p.connected && (!p.ready || p.isMaking)).map((p) => p.name);
+    const start = () => {
+      const { MenuManager, CharGenManager } = GameState;
+      if(Lobby.save){
+        void MenuManager.MenuSaveLoad.loadGame(Lobby.save);
+      }else{
+        MenuManager.ClearMenus();
+        void CharGenManager.Start();
+      }
+    };
+    if(!late.length) return start();
+    GameState.MenuManager.InGameConfirm.showConfirmString(
+      `${listNames(late)} ${late.length > 1 ? "aren't" : "isn't"} ready. Launch anyway?`.replace(/[<>]/g, ''), start,
+    );
+  }
+
   static remove(playerId: number): void {
+    const name = Lobby.players.find((p) => p.id === playerId)?.name;
     MultiplayerManager.host?.session.remove(playerId);
+    if(name) Lobby.#say(`${name} was removed.`);
   }
 
   static setGuestsMayPause(may: boolean): void {
@@ -312,6 +370,9 @@ export class Lobby {
     Lobby.#online = Lobby.#lan = undefined;
     Lobby.requests = [];
     Lobby.invite = [];
+    Lobby.save = undefined;
+    Lobby.#choice++;
+    forgetPicture();
     Lobby.#changed();
   }
 }

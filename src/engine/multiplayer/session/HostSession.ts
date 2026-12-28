@@ -2,11 +2,12 @@ import { describeDifference, unpackNames } from "@engine/multiplayer/game/gameFi
 import { Connection } from "@engine/multiplayer/session/Connection";
 import { HostStage } from "@engine/multiplayer/session/HostStage";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
-import { MODS, SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
+import { MODS, PICTURE, SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { MessageKind } from "@engine/multiplayer/wire/MessageKind";
-import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES } from "@engine/multiplayer/wire/messages";
-import type { HeroChoices, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
+import { NO_CAMPAIGN, NO_HERO } from "@engine/multiplayer/session/campaignInfo";
+import { clipText, MAX_CHAT_BYTES, MAX_NAME_BYTES, MAX_PLACE_BYTES } from "@engine/multiplayer/wire/messages";
+import type { CampaignInfo, HeroChoices, HeroLook, MessageBody, PlayerEntry } from "@engine/multiplayer/wire/messages";
 
 export interface GameIdentity {
   gameKey: string;
@@ -40,6 +41,8 @@ export interface Guest {
   sender?: SnapshotSender;
   /** The host's mods, on their way to this guest. */
   mods?: SnapshotSender;
+  /** The campaign's picture, on its way to this guest. */
+  picture?: SnapshotSender;
   /** Saves on their way to this guest, oldest first. */
   saves: SnapshotSender[];
   /** The snapshot this guest has loaded and is playing in; 0 while joining or loading. */
@@ -81,6 +84,9 @@ export class HostSession {
   guestsMayPause = true;
   /** The multiplayer mods as `packFiles` writes them, for guests to play with. */
   mods?: Uint8Array;
+  /** Who this player plays or will play, for the lobby. */
+  lookOf: (playerId: number) => HeroLook = () => NO_HERO;
+  isMaking: (playerId: number) => boolean = () => false;
   /** Raised for each snapshot, so messages about an earlier area are told apart. */
   snapshotId = 0;
 
@@ -91,6 +97,9 @@ export class HostSession {
   #nextRequest = 1;
   #closed = false;
   #lastSave = 0;
+  #campaign = NO_CAMPAIGN;
+  #picture?: Uint8Array;
+  #lastPicture = 0;
 
   constructor(
     readonly identity: GameIdentity,
@@ -105,11 +114,31 @@ export class HostSession {
     return [...this.#requests.keys()];
   }
 
+  get campaign(): CampaignInfo {
+    return this.#campaign;
+  }
+
+  /** What the host is about to start. */
+  setCampaign(campaign: Omit<CampaignInfo, 'picture'>, picture?: Uint8Array): void {
+    this.#picture = picture;
+    this.#campaign = {
+      ...campaign, place: clipText(campaign.place, MAX_PLACE_BYTES), title: clipText(campaign.title, MAX_PLACE_BYTES),
+      art: clipText(campaign.art, 32), picture: picture ? ++this.#lastPicture : 0,
+    };
+    for(const guest of this.guests) this.#sendPicture(guest);
+    this.sendLobby();
+  }
+
+  #sendPicture(guest: Guest): void {
+    guest.picture = guest.connection && this.#picture && new SnapshotSender(guest.connection, this.#campaign.picture, this.#picture, PICTURE);
+  }
+
   players(): PlayerEntry[] {
     return [
-      { id: HOST_PLAYER_ID, name: this.hostName, isHost: true, ready: this.hostReady, connected: true, creatureId: this.hostCreatureId, characters: [] },
+      { id: HOST_PLAYER_ID, name: this.hostName, isHost: true, ready: this.hostReady, connected: true, creatureId: this.hostCreatureId, characters: [], isMaking: false, hero: this.lookOf(HOST_PLAYER_ID) },
       ...this.guests.map((g) => ({
         id: g.id, name: g.name, isHost: false, ready: g.ready, connected: !!g.connection, creatureId: g.creatureId, characters: g.characters,
+        isMaking: this.isMaking(g.id), hero: this.lookOf(g.id),
       })),
     ];
   }
@@ -227,6 +256,7 @@ export class HostSession {
     };
     connection.send(MessageKind.Welcome, { playerId: guest.id, rejoinToken: guest.rejoinToken });
     guest.mods = this.mods && new SnapshotSender(connection, 1, this.mods, MODS);
+    this.#sendPicture(guest);
     this.events.guestJoined?.(guest);
     this.sendLobby();
   }
@@ -252,7 +282,7 @@ export class HostSession {
   }
 
   sendLobby(): void {
-    const lobby = { guestsMayPause: this.guestsMayPause, stage: this.#stage, area: this.#area, players: this.players() };
+    const lobby = { guestsMayPause: this.guestsMayPause, stage: this.#stage, area: this.#area, players: this.players(), campaign: this.#campaign };
     for(const guest of this.guests) guest.connection?.send(MessageKind.Lobby, lobby);
     this.events.lobbyChanged?.();
   }
@@ -389,6 +419,10 @@ export class HostSession {
         guest.mods.pump();
         if(!guest.mods.done) continue;
         guest.mods = undefined;
+      }
+      if(guest.connection && guest.picture){
+        guest.picture.pump();
+        if(guest.picture.done) guest.picture = undefined;
       }
       if(guest.connection && guest.sender && !guest.sender.done) guest.sender.pump();
       if(guest.connection) guest.saves[0]?.pump();

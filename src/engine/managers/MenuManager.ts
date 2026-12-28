@@ -102,6 +102,8 @@ export class MenuManager {
   static MenuAmount?: KOTOR.MenuAmount;
   static MenuTrade?: KOTOR.MenuTrade;
   static MenuTradeItems?: KOTOR.MenuTradeItems;
+  /** Undefined without the multiplayer mod, which has its layout. */
+  static MenuLobby?: KOTOR.MenuLobby;
   static MenuPazaakSetup: KOTOR.MenuPazaakSetup;
   static MenuResolutions: KOTOR.MenuResolutions;
   static MenuSaveLoad: KOTOR.MenuSaveLoad;
@@ -640,6 +642,18 @@ export class MenuManager {
     }
     MenuManager.MenuTrade.openFor(deal);
     return true;
+  }
+
+  static #lobby?: Promise<GameMenu>;
+  /** Opens the lobby once its layout is read, if it is still wanted by then. */
+  static async openLobby(isWanted: () => boolean): Promise<void> {
+    MenuManager.#lobby ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.MenuLobby : KOTOR.MenuLobby
+    );
+    const menu = await MenuManager.#lobby as KOTOR.MenuLobby;
+    if(!menu.tGuiPanel) return;
+    MenuManager.MenuLobby = menu;
+    if(isWanted() && !menu.isVisible()) menu.open();
   }
 
   static #tradeItems?: Promise<GameMenu>;

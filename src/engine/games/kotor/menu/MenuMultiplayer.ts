@@ -43,7 +43,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   playerId?: number;
   otherWays = false;
   /** Something else to pick from, in place of the lobby. */
-  private page?: { title: string; rows: LobbyRow[] };
+  private page?: { title: string; rows: () => LobbyRow[] };
   private rowsProto?: GFFStruct;
   private rows: LobbyRow[] = [];
 
@@ -116,9 +116,9 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     this.refresh(0);
   }
 
-  /** Shows these rows until the player picks one or goes back. */
-  openPage(title: string, rows: LobbyRow[]): void {
-    this.page = { title, rows };
+  /** Shows these rows until the player goes back. A function is asked again whenever something changes, and closes the page with an empty list. */
+  openPage(title: string, rows: LobbyRow[] | (() => LobbyRow[])): void {
+    this.page = { title, rows: Array.isArray(rows) ? () => rows : rows };
     super.open();
   }
 
@@ -134,7 +134,11 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   /** Draws the rows again, keeping the player's place. */
   refresh(select = this.LB_ROWS.selectionIndex): void {
     if(!this.bVisible) return;
-    this.rows = this.page?.rows ?? lobbyRows(this);
+    this.rows = this.page?.rows() ?? lobbyRows(this);
+    if(this.page && !this.rows.length){
+      this.close();
+      return;
+    }
     this.LB_ROWS.setItems(this.rows);
     this.LB_ROWS.setSelectedControl(Math.min(Math.max(select, 0), this.rows.length - 1));
     this.describe(this.rows[this.LB_ROWS.selectionIndex]);
@@ -156,13 +160,25 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     this.playerId = undefined;
     this.otherWays = false;
     this.LBL_TITLE.setText(this.page?.title ?? TITLE);
-    Lobby.onChanged = () => this.refresh();
+    Lobby.onChanged = () => {
+      this.refresh();
+      this.openLobby();
+    };
+    Lobby.listsRequests = !this.page;
     this.selectedControl = this.LB_ROWS;
     this.refresh(0);
+    this.openLobby();
+  }
+
+  /** Players who are together before a game have a screen of their own. */
+  private openLobby(): void {
+    const isWanted = () => this.bVisible && !this.page && Lobby.isGathering;
+    if(isWanted()) void this.manager.openLobby(isWanted);
   }
 
   hide() {
     super.hide();
     Lobby.onChanged = undefined;
+    Lobby.listsRequests = false;
   }
 }

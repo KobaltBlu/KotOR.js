@@ -4,6 +4,7 @@ import { GuestSession, LEFT_GAME } from '@engine/multiplayer/session/GuestSessio
 import type { GuestEvents } from '@engine/multiplayer/session/GuestSession';
 import { HostSession } from '@engine/multiplayer/session/HostSession';
 import type { HostEvents, JoinRequest } from '@engine/multiplayer/session/HostSession';
+import { CampaignKind, NO_HERO } from '@engine/multiplayer/session/campaignInfo';
 import { HostStage } from '@engine/multiplayer/session/HostStage';
 import { RefusalReason } from '@engine/multiplayer/session/RefusalReason';
 import { MemoryTransport } from '@engine/multiplayer/transport/MemoryTransport';
@@ -96,6 +97,39 @@ describe('joining', () => {
     await settle();
     expect(requests).toHaveLength(0);
     expect(refused).toHaveBeenCalledWith(RefusalReason.Full, '');
+  });
+});
+
+describe('the campaign', () => {
+  const save = { kind: CampaignKind.Save, place: 'Dantooine - Courtyard', title: 'Before the trial', secondsPlayed: 22320, savedAt: 1700000000, art: 'load_danm13' };
+  const send = async (host: HostSession) => {
+    for(let i = 0; i < 3; i++){ host.update(); await settle(); }
+  };
+
+  it('is shown to whoever is in the lobby, with its picture', async () => {
+    const { host, admit } = setup();
+    const picture = jest.fn();
+    const { guest } = await admit({ picture });
+    host.setCampaign(save, new Uint8Array(100000).fill(7));
+    await send(host);
+    expect(guest.lobby!.campaign).toEqual({ ...save, picture: 1 });
+    expect(picture.mock.calls).toEqual([[1, new Uint8Array(100000).fill(7)]]);
+    host.setCampaign({ ...save, kind: CampaignKind.NewGame });
+    await send(host);
+    expect(guest.lobby!.campaign).toMatchObject({ kind: CampaignKind.NewGame, picture: 0 });
+    expect(picture).toHaveBeenCalledTimes(1);
+  });
+
+  it('reaches someone who comes in later', async () => {
+    const { host, admit } = setup();
+    host.lookOf = (id) => ({ ...NO_HERO, name: id ? 'Ren' : 'Dace', level: 4, isReturning: !!id });
+    host.setCampaign(save, new Uint8Array([1, 2, 3]));
+    const picture = jest.fn();
+    const { guest } = await admit({ picture });
+    await send(host);
+    expect(picture.mock.calls).toEqual([[1, new Uint8Array([1, 2, 3])]]);
+    expect(guest.lobby!.players.map((p) => p.hero.name)).toEqual(['Dace', 'Ren']);
+    expect(guest.self!.hero.isReturning).toBe(true);
   });
 });
 

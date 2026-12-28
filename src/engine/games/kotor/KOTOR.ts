@@ -46,6 +46,7 @@ export * from "@engine/games/kotor/menu/MenuLevelUp";
 export * from "@engine/games/kotor/menu/MenuMap";
 export * from "@engine/games/kotor/menu/MenuMessages";
 export * from "@engine/games/kotor/menu/MenuMouse";
+export * from "@engine/games/kotor/menu/MenuLobby";
 export * from "@engine/games/kotor/menu/MenuMultiplayer";
 export * from "@engine/games/kotor/menu/MenuOptions";
 export * from "@engine/games/kotor/menu/MenuPartySelection";

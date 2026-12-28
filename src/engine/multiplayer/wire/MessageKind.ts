@@ -34,4 +34,7 @@ export enum MessageKind {
   /** The host's multiplayer mods, which come before anything is loaded. */
   ModsStart = 28,
   ModsChunk = 29,
+  /** The picture of the save the host is about to load, for the lobby. */
+  PictureStart = 30,
+  PictureChunk = 31,
 }
