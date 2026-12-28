@@ -19,6 +19,8 @@ import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEven
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import { followStandIn } from "@engine/multiplayer/shared/followStandIn";
 import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
+import { FadeFollower } from "@engine/multiplayer/shared/scriptFade";
+import { showRestricted, showTokens } from "@engine/multiplayer/shared/scriptState";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
 import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
 import { showLog } from "@engine/multiplayer/shared/sharedLog";
@@ -42,6 +44,7 @@ const object = (id: number): GameObject | undefined =>
 export class SharedReceiver {
   readonly dialog: DialogFollower;
   #visuals = new VisualPlayer();
+  #fade = new FadeFollower();
   #items = new Map<number, Item>();
   /** What each party member wore when the host last spoke, slot to item id. */
   #gear = new Map<number, GearMap>();
@@ -98,6 +101,7 @@ export class SharedReceiver {
   end(): void {
     this.#ended = true;
     this.dialog.stop();
+    this.#fade.end();
   }
 
   apply(kind: number, data: Uint8Array): void {
@@ -164,7 +168,11 @@ export class SharedReceiver {
         GameState.MenuManager.InGameConfirm?.fromString('The host left a place in the party for you. Open the party screen from your map to choose a companion.');
         return;
       }
-      case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data));
+      case SharedEvent.Bark: this.#bark(decodeShared(SharedEvent.Bark, data)); return;
+      case SharedEvent.BarkLine: GameState.MenuManager.InGameBark.barkFromStringRef(decodeShared(SharedEvent.BarkLine, data).strRef); return;
+      case SharedEvent.Tokens: showTokens(decodeShared(SharedEvent.Tokens, data)); return;
+      case SharedEvent.Restricted: showRestricted(decodeShared(SharedEvent.Restricted, data)); return;
+      case SharedEvent.Fade: this.#fade.show(decodeShared(SharedEvent.Fade, data));
     }
   }
 

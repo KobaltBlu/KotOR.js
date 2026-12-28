@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies, shareScriptFade } from "@engine/multiplayer/multiplayerRole";
 import { partySeenBy } from "@engine/multiplayer/hero/storyParty";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -2891,7 +2891,7 @@ NWScriptDefK2.Actions = {
       GameState.PazaakManager.ShowTutorial = !!args[3];
       GameState.PazaakManager.SetOpponent(args[4] as Creature || this.caller as Creature);
       GameState.PazaakManager.Won = false;
-      GameState.PazaakManager.StartGame();
+      GameState.PazaakManager.StartGame(remoteUserOf(this.caller));
     }
   },
   365: {
@@ -5577,6 +5577,7 @@ NWScriptDefK2.Actions = {
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeIn(args[1], args[2], args[3], args[4], args[0]);
+      shareScriptFade();
     }
   },
   720: {
@@ -5587,6 +5588,7 @@ NWScriptDefK2.Actions = {
     defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.FadeOut(args[1], args[2], args[3], args[4], args[0]);
+      shareScriptFade();
     }
   },
   721: {
@@ -5960,6 +5962,7 @@ NWScriptDefK2.Actions = {
     args: [],
     action: function(this: NWScriptInstance, args: []){
       GameState.FadeOverlayManager.holdForScript = true;
+      shareScriptFade();
     }	
   },
   770: {

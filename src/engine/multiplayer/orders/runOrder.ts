@@ -27,6 +27,11 @@ function refuse(why: string): never {
   throw new OrderRefused(why);
 }
 
+/** The host's own equipment screen refuses this too, as in an enviro-suit. */
+function refuseInRestrictedArea(creature: Creature): void {
+  if((creature.area ?? GameState.module?.area)?.restrictMode) refuse('You can\'t change equipment here');
+}
+
 function targetOf(order: Order, creature: Creature): GameObject {
   const target = order.target ? GameState.GameObjectManager.GetClientObjectById(order.target) : undefined;
   if(!target || target.destroyed || (target.area && creature.area && target.area !== creature.area)) refuse('That is no longer here');
@@ -93,6 +98,7 @@ export function runOrder(creature: Creature, order: Order, queued: (serial: numb
       itemOf(order, creature).instantUseItem(creature);
       return;
     case OrderKind.Equip: {
+      refuseInRestrictedArea(creature);
       const item = itemOf(order, creature);
       if(!PLAYER_SLOTS.has(order.value) || !InventoryManager.isItemUsableInSlot(item, order.value)
         || !InventoryManager.isItemUsableBy(item, creature)) refuse('Your character can\'t wear that');
@@ -101,6 +107,7 @@ export function runOrder(creature: Creature, order: Order, queued: (serial: numb
       return;
     }
     case OrderKind.Unequip:
+      refuseInRestrictedArea(creature);
       if(!PLAYER_SLOTS.has(order.value)) refuse('That can\'t be taken off');
       creature.unequipSlot(order.value);
       return;

@@ -58,6 +58,8 @@ import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
+import { HostFade } from "@engine/multiplayer/shared/scriptFade";
+import { restrictedTopic, tokensTopic } from "@engine/multiplayer/shared/scriptState";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { partyTopics, standInTopic } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
@@ -198,6 +200,7 @@ export class HostGame {
     else this.#requests.answer(HOST_PLAYER_ID, order.item, order.value === 1);
   }));
   #tradeMark = '';
+  #fade = new HostFade();
   #playerActions = new HostPlayerActions([
     {
       id: 'trade', name: 'Trade', icon: 'mp_act_trade', event: TRADE_EVENT,
@@ -302,8 +305,14 @@ export class HostGame {
         const { dialog } = GameState.CutsceneManager;
         if(!dialog?.resref) return;
         const line = encodeShared(SharedEvent.Bark, { resref: dialog.resref, entry: dialog.entryList.indexOf(entry), screenX, screenY });
+        this.#shareTokens();
         this.#tellAll(SharedEvent.Bark, line);
       },
+      barkLine: (strRef) => {
+        this.#shareTokens();
+        this.#tellAll(SharedEvent.BarkLine, encodeShared(SharedEvent.BarkLine, { strRef }));
+      },
+      scriptFaded: () => this.#fade.follow(),
       talk: (move, reply) => this.#talk(move, reply),
       conversation: () => this.session.playing().length ? this.#seat.look() : undefined,
       saved: async (dir, slot, name, isLeaving) => {
@@ -343,6 +352,13 @@ export class HostGame {
 
   #tellAll(kind: SharedEvent, data: Uint8Array): void {
     for(const guest of this.session.playing()) this.session.sendEvent(guest, kind, data);
+  }
+
+  /** A line may hold a word that a script has only just set. */
+  #shareTokens(): void {
+    for(const guest of this.session.playing()){
+      this.#seats.get(guest.id)?.shared?.update(tokensTopic(), (kind, data) => this.session.sendEvent(guest, kind, data));
+    }
   }
 
   #join(guest: Guest): void {
@@ -1080,7 +1096,7 @@ export class HostGame {
   }
 
   #topics(): SharedTopic[] {
-    return [...commonTopics(), this.#conversation.topic()];
+    return [...commonTopics(), ...tokensTopic(), ...restrictedTopic(), this.#fade.topic(), this.#conversation.topic()];
   }
 
   #converse(now: number): void {

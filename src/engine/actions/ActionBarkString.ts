@@ -2,6 +2,7 @@ import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { TalkVolume } from "@engine/enums/engine/TalkVolume";
+import { shareBarkLine } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 
 /**
@@ -37,6 +38,7 @@ export class ActionBarkString extends Action {
       this.owner?.speakString(text, TalkVolume.TALK);
     }
     GameState.MenuManager.InGameBark.barkFromStringRef(strRef);
+    shareBarkLine(strRef);
     return ActionStatus.COMPLETE;
   }
 

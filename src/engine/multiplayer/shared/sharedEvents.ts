@@ -70,6 +70,20 @@ export enum SharedEvent {
   InfluenceChange = 34,
   /** A companion plays the main character's part from here on. */
   StandIn = 35,
+  /** The words scripts have put in place of <CUSTOM0> and the like. */
+  Tokens = 36,
+  /** Whether gear can be changed in this area. */
+  Restricted = 37,
+  /** How a script has faded the screen. */
+  Fade = 38,
+  /** A line of the talk table that a script put on screen. */
+  BarkLine = 39,
+}
+
+export enum FadeKind {
+  Clear = 0,
+  ToColor = 1,
+  FromColor = 2,
 }
 
 export enum AwayReason {
@@ -163,6 +177,11 @@ export const SHARED_CODECS = {
   [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32, always: bool }),
   [SharedEvent.Influence]: struct({ values: list(struct({ npcId: u8, value: i32 }), 32) }),
   [SharedEvent.InfluenceChange]: struct({ npcId: u8, isGain: bool }),
+  [SharedEvent.Tokens]: struct({ tokens: list(struct({ id: i32, words: text() }), 4096) }),
+  [SharedEvent.Restricted]: struct({ isOn: bool }),
+  /** `holds` when only a script's fade in can lift it. */
+  [SharedEvent.Fade]: struct({ kind: u8, wait: f32, seconds: f32, r: f32, g: f32, b: f32, holds: bool }),
+  [SharedEvent.BarkLine]: struct({ strRef: i32 }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

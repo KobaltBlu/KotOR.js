@@ -1,4 +1,4 @@
-import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, sharedMovies, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -9615,6 +9615,7 @@ NWScriptDefK1.Actions = {
         args[0].speakString(text, TalkVolume.TALK);
       }
       GameState.MenuManager.InGameBark.barkFromStringRef(args[1]);
+      shareBarkLine(args[1]);
     }
   },
   672:{
@@ -10174,6 +10175,7 @@ NWScriptDefK1.Actions = {
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeIn( args[1], args[2], args[3], args[4], args[0]);
+      shareScriptFade();
     }
   },
   720:{
@@ -10184,6 +10186,7 @@ NWScriptDefK1.Actions = {
     defaults: [0, 0, 0, 0, 0],
     action: function(this: NWScriptInstance, args: [number, number, number, number, number]){
       GameState.FadeOverlayManager.FadeOut(args[1], args[2], args[3], args[4], args[0]);
+      shareScriptFade();
     }
   },
   721:{

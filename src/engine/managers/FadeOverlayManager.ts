@@ -64,6 +64,9 @@ export class FadeOverlayManager {
    */
   static dialogFade: boolean = false;
 
+  /** Goes up whenever the overlay starts something else. */
+  static changes = 0;
+
   /**
    * renderOrder for the fade plane: above every non-modal menu layer
    * (MenuManager stacks them at i * GUI_LAYER_STRIDE) but just below
@@ -144,6 +147,7 @@ export class FadeOverlayManager {
    * Also clears holdForScript.
    */
   static Reset(){
+    FadeOverlayManager.changes++;
     FadeOverlayManager.holdForScript = false;
     FadeOverlayManager.duration = 0;
     FadeOverlayManager.elapsed = 0;
@@ -156,6 +160,7 @@ export class FadeOverlayManager {
 
   /** Hide overlay without clearing holdForScript (death UI drain). */
   static Stop(){
+    FadeOverlayManager.changes++;
     FadeOverlayManager.duration = 0;
     FadeOverlayManager.elapsed = 0;
     FadeOverlayManager.wait = 0;
@@ -261,6 +266,7 @@ export class FadeOverlayManager {
   ){
     const length = Math.max(0, duration);
     const wait = Math.max(0, nWait);
+    FadeOverlayManager.changes++;
     FadeOverlayManager.dialogFade = false;
     FadeOverlayManager.material.visible = true;
     FadeOverlayManager.material.color.setRGB(r, g, b);

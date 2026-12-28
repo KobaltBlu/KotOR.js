@@ -76,6 +76,10 @@ export interface MultiplayerHooks {
   watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
+  /** Host: a script put a line of the talk table on screen. */
+  barkLine?(strRef: number): void;
+  /** Host: a script faded the screen, or has it stay as it is. */
+  scriptFaded?(): void;
   /** This player answers, skips or leaves. Returns false to leave it to the engine. */
   talk?(move: TalkMove, reply: number): boolean;
   /** What this player is shown about whose turn it is. */
@@ -384,4 +388,12 @@ export function shareInfluenceChange(npcId: number, isGain: boolean): void {
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {
   if(role === 'host') hooks.bark?.(entry, screenX, screenY);
+}
+
+export function shareBarkLine(strRef: number): void {
+  if(role === 'host') hooks.barkLine?.(strRef);
+}
+
+export function shareScriptFade(): void {
+  if(role === 'host') hooks.scriptFaded?.();
 }

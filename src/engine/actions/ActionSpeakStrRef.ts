@@ -1,3 +1,4 @@
+import { shareBarkLine } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
@@ -46,6 +47,7 @@ export class ActionSpeakStrRef extends Action {
 
     if(volume !== TalkVolume.SILENT_TALK && volume !== TalkVolume.SILENT_SHOUT){
       GameState.MenuManager.InGameBark.barkFromStringRef(strRef);
+      shareBarkLine(strRef);
     }
 
     return ActionStatus.COMPLETE;
