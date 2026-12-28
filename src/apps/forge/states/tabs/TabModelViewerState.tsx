@@ -1,3 +1,4 @@
+import { advanceModelClip, isModelClipAtEnd } from "@apps/forge/helpers/advanceModelClip";
 import type { ModalExtractionProgressState } from "@apps/forge/states/modal/ModalExtractionProgressState";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -157,6 +158,7 @@ export class TabModelViewerState extends TabState {
   timelineZoom: number = 250;
   seeking: boolean = false;
   playing: boolean = false;
+  /** Whether a clip starts over at its end. The clip itself always plays as looping: see advanceModelClip. */
   looping: boolean = false;
   min_timeline_zoom: any = 50;
   max_timeline_zoom: any = 1000;
@@ -431,7 +433,7 @@ export class TabModelViewerState extends TabState {
         this.showRestPose();
         this.processEventListener('onPause');
       } else if (this.currentAnimation) {
-        this.model.playAnimation(this.currentAnimation, this.looping);
+        this.model.playAnimation(this.currentAnimation, true);
       }
     }
     this.processEventListener<TabModelViewerStateEventListenerTypes>('onTransformTargetChange', [target]);
@@ -637,7 +639,7 @@ export class TabModelViewerState extends TabState {
         .then(() => {
           if (this.pendingAnimationName === animationName) this.pendingAnimationName = undefined;
           if (this.transformTarget !== 'animation') this.setTransformTarget('animation');
-          else if (this.currentAnimation) this.model.playAnimation(this.currentAnimation, this.looping);
+          else if (this.currentAnimation) this.model.playAnimation(this.currentAnimation, true);
         });
     }
     return error;
@@ -938,24 +940,18 @@ export class TabModelViewerState extends TabState {
         this.model.animationManager.currentAnimation = this.currentAnimation;
         this.model.animationManager.currentAnimationState = this.currentAnimationState;
       }
-      const cachedAnimationState = this.model.animationManager.currentAnimationState;
-      if(!this.paused){
-        const elapsed = this.currentAnimationState.elapsed;
+      const manager = this.model.animationManager;
+      if (manager.currentAnimation) {
+        const ended = advanceModelClip(
+          manager.currentAnimationState, delta,
+          { length: manager.currentAnimation.length, paused: this.paused, looping: this.looping },
+          (step) => this.model.update(step),
+        );
+        this.currentAnimationState = manager.currentAnimationState;
+        if (ended) this.pause();
+      } else {
         this.model.update(delta);
-        let cElapsed = this.model.animationManager.currentAnimationState.elapsed;
-        if(isNaN(cElapsed)) cElapsed = elapsed;
-        if(cElapsed < elapsed && !this.looping) cElapsed = elapsed;
-      }else{
-        const elapsed = this.model.animationManager.currentAnimationState.elapsed;
-        this.model.update(delta);
-        if(!isNaN(elapsed)){
-          this.model.animationManager.currentAnimationState.elapsed = elapsed;
-        }
       }
-      if(!this.model.animationManager.currentAnimationState){
-        this.model.animationManager.currentAnimationState = cachedAnimationState;
-      }
-      this.currentAnimationState = this.model.animationManager.currentAnimationState;
 
       if (this.keyframeEditorEnabled && this.followCameraHook && this.ui3DRenderer.cameras.length) {
         const hookCam = this.ui3DRenderer.cameras[0];
@@ -993,7 +989,7 @@ export class TabModelViewerState extends TabState {
     if(animation){
       this.transformTarget = 'animation';
       this.processEventListener<TabModelViewerStateEventListenerTypes>('onTransformTargetChange', ['animation']);
-      this.model.playAnimation(animation, this.looping);
+      this.model.playAnimation(animation, true);
       this.currentAnimation = animation;
     }else{
       this.selectedAnimationIndex = 0;
@@ -1039,11 +1035,19 @@ export class TabModelViewerState extends TabState {
     if(!this.currentAnimation) return;
     this.setTransformTarget('animation');
 
-    this.paused = false;
     if(this.currentAnimation != this.model.animationManager.currentAnimation){
-      this.model.playAnimation(this.currentAnimation, this.looping);
+      this.model.playAnimation(this.currentAnimation, true);
+    }else if(!this.looping && isModelClipAtEnd(this.getCurrentAnimationElapsed(), this.getCurrentAnimationLength())){
+      this.restartClip();
     }
+    this.paused = false;
     this.processEventListener('onPlay');
+  }
+
+  /** Back to the clip's start, with its events due again. */
+  private restartClip(): void {
+    Object.assign(this.currentAnimationState, { elapsed: 0, lastTime: 0, lastEvent: -1 });
+    this.currentAnimationState.events.length = 0;
   }
 
   pause(){
@@ -1066,9 +1070,6 @@ export class TabModelViewerState extends TabState {
 
   setLooping(loop: boolean = false){
     this.looping = loop;
-    if(this.currentAnimation){
-      this.model.playAnimation(this.currentAnimation, this.looping);
-    }
     this.processEventListener('onLoopChange', [this.looping]);
   }
 
