@@ -33,7 +33,7 @@ import { indexProjectFiles, indexProjectScripts, locateConversation, locateScrip
 import { compiledNcsPathForProjectNss } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { sharesBlueprint, uniqueTagRenames, type TaggedObject } from "@apps/forge/module-editor/validation/tagFixes";
 import { isBlueprintExt, locateBlueprint, projectFileIndex, type BlueprintExt } from "@apps/forge/module-editor/blueprints/blueprintClone";
-import { changedSinceCompiled, dialogScripts, inventoryItems, ProjectFileReader } from "@apps/forge/module-editor/validation/fileReferences";
+import { changedSinceCompiled, dialogScripts, inventoryItems, ProjectFileReader } from "@apps/forge/module-editor/validation/FileReferences";
 import { linkRooms } from "@apps/forge/module-editor/room/roomLinks";
 
 let issueSeq = 1;

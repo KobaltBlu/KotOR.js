@@ -39,7 +39,7 @@ jest.mock("@apps/forge/ProjectFileSystem", () => ({
   },
 }));
 
-import { SoundPreview } from "@apps/forge/helpers/soundPreview";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 
 describe("hearing a sound", () => {
   let ended: number;

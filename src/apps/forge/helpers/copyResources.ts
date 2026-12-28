@@ -13,7 +13,7 @@ import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { ArchiveReadCache, createProgressModal, createThrottledProgress } from "@apps/forge/helpers/AssetExtraction";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
-import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { gameFolderIsReadOnly } from "@apps/forge/helpers/BrowserFiles";
 import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { projectFileIndex } from "@apps/forge/module-editor/blueprints/blueprintClone";

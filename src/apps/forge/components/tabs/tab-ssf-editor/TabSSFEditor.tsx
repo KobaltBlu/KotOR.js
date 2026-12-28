@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
-import { SoundPreview } from "@apps/forge/helpers/soundPreview";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
 import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeSpinner, ForgeInput } from "@apps/forge/components/ui";

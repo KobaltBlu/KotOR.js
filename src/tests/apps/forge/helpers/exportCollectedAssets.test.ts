@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, jest, test } from "@jest/globals";
 jest.mock("@apps/forge/states/ForgeState", () => ({ ForgeState: {} }));
 jest.mock("@apps/forge/states/modal/ModalExtractionResultsState", () => ({}));
 jest.mock("@apps/forge/states/modal/ModalExtractionProgressState", () => ({}));
-jest.mock("@apps/forge/helpers/browserFiles", () => ({ canPickFolders: () => true }));
+jest.mock("@apps/forge/helpers/BrowserFiles", () => ({ canPickFolders: () => true }));
 jest.mock("@apps/forge/KotOR", () => ({
   ResourceTypes: { tga: 3, txi: 2022 },
   TextureLoader: { tpcLoader: { findTPC: async () => ({ buffer: new Uint8Array([7]) }) } },

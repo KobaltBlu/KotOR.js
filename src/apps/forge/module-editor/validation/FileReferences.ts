@@ -2,7 +2,7 @@
  * What a module's files name: the scripts of a conversation, the items of a
  * blueprint, and the files a script includes.
  *
- * @file fileReferences.ts
+ * @file FileReferences.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */

@@ -8,7 +8,7 @@ jest.mock('@apps/forge/messages/ForgeMessages', () => ({
   notifyError: (text: string) => { told.push(text); },
 }));
 
-import { installFilePickers, isPickedFile, PickedFileHandle } from '@apps/forge/helpers/browserFiles';
+import { installFilePickers, isPickedFile, PickedFileHandle } from '@apps/forge/helpers/BrowserFiles';
 
 describe('file pickers for browsers without them', () => {
   test('the browser\'s own are left alone', () => {

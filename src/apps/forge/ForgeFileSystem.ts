@@ -1,7 +1,7 @@
 import * as fs from "fs";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import * as path from "path";
-import { canPickFolders } from "@apps/forge/helpers/browserFiles";
+import { canPickFolders } from "@apps/forge/helpers/BrowserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 declare const dialog: any;
 

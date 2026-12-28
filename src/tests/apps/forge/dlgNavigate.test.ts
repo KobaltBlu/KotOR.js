@@ -5,7 +5,7 @@ jest.mock("@engine/runtime/GameState", () => ({ GameState: { NWScript: { Load: j
 import { ForgeDLG } from "@apps/forge/dlg/ForgeDLG";
 import { changedLine } from "@apps/forge/dlg/dlgChange";
 import { nextHit, searchDlgNodes, searchDlgSettings } from "@apps/forge/dlg/dlgSearch";
-import { DLGVisits } from "@apps/forge/dlg/dlgVisits";
+import { DLGVisits } from "@apps/forge/dlg/DlgVisits";
 
 function talk() {
   const dlg = ForgeDLG.createUntitled(false);

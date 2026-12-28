@@ -9,7 +9,7 @@ import { ForgeTwoDAIndexField } from "@apps/forge/components/ui";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
-import { SoundPreview } from "@apps/forge/helpers/soundPreview";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 import { ForgeSound } from "@apps/forge/module-editor/ForgeSound";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";

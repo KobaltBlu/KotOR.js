@@ -6,7 +6,7 @@ import { TabDLGEditor } from "@apps/forge/components/tabs/tab-dlg-editor/TabDLGE
 import { ForgeDLG, type ForgeDLGBranch } from "@apps/forge/dlg/ForgeDLG";
 import { changedLine } from "@apps/forge/dlg/dlgChange";
 import { parentOf, stepLine, type DLGDirection } from "@apps/forge/dlg/dlgSteps";
-import { DLGVisits } from "@apps/forge/dlg/dlgVisits";
+import { DLGVisits } from "@apps/forge/dlg/DlgVisits";
 import { prefetchDlgNodeTexts } from "@apps/forge/dlg/dlgLocString";
 import { forgeDlgSettings, type DLGGraphLayout, type DLGViewMode, type ForgeDLGSettings } from "@apps/forge/settings/forgeEditorsSettings";
 

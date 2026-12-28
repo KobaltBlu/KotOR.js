@@ -1,7 +1,7 @@
 /**
  * Plays one sound at a time to hear what it is.
  *
- * @file soundPreview.ts
+ * @file SoundPreview.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */

@@ -3,7 +3,7 @@
  * using (Firefox, Safari). Files open through a plain file input; saving
  * downloads them.
  *
- * @file browserFiles.ts
+ * @file BrowserFiles.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */

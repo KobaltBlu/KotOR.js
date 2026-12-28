@@ -1,4 +1,4 @@
-import { gameFolderIsReadOnly } from "@apps/forge/helpers/browserFiles";
+import { gameFolderIsReadOnly } from "@apps/forge/helpers/BrowserFiles";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { askConfirm, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";

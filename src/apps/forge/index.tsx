@@ -12,7 +12,7 @@ import { applyProfileSeo } from "@apps/common/seo/applyProfileSeo";
 import { buildProfileSeo } from "@apps/common/seo/profileSeo";
 import { applyForgeTheme } from "@apps/forge/settings/forgeTheme";
 import { restoreGameDirectoryHandlesToProfiles } from "@core/filesystem/gameDirectoryAccess";
-import { installFilePickers } from "@apps/forge/helpers/browserFiles";
+import { installFilePickers } from "@apps/forge/helpers/BrowserFiles";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
 
 TXILanguageService.initTXILanguage();

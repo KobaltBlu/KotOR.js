@@ -1,7 +1,7 @@
 import { describe, expect, jest, test } from "@jest/globals";
 import { strToU8, zipSync } from "fflate";
 
-jest.mock("@apps/forge/helpers/browserFiles", () => ({}));
+jest.mock("@apps/forge/helpers/BrowserFiles", () => ({}));
 
 import { inspectProjectZip, materializeProjectZip } from "@apps/forge/helpers/projectZip";
 

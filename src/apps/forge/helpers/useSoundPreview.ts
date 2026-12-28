@@ -7,7 +7,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SoundPreview } from "@apps/forge/helpers/soundPreview";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 
 let stopOther: (() => void) | undefined;
 

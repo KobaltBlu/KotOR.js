@@ -1,6 +1,6 @@
 import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
-import { canPickFolders } from "@apps/forge/helpers/browserFiles";
+import { canPickFolders } from "@apps/forge/helpers/BrowserFiles";
 import * as KotOR from "@apps/forge/KotOR";
 import * as fs from "fs";
 import * as path from "path";

@@ -1,6 +1,6 @@
 import { isMissingPathError } from "@core/filesystem/GameFileSystem";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
-import { isPickedFile } from "@apps/forge/helpers/browserFiles";
+import { isPickedFile } from "@apps/forge/helpers/BrowserFiles";
 import * as fs from "fs";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { FileLocationType } from "@apps/forge/enum/FileLocationType";

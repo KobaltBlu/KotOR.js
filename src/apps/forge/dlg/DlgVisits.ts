@@ -1,7 +1,7 @@
 /**
  * The lines that were selected, for going back and forward between them.
  *
- * @file dlgVisits.ts
+ * @file DlgVisits.ts
  * @author KobaltBlu <https://github.com/KobaltBlu>
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
