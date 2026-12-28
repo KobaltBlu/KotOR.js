@@ -1,6 +1,7 @@
 import { movieNotice } from "@engine/multiplayer/movies/movieNotice";
 import type { MovieBody } from "@engine/multiplayer/movies/movieNotice";
 import type { MovieHooks } from "@engine/multiplayer/multiplayerRole";
+import type { Module } from "@engine/module/Module";
 import { GameState } from "@engine/runtime/GameState";
 
 /** How long the host waits for the others after their own movie has ended. */
@@ -9,8 +10,10 @@ const PATIENCE_MS = 20_000;
 interface Cinema {
   /** The host's id, for their own place among the players. */
   self: number;
-  /** Everyone in the game right now. */
+  /** Everyone who can watch right now. */
   players(): number[];
+  /** Some have yet to load the area the host is in. */
+  isGathering(): boolean;
   nameOf(player: number): string;
   tell(movie: MovieBody): void;
   /** Everyone has seen or skipped it. */
@@ -27,7 +30,30 @@ export class HostMovie implements MovieHooks {
   #goOn?: () => void;
   #timer?: ReturnType<typeof setTimeout>;
 
+  /** What a script asked for while the others were still loading. */
+  #held?: { name: string; module: Module | undefined };
+
   constructor(private cinema: Cinema){}
+
+  holds(name: string): boolean {
+    // One at a time, as when they play at once: the first one asked for.
+    const { module } = GameState;
+    if(this.#held?.module === module) return true;
+    if(!this.cinema.isGathering()) return false;
+    this.#held = { name, module };
+    return true;
+  }
+
+  /** Everyone is there. Returns whether a movie begins now. */
+  release(): boolean {
+    const held = this.#held;
+    this.#held = undefined;
+    // It belongs to the area that asked for it.
+    if(!held || held.module !== GameState.module) return false;
+    const { name } = held;
+    GameState.VideoManager.playMovie(name, true).catch((e: unknown) => console.error('Could not play the movie', name, e));
+    return true;
+  }
 
   started(name: string, skippable: boolean): void {
     this.#take();
@@ -104,5 +130,6 @@ export class HostMovie implements MovieHooks {
   /** The game is no longer shared: the host watches on alone. */
   close(): void {
     this.#take()?.();
+    this.release();
   }
 }

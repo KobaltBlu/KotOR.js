@@ -10,7 +10,7 @@ class Machine {
   playing = '';
   endMovie = jest.fn(() => { this.playing = ''; });
   isMoviePlaying = () => !!this.playing;
-  playMovie = jest.fn(async (name: string) => { this.playing = name; });
+  playMovie = jest.fn(async (name: string, _skippable?: boolean) => { this.playing = name; });
   use<T>(work: () => T): T {
     const before = GameState.VideoManager;
     (GameState as any).VideoManager = this;
@@ -19,6 +19,7 @@ class Machine {
 }
 
 let present: number[];
+let isGathering: boolean;
 let machines: Machine[];
 let guests: Map<number, GuestMovie>;
 let host: HostMovie;
@@ -42,10 +43,11 @@ beforeEach(() => {
   jest.useFakeTimers();
   over.mockClear();
   present = [0, 1, 2];
+  isGathering = false;
   machines = NAMES.map(() => new Machine());
   (GameState as any).module = {};
   host = new HostMovie({
-    self: 0, players: () => present, nameOf: (id) => NAMES[id], over,
+    self: 0, players: () => present, nameOf: (id) => NAMES[id], over, isGathering: () => isGathering,
     tell: (movie) => { for(const [id, guest] of guests) if(present.includes(id)) machines[id].use(() => guest.receive(movie)); },
   });
   guests = new Map([1, 2].map((id) => [id, new GuestMovie({
@@ -54,6 +56,37 @@ beforeEach(() => {
   })]));
 });
 afterEach(() => { jest.useRealTimers(); });
+
+describe('a movie that a script plays on arrival', () => {
+  const release = () => machines[0].use(() => host.release());
+
+  it('waits until everyone is there, and only the first one asked for plays', () => {
+    isGathering = true;
+    expect([host.holds('01a'), host.holds('01b')]).toEqual([true, true]);
+    isGathering = false;
+    expect(release()).toBe(true);
+    expect(machines[0].playMovie).toHaveBeenCalledWith('01a', true);
+    expect(release()).toBe(false);
+  });
+
+  it('plays at once when nobody is on the way', () => {
+    expect(host.holds('01a')).toBe(false);
+  });
+
+  it('is forgotten when the host is elsewhere by then', () => {
+    isGathering = true;
+    host.holds('01a');
+    (GameState as any).module = {};
+    expect(release()).toBe(false);
+  });
+
+  it('plays for the host alone when the shared game ends', () => {
+    isGathering = true;
+    host.holds('01a');
+    machines[0].use(() => host.close());
+    expect(machines[0].playMovie).toHaveBeenCalledWith('01a', true);
+  });
+});
 
 describe('a movie in multiplayer', () => {
   it('plays for everyone, and nobody goes on before the last has seen it', async () => {

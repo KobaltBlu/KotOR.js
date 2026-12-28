@@ -148,7 +148,7 @@ export class GuestGame {
         else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
         else{
           this.#shared.apply(type, body);
-          if(type === SharedEvent.Party) this.#partyChanged();
+          if(type === SharedEvent.Party || type === SharedEvent.StandIn) this.#partyChanged();
         }
       },
       commandRefused: (refusal) => {

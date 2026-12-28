@@ -17,6 +17,7 @@ import type { ConversationSeat } from "@engine/multiplayer/shared/ConversationSe
 import { DialogFollower } from "@engine/multiplayer/shared/DialogFollower";
 import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
+import { followStandIn } from "@engine/multiplayer/shared/followStandIn";
 import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
 import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
@@ -74,13 +75,18 @@ export class SharedReceiver {
   #party(body: SharedBody<SharedEvent.Party>): void {
     const { joined, isMissing, ready } = followParty(body);
     if(isMissing) this.#missing = true;
+    this.#follow(joined);
+    this.#work = this.#work.then(() => ready).then((): void => {}, (e: unknown) => console.error('Multiplayer: could not show a companion', e));
+  }
+
+  /** From now on these are looked after as party members, and no one who left. */
+  #follow(joined: readonly Creature[]): void {
     for(const creature of joined){
       this.#knowGear(creature);
       this.#gear.set(creature.id, this.#worn(creature));
     }
     const { party } = GameState.PartyManager;
     for(const id of [...this.#gear.keys()]) if(!party.some((c) => c?.id === id)) this.#gear.delete(id);
-    this.#work = this.#work.then(() => ready).then((): void => {}, (e: unknown) => console.error('Multiplayer: could not show a companion', e));
   }
 
   /** Call once this player leads the party, as stand-ins take after them. */
@@ -113,6 +119,11 @@ export class SharedReceiver {
         return;
       }
       case SharedEvent.Party: this.#party(decodeShared(SharedEvent.Party, data)); return;
+      case SharedEvent.StandIn: {
+        const leader = followStandIn(decodeShared(SharedEvent.StandIn, data));
+        this.#follow(leader ? [leader] : []);
+        return;
+      }
       case SharedEvent.Roster: followRoster(decodeShared(SharedEvent.Roster, data)); return;
       case SharedEvent.Dialog: this.dialog.apply(decodeShared(SharedEvent.Dialog, data)); return;
       case SharedEvent.Growth: this.#grow(decodeShared(SharedEvent.Growth, data)); this.openLevelUp(); return;

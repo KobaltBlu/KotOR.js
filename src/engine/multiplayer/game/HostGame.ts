@@ -55,7 +55,7 @@ import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
-import { partyTopics } from "@engine/multiplayer/shared/partyTopics";
+import { partyTopics, standInTopic } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { saveInMemory, takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
@@ -219,10 +219,10 @@ export class HostGame {
   #watched = new Set<AreaRoom>();
   #movie = new HostMovie({
     self: HOST_PLAYER_ID,
-    players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection && !this.isMaking(g.id)).map((g) => g.id)],
+    players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !this.#isLoading(g)).map((g) => g.id)],
+    isGathering: () => this.#isGathering(),
     nameOf: (player) => this.session.players().find((p) => p.id === player)?.name ?? '',
     tell: (movie) => this.session.sendMovie(movie),
-    // Guests load the area once the movie is over, not during it.
     over: () => this.#arrival.restart(),
   });
   #taking = false;
@@ -243,6 +243,10 @@ export class HostGame {
   #playerAt?: { module: Module; x: number; y: number };
   /** The area everyone has arrived in, or the host would not wait any longer. */
   #startedIn?: Module;
+  #area?: Module;
+  /** The last area that was shown or covered up. */
+  #seen?: Module;
+  #notice = '';
   #arrival = new ArrivalWait<Module>(() => this.now());
   /** Starts the new game that waits for the others' characters. */
   #begin?: () => void;
@@ -479,10 +483,37 @@ export class HostGame {
   #holdsStart(): string {
     const { module } = GameState;
     if(!module?.readyToProcessEvents || module === this.#startedIn) return '';
-    const late = this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !(this.#snapshotModule === module && g.loadedSnapshot));
+    const late = this.#late(module);
     const notice = this.#arrival.hold(module, late.map((g) => g.name));
-    if(!notice) this.#startedIn = module;
-    return notice;
+    const { InGameWaitScreen } = GameState.MenuManager;
+    if(notice){
+      this.#notice = notice;
+      // Nobody has seen anything of it yet. Later only a scene stops, for someone who comes in.
+      if(module !== this.#seen && !GameState.loadingModule && GameState.Mode !== EngineMode.GUI){
+        this.#seen = module;
+        InGameWaitScreen?.cover();
+      }
+      return notice;
+    }
+    this.#seen = this.#startedIn = module;
+    InGameWaitScreen?.uncover();
+    // Not even one frame of the game may go by before the movie.
+    return this.#movie.release() ? this.#notice : '';
+  }
+
+  /** Who has not loaded this area yet. */
+  #late(module: Module): Guest[] {
+    return this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !(this.#snapshotModule === module && g.loadedSnapshot));
+  }
+
+  #isGathering(): boolean {
+    const { module } = GameState;
+    return !!module && module !== this.#startedIn && !module.area?.miniGame && this.#late(module).length > 0;
+  }
+
+  /** They were sent this area, and can't watch anything until they have it. */
+  #isLoading(guest: Guest): boolean {
+    return !!GameState.module && GameState.module === this.#snapshotModule && !guest.loadedSnapshot;
   }
 
   /** The story made the player a Jedi, or gave them their lightsaber: the others' heroes get the same. */
@@ -761,6 +792,22 @@ export class HostGame {
     return !!leader && !this.#knownParty.split(',').includes(String(leader.id));
   }
 
+  /** Guests change over in the middle of the scene that begins with it, without loading. */
+  #followStandIn(module: Module): void {
+    const [leader] = GameState.PartyManager.party;
+    if(!isStandInLeading() || this.#taking || module !== this.#snapshotModule || !this.#hasNewLeader()) return;
+    const playing = this.session.playing();
+    const guests = this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero);
+    // Someone who is still loading gets the game as it is now instead, and so do the others.
+    if(guests.some((g) => !playing.includes(g) || this.#waiting.has(g.id) || !this.#seats.get(g.id)?.shared)) return;
+    // The heroes step out at once, as they do on the guests' machines, or they would be missed after the scene.
+    benchAll();
+    for(const guest of guests) this.#seats.get(guest.id)?.shared?.update([standInTopic(leader)], (kind, data) => this.session.sendEvent(guest, kind, data));
+    this.#knownParty = this.#partyList();
+    this.#snapshotPlayers = this.#playerList();
+    this.#seatGuests();
+  }
+
   #partyList(party = GameState.PartyManager.party): string {
     return party.map((c) => c?.id ?? 0).sort((a, b) => a - b).join();
   }
@@ -802,11 +849,13 @@ export class HostGame {
     if(GameState.CharGenManager.isOpen()) this.#askForNewGame();
     if(this.#begin && !this.#waitsForPlayers()) this.startWaitingGame();
     this.#arrival.update();
+    this.#leaveOldArea();
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
     this.#tellAway();
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
 
     this.#enterHeroes();
+    this.#followStandIn(module);
     this.#gatherHeroes(module);
     this.#trainHeroes();
     const isComplete = module !== this.#snapshotModule || this.#followCompanions();
@@ -850,6 +899,13 @@ export class HostGame {
         own ? [stockTopic(carriedBy(own), creditsOf(own)), ...topics, queueTopic(own, this.#serials)] : topics,
         (kind, data) => this.session.sendEvent(guest, kind, data));
     }
+  }
+
+  /** The host may load another game while the others are still on their way. */
+  #leaveOldArea(): void {
+    if(this.#area === GameState.module) return;
+    this.#area = GameState.module;
+    GameState.MenuManager.InGameWaitScreen?.uncover();
   }
 
   #shareParty(guest: Guest, shared: SharedView): void {
@@ -1097,6 +1153,7 @@ export class HostGame {
   close(reason?: string): void {
     this.#begin = undefined;
     this.#arrival.end();
+    GameState.MenuManager.InGameWaitScreen?.uncover();
     this.#movie.close();
     this.session.close(reason);
     benchAll();

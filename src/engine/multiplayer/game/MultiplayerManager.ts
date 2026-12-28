@@ -23,6 +23,7 @@ export class MultiplayerManager {
 
   static #start(): void {
     void GameState.MenuManager.loadTalkNotice();
+    void GameState.MenuManager.loadWaitScreen();
     GameStateEvents.addEventListener('afterUpdate', MultiplayerManager.update);
     onLeaveMultiplayer(() => MultiplayerManager.stop());
     MultiplayerManager.#timer = setInterval(() => {

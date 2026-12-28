@@ -68,6 +68,8 @@ export enum SharedEvent {
   Influence = 33,
   /** A companion was swayed just now, which players are told of. */
   InfluenceChange = 34,
+  /** A companion plays the main character's part from here on. */
+  StandIn = 35,
 }
 
 export enum AwayReason {
@@ -141,6 +143,7 @@ export const SHARED_CODECS = {
   [SharedEvent.OpenPlace]: struct({ isLeaving: bool, taken: list(u8, 8) }),
   /** `data` is empty for those the guest already has. */
   [SharedEvent.Party]: struct({ members: list(struct({ id: u32, npcId: u8, data: bytes }), 8) }),
+  [SharedEvent.StandIn]: struct({ id: u32, npcId: u8, data: bytes }),
   [SharedEvent.Roster]: struct({ npcId: u8, isAvailable: bool, isSelectable: bool, data: bytes }),
   [SharedEvent.PlayerActions]: PLAYER_ACTIONS,
   /** `theirs` holds what the other offers, each with the number they offer of it. */

@@ -1,4 +1,4 @@
-import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -10359,6 +10359,7 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING],
     action: async function(this: NWScriptInstance, args: [string]){
       console.log('PlayMovie', args[0]);
+      if(sharedMovies()?.holds?.(args[0])) return;
       EngineModeController.SetEngineMode(EngineMode.MOVIE);
       GameState.VideoManager.playMovie(args[0], true);
     }

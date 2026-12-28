@@ -1,8 +1,28 @@
+import type { Creature } from "@engine/module/creature/Creature";
 import { travellingCompanions } from "@engine/multiplayer/hero/companionPick";
 import { encodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { GEAR_SLOTS, gearIn, itemMark } from "@engine/multiplayer/shared/sharedTopics";
 import { GameState } from "@engine/runtime/GameState";
+
+/** All there is to know about a party member that a guest doesn't have. */
+function describe(creature: Creature, known: Map<number, string>): Uint8Array {
+  for(const slot of GEAR_SLOTS){
+    const item = gearIn(creature, slot);
+    if(item) known.set(item.id, itemMark(item));
+  }
+  return creature.save().getExportBuffer();
+}
+
+/** The companion who has just taken the main character's place. */
+export function standInTopic(leader: Creature): SharedTopic {
+  return {
+    key: 'leader',
+    kind: SharedEvent.StandIn,
+    mark: String(leader.id),
+    encode: (known) => encodeShared(SharedEvent.StandIn, { id: leader.id, npcId: leader.npcId, data: describe(leader, known) }),
+  };
+}
 
 /** The companions in the party. Those a guest doesn't have yet come with all there is to know about them. */
 function companionsTopic(): SharedTopic {
@@ -15,11 +35,7 @@ function companionsTopic(): SharedTopic {
       const members = companions.map((creature) => {
         const { id, npcId } = creature;
         if(present.has(id)) return { id, npcId, data: new Uint8Array(0) };
-        for(const slot of GEAR_SLOTS){
-          const item = gearIn(creature, slot);
-          if(item) known.set(item.id, itemMark(item));
-        }
-        return { id, npcId, data: creature.save().getExportBuffer() };
+        return { id, npcId, data: describe(creature, known) };
       });
       present.clear();
       for(const { id } of members) present.add(id);

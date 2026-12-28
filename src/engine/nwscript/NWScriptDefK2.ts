@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies } from "@engine/multiplayer/multiplayerRole";
 import { partySeenBy } from "@engine/multiplayer/hero/storyParty";
 import { ScriptHook } from "@core/enums";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -5691,6 +5691,7 @@ NWScriptDefK2.Actions = {
     defaults: [null, 0],
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
+      if(sharedMovies()?.holds?.(args[0])) return;
       EngineModeController.SetEngineMode(EngineMode.MOVIE);
       // The second argument (nStreamingMusic) only keeps music playing; the
       // player can always skip a scripted movie, as in KotOR.

@@ -117,6 +117,8 @@ export interface MultiplayerHooks {
 
 /** A movie that all players watch at the same time. */
 export interface MovieHooks {
+  /** A script wants this one played. True when that has to wait until everyone is in the area. */
+  holds?(name: string): boolean;
   /** This machine began to play one. */
   started(name: string, skippable: boolean): void;
   /** This machine's is at its end. Resolves when the others are done too; undefined when nobody else watches. */
