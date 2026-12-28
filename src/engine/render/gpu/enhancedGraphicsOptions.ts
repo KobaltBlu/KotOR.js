@@ -98,6 +98,12 @@ export const INI_DEPTH_OF_FIELD_STRENGTH = 'Graphics Options.Depth of Field Stre
 /** The grain of 35mm film over the whole picture, in play and in cutscenes (see GpuFilmGrain.ts). */
 export const INI_CINEMA_GRAIN = 'Graphics Options.Cinema Film Grain';
 export const INI_CINEMA_GRAIN_STRENGTH = 'Graphics Options.Cinema Film Grain Strength';
+/** The glow of film around bright things, in play and in cutscenes (see GpuFilmGlow.ts). */
+export const INI_FILM_GLOW = 'Graphics Options.Film Glow';
+export const INI_FILM_GLOW_STRENGTH = 'Graphics Options.Film Glow Strength';
+/** The colour fringes of a lens toward the edges of the picture (see GpuChromaticAberration.ts). */
+export const INI_CHROMATIC_ABERRATION = 'Graphics Options.Chromatic Aberration';
+export const INI_CHROMATIC_ABERRATION_STRENGTH = 'Graphics Options.Chromatic Aberration Strength';
 /** The original game's screen effects, each on by default; all but lens flares still need Frame Buffer Effects. */
 export const INI_BLOOM = 'Graphics Options.Bloom';
 export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
@@ -327,6 +333,52 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     cost: 'Low',
     slider: true,
     needs: INI_CINEMA_GRAIN,
+  },
+  {
+    key: INI_FILM_GLOW,
+    label: 'Film Glow',
+    description: 'The warm halo and soft mist that 1970s film and lens filters gave lightsabers, lamps and other bright things, in play and in cutscenes. Menus and text stay clean.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+    taste: true,
+  },
+  {
+    key: INI_FILM_GLOW_STRENGTH,
+    label: 'Glow Level',
+    name: 'Film Glow Strength',
+    description: 'How strong Film Glow is. The middle is the recommended look, and the far right is twice as strong.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_FILM_GLOW,
+  },
+  {
+    key: INI_CHROMATIC_ABERRATION,
+    label: 'Chromatic Aberration',
+    description: 'The thin red and blue fringes that old camera lenses left on edges toward the sides of the picture, in play and in cutscenes. The middle of the picture, menus and text stay clean.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+    taste: true,
+  },
+  {
+    key: INI_CHROMATIC_ABERRATION_STRENGTH,
+    label: 'Fringe Level',
+    name: 'Chromatic Aberration Strength',
+    description: 'How wide the fringes of Chromatic Aberration are. The middle is the recommended look, and the far right is twice as wide.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_CHROMATIC_ABERRATION,
   },
   {
     key: INI_TEXTURE_UPSCALING,
@@ -640,7 +692,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
   {
     name: 'Original',
     description: 'The game as it originally looked: every enhanced feature off.',
-    values: { ...presetValues((option) => option.defaultValue), [INI_CINEMA_GRAIN]: 0 },
+    values: { ...presetValues((option) => option.defaultValue), [INI_CINEMA_GRAIN]: 0, [INI_FILM_GLOW]: 0, [INI_CHROMATIC_ABERRATION]: 0 },
   },
   {
     name: 'Performance',

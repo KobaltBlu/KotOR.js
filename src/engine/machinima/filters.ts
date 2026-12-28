@@ -25,6 +25,8 @@ export const FILTER_CONTROLS = {
   blur: { label: 'Blur', min: 0, max: 1, hint: 'Soften the whole picture' },
   sharpen: { label: 'Sharpen', min: 0, max: 1, hint: 'Crisper edges' },
   scanlines: { label: 'Scan lines', min: 0, max: 1, hint: 'Lines of an old screen or a hologram' },
+  halation: { label: 'Halation', min: 0, max: 1, hint: 'A red-orange rim around bright things, from light bouncing inside the film' },
+  diffusion: { label: 'Diffusion', min: 0, max: 1, hint: 'A soft mist around bright things, like a filter on the lens' },
   fringe: { label: 'Colour fringe', min: 0, max: 1, hint: 'Split the colours toward the edges, like a cheap lens' },
 } as const;
 
@@ -57,6 +59,7 @@ export const FILTER_PRESETS = {
   warm: { label: 'Warm', adjust: { temperature: 0.45, saturation: 0.08 } },
   cool: { label: 'Cool', adjust: { temperature: -0.45, saturation: -0.08 } },
   fadedFilm: { label: 'Faded film', adjust: { fade: 0.55, saturation: -0.3, temperature: 0.15, grain: 0.35, vignette: 0.2 } },
+  film1977: { label: '1977', adjust: { halation: 0.6, diffusion: 0.5, fringe: 0.3, fade: 0.18, saturation: -0.2, contrast: 0.05, temperature: 0.12, grain: 0.2, vignette: 0.15 } },
   noir: { label: 'Noir', adjust: { saturation: -1, contrast: 0.45, vignette: 0.6, grain: 0.3 } },
   vivid: { label: 'Vivid', adjust: { saturation: 0.35, contrast: 0.12 } },
   bleached: { label: 'Bleached', adjust: { saturation: -0.55, contrast: 0.4, exposure: 0.15 } },

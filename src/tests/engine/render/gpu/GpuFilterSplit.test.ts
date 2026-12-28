@@ -37,7 +37,7 @@ describe('filter split', () => {
 });
 
 describe('colour tables', () => {
-  const values = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0 };
+  const values = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0, halation: 0, diffusion: 0 };
   const lut = { size: 2, data: Float32Array.from({ length: 24 }, (_, i) => i / 24) };
 
   it('run the grade by themselves, each with its own amount', () => {

@@ -31,6 +31,10 @@ import {
   INI_BLOOM,
   INI_CINEMA_GRAIN,
   INI_CINEMA_GRAIN_STRENGTH,
+  INI_FILM_GLOW,
+  INI_FILM_GLOW_STRENGTH,
+  INI_CHROMATIC_ABERRATION,
+  INI_CHROMATIC_ABERRATION_STRENGTH,
   INI_DEPTH_OF_FIELD,
   INI_DEPTH_OF_FIELD_STRENGTH,
   effectStrength,
@@ -236,7 +240,7 @@ describe("enhanced graphics options", () => {
     for (const preset of ENHANCED_GRAPHICS_PRESETS) {
       for (const option of ENHANCED_GRAPHICS_OPTIONS) {
         const value = preset.values[option.key];
-        if (option.key === INI_CINEMA_GRAIN && preset.name === "Original") { expect(value).toBe(0); continue; }
+        if ([INI_CINEMA_GRAIN, INI_FILM_GLOW, INI_CHROMATIC_ABERRATION].includes(option.key) && preset.name === "Original") { expect(value).toBe(0); continue; }
         if (!presetCovers(option)) { expect(value).toBeUndefined(); continue; }
         expect(value).toBeGreaterThanOrEqual(0);
         expect(value).toBeLessThan(option.values.length);
@@ -247,7 +251,7 @@ describe("enhanced graphics options", () => {
   });
 
   it("strength sliders stop every 5%, start at the chosen look in the middle and belong to an effect that is off", () => {
-    for (const [key, effect] of [[INI_DEPTH_OF_FIELD_STRENGTH, INI_DEPTH_OF_FIELD], [INI_CINEMA_GRAIN_STRENGTH, INI_CINEMA_GRAIN]]) {
+    for (const [key, effect] of [[INI_DEPTH_OF_FIELD_STRENGTH, INI_DEPTH_OF_FIELD], [INI_CINEMA_GRAIN_STRENGTH, INI_CINEMA_GRAIN], [INI_FILM_GLOW_STRENGTH, INI_FILM_GLOW], [INI_CHROMATIC_ABERRATION_STRENGTH, INI_CHROMATIC_ABERRATION]]) {
       const option = findEnhancedGraphicsOption(key)!;
       expect(option.needs).toBe(effect);
       expect(enhancedGraphicsValue(ini({}), effect)).toBe(0);
