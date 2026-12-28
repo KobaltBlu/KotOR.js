@@ -6,7 +6,7 @@ import { EventTimedEvent } from '@engine/events/EventTimedEvent';
 import { GlobalVariableManager as Globals } from '@engine/managers/GlobalVariableManager';
 import { PartyManager } from '@engine/managers/PartyManager';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
-import { stoodInFor } from '@engine/multiplayer/bags/guestBags';
+import { openBag, stoodInFor } from '@engine/multiplayer/bags/guestBags';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { askInTalk, privateSpeaker, rememberGlobals, setGlobalOwners, withPrivateSpeaker, withTalk } from '@engine/multiplayer/private-talks/privateTalk';
 import type { OwnGlobals } from '@engine/multiplayer/private-talks/privateTalk';
@@ -134,5 +134,19 @@ describe('a shared talk that a guest started', () => {
 
   it('means the host by the host in scripts that go through all players', () => {
     expect(withTalk({ payer }, calling(549), stoodInFor)).toBeUndefined();
+  });
+
+  it('gives new items to the host in scripts that go through all players, and to the guest in others', () => {
+    (GameState as any).InventoryManager = { inventory: [] };
+    (GameState as any).PartyManager = PartyManager;
+    const talk = { bag: payer, payer };
+    expect(withTalk(talk, calling(549), () => [openBag(), new EventTimedEvent().bag])).toEqual([undefined, undefined]);
+    expect(withTalk(talk, calling(31), openBag)).toBe(payer);
+  });
+
+  it('keeps the bag of whoever a private talk is with, whatever its scripts call', () => {
+    (GameState as any).InventoryManager = { inventory: [] };
+    (GameState as any).PartyManager = PartyManager;
+    expect(withTalk({ privateOwner: guest, bag: payer }, calling(549), openBag)).toBe(payer);
   });
 });

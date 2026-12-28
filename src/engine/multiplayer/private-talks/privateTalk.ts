@@ -61,14 +61,18 @@ type Script = Parameters<typeof callsCommand>[0];
 
 /** Runs a script of this conversation. */
 export function withTalk<T>(talk: Talk | undefined, script: Script, work: () => T): T {
-  return withPrivateSpeaker(talk?.privateOwner, () => withBag(talk?.bag, () => withPayer(talk, script, work)));
+  // A new item goes into the bag in use, so with the starter's the host would never get theirs.
+  const bag = talk?.payer && meansEachPlayer(script) ? undefined : talk?.bag;
+  return withPrivateSpeaker(talk?.privateOwner, () => withBag(bag, () => withPayer(talk, script, work)));
 }
+
+/** A script that goes through all players means each of them, not whoever started the conversation. */
+const meansEachPlayer = (script: Script): boolean => callsCommand(script, GET_NEXT_PC);
 
 /** Runs a script with whoever started the conversation as the one who pays and is paid. */
 function withPayer<T>(talk: Talk | undefined, script: Script, work: () => T): T {
   if(!talk?.payer) return work();
-  // A script that goes through all players means each of them.
-  return withStandIn(callsCommand(script, GET_NEXT_PC) ? undefined : talk.payer, work);
+  return withStandIn(meansEachPlayer(script) ? undefined : talk.payer, work);
 }
 
 /** Asks a condition of this conversation. */
