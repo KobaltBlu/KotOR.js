@@ -26,6 +26,9 @@ export class InGameConfirm extends GameMenu {
   onOk: () => void;
   onCancel: () => void;
 
+  /** What the buttons say by themselves, while they say Yes and No. */
+  private usualLabels?: [ok: string, cancel: string];
+
   defaultExtent = {
     top: 0,
     left: 0,
@@ -185,6 +188,14 @@ export class InGameConfirm extends GameMenu {
     this.open();
   }
 
+  /** The same box, for a question that is answered with yes or no. */
+  showYesNo(message: string, onYes: () => void, onNo: () => void) {
+    this.showConfirmString(message, onYes, onNo);
+    this.usualLabels = [this.BTN_OK.text.text, this.BTN_CANCEL.text.text];
+    this.BTN_OK.setText('Yes');
+    this.BTN_CANCEL.setText('No');
+  }
+
   fromStringRef(strRef: number){
     const tlkString = GameState.TLKManager.GetStringById(strRef);
     if(!tlkString){ return; }
@@ -208,6 +219,11 @@ export class InGameConfirm extends GameMenu {
   }
 
   resizeModal(){
+    if(this.usualLabels){
+      this.BTN_OK.setText(this.usualLabels[0]);
+      this.BTN_CANCEL.setText(this.usualLabels[1]);
+      this.usualLabels = undefined;
+    }
     this.BTN_CANCEL.hide();
     this.BTN_OK.hide();
     

@@ -8,7 +8,6 @@ import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySetting
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { hasMultiplayerMods } from "@engine/multiplayer/mods/multiplayerMods";
 import { LEFT_GAME } from "@engine/multiplayer/session/GuestSession";
-import type { JoinRequest } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { LAN_PORT, lanAddressUrl, SocketTransport } from "@engine/multiplayer/transport/SocketTransport";
 import { listNames } from "@engine/multiplayer/shared/ConversationSeat";
@@ -18,6 +17,7 @@ import type { Transport } from "@engine/multiplayer/transport/Transport";
 import { WindowTransport } from "@engine/multiplayer/transport/WindowTransport";
 import { chooseFirstCampaign, readCampaign } from "@engine/multiplayer/lobby/campaign";
 import { forgetPicture, keepPicture } from "@engine/multiplayer/lobby/campaignPicture";
+import { JoinQuestions } from "@engine/multiplayer/lobby/JoinQuestions";
 import { JoinStep } from "@engine/multiplayer/lobby/joinSteps";
 import type { Joining } from "@engine/multiplayer/lobby/joinSteps";
 import { linkState } from "@engine/multiplayer/lobby/linkState";
@@ -40,8 +40,6 @@ interface LastGame {
 export type HostingWay = 'internet' | 'lan' | 'window';
 const WINDOW_ROOM = 'game';
 const KEPT_LINES = 30;
-/** Between tries to ask the host while they can't be asked. */
-const ASK_AGAIN_MS = 500;
 
 const REFUSALS: Record<RefusalReason, string> = {
   [RefusalReason.WrongGame]: 'The host is playing the other game. Start that one to join them.',
@@ -78,13 +76,10 @@ export class Lobby {
   /** What others need to join: an invite code, or addresses. */
   static invite: string[] = [];
   static lines: string[] = [];
-  static requests: JoinRequest[] = [];
   /** How far this player has come with joining a game. */
   static joining?: Joining;
   /** Tells the open screen to draw itself again. */
   static onChanged?: () => void;
-  /** That screen has the requests to join in it, so the host is not asked. */
-  static listsRequests = false;
   /** Host: the save to go on with; undefined for a new game. */
   static save?: SaveGame;
 
@@ -94,9 +89,7 @@ export class Lobby {
   static #lan?: LanHost;
   /** Raised to drop whatever is still being set up. */
   static #attempt = 0;
-  /** The request the host is being asked about. */
-  static #asked?: JoinRequest;
-  static #askAgain?: ReturnType<typeof setTimeout>;
+  static #questions?: JoinQuestions;
   static #last?: LastGame;
   static #watching?: ReturnType<typeof setInterval>;
   /** How each player's link was doing when it was last looked at. */
@@ -229,15 +222,16 @@ export class Lobby {
 
   static host(way: HostingWay): Promise<void> {
     return Lobby.#setUp('Opening the game to others...', async (current) => {
+      const questions = Lobby.#questions = new JoinQuestions();
       Lobby.#last = undefined;
       Lobby.lines = [];
       clearRecentChat();
       const host = await MultiplayerManager.startHost(playerName(), {
         lobbyChanged: () => Lobby.#changed(),
         chat: (id, text) => Lobby.#chatted(id, text),
-        joinRequest: (request) => { Lobby.requests.push(request); Lobby.#changed(); void GameState.guiAudioEmitter?.playSoundFireAndForget(NOTICE_SOUND); Lobby.#askNext(); },
+        joinRequest: (request) => { Lobby.#notify(`${request.name} is trying to join.`); questions.add(request); },
         turnedAway: (name, why) => Lobby.#notify(`${name || 'Someone'} could not join. ${why}`),
-        joinRequestGone: (id) => { Lobby.requests = Lobby.requests.filter((r) => r.id !== id); Lobby.#withdrawn(id); Lobby.#changed(); },
+        joinRequestGone: (id) => questions.drop(id),
         guestJoined: (guest) => Lobby.#notify(`${guest.name} ${Lobby.#missing.delete(guest.id) ? 'is back' : 'joined'}.`),
         guestRemoved: (guest) => { Lobby.#missing.delete(guest.id); },
         heroAsked: (guest) => Lobby.#say(`${guest.name} is making a character.`),
@@ -399,35 +393,6 @@ export class Lobby {
     }
   }
 
-  /** A list screen has the requests in it; anywhere else the host is asked. */
-  static #askNext(): void {
-    clearTimeout(Lobby.#askAgain);
-    const request = Lobby.requests[0];
-    if(!request || Lobby.#asked) return;
-    const { InGameConfirm, MenuTextEntry } = GameState.MenuManager;
-    if(Lobby.listsRequests || GameState.loadingModule || InGameConfirm.isVisible() || MenuTextEntry.isVisible()){
-      Lobby.#askAgain = setTimeout(() => Lobby.#askNext(), ASK_AGAIN_MS);
-      return;
-    }
-    Lobby.#asked = request;
-    const answered = (answer: () => void) => () => {
-      Lobby.#asked = undefined;
-      answer();
-      setTimeout(() => Lobby.#askNext());
-    };
-    GameState.MenuManager.InGameConfirm.showConfirmString(
-      `${request.name.replace(/[<>]/g, '')} wants to join your game. Let them in?`, answered(request.approve), answered(request.decline),
-    );
-  }
-
-  /** Whoever the host is being asked about has gone. */
-  static #withdrawn(id: number): void {
-    if(Lobby.#asked?.id !== id) return;
-    Lobby.#asked = undefined;
-    GameState.MenuManager.InGameConfirm.close();
-    setTimeout(() => Lobby.#askNext());
-  }
-
   /** Host: what to play. Everyone sees it in the lobby. */
   static async choose(choice: SaveGame | undefined | Promise<SaveGame | undefined>): Promise<void> {
     const turn = ++Lobby.#choice;
@@ -483,7 +448,6 @@ export class Lobby {
     Lobby.#attempt++;
     Lobby.busy = '';
     Lobby.joining = undefined;
-    Lobby.#asked = undefined;
     MultiplayerManager.stop();
     Lobby.stopped();
   }
@@ -500,7 +464,7 @@ export class Lobby {
     Lobby.#online?.stop();
     Lobby.#lan?.stop();
     Lobby.#online = Lobby.#lan = undefined;
-    Lobby.requests = [];
+    Lobby.#questions?.clear();
     Lobby.invite = [];
     Lobby.save = undefined;
     Lobby.#choice++;

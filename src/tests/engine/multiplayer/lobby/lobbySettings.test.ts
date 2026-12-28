@@ -1,14 +1,30 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { DEFAULT_SERVICE, lobbyService, readServiceAddress, setLobbyService } from "@engine/multiplayer/lobby/lobbySettings";
+import { DEFAULT_SERVICE, hasPlayerName, lobbyService, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { GameState } from "@engine/runtime/GameState";
 
 const config = GameState.iniConfig;
 afterEach(() => { GameState.iniConfig = config; });
 
+function useEmptySettings(): void {
+  const settings: Record<string, string> = {};
+  GameState.iniConfig = { getProperty: (key: string) => settings[key], setProperty: (key: string, value: string) => { settings[key] = value; }, save: async (): Promise<void> => undefined } as any;
+}
+
+describe('playerName', () => {
+  it('is missing until the player gives one, and a blank one changes nothing', () => {
+    useEmptySettings();
+    expect(hasPlayerName()).toBe(false);
+    setPlayerName('  ');
+    expect(hasPlayerName()).toBe(false);
+    setPlayerName(' Alex ');
+    setPlayerName('');
+    expect(playerName()).toBe('Alex');
+  });
+});
+
 describe('lobbyService', () => {
   it('is the usual one until the player sets their own, and again once they clear it', () => {
-    const settings: Record<string, string> = {};
-    GameState.iniConfig = { getProperty: (key: string) => settings[key], setProperty: (key: string, value: string) => { settings[key] = value; }, save: async (): Promise<void> => undefined } as any;
+    useEmptySettings();
     expect(lobbyService()).toBe(DEFAULT_SERVICE);
     setLobbyService('wss://lobby.example.com');
     expect(lobbyService()).toBe('wss://lobby.example.com');

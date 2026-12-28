@@ -15,12 +15,15 @@ const TYPEABLE = /^[!-;=?-~]$/;
  */
 export class MenuTextEntry extends MenuSaveName {
 
+  private onCancel?: () => void;
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(skipInit);
     const box = this.EDITBOX as GUIEditBox | undefined;
     if(!box) return;
     box.typeable = TYPEABLE;
     box.pasteable = true;
+    this.BTN_CANCEL.addEventListener('click', () => this.onCancel?.());
   }
 
   private onPaste = (e: ClipboardEvent): void => {
@@ -40,9 +43,10 @@ export class MenuTextEntry extends MenuSaveName {
     window.removeEventListener('paste', this.onPaste);
   }
 
-  ask(title: string, value: string, maxLength: number, onDone: (text: string) => void): void {
+  ask(title: string, value: string, maxLength: number, onDone: (text: string) => void, onCancel?: () => void): void {
     this.open();
     this.onSave = onDone;
+    this.onCancel = onCancel;
     this.LBL_TITLE?.setText(title);
     this.EDITBOX.setMaxLength(maxLength);
     this.EDITBOX.setText(value);

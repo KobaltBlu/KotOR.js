@@ -14,8 +14,14 @@ function write(key: string, value: string): void {
   void GameState.iniConfig?.save();
 }
 
+export const MAX_NAME = 24;
+/** Players have to give one before they can host or join. */
+export const hasPlayerName = (): boolean => !!read(NAME_KEY);
 export const playerName = (): string => read(NAME_KEY) || 'Player';
-export const setPlayerName = (name: string): void => write(NAME_KEY, name.trim());
+/** A blank one leaves the name as it was. */
+export function setPlayerName(name: string): void {
+  if(name.trim()) write(NAME_KEY, name.trim());
+}
 
 /** Where invite codes come from. */
 export const lobbyService = (): string => read(SERVICE_KEY) || DEFAULT_SERVICE;

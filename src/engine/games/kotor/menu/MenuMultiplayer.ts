@@ -12,6 +12,7 @@ import {
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 import { ResourceLoader } from "@engine/loaders";
 import { Lobby } from "@engine/multiplayer/lobby/Lobby";
+import { hasPlayerName, MAX_NAME, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { lobbyRows } from "@engine/multiplayer/lobby/lobbyRows";
 import type { LobbyRow, LobbyScreen } from "@engine/multiplayer/lobby/lobbyRows";
 
@@ -164,10 +165,19 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
       this.refresh();
       this.openLobby();
     };
-    Lobby.listsRequests = !this.page;
     this.selectedControl = this.LB_ROWS;
     this.refresh(0);
     this.openLobby();
+    if(!this.page && !hasPlayerName()) this.askName();
+  }
+
+  /** Nobody plays with others without a name. */
+  private askName(): void {
+    this.manager.MenuTextEntry.ask('Choose your player name', '', MAX_NAME, (name) => {
+      setPlayerName(name);
+      if(hasPlayerName()) this.refresh();
+      else this.askName();
+    }, () => this.close());
   }
 
   /** Players who are together before a game have a screen of their own. */
@@ -179,6 +189,5 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
   hide() {
     super.hide();
     Lobby.onChanged = undefined;
-    Lobby.listsRequests = false;
   }
 }

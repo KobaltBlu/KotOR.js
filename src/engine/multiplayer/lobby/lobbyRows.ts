@@ -1,6 +1,6 @@
 import { copiedInviteCode } from "@engine/multiplayer/lobby/clipboard";
 import { Lobby } from "@engine/multiplayer/lobby/Lobby";
-import { lobbyService, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
+import { lobbyService, MAX_NAME, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
 import { joinSteps } from "@engine/multiplayer/lobby/joinSteps";
 import { LINK_WORDS } from "@engine/multiplayer/lobby/linkState";
@@ -50,7 +50,7 @@ function homeRows(screen: LobbyScreen): LobbyRow[] {
     row('Join a Game', 'Enter the invite code from the host. You both need your own copy of the game and the same mods.', () => {
       void copiedInviteCode().then((code) => screen.ask('Invite code or address', code, 64, (text) => { if(text) void Lobby.join(text); }));
     }),
-    row(`Name: ${playerName()}`, 'What other players see.', () => screen.ask('Your name', playerName(), 24, setPlayerName)),
+    row(`Name: ${playerName()}`, 'What other players see.', () => screen.ask('Your name', playerName(), MAX_NAME, setPlayerName)),
     row('Other Ways to Play', 'On your own network, in a second window, or with a lobby service of your own.', () => screen.showOtherWays(true)),
   ];
   if(Lobby.canRejoin) rows.unshift(row('Rejoin', 'Goes back to the game you were in. Your place is kept.', () => void Lobby.rejoin()));
@@ -95,13 +95,9 @@ const chatRow = (screen: LobbyScreen): LobbyRow =>
 function hostRows(screen: LobbyScreen): LobbyRow[] {
   const mayPause = !!MultiplayerManager.host?.session.guestsMayPause;
   const invites = Lobby.invite.map((invite) => row(`Copy Invite: ${invite}`, 'Copies it, for you to send to the players you want in your game.', () => void Lobby.copyInvite(invite)));
-  const requests = Lobby.requests.map((request) => row(`${request.name} wants to join`, 'Pick to answer.', () => {
-    GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Let ${request.name} into your game?`), request.approve, request.decline);
-  }));
   const players = Lobby.players.map((p) => playerRow(p, p.isHost ? undefined : () => screen.openPlayer(p.id)));
   return [
     ...(invites.length ? invites : [row('Open to other windows', 'A second window of this browser can join now.')]),
-    ...requests,
     ...players,
     chatRow(screen),
     row(`Others may pause: ${mayPause ? 'Yes' : 'No'}`, 'Whether players other than you can pause the game.', () => Lobby.setGuestsMayPause(!mayPause)),
