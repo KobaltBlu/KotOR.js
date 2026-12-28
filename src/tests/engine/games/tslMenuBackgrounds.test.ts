@@ -19,6 +19,7 @@ const DRAWN_OVER_SOMETHING: Record<string, string> = {
   InGameComputerCam: 'the computer camera view of the world',
   InGameDialog: 'conversation letterbox over the world',
   InGameOverlay: 'the in-game HUD',
+  InGameWaitBox: 'a pop-up over character creation',
   MenuToolTip: 'a tooltip over another menu',
   MenuTop: 'the tab bar over the in-game menus',
   MenuDebug: 'the debug panel over the game',

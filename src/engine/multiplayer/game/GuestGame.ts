@@ -2,10 +2,13 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import type { Creature } from "@engine/module/creature/Creature";
-import { askToPlay, setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import { askToPlay, asksBeforeLeaving, setMultiplayerRole, setRemoteCreatures } from "@engine/multiplayer/multiplayerRole";
+import type { WaitLook } from "@engine/games/kotor/menu/InGameWaitBox";
+import { GuestWait, guestWaitNotice } from "@engine/multiplayer/game/GuestWait";
 import { GuestMovie } from "@engine/multiplayer/movies/GuestMovie";
 import { GuestSession } from "@engine/multiplayer/session/GuestSession";
 import type { GuestEvents } from "@engine/multiplayer/session/GuestSession";
+import { HostStage } from "@engine/multiplayer/session/HostStage";
 import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multiplayer/hero/jediTraining";
@@ -78,6 +81,10 @@ export class GuestGame {
   #asked?: string;
   /** Whether the host was told that the character creation screens are open. */
   #isMaking = false;
+  /** Their character is finished, and stays on screen until the host's game is here. */
+  #isDone = false;
+  #isReceiving = false;
+  #wait = new GuestWait(() => this.now());
   /** The last change of menus; a game that loads meanwhile would end up behind them. */
   #menus: Promise<unknown> = Promise.resolve();
   #keeping = Promise.resolve();
@@ -114,6 +121,7 @@ export class GuestGame {
       characters: () => this.session.self?.characters ?? [],
       picksPath: (creature) => this.#picksPath(creature),
       heroMade: () => { this.#sendHero(); return true; },
+      leaveQuestion: () => `Leave ${this.session.hostName}'s game? You will return to the main menu.`,
       others: () => (this.session.lobby?.players ?? []).filter((p) => p.connected && p.id !== this.session.self?.id).map(({ id, name }) => ({ id, name })),
       give: (item, player, count) => this.#send(makeOrder(OrderKind.Give, { item: item.id, value: player, extra: count })),
       giveCredits: (amount, player) => this.#send(makeOrder(OrderKind.GiveCredits, { value: player, extra: amount })),
@@ -123,6 +131,7 @@ export class GuestGame {
     this.session = new GuestSession(transport, identity, name, {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
+      snapshotProgress: (progress) => { this.#isReceiving = true; events.snapshotProgress?.(progress); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
       mods: (data) => useMods(unpackFiles(data)),
       save: (data) => { void this.#keepSave(data); },
@@ -194,8 +203,16 @@ export class GuestGame {
   /** Opens the character creation screens, which are the game's own. */
   makeHero(reason = ''): void {
     this.#asked = undefined;
-    // They may have begun on their own.
-    if(!reason && GameState.CharGenManager.isOpen()) return;
+    // They may have begun on their own, or be done already. A refused character is still there to be changed.
+    if(GameState.CharGenManager.isOpen()){
+      if(reason){
+        this.#isDone = false;
+        GameState.MenuManager.InGameConfirm.fromString(reason);
+      }else if(this.#isDone){
+        this.#sendHero();
+      }
+      return;
+    }
     this.#shared?.end();
     this.#shared = undefined;
     if(GameState.module) GameState.GameOverManager.LeaveGame();
@@ -218,7 +235,7 @@ export class GuestGame {
 
   #tellMaking(): void {
     // Between two areas there is no main menu either, and the host must not take the one for the other.
-    const isMaking = !this.#busy && GameState.CharGenManager.isOpen();
+    const isMaking = !this.#busy && !this.#isDone && GameState.CharGenManager.isOpen();
     if(!this.session.lobby || isMaking === this.#isMaking) return;
     this.#isMaking = isMaking;
     this.session.tellMakingHero(isMaking);
@@ -229,14 +246,40 @@ export class GuestGame {
     const choices = choicesOf(selectedClass, selectedCreature);
     this.heroName = choices.name;
     this.session.sendHero(choices);
-    const { MainMenu, MenuMultiplayer } = GameState.MenuManager;
-    this.#menus = MainMenu.Start().then(() => MenuMultiplayer.open());
+    this.#isDone = true;
+  }
+
+  /** Holds the player on their character, or on the load screen once the host is loading. */
+  #showWait(): void {
+    if(this.#busy) return;
+    const { activeModals, InGameWaitBox, InGameWaitScreen, MenuMultiplayer } = GameState.MenuManager;
+    const { lobby } = this.session;
+    const view = !lobby || GameState.module ? 'none' : this.#wait.look({
+      stage: lobby.stage, isDone: this.#isDone, isReceiving: this.#isReceiving,
+      isInLobby: MenuMultiplayer.isVisible() && !activeModals.length,
+    });
+    InGameWaitBox?.tell(view === 'box' && lobby ? this.#waitLook(lobby.stage) : undefined);
+    if(view === 'load') void InGameWaitScreen?.await(lobby?.area ?? '', guestWaitNotice(HostStage.Loading, this.session.hostName));
+    else InGameWaitScreen?.uncover();
+  }
+
+  #waitLook(stage: HostStage): WaitLook {
+    // The host goes ahead without anyone who is still making a character.
+    const mayChange = stage !== HostStage.Loading && stage !== HostStage.Playing;
+    return {
+      message: guestWaitNotice(stage, this.session.hostName),
+      main: { label: 'Leave Game', act: () => { asksBeforeLeaving(() => void GameState.MenuManager.MainMenu.Start()); } },
+      back: mayChange ? { label: 'Change Character', act: () => { this.#isDone = false; } } : undefined,
+    };
   }
 
   /** Loads the newest snapshot; one that arrives meanwhile is loaded next. */
   async #load(): Promise<void> {
     if(this.#busy) return;
     this.#busy = true;
+    this.#isDone = this.#isReceiving = false;
+    this.#wait.reset();
+    GameState.MenuManager.InGameWaitScreen?.handOver();
     try{
       while(this.#loading && !this.session.connection.closed){
         const { id, data } = this.#loading;
@@ -326,6 +369,7 @@ export class GuestGame {
     this.session.update();
     if(this.#asked !== undefined && !this.#busy) this.makeHero(this.#asked);
     this.#tellMaking();
+    this.#showWait();
     if(this.#isOver && !this.#busy && !GameState.MenuManager.MenuCredits.bVisible) this.#leaveStory();
     if(this.#busy || !this.session.loadedSnapshot || GameState.Mode === EngineMode.LOADING) return;
     // The host decides whether the game is paused, so a pause here is only a request.
@@ -448,6 +492,8 @@ export class GuestGame {
   }
 
   #end(): void {
+    GameState.MenuManager.InGameWaitBox?.tell();
+    GameState.MenuManager.InGameWaitScreen?.uncover();
     this.#movie.close();
     this.#pazaak.end();
     this.#leaveTrade();

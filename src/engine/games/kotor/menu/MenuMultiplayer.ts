@@ -11,7 +11,6 @@ import {
 } from "@engine/gui/guiLayoutEdit";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
 import { ResourceLoader } from "@engine/loaders";
-import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
 import { Lobby } from "@engine/multiplayer/lobby/Lobby";
 import { lobbyRows } from "@engine/multiplayer/lobby/lobbyRows";
 import type { LobbyRow, LobbyScreen } from "@engine/multiplayer/lobby/lobbyRows";
@@ -95,10 +94,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
       e.stopPropagation();
       if(this.playerId !== undefined) this.openPlayer(undefined);
       else if(this.otherWays && !this.page && !Lobby.isActive && !Lobby.busy) this.showOtherWays(false);
-      else{
-        MultiplayerManager.host?.stopWaiting();
-        this.close();
-      }
+      else this.close();
     });
     this._button_b = this.BTN_BACK;
     const list = this.LB_ROWS;
@@ -159,7 +155,7 @@ export class MenuMultiplayer extends GameMenu implements LobbyScreen {
     super.show();
     this.playerId = undefined;
     this.otherWays = false;
-    this.LBL_TITLE.setText(this.page?.title ?? (MultiplayerManager.host?.isWaiting ? 'Waiting for Players' : TITLE));
+    this.LBL_TITLE.setText(this.page?.title ?? TITLE);
     Lobby.onChanged = () => this.refresh();
     this.selectedControl = this.LB_ROWS;
     this.refresh(0);

@@ -89,17 +89,14 @@ const chatRow = (screen: LobbyScreen): LobbyRow =>
 function hostRows(screen: LobbyScreen): LobbyRow[] {
   const mayPause = !!MultiplayerManager.host?.session.guestsMayPause;
   const invites = Lobby.invite.map((invite) => row(`Copy Invite: ${invite}`, 'Copies it, for you to send to the players you want in your game.', () => void Lobby.copyInvite(invite)));
-  const isWaiting = !!MultiplayerManager.host?.isWaiting;
   const requests = Lobby.requests.map((request) => row(`${request.name} wants to join`, 'Pick to answer.', () => {
     GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Let ${request.name} into your game?`), request.approve, request.decline);
   }));
   const players = Lobby.players.map((p) => playerRow(p, p.isHost ? undefined : () => screen.openPlayer(p.id)));
   return [
-    // Not first, where a second press on Play would pick it.
-    ...(isWaiting ? [...players, row('Start Without Waiting', 'The game starts by itself once everyone is ready. Pick this to start now: the others join when they have their character.', () => MultiplayerManager.host?.startWaitingGame())] : []),
     ...(invites.length ? invites : [row('Open to other windows', 'A second window of this browser can join now.')]),
     ...requests,
-    ...(isWaiting ? [] : players),
+    ...players,
     chatRow(screen),
     row(`Others may pause: ${mayPause ? 'Yes' : 'No'}`, 'Whether players other than you can pause the game.', () => Lobby.setGuestsMayPause(!mayPause)),
     row('Stop Hosting', 'Ends the game for the other players. You can go on alone.', () => {

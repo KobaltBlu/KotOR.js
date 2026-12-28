@@ -6,12 +6,34 @@ import { GameState } from "@engine/runtime/GameState";
  * InGameWaitScreen class.
  *
  * Keeps the look of the load screen over an area that is loaded, until the
- * other players of a multiplayer game have loaded it too.
+ * other players of a multiplayer game have loaded it too. Guests see it while
+ * the host is still loading, before they can begin themselves.
  *
  * @file InGameWaitScreen.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 export class InGameWaitScreen extends LoadScreen {
+
+  /** The picture is still being read. */
+  #isComing = false;
+
+  /** Shows the load screen of an area that someone else is loading. */
+  async await(area: string, notice: string): Promise<void> {
+    if(this.isVisible() || this.#isComing) return;
+    this.#isComing = true;
+    await this.setLoadBackground(`load_${area.toLowerCase()}`);
+    if(!this.#isComing) return;
+    this.#isComing = false;
+    this.LBL_LOADING?.setText('');
+    this.setHintMessage(notice.replace(/[<>]/g, ''));
+    this.engineMode = GameState.Mode;
+    this.open();
+  }
+
+  /** What is not shown yet stays away; the real load screen takes over from what is. */
+  handOver(): void {
+    this.#isComing = false;
+  }
 
   /** Takes over from the load screen, which has just closed. */
   cover(): void {
@@ -33,6 +55,7 @@ export class InGameWaitScreen extends LoadScreen {
   }
 
   uncover(): void {
+    this.#isComing = false;
     if(this.manager.activeMenus.includes(this)) this.close();
     else if(this.isVisible()) this.hide();
   }

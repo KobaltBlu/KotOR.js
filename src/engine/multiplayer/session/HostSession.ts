@@ -1,5 +1,6 @@
 import { describeDifference, unpackNames } from "@engine/multiplayer/game/gameFiles";
 import { Connection } from "@engine/multiplayer/session/Connection";
+import { HostStage } from "@engine/multiplayer/session/HostStage";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { MODS, SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
@@ -83,6 +84,8 @@ export class HostSession {
   /** Raised for each snapshot, so messages about an earlier area are told apart. */
   snapshotId = 0;
 
+  #stage = HostStage.Idle;
+  #area = '';
   #requests = new Map<number, { connection: Connection; name: string }>();
   #greeting = new Set<Connection>();
   #nextRequest = 1;
@@ -249,9 +252,18 @@ export class HostSession {
   }
 
   sendLobby(): void {
-    const lobby = { guestsMayPause: this.guestsMayPause, players: this.players() };
+    const lobby = { guestsMayPause: this.guestsMayPause, stage: this.#stage, area: this.#area, players: this.players() };
     for(const guest of this.guests) guest.connection?.send(MessageKind.Lobby, lobby);
     this.events.lobbyChanged?.();
+  }
+
+  /** `area` is the one being loaded. */
+  setStage(stage: HostStage, area = ''): void {
+    const clipped = clipText(area, 32);
+    if(stage === this.#stage && clipped === this.#area) return;
+    this.#stage = stage;
+    this.#area = clipped;
+    this.sendLobby();
   }
 
   chat(text: string, playerId = HOST_PLAYER_ID): void {

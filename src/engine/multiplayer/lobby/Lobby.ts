@@ -3,9 +3,11 @@ import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { findInviteCode, readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
 import { copyText } from "@engine/multiplayer/lobby/clipboard";
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
+import { addRecentChat, clearRecentChat } from "@engine/multiplayer/lobby/recentChat";
 import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { hasMultiplayerMods } from "@engine/multiplayer/mods/multiplayerMods";
+import { LEFT_GAME } from "@engine/multiplayer/session/GuestSession";
 import type { JoinRequest } from "@engine/multiplayer/session/HostSession";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { LAN_PORT, lanAddressUrl, SocketTransport } from "@engine/multiplayer/transport/SocketTransport";
@@ -19,6 +21,8 @@ import { GameState } from "@engine/runtime/GameState";
 export type HostingWay = 'internet' | 'lan' | 'window';
 const WINDOW_ROOM = 'game';
 const KEPT_LINES = 30;
+/** Between tries to ask the host while they can't be asked. */
+const ASK_AGAIN_MS = 500;
 
 const REFUSALS: Record<RefusalReason, string> = {
   [RefusalReason.WrongGame]: 'The host is playing the other game.',
@@ -58,7 +62,9 @@ export class Lobby {
   static #lan?: LanHost;
   /** Raised to drop whatever is still being set up. */
   static #attempt = 0;
-  static #asking = false;
+  /** The request the host is being asked about. */
+  static #asked?: JoinRequest;
+  static #askAgain?: ReturnType<typeof setTimeout>;
   static #last?: { connect: () => Promise<Transport>; token: string };
 
   static get isHost(): boolean {
@@ -99,6 +105,12 @@ export class Lobby {
     Lobby.#changed();
   }
 
+  static #chatted(id: number, text: string): void {
+    const line = `${Lobby.#nameOf(id)}: ${text}`;
+    addRecentChat(line);
+    Lobby.#say(line);
+  }
+
   static #tell(message: string): void {
     GameState.MenuManager.InGameConfirm?.fromString(message.replace(/[<>]/g, ''));
   }
@@ -129,15 +141,16 @@ export class Lobby {
     return Lobby.#setUp('Opening the game to others...', async (current) => {
       Lobby.#last = undefined;
       Lobby.lines = [];
+      clearRecentChat();
       const host = await MultiplayerManager.startHost(playerName(), {
         lobbyChanged: () => Lobby.#changed(),
-        chat: (id, text) => Lobby.#say(`${Lobby.#nameOf(id)}: ${text}`),
+        chat: (id, text) => Lobby.#chatted(id, text),
         joinRequest: (request) => { Lobby.requests.push(request); Lobby.#changed(); Lobby.#askNext(); },
-        joinRequestGone: (id) => { Lobby.requests = Lobby.requests.filter((r) => r.id !== id); Lobby.#changed(); },
+        joinRequestGone: (id) => { Lobby.requests = Lobby.requests.filter((r) => r.id !== id); Lobby.#withdrawn(id); Lobby.#changed(); },
         guestJoined: (guest) => Lobby.#say(`${guest.name} joined.`),
         heroAsked: (guest) => Lobby.#say(`${guest.name} is making a character.`),
         heroMade: (guest, { name }) => Lobby.#say(`${guest.name} is ready to play ${name}.`),
-        guestLeft: (guest) => Lobby.#say(`${guest.name} lost the connection. The game plays for them until they are back.`),
+        guestLeft: (guest, reason) => Lobby.#say(`${guest.name} ${reason === LEFT_GAME ? 'left' : 'lost the connection'}. The game plays for them until they are back.`),
         guestRemoved: (guest) => Lobby.#say(`${guest.name} was removed.`),
       });
       if(!current()) return;
@@ -188,7 +201,10 @@ export class Lobby {
     return Lobby.#setUp('Connecting...', async (current) => {
       const transport = await connect();
       if(!current()) return transport.close();
-      if(!token) Lobby.lines = [];
+      if(!token){
+        Lobby.lines = [];
+        clearRecentChat();
+      }
       let refusal = '';
       const last = Lobby.#last = { connect, token };
       const guest = await MultiplayerManager.join(transport, playerName(), {
@@ -200,7 +216,7 @@ export class Lobby {
           last.token = '';
         },
         lobbyChanged: () => Lobby.#changed(),
-        chat: (id, text) => Lobby.#say(`${Lobby.#nameOf(id)}: ${text}`),
+        chat: (id, text) => Lobby.#chatted(id, text),
         characterChanged: (name) => Lobby.#say(name ? `You play ${name}.` : watchingNotice()),
         hostAway: (reason) => { if(AWAY[reason]) Lobby.#say(AWAY[reason]); },
         commandRefused: ({ reason }) => { if(reason) Lobby.#say(reason); },
@@ -226,18 +242,32 @@ export class Lobby {
     Lobby.#tell(why);
   }
 
+  /** The open lobby screen lists the requests itself; anywhere else the host is asked. */
   static #askNext(): void {
+    clearTimeout(Lobby.#askAgain);
     const request = Lobby.requests[0];
-    if(!request || Lobby.#asking || !Lobby.#inGame()) return;
-    Lobby.#asking = true;
+    if(!request || Lobby.#asked) return;
+    if(Lobby.onChanged || GameState.loadingModule || GameState.MenuManager.InGameConfirm.isVisible()){
+      Lobby.#askAgain = setTimeout(() => Lobby.#askNext(), ASK_AGAIN_MS);
+      return;
+    }
+    Lobby.#asked = request;
     const answered = (answer: () => void) => () => {
-      Lobby.#asking = false;
+      Lobby.#asked = undefined;
       answer();
       setTimeout(() => Lobby.#askNext());
     };
     GameState.MenuManager.InGameConfirm.showConfirmString(
       `${request.name.replace(/[<>]/g, '')} wants to join your game. Let them in?`, answered(request.approve), answered(request.decline),
     );
+  }
+
+  /** Whoever the host is being asked about has gone. */
+  static #withdrawn(id: number): void {
+    if(Lobby.#asked?.id !== id) return;
+    Lobby.#asked = undefined;
+    GameState.MenuManager.InGameConfirm.close();
+    setTimeout(() => Lobby.#askNext());
   }
 
   static remove(playerId: number): void {
@@ -264,7 +294,7 @@ export class Lobby {
   static leave(): void {
     Lobby.#attempt++;
     Lobby.busy = '';
-    Lobby.#asking = false;
+    Lobby.#asked = undefined;
     MultiplayerManager.stop();
     Lobby.stopped();
   }

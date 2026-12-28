@@ -1,3 +1,7 @@
+import type { WaitLook } from "@engine/games/kotor/menu/InGameWaitBox";
+import { EventManager } from "@engine/managers/EventManager";
+import { LEFT_GAME } from "@engine/multiplayer/session/GuestSession";
+import { HostStage } from "@engine/multiplayer/session/HostStage";
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
@@ -250,13 +254,16 @@ export class HostGame {
   #arrival = new ArrivalWait<Module>(() => this.now());
   /** Starts the new game that waits for the others' characters. */
   #begin?: () => void;
+  /** The area that is about to load. */
+  #nextArea = '';
+  #loadBegins = ({ name }: { name: string }) => { this.#nextArea = name; this.tellStage(true); };
 
   constructor(identity: GameIdentity, name: string, private events: HostEvents = {}, private now: () => number = () => performance.now() / 1000){
     this.session = new HostSession(identity, name, {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#chose(guest.id); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#chose(guest.id); if(reason === LEFT_GAME) this.#walkedOut(guest); },
       guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#chose(guest.id); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
@@ -310,6 +317,10 @@ export class HostGame {
         this.#tellsPlace = true;
         return false;
       },
+      leaveQuestion: () => {
+        const names = this.session.guests.filter((g) => g.connection).map((g) => g.name);
+        return `Stop hosting? ${names.length ? `${listNames(names)} will return to their main menu.` : 'Your invite code will stop working.'}`;
+      },
       holdsStart: () => this.#holdsStart() || this.#pazaak.notice(),
       movies: this.#movie,
       pazaak: this.#pazaak,
@@ -327,6 +338,7 @@ export class HostGame {
       influence: (npcId, isGain) => this.#tellAll(SharedEvent.InfluenceChange, encodeShared(SharedEvent.InfluenceChange, { npcId, isGain })),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
+    EventManager.AddListener('module.load', this.#loadBegins);
   }
 
   #tellAll(kind: SharedEvent, data: Uint8Array): void {
@@ -389,16 +401,45 @@ export class HostGame {
     return this.isMaking(guest.id) || (!!guest.connection && !guest.ready);
   }
 
-  /** The host's character is done, and the new game waits for the others. */
-  get isWaiting(): boolean {
-    return !!this.#begin;
+  /** The host's character is done. The new game waits for the others, if they are not. */
+  #holdsNewGame(begin: () => void): boolean {
+    this.#begin = begin;
+    if(!this.#waitsForPlayers()) this.#startWaitingGame();
+    return true;
   }
 
-  #holdsNewGame(begin: () => void): boolean {
-    if(!this.#waitsForPlayers()) return false;
-    this.#begin = begin;
-    GameState.MenuManager.MenuMultiplayer.open();
-    return true;
+  /** Someone who chose to go is not expected back, but the host decides whether to play without them. */
+  #walkedOut(guest: Guest): void {
+    const seat = this.#seats.get(guest.id);
+    if(seat) seat.isAsked = seat.isMaking = false;
+    if(!this.#begin || this.#waitsForPlayers()) return;
+    this.#begin = undefined;
+    GameState.MenuManager.InGameConfirm.fromString(`${guest.name} left the game.\n\nPick Play to start without them.`.replace(/[<>]/g, ''));
+  }
+
+  /** Who the host waits for before a new game. */
+  #waitLook(): WaitLook | undefined {
+    if(!this.#begin) return undefined;
+    const expected = this.session.guests.filter((g) => this.#isExpected(g));
+    const making = expected.filter((g) => g.connection).map((g) => g.name);
+    const dropped = expected.filter((g) => !g.connection).map((g) => g.name);
+    return {
+      message: [
+        making.length ? `Waiting for ${listNames(making)} to finish their character.` : '',
+        dropped.length ? `Waiting for ${listNames(dropped)} to reconnect.` : '',
+      ].filter(Boolean).join('\n\n') || 'Someone wants to join your game.',
+      main: { label: 'Start Without Waiting', act: () => this.#startWaitingGame() },
+      back: { label: 'Back', act: () => { this.#begin = undefined; } },
+    };
+  }
+
+  /** Lets guests know what they wait for. */
+  tellStage(isLoading = false): void {
+    const { loadingModule, module, CharGenManager } = GameState;
+    if(module && !loadingModule && !isLoading) this.#nextArea = '';
+    const stage = this.#nextArea ? HostStage.Loading : module ? HostStage.Playing
+      : this.#begin ? HostStage.Waiting : CharGenManager.isOpen() ? HostStage.MakingHero : HostStage.Idle;
+    this.session.setStage(stage, this.#nextArea);
   }
 
   #waitsForPlayers(): boolean {
@@ -406,17 +447,13 @@ export class HostGame {
   }
 
   /** Those who are not ready join once they are. */
-  startWaitingGame(): void {
+  #startWaitingGame(): void {
     const begin = this.#begin;
     if(!begin) return;
     this.#begin = undefined;
-    GameState.MenuManager.MenuMultiplayer.close();
+    this.#nextArea = GameState.CharGenManager.getStartModuleResRef();
+    this.tellStage();
     begin();
-  }
-
-  /** The host goes back to their character. */
-  stopWaiting(): void {
-    this.#begin = undefined;
   }
 
   /** Gives each guest without a character the first party member nobody plays. */
@@ -847,7 +884,9 @@ export class HostGame {
     this.#showTrade();
     const module = GameState.module;
     if(GameState.CharGenManager.isOpen()) this.#askForNewGame();
-    if(this.#begin && !this.#waitsForPlayers()) this.startWaitingGame();
+    if(this.#begin && !this.#waitsForPlayers()) this.#startWaitingGame();
+    this.tellStage();
+    GameState.MenuManager.InGameWaitBox?.tell(this.#waitLook());
     this.#arrival.update();
     this.#leaveOldArea();
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
@@ -1152,6 +1191,8 @@ export class HostGame {
 
   close(reason?: string): void {
     this.#begin = undefined;
+    EventManager.RemoveListener('module.load', this.#loadBegins);
+    GameState.MenuManager.InGameWaitBox?.tell();
     this.#arrival.end();
     GameState.MenuManager.InGameWaitScreen?.uncover();
     this.#movie.close();

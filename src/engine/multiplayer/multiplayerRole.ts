@@ -82,6 +82,8 @@ export interface MultiplayerHooks {
   conversation?(): ConversationLook | undefined;
   /** A new character is finished. Returns true when the game is not to begin yet; `begin` starts it. */
   heroMade?(begin: () => void): boolean;
+  /** What a player is asked before they go back to the main menu, which ends their part in the game. */
+  leaveQuestion?(): string;
   /** Host: why nothing may happen yet in an area that was just entered. */
   holdsStart?(): string;
   /** Host: the game was saved in this folder and slot; `isLeaving` when on the way to another area. */
@@ -228,6 +230,18 @@ export function onLeaveMultiplayer(handler: (() => void) | undefined): void {
 /** The player goes back to the main menu, which ends their part in the game. */
 export function leaveMultiplayer(): void {
   leave?.();
+}
+
+/** True when the player is asked first: `goBack` then opens the main menu, and they are out of the game. */
+export function asksBeforeLeaving(goBack: () => void): boolean {
+  const question = hooks.leaveQuestion?.();
+  if(!question) return false;
+  // The game reads <...> in its text as a token to fill in.
+  GameState.MenuManager.InGameConfirm.showConfirmString(question.replace(/[<>]/g, ''), () => {
+    goBack();
+    leaveMultiplayer();
+  });
+  return true;
 }
 
 /** True on a guest, who is told that this is up to the host. */

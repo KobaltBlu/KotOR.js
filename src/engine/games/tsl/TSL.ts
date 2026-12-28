@@ -17,6 +17,7 @@ export { InGameConfirm } from "@engine/games/tsl/menu/InGameConfirm";
 export { InGameOverlay } from "@engine/games/tsl/menu/InGameOverlay";
 export { InGamePause } from "@engine/games/tsl/menu/InGamePause";
 export { InGameTalkNotice } from "@engine/games/tsl/menu/InGameTalkNotice";
+export { InGameWaitBox } from "@engine/games/tsl/menu/InGameWaitBox";
 export { InGameWaitScreen } from "@engine/games/tsl/menu/InGameWaitScreen";
 export { LoadScreen } from "@engine/games/tsl/menu/LoadScreen";
 export { MainMenu } from "@engine/games/tsl/menu/MainMenu";

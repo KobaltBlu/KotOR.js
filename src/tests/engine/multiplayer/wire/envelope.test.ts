@@ -8,7 +8,7 @@ describe('message envelope', () => {
   it('has a fixed byte layout', () => {
     const sealed = sealEnvelope(7, 0x01020304, new Uint8Array([0xaa, 0xbb]));
     expect([...sealed]).toEqual([
-      0x4b, 0x4a, 4, 7, 0x04, 0x03, 0x02, 0x01, 2, 0, 0, 0, 0xaa, 0xbb,
+      0x4b, 0x4a, 5, 7, 0x04, 0x03, 0x02, 0x01, 2, 0, 0, 0, 0xaa, 0xbb,
     ]);
     expect(openEnvelope(sealed)).toEqual({ kind: 7, sequence: 0x01020304, body: new Uint8Array([0xaa, 0xbb]) });
   });

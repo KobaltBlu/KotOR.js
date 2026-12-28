@@ -59,6 +59,7 @@ export class MenuManager {
   static InGameAreaTransition: KOTOR.InGameAreaTransition;
   static InGameBark: KOTOR.InGameBark;
   static InGameTalkNotice: KOTOR.InGameTalkNotice;
+  static InGameWaitBox: KOTOR.InGameWaitBox;
   static InGameWaitScreen: KOTOR.InGameWaitScreen;
   static InGameComputer: KOTOR.InGameComputer;
   static InGameComputerCam: KOTOR.InGameComputerCam;
@@ -607,6 +608,15 @@ export class MenuManager {
       GameState.GameKey == GameEngineType.TSL ? TSL.InGameWaitScreen : KOTOR.InGameWaitScreen
     );
     MenuManager.InGameWaitScreen = await MenuManager.#waitScreen as KOTOR.InGameWaitScreen;
+  }
+
+  static #waitBox?: Promise<GameMenu>;
+  /** Only multiplayer games need it. */
+  static async loadWaitBox(): Promise<void> {
+    MenuManager.#waitBox ??= MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.InGameWaitBox : KOTOR.InGameWaitBox
+    );
+    MenuManager.InGameWaitBox = await MenuManager.#waitBox as KOTOR.InGameWaitBox;
   }
 
   static #amount?: Promise<GameMenu>;

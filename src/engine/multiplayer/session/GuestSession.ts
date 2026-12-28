@@ -32,6 +32,9 @@ export interface GuestEvents {
   closed?(reason: string): void;
 }
 
+/** Why the link closed when the guest chose to go, as opposed to losing it. */
+export const LEFT_GAME = 'Left the game';
+
 /** A guest's side: greets the host, follows the lobby and receives snapshots. */
 export class GuestSession {
   playerId = -1;
@@ -67,6 +70,10 @@ export class GuestSession {
 
   get self(): PlayerEntry | undefined {
     return this.lobby?.players.find((p) => p.id === this.playerId);
+  }
+
+  get hostName(): string {
+    return this.lobby?.players.find((p) => p.isHost)?.name ?? 'the host';
   }
 
   setReady(ready: boolean): void {
@@ -204,7 +211,7 @@ export class GuestSession {
     this.connection.update();
   }
 
-  close(reason = 'Left the game'): void {
+  close(reason = LEFT_GAME): void {
     this.connection.close(reason);
   }
 }

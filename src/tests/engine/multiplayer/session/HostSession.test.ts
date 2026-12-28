@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { TIMEOUT_MS } from '@engine/multiplayer/session/Connection';
-import { GuestSession } from '@engine/multiplayer/session/GuestSession';
+import { GuestSession, LEFT_GAME } from '@engine/multiplayer/session/GuestSession';
 import type { GuestEvents } from '@engine/multiplayer/session/GuestSession';
 import { HostSession } from '@engine/multiplayer/session/HostSession';
 import type { HostEvents, JoinRequest } from '@engine/multiplayer/session/HostSession';
+import { HostStage } from '@engine/multiplayer/session/HostStage';
 import { RefusalReason } from '@engine/multiplayer/session/RefusalReason';
 import { MemoryTransport } from '@engine/multiplayer/transport/MemoryTransport';
 import { sealEnvelope } from '@engine/multiplayer/wire/envelope';
@@ -319,5 +320,35 @@ describe('making a character', () => {
     guest.tellMakingHero(false);
     await settle();
     expect(makingHero.mock.calls).toEqual([[host.guests[0], true], [host.guests[0], false]]);
+  });
+});
+
+describe('waiting for the host', () => {
+  it('tells guests what the host is doing, once for each change', async () => {
+    const { host, admit } = setup();
+    const lobbyChanged = jest.fn();
+    const { guest } = await admit({ lobbyChanged });
+    expect(guest.lobby!.stage).toBe(HostStage.Idle);
+    lobbyChanged.mockClear();
+    host.setStage(HostStage.Loading, 'end_m01aa');
+    host.setStage(HostStage.Loading, 'end_m01aa');
+    await settle();
+    expect(guest.lobby).toMatchObject({ stage: HostStage.Loading, area: 'end_m01aa' });
+    expect(guest.hostName).toBe('Bastila');
+    expect(lobbyChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows a guest who left from one who lost the connection', async () => {
+    const guestLeft = jest.fn();
+    const { admit } = setup({ guestLeft });
+    const { guest } = await admit();
+    guest.close();
+    await settle();
+    expect(guestLeft).toHaveBeenLastCalledWith(expect.anything(), LEFT_GAME);
+    const { guestEnd } = await admit();
+    guestEnd.close('gone');
+    await settle();
+    expect(guestLeft).toHaveBeenCalledTimes(2);
+    expect(guestLeft.mock.calls[1][1]).not.toBe(LEFT_GAME);
   });
 });

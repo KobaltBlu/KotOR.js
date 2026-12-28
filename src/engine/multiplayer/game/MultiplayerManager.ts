@@ -24,10 +24,12 @@ export class MultiplayerManager {
   static #start(): void {
     void GameState.MenuManager.loadTalkNotice();
     void GameState.MenuManager.loadWaitScreen();
+    void GameState.MenuManager.loadWaitBox();
     GameStateEvents.addEventListener('afterUpdate', MultiplayerManager.update);
     onLeaveMultiplayer(() => MultiplayerManager.stop());
     MultiplayerManager.#timer = setInterval(() => {
       MultiplayerManager.host?.session.update();
+      MultiplayerManager.host?.tellStage();
       MultiplayerManager.guest?.session.update();
     }, BACKGROUND_INTERVAL_MS);
   }

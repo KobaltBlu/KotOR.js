@@ -1,3 +1,4 @@
+import { asksBeforeLeaving } from "@engine/multiplayer/multiplayerRole";
 import { GameMenu } from "@engine/gui";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -75,7 +76,8 @@ export class CharGenClass extends GameMenu {
     return new Promise<void>((resolve, reject) => {
       this.BTN_BACK.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.manager.MainMenu.Start();
+        const goBack = (): void => { void this.manager.MainMenu.Start(); };
+        if(!asksBeforeLeaving(goBack)) goBack();
       });
 
       this.BTN_SEL1.addEventListener('click', (e) => {
