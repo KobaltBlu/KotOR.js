@@ -85,6 +85,8 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
     this.listRowAlignExtentToWrappedText = false;
+    // Lists keep hover from custom rows made from a checkbox; this one describes itself on it.
+    this.listRowSuppressGameMenuHover = false;
   }
 
   /** No row art: the checkbox or arrows are the control. */
