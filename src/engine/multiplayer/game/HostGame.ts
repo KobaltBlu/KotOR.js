@@ -148,7 +148,7 @@ export class HostGame {
   #conversation = new HostConversation(() => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)], (player, classId) => {
     const seat = this.#seats.get(player);
     if(seat) seat.path = classId;
-  }, (creature) => creature === GameState.PartyManager.Player ? HOST_PLAYER_ID : this.#playerOf(creature)?.id, () => this.#payer());
+  }, (owner) => isGuestHero(owner) ? this.#playerOf(owner)?.id : HOST_PLAYER_ID, () => this.#payer());
   #seat = new ConversationSeat(conversationTable(() => this.session.players(), () => HOST_PLAYER_ID, () => this.now()));
   #seatMark = '';
   #lastUpdate = 0;
@@ -157,7 +157,7 @@ export class HostGame {
     resend: (playerId, withItems) => this.#seats.get(playerId)?.shared?.forget('', withItems),
     share: (guest, kind, data) => this.session.sendEvent(guest, kind, data),
     known: (playerId) => this.#seats.get(playerId)?.shared?.items ?? new Map(),
-    bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    bagOf: (playerId) => this.#bagOf(playerId),
     give: (from, item, to, count) => this.#give(from, item, to, count),
     giveCredits: (from, amount, to) => this.#giveCredits(from, amount, to),
     askToSave: (guest) => this.#askToSave(guest),
@@ -180,7 +180,7 @@ export class HostGame {
       const guest = this.session.playing().find((g) => g.id === playerId);
       if(guest) this.session.sendEvent(guest, kind, data);
     },
-    bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    bagOf: (playerId) => this.#bagOf(playerId),
     creditsOf: (playerId) => this.#creditsOf(playerId),
     report: (playerId, words) => this.#tellPlayer(playerId, { words, received: false }),
   });
@@ -193,7 +193,7 @@ export class HostGame {
   }, () => this.now());
   #trade = new HostTrade({
     nameOf: (playerId) => this.#nameOf(playerId),
-    bagOf: (playerId) => this.#seats.get(playerId)?.hero?.bag,
+    bagOf: (playerId) => this.#bagOf(playerId),
     tell: (playerId, news) => this.#tellPlayer(playerId, news),
   }, this.#requests);
   /** The host's own view of a trade they are in, and of what others ask. */
@@ -208,13 +208,13 @@ export class HostGame {
     {
       id: 'trade', name: 'Trade', icon: 'mp_act_trade', event: TRADE_EVENT,
       // While someone plays Pazaak the others can only watch.
-      obstacle: (from, to) => this.#pazaak.isOn() ? undefined : this.#trade.obstacle(from, to),
+      obstacle: (from, to) => this.#pazaak.isOn() || !this.#hasOwnThings(from, to) ? undefined : this.#trade.obstacle(from, to),
       act: (from, to) => this.#trade.ask(from, to),
       actForScript: (from, to) => this.#trade.askLater(from, to),
     },
     {
       id: 'pazaak', name: 'Play Pazaak', icon: 'mp_act_pazaak', event: PAZAAK_EVENT,
-      obstacle: (from, to) => this.#pazaak.isOn() ? undefined
+      obstacle: (from, to) => this.#pazaak.isOn() || !this.#hasOwnThings(from, to) ? undefined
         : this.#requests.obstacle(from, to, PAZAAK) || (this.#pazaak.hasCards() ? '' : 'The party has too few Pazaak cards'),
       act: (from, to) => this.#askWager(from, to),
       actForScript: (from, to) => this.#requests.later(from, to, PAZAAK, () => this.#askWager(from, to)),
@@ -340,7 +340,7 @@ export class HostGame {
       pazaak: this.#pazaak,
       storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
       credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
-      others: () => this.session.guests.filter((g) => g.connection && this.#seats.get(g.id)?.hero).map(({ id, name }) => ({ id, name })),
+      others: () => this.session.guests.filter((g) => g.connection && this.#hasOwnThings(g.id)).map(({ id, name }) => ({ id, name })),
       give: (item, player, count) => this.#hand(() => this.#give(HOST_PLAYER_ID, item, player, count)),
       giveCredits: (amount, player) => this.#hand(() => this.#giveCredits(HOST_PLAYER_ID, amount, player)),
       playerActions: (creature) => actionsOn(this.#playerActions.listFor(HOST_PLAYER_ID), creature),
@@ -504,7 +504,7 @@ export class HostGame {
     }
     for(const seat of this.#seats.values()){
       if(seat.member !== undefined || !seat.hero) continue;
-      const free = party.find((c) => c.npcId === seat.hero?.number) ?? party.find((c) => !isGuestHero(c) && !taken.has(partyKey(c)));
+      const free = party.find((c) => c.npcId === seat.hero?.number) ?? party.find((c) => !isGuestHero(c) && c !== GameState.PartyManager.Player && !taken.has(partyKey(c)));
       if(!free) break;
       seat.member = partyKey(free);
       taken.add(seat.member);
@@ -728,9 +728,10 @@ export class HostGame {
     const owners = new Map<number, Bag>();
     const globals = new Map<number, OwnGlobals>();
     for(const [playerId, { hero }] of this.#seats){
-      if(!hero) continue;
-      if(hero.live) owners.set(hero.live.id, hero.bag);
-      if(hero.live) globals.set(hero.live.id, hero.globals);
+      // Whoever a guest plays while their hero is out of the game uses the party's things.
+      if(!hero?.live) continue;
+      owners.set(hero.live.id, hero.bag);
+      globals.set(hero.live.id, hero.globals);
       const played = this.creatureOf(playerId);
       if(!played || !this.walks.has(played.id)) continue;
       owners.set(played.id, hero.bag);
@@ -1044,9 +1045,19 @@ export class HostGame {
     return this.#heroOf(playerId)?.getName() || (this.session.players().find((p) => p.id === playerId)?.name ?? '');
   }
 
+  /** What this player carries; undefined for the host, and for a guest whose hero is out of the game. */
+  #bagOf(playerId: number): Bag | undefined {
+    const hero = this.#seats.get(playerId)?.hero;
+    return hero?.live && hero.bag;
+  }
+
+  /** Someone whose own hero is out of the game has nothing of their own to trade, give or bet. */
+  #hasOwnThings(...playerIds: number[]): boolean {
+    return playerIds.every((playerId) => playerId === HOST_PLAYER_ID || !!this.#bagOf(playerId));
+  }
+
   #creditsOf(playerId: number): number {
-    const bag = this.#seats.get(playerId)?.hero?.bag;
-    return withBag(bag, () => GameState.PartyManager.Gold);
+    return withBag(this.#bagOf(playerId), () => GameState.PartyManager.Gold);
   }
 
   #tellPlayer(playerId: number, news: PlayerNews): void {
@@ -1104,6 +1115,7 @@ export class HostGame {
   #receiverBag(from: number, to: number): Bag | undefined {
     const hero = this.#seats.get(to)?.hero;
     if(from === to || (to !== HOST_PLAYER_ID && (!this.session.guests.find((g) => g.id === to)?.connection || !hero))) throw new OrderRefused('That player isn\'t here');
+    if(!this.#hasOwnThings(from, to)) throw new OrderRefused('You share everything here');
     return hero?.bag;
   }
 
