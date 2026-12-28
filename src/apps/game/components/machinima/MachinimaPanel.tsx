@@ -78,6 +78,7 @@ const GRAPHICS: Array<{ id: GraphicsName; label: string }> = [
   { id: 'toneMapping', label: 'Tone mapping' },
   { id: 'filmGrain', label: 'Film grain' },
   { id: 'filmGlow', label: 'Film glow' },
+  { id: 'chromaticAberration', label: 'Chromatic aberration' },
 ];
 
 const PREFS_KEY = 'machinima.studio';

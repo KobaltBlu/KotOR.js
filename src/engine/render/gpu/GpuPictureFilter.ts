@@ -7,9 +7,9 @@ import pictureFilterSource from "@engine/render/gpu/shaders/odysseyPictureFilter
 /** The sliders of a picture filter as drawn. Zero leaves the picture alone. */
 export interface PictureFilterValues {
   exposure: number; contrast: number; saturation: number; temperature: number; tint: number; colorize: number; fade: number;
-  vignette: number; grain: number; blur: number; sharpen: number; scanlines: number; fringe: number;
-  /** Drawn on the scene before tone mapping, not here (see GpuFilmGlow.ts). */
-  halation: number; diffusion: number;
+  vignette: number; grain: number; blur: number; sharpen: number; scanlines: number;
+  /** Drawn on the scene before tone mapping, not here (see GpuChromaticAberration.ts and GpuFilmGlow.ts). */
+  fringe: number; halation: number; diffusion: number;
 }
 
 /** A colour for every colour: `size` points a side over 0 to 1, as red, green and blue, with red changing fastest. */
@@ -44,7 +44,7 @@ export interface PictureFilterStages { blur: boolean; grade: boolean }
 
 export function pictureFilterStages(state: PictureFilterState | null): PictureFilterStages {
   if (!state) return { blur: false, grade: false };
-  const { blur, halation: _halation, diffusion: _diffusion, ...rest } = state.values;
+  const { blur, fringe: _fringe, halation: _halation, diffusion: _diffusion, ...rest } = state.values;
   return { blur: blur > 1e-3, grade: state.luts.some(({ amount }) => amount > 1e-4) || Object.values(rest).some((v) => Math.abs(v) > 1e-4) };
 }
 
@@ -56,7 +56,7 @@ export function writePictureFilterParams(out: Float32Array, state: PictureFilter
     v.exposure, v.contrast, v.saturation, v.temperature,
     v.tint, v.fade, v.vignette, v.grain,
     state.color[0], state.color[1], state.color[2], v.colorize,
-    v.sharpen, v.scanlines, v.fringe, state.time,
+    v.sharpen, v.scanlines, 0, state.time,
     width, height, safe.x, safe.y,
     v.blur * PICTURE_BLUR_SIGMA * height, state.luts[0]?.amount ?? 0, state.luts[1]?.amount ?? 0, 0,
   ]);

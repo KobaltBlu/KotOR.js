@@ -16,7 +16,7 @@ import { GLASS_REFLECTION_PLANES, GpuPlanarReflections } from "@engine/render/gp
 import { GpuWaterUnderlays } from "@engine/render/gpu/GpuWaterUnderlays";
 import { GpuToneMapping } from "@engine/render/gpu/GpuToneMapping";
 import { GpuTemporalAA } from "@engine/render/gpu/GpuTemporalAA";
-import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, INI_FILM_GLOW, INI_FILM_GLOW_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_ENHANCED_GRASS, INI_DIRT, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, INI_MINIGAME_SIDE_BARS, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
+import { INI_AMBIENT_OCCLUSION, INI_CONTACT_SHADOWS, INI_SCREEN_SPACE_REFLECTIONS, INI_REFLECTION_PROBES, INI_WATER_REFLECTIONS, INI_GLASS_REFLECTIONS, INI_REFLECTION_UNDERSIDES, REFLECTION_UNDERSIDE_MODES, INI_TONE_MAPPING, INI_AUTO_EXPOSURE, INI_TEMPORAL_AA, INI_DEPTH_OF_FIELD, INI_DEPTH_OF_FIELD_STRENGTH, INI_CINEMA_GRAIN, INI_CINEMA_GRAIN_STRENGTH, INI_FILM_GLOW, INI_FILM_GLOW_STRENGTH, INI_CHROMATIC_ABERRATION, INI_CHROMATIC_ABERRATION_STRENGTH, effectStrength, INI_GRASS, INI_GRASS_QUALITY, INI_GRASS_DISTANCE, INI_ENHANCED_GRASS, INI_DIRT, INI_TEXTURE_UPSCALING, INI_MOVIE_UPSCALING, INI_MINIGAME_SIDE_BARS, enhancedGraphicsValue, lightCountLimit, setDeviceGraphicsDefaults, deviceGraphicsDefaults, iniSwitch, screenEffectSwitches, type ScreenEffectSwitches } from "@engine/render/gpu/enhancedGraphicsOptions";
 import { GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { GameModels } from "@engine/render/gpu/GameModels";
 import { GpuOdysseyModel, type GpuOdysseyLight } from "@engine/render/gpu/GpuOdysseyModel";
@@ -58,6 +58,7 @@ import { GpuGUITargets, guiAmbient } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { fontPicture } from "@engine/gui/screenTextScale";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
+import { ABERRATION_LOOK, GpuChromaticAberration } from "@engine/render/gpu/GpuChromaticAberration";
 import { GpuFilmGrain } from "@engine/render/gpu/GpuFilmGrain";
 import { FILM_GLOW_LOOK, GpuFilmGlow, NO_FILM_GLOW, strongestGlow } from "@engine/render/gpu/GpuFilmGlow";
 import { GpuPictureLayers, type PictureLayer } from "@engine/render/gpu/GpuPictureLayers";
@@ -317,6 +318,8 @@ export class GpuAreaView {
   /** Swoop / turret 4:3 bars (last before the GUI). */
   private readonly pictureFilter: GpuPictureFilter;
   private readonly filmGrain: GpuFilmGrain;
+  /** The Chromatic Aberration option and the colour fringe of a machinima filter. */
+  private readonly aberration: GpuChromaticAberration;
   /** The Film Glow option and the glow of a machinima filter. */
   private readonly filmGlow: GpuFilmGlow;
   /** The effects a machinima filter can turn on, each able to leave the left of the picture alone. */
@@ -453,7 +456,9 @@ export class GpuAreaView {
     this.videoGrade = new GpuVideoEffects(gpu.device);
     const videoGrade = new GpuFilterSplit(gpu.device, this.videoGrade);
     this.renderer.postEffects.push(videoGrade);
-    // Light in the lens and the film, so before the curve that makes a picture of it.
+    // The lens, then the light in it and the film, so before the curve that makes a picture of it.
+    this.aberration = new GpuChromaticAberration(gpu.device);
+    this.renderer.postEffects.push(this.aberration);
     this.filmGlow = new GpuFilmGlow(gpu.device);
     this.renderer.postEffects.push(this.filmGlow);
     // Tone mapping and auto exposure take the finished scene (bloom and flares included).
@@ -569,6 +574,15 @@ export class GpuAreaView {
     const on = !this.captureTarget && enhancedGraphicsValue(ini, INI_CINEMA_GRAIN) > 0;
     this.filmGrain.strength = on ? effectStrength(ini, INI_CINEMA_GRAIN_STRENGTH) : 0;
     this.filmGrain.time = now / 1000;
+  }
+
+  /** Chromatic Aberration, in play and in cutscenes alike, or the filter's if that is stronger; not on captures. */
+  private syncAberration(): void {
+    const ini = GameState.iniConfig;
+    const on = !this.captureTarget && enhancedGraphicsValue(ini, INI_CHROMATIC_ABERRATION) > 0;
+    const option = on ? ABERRATION_LOOK * effectStrength(ini, INI_CHROMATIC_ABERRATION_STRENGTH) : 0;
+    if (this.picture) this.aberration.set(Math.max(option, this.picture.values.fringe), option, this.picture.split ?? null);
+    else this.aberration.set(option);
   }
 
   /** Film Glow, in play and in cutscenes alike, with what the filter adds to it; not on captures. */
@@ -955,6 +969,7 @@ export class GpuAreaView {
     this.renderer.views.release();
     this.pictureFilter.dispose();
     this.filmGrain.dispose();
+    this.aberration.dispose();
     this.filmGlow.dispose();
     for (const split of Object.values(this.splits)) split.dispose();
     this.aspectMask.dispose();
@@ -983,6 +998,7 @@ export class GpuAreaView {
     // Set again below when there is an area to film.
     this.pictureFilter.state = null;
     this.filmGrain.strength = 0;
+    this.aberration.set(0);
     this.filmGlow.set(NO_FILM_GLOW);
     this.transition.state = null;
     this.depthOfField.set(null);
@@ -1026,6 +1042,7 @@ export class GpuAreaView {
     this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
     this.lastFrameTime = now;
     this.syncFilmGrain(now);
+    this.syncAberration();
     this.syncFilmGlow();
     // Paused (or under a modal) the world holds still, as the module's paused tick does.
     this.worldPaused = GameState.State === EngineState.PAUSED || (GameState.MenuManager?.activeModals?.length ?? 0) > 0;

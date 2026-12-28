@@ -3,7 +3,7 @@
 //
 // blur_x / blur_y: a gaussian, sized by the picture's height so every output
 //                  size looks alike.
-// grade:           colour fringe, sharpen, exposure, white balance, contrast,
+// grade:           sharpen, exposure, white balance, contrast,
 //                  saturation, colour wash, faded blacks, colour tables,
 //                  scan lines, vignette and grain, in that order.
 //
@@ -16,7 +16,7 @@ struct Params {
   film: vec4<f32>,
   // rgb wash colour, w wash amount
   wash: vec4<f32>,
-  // x sharpen, y scan lines, z colour fringe, w time in seconds
+  // x sharpen, y scan lines, w time in seconds
   lens: vec4<f32>,
   // xy picture size in pixels, zw the part of it the letterbox leaves (0..1)
   frame: vec4<f32>,
@@ -92,12 +92,6 @@ fn grade(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
   let unit = max(1.0, size.y / 1080.0);
 
   var rgb = sample_scene(uv);
-  let fringe = params.lens.z;
-  if (fringe > 0.0) {
-    let shift = (uv - 0.5) * fringe * 0.012;
-    rgb.r = sample_scene(uv + shift).r;
-    rgb.b = sample_scene(uv - shift).b;
-  }
   let sharpen = params.lens.x;
   if (sharpen > 0.0) {
     let px = vec2<f32>(unit) / size;

@@ -11,8 +11,8 @@ describe('picture filter', () => {
     expect(pictureFilterStages(null)).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state())).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state({ blur: 0.5 }))).toEqual({ blur: true, grade: false });
-    // The film glow is drawn on the scene, before tone mapping.
-    expect(pictureFilterStages(state({ halation: 1, diffusion: 1 }))).toEqual({ blur: false, grade: false });
+    // The lens and film effects are drawn on the scene, before tone mapping.
+    expect(pictureFilterStages(state({ fringe: 1, halation: 1, diffusion: 1 }))).toEqual({ blur: false, grade: false });
     expect(pictureFilterStages(state({ saturation: -1 }))).toEqual({ blur: false, grade: true });
   });
 

@@ -59,7 +59,7 @@ export const FILTER_PRESETS = {
   warm: { label: 'Warm', adjust: { temperature: 0.45, saturation: 0.08 } },
   cool: { label: 'Cool', adjust: { temperature: -0.45, saturation: -0.08 } },
   fadedFilm: { label: 'Faded film', adjust: { fade: 0.55, saturation: -0.3, temperature: 0.15, grain: 0.35, vignette: 0.2 } },
-  film1977: { label: '1977', adjust: { halation: 0.6, diffusion: 0.5, fade: 0.18, saturation: -0.2, contrast: 0.05, temperature: 0.12, grain: 0.2, vignette: 0.15 } },
+  film1977: { label: '1977', adjust: { halation: 0.6, diffusion: 0.5, fringe: 0.3, fade: 0.18, saturation: -0.2, contrast: 0.05, temperature: 0.12, grain: 0.2, vignette: 0.15 } },
   noir: { label: 'Noir', adjust: { saturation: -1, contrast: 0.45, vignette: 0.6, grain: 0.3 } },
   vivid: { label: 'Vivid', adjust: { saturation: 0.35, contrast: 0.12 } },
   bleached: { label: 'Bleached', adjust: { saturation: -0.55, contrast: 0.4, exposure: 0.15 } },
