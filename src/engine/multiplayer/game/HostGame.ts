@@ -59,6 +59,7 @@ import { partyTopics } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
 import { saveInMemory, takeSnapshot } from "@engine/multiplayer/snapshot/gameSnapshot";
 import type { ReplicaKind } from "@engine/multiplayer/world/ObjectState";
+import { ArrivalWait } from "@engine/multiplayer/game/ArrivalWait";
 import { RemoteWalk } from "@engine/multiplayer/world/RemoteWalk";
 import { isWalkPose } from "@engine/multiplayer/world/walkPose";
 import { WorldCapture } from "@engine/multiplayer/world/WorldCapture";
@@ -81,8 +82,6 @@ const SLOT_TITLES = ['Multiplayer quicksave', 'Multiplayer autosave'];
 const SNAPSHOT_RETRY = 5;
 /** Seconds; a slower frame than this doesn't use up the others' time to pick a reply. */
 const LONGEST_FRAME = 0.25;
-/** Seconds a new area waits for guests who are still loading it. */
-const LONGEST_GATHERING = 45;
 /** Seconds; guests can't be kept waiting for a model that never loads. */
 const LONGEST_WAIT = 3;
 /** Metres; a player who gets this far in one frame was put there by a script, and guests' characters come along. */
@@ -224,7 +223,7 @@ export class HostGame {
     nameOf: (player) => this.session.players().find((p) => p.id === player)?.name ?? '',
     tell: (movie) => this.session.sendMovie(movie),
     // Guests load the area once the movie is over, not during it.
-    over: () => { if(this.#gathering) this.#gathering.until = this.now() + LONGEST_GATHERING; },
+    over: () => this.#arrival.restart(),
   });
   #taking = false;
   /** The container the host has open and what is in it. */
@@ -242,9 +241,9 @@ export class HostGame {
   #away = AwayReason.Back;
   /** Where the host's character was outside of conversations. */
   #playerAt?: { module: Module; x: number; y: number };
-  /** The area everyone has arrived in, or was waited for long enough. */
+  /** The area everyone has arrived in, or the host would not wait any longer. */
   #startedIn?: Module;
-  #gathering?: { module: Module; until: number };
+  #arrival = new ArrivalWait<Module>(() => this.now());
   /** Starts the new game that waits for the others' characters. */
   #begin?: () => void;
 
@@ -253,13 +252,13 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#makersChanged(); this.#chose(guest.id); },
-      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#makersChanged(); this.#chose(guest.id); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#chose(guest.id); },
+      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#chose(guest.id); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
         if(seat) seat.isMaking = open;
-        this.#makersChanged();
+        this.events.lobbyChanged?.();
       },
       move: (guest, move) => this.#seats.get(guest.id)?.walk.report(move),
       command: (guest, { commandId, type, body }) => {
@@ -347,6 +346,8 @@ export class HostGame {
   #askHero(guest: Guest, seat: Seat, reason = ''): void {
     if(!guest.connection || (seat.isAsked && !reason)) return;
     seat.isAsked = true;
+    guest.ready = false;
+    this.session.sendLobby();
     this.session.askHero(guest, reason);
     if(!reason) this.events.heroAsked?.(guest);
   }
@@ -364,8 +365,9 @@ export class HostGame {
     seat.choices = choices;
     seat.isUsed = false;
     seat.isAsked = seat.isMaking = false;
+    guest.ready = true;
+    this.session.sendLobby();
     this.events.heroMade?.(guest, choices);
-    this.#makersChanged();
   }
 
   /** The host is making a character for a new game, so the others do too. */
@@ -378,28 +380,39 @@ export class HostGame {
     }
   }
 
-  #makers(): Guest[] {
-    return this.session.guests.filter((g) => g.connection && this.isMaking(g.id));
+  /** Who a new game waits for. Someone who lost the connection while making a character is expected back. */
+  #isExpected(guest: Guest): boolean {
+    return this.isMaking(guest.id) || (!!guest.connection && !guest.ready);
+  }
+
+  /** The host's character is done, and the new game waits for the others. */
+  get isWaiting(): boolean {
+    return !!this.#begin;
   }
 
   #holdsNewGame(begin: () => void): boolean {
-    const makers = this.#makers();
-    if(!makers.length) return false;
+    if(!this.#waitsForPlayers()) return false;
     this.#begin = begin;
-    GameState.MenuManager.InGameConfirm.showConfirmString(
-      `Waiting for ${listNames(makers.map((g) => g.name))} to finish making a character.\n\nStart now and let them join later?`.replace(/[<>]/g, ''),
-      () => { this.#begin = undefined; begin(); }, () => { this.#begin = undefined; });
+    GameState.MenuManager.MenuMultiplayer.open();
     return true;
   }
 
-  #makersChanged(): void {
+  #waitsForPlayers(): boolean {
+    return this.session.pendingRequests.length > 0 || this.session.guests.some((g) => this.#isExpected(g));
+  }
+
+  /** Those who are not ready join once they are. */
+  startWaitingGame(): void {
     const begin = this.#begin;
     if(!begin) return;
-    GameState.MenuManager.InGameConfirm.close();
-    if(!this.#holdsNewGame(begin)){
-      this.#begin = undefined;
-      begin();
-    }
+    this.#begin = undefined;
+    GameState.MenuManager.MenuMultiplayer.close();
+    begin();
+  }
+
+  /** The host goes back to their character. */
+  stopWaiting(): void {
+    this.#begin = undefined;
   }
 
   /** Gives each guest without a character the first party member nobody plays. */
@@ -466,12 +479,10 @@ export class HostGame {
   #holdsStart(): string {
     const { module } = GameState;
     if(!module?.readyToProcessEvents || module === this.#startedIn) return '';
-    if(this.#gathering?.module !== module) this.#gathering = { module, until: this.now() + LONGEST_GATHERING };
     const late = this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !(this.#snapshotModule === module && g.loadedSnapshot));
-    if(late.length && this.now() < this.#gathering.until) return `Waiting for ${listNames(late.map((g) => g.name))}.`;
-    this.#startedIn = module;
-    this.#gathering = undefined;
-    return '';
+    const notice = this.#arrival.hold(module, late.map((g) => g.name));
+    if(!notice) this.#startedIn = module;
+    return notice;
   }
 
   /** The story made the player a Jedi, or gave them their lightsaber: the others' heroes get the same. */
@@ -789,6 +800,8 @@ export class HostGame {
     this.#showTrade();
     const module = GameState.module;
     if(GameState.CharGenManager.isOpen()) this.#askForNewGame();
+    if(this.#begin && !this.#waitsForPlayers()) this.startWaitingGame();
+    this.#arrival.update();
     if(!module?.area || GameState.loadingModule || !module.readyToProcessEvents) return;
     this.#tellAway();
     if(GameState.Mode === EngineMode.MINIGAME || GameState.Mode === EngineMode.LOADING) return;
@@ -1083,6 +1096,7 @@ export class HostGame {
 
   close(reason?: string): void {
     this.#begin = undefined;
+    this.#arrival.end();
     this.#movie.close();
     this.session.close(reason);
     benchAll();

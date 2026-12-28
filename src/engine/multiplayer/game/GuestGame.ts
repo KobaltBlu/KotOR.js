@@ -217,7 +217,8 @@ export class GuestGame {
   }
 
   #tellMaking(): void {
-    const isMaking = GameState.CharGenManager.isOpen();
+    // Between two areas there is no main menu either, and the host must not take the one for the other.
+    const isMaking = !this.#busy && GameState.CharGenManager.isOpen();
     if(!this.session.lobby || isMaking === this.#isMaking) return;
     this.#isMaking = isMaking;
     this.session.tellMakingHero(isMaking);
