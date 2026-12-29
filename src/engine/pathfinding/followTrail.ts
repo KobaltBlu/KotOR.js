@@ -1,5 +1,5 @@
 import type { Creature } from "@engine/module/creature/Creature";
-import { followersOf, followingOf } from "@engine/multiplayer/hero/followers";
+import { allFollowings, followersOf, followingOf } from "@engine/multiplayer/hero/followers";
 import type { Following } from "@engine/multiplayer/hero/followers";
 import { PartyFollowPath, partyFollowPath } from "@engine/pathfinding/PartyFollowPath";
 import { GameState } from "@engine/runtime/GameState";
@@ -9,8 +9,9 @@ const guestTrails = new WeakMap<Following, PartyFollowPath>();
 function guestTrail(following: Following): PartyFollowPath {
   let trail = guestTrails.get(following);
   if(!trail){
-    trail = new PartyFollowPath();
-    trail.reset(following.leader.position, following.leader.rotation?.z ?? 0);
+    const { leader } = following;
+    trail = new PartyFollowPath(() => GameState.PartyManager.party.find((member) => followingOf(member) === following));
+    trail.reset(leader.position, leader.rotation?.z ?? 0, leader.area, leader);
     guestTrails.set(following, trail);
   }
   return trail;
@@ -23,9 +24,13 @@ export function trailOf(follower: Creature): PartyFollowPath {
 }
 
 /** Which of the two places behind their leader this companion takes. A guest has one follower. */
-export function trailSlotOf(follower: Creature): 1 | 2 {
-  if(followingOf(follower)) return 1;
-  return GameState.PartyManager?.party?.indexOf?.(follower) === 2 ? 2 : 1;
+export function trailSlotOf(follower: Creature): number {
+  return followingOf(follower) ? 1 : GameState.PartyManager.party.indexOf(follower);
+}
+
+/** Once a frame, before anyone moves: whether those who follow guests have to catch up. */
+export function updateGuestTrails(delta: number): void {
+  for(const following of allFollowings()) guestTrail(following).update(following.leader, delta);
 }
 
 /** Notes where a guest's character went, for the one who follows them. */

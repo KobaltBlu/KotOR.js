@@ -16,11 +16,15 @@ import type { Item } from '@engine/module/Item';
 import { GameObject } from '@engine/module/game-object/GameObject';
 import { isEncounter } from '@engine/module/guards/isEncounter';
 import { isPlaceable } from '@engine/module/guards/isPlaceable';
+import { chooseCorpsePose, holdCorpsePose, isCorpsePose, isDeadAmbient, isDeathPose } from '@engine/module/creature/deathPose';
 import { applyDeathExperience } from '@engine/module/creature/deathExperience';
 import {
   getDefaultRuntimeContext,
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
+
+/** tutorial.2da row: companions get up after the fight, losing everyone ends the game. */
+const TUTORIAL_PARTY_MEMBER_DOWN = 15;
 
 export class CreatureDeathCorpseService {
   constructor(
@@ -39,13 +43,11 @@ export class CreatureDeathCorpseService {
     if(
       !this.host.isDead() &&
       this.host.deathAnimationPlayed &&
-      (
-        this.host.animationState.index == ModuleCreatureAnimState.DEAD ||
-        this.host.animationState.index == ModuleCreatureAnimState.DEAD1
-      )
+      isCorpsePose(this.host.animationState.index)
     ){
       this.host.deathAnimationPlayed = false;
-      this.host.setAnimationState(ModuleCreatureAnimState.GET_UP_DEAD);
+      // Gets up out of whichever pose it holds first.
+      this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
     }
 
     if(!this.host.isDead()){
@@ -53,36 +55,63 @@ export class CreatureDeathCorpseService {
     }
 
     this.host.getUpAnimationPlayed = false;
-    if(
-      this.host.deathStarted &&
-      this.host.animationState.index != ModuleCreatureAnimState.DEAD &&
-      this.host.animationState.index != ModuleCreatureAnimState.DIE
-    ){
-      this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+    if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
+      holdCorpsePose(this.host);
       this.host.deathAnimationPlayed = true;
     }
     if(!this.host.deathStarted){
       this.host.deathAnimationPlayed = false;
       this.host.deathStarted = true;
       this.host.clearAllActions();
+      this.host.combatData.lastKiller = this.host.combatData.lastDamager;
       this.host.onDeath();
       this.host.playAppearanceDeathVFX();
       this.host.playSoundSet(SSFType.DEAD);
       this.host.resetOverlayAnimationState();
-      this.host.setAnimationState(ModuleCreatureAnimState.DIE);
     }
   }
 
-  onDeath(){
+  /** Fall into the pose the creature dies in. */
+  playDeathAnimation(){
+    const pose = chooseCorpsePose(this.host);
+    this.host.setAnimationState(pose);
+    // The prone fall runs on into its corpse pose by itself.
+    if(pose === ModuleCreatureAnimState.DEAD_PRONE) this.host.deathAnimationPlayed = true;
+  }
+
+  /**
+   * A creature saved after it died lies where it was. It does not die again:
+   * no fall, no OnDeath script and no second share of experience.
+   */
+  restoreCorpse(): boolean {
+    if(!isDeadAmbient(this.host.ambientAnimState) || !this.host.isDead()) return false;
+    this.host.deathStarted = true;
+    this.host.deathAnimationPlayed = true;
+    holdCorpsePose(this.host);
+    this.scheduleDestroyAsCorpse();
+    return true;
+  }
+
+  onDeath(bodyStays = false){
+    if((this.runtime.getParty?.() ?? [])[0] === this.host){
+      GameState.MenuManager?.CancelPopUps?.();
+    }
+
     this.host.weaponPowered(false);
 
     // Kill experience is awarded before the OnDeath script runs.
-    applyDeathExperience(this.host);
+    if(!bodyStays) applyDeathExperience(this.host);
+
+    // The round ends with its fighter, which lets go of whoever it held in a duel.
+    this.host.combatRound?.endCombatRound({ skipQueueAttackActions: true });
 
     const nwscript = this.host.scripts[ScriptHook.CreatureOnDeath];
     if(nwscript){
       nwscript.run(this.host);
     }
+
+    // Before the effects go: one that holds the creature down decides how it falls.
+    this.playDeathAnimation();
 
     // effect apply → RemoveFromActiveCreatureCount(..., 0)
     this.host.unlinkFromEncounter(false);
@@ -96,15 +125,17 @@ export class CreatureDeathCorpseService {
       GameState.GameOverManager?.NotifyPartyMemberDeath?.(this.host);
       // Pass AL — Mod_OnPlrDeath / GetLastPlayerDied
       GameState.module?.notifyPlayerDied?.(this.host);
+      if((this.runtime.getParty?.() ?? []).length > 1) GameState.TutorialManager?.showWindow?.(TUTORIAL_PARTY_MEMBER_DOWN);
       const anyAlive = (this.runtime.getParty?.() ?? []).some((pm) => pm && pm !== this.host && !pm.isDead());
       if(anyAlive){
         GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.PartyMemberKilled);
+        if(GameState.PartyManager.party[0] === this.host) GameState.PartyManager.SwitchToNextLivingMember();
       }
     }
 
     // effect apply: GetDeadTemp (party + HP≤0) skips DestroyObjectDelay / KeepCorpse.
     // Dead PMs stay until TempDeath resurrection or party wipe — do not bag them.
-    this.host.scheduleDestroyAsCorpse();
+    if(!bodyStays) this.host.scheduleDestroyAsCorpse();
     return true;
   }
 
@@ -158,12 +189,8 @@ export class CreatureDeathCorpseService {
     if(this.host.isDead()){
       this.host.damageList = [];
       this.host.getUpAnimationPlayed = false;
-      if(
-        this.host.deathStarted &&
-        this.host.animationState.index != ModuleCreatureAnimState.DEAD &&
-        this.host.animationState.index != ModuleCreatureAnimState.DIE
-      ){
-        this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+      if(this.host.deathStarted && !isDeathPose(this.host.animationState.index)){
+        holdCorpsePose(this.host);
         this.host.deathAnimationPlayed = true;
       }
     }
@@ -307,6 +334,7 @@ export class CreatureDeathCorpseService {
     this.host.serverDestroyed = true;
 
     if(this.host.isDead() && this.host.isDestroyable && !this.host.bodyBagObjectId){
+      this.emptyHands();
       this.host.spawnBodyBag();
     }
 
@@ -321,6 +349,9 @@ export class CreatureDeathCorpseService {
       bag.setBodyBagVisible(true);
     }
 
+    // A conversation goes away with its owner, even when the body stays.
+    GameState.CutsceneManager?.onObjectDestroyed?.(this.host);
+
     // event 0xb removes the object from GetGameObject / tag lookup so
     // GetIsObjectValid / GetObjectByTag fail (k_ptar_ramp Calo082 gate). KeepCorpse
     // shells stay in area.creatures for visuals only.
@@ -328,10 +359,19 @@ export class CreatureDeathCorpseService {
     // Fade path continues via willDestroy / updateDestroyFade → destroy
   }
 
+  /** The body lets go of its weapons as its loot appears, those that can't be looted included. */
+  private emptyHands(){
+    if((this.runtime.getParty?.() ?? []).includes(this.host)) return;
+    for(const item of [this.host.equipment?.RIGHTHAND, this.host.equipment?.LEFTHAND]){
+      if(item?.model) this.host.model?.detachFromHook?.(item.model);
+    }
+  }
+
   enterRetainedCorpse(){
     if(this.host.isRetainedCorpse || this.host.destroyed) return;
 
     const area = this.host.area;
+    this.host.disposeEndingVisuals();
     this.host.isRetainedCorpse = true;
     this.host.willDestroy = false;
     this.host.keepCorpseOnDestroy = false;
@@ -354,19 +394,20 @@ export class CreatureDeathCorpseService {
       bag.setBodyBagVisible(false);
     }
 
-    // Hold DEAD pose
-    if(this.host.animationState.index != ModuleCreatureAnimState.DEAD){
-      this.host.setAnimationState(ModuleCreatureAnimState.DEAD);
+    // Hold the corpse pose
+    if(!isCorpsePose(this.host.animationState.index)){
+      holdCorpsePose(this.host);
       this.host.deathAnimationPlayed = true;
     }
   }
 
-  beginRetainedCorpseFadeOut(fadeSec: number = 1.0){
+  /** Fade the body out over `fadeSec`, after it has lain there for `delaySec` more. */
+  beginRetainedCorpseFadeOut(fadeSec: number = 1.0, delaySec: number = 0){
     if(!this.host.isRetainedCorpse || this.host.destroyed) return;
     const bag = this.host.getBodyBagPlaceable();
     if(bag) bag.setBodyBagVisible(true);
     this.host.retainedCorpseFadeTotal = Math.max(0, fadeSec);
-    this.host.retainedCorpseFadeRemaining = this.host.retainedCorpseFadeTotal;
+    this.host.retainedCorpseFadeRemaining = this.host.retainedCorpseFadeTotal + Math.max(0, delaySec);
     if(this.host.retainedCorpseFadeRemaining <= 0){
       this.host.disposeRetainedCorpse(false);
     }
@@ -382,7 +423,7 @@ export class CreatureDeathCorpseService {
     if(this.host.retainedCorpseFadeRemaining >= 0){
       this.host.retainedCorpseFadeRemaining -= delta;
       const total = this.host.retainedCorpseFadeTotal > 0 ? this.host.retainedCorpseFadeTotal : 1;
-      const opacity = Math.max(0, this.host.retainedCorpseFadeRemaining / total);
+      const opacity = Math.min(1, Math.max(0, this.host.retainedCorpseFadeRemaining / total));
       this.host.setOpacity(opacity);
       Object.values(this.host.equipment).forEach(item => {
         if(item && item.model instanceof GpuOdysseyModel){

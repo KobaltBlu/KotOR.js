@@ -85,6 +85,8 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
   constructor(menu: GameMenu, control: GFFStruct, parent: GUIControl, scale: boolean = false){
     super(menu, control, parent, scale);
     this.listRowAlignExtentToWrappedText = false;
+    // Lists keep hover from custom rows made from a checkbox; this one describes itself on it.
+    this.listRowSuppressGameMenuHover = false;
   }
 
   /** No row art: the checkbox or arrows are the control. */
@@ -216,6 +218,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     slider.setExtentWidth(width);
     slider.setExtentHeight(height);
     slider.autoCalculatePosition = false;
+    slider.maxValue = Math.max(1, this.node.values.length - 1);
     slider.addEventListener('hover', () => this.node.onHover?.());
     slider.onValueChanged = (value: number) => this.slide(value);
     this.attach(slider, left, width);
@@ -272,7 +275,7 @@ export class GUIEnhancedGraphicsRow extends GUIProtoItem {
     if(this.slider){
       this.placeThumb();
       this.slider.disableSelection = !!node.disabled;
-      this.slider.setChromeOpacity(alpha);
+      this.slider.borderAlpha = alpha;
       this.slider.thumb.sprite.sprite.opacity = alpha;
     }
     const last = node.values.length - 1;

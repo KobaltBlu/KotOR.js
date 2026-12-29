@@ -1,4 +1,5 @@
 import { leaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
+import { rememberTitleScreen } from "@engine/games/tsl/titleScreen";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { GameState } from "@engine/runtime/GameState";
@@ -108,6 +109,7 @@ export class MenuOptions extends K1_MenuOptions {
       this.BTN_QUIT.addEventListener('click', () => {
         GameState.MenuManager.InGameConfirm.showConfirmDialog(42348, () => {
           leaveMultiplayer();
+          rememberTitleScreen();
           ModuleLoadCoordinator.UnloadModule();
           GameState.State = EngineState.RUNNING;
                 
@@ -151,6 +153,8 @@ export class MenuOptions extends K1_MenuOptions {
         this.setDescription(TLK_DESC_QUIT);
       });
 
+      // Only the first time it opens; from then on it is Load Game.
+      this.selectedControl = this.BTN_SAVEGAME;
       resolve();
     });
   }

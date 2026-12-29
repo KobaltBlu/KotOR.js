@@ -1,9 +1,9 @@
-import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIListBox, GUILabel, GUIButton, GUIControl } from "@engine/gui";
 import { MenuJournal as K1_MenuJournal } from "@engine/games/kotor/menu/MenuJournal";
 import { GUIJournalItem } from "@engine/games/tsl/gui/GUIJournalItem";
 import { GameState } from "@engine/runtime/GameState";
 import type { JournalEntry } from "@engine/world/JournalEntry";
-import type { GUIRGB } from "@engine/gui/guiTextPalette";
+import { TSL_TEXT_PALETTE, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 enum JournalQuestMode {
   ACTIVE = 0,
@@ -74,13 +74,14 @@ export class MenuJournal extends K1_MenuJournal {
 
       this.BTN_MESSAGES.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.close()
+        // It opens over the journal, which is there again when it closes.
         this.manager.MenuMessages.open();
       });
 
       this.LB_ITEMS.setProtoBuilder(GUIJournalItem);
-      this.LB_ITEMS.onSelected = (item: JournalEntry) => {
+      this.LB_ITEMS.onSelected = (item: JournalEntry, row: GUIControl) => {
         this.selected = item;
+        this.leaveRow(row);
         if(!this.fillingList) this.noteSeen(item);
         this.UpdateSelected();
       };
@@ -125,6 +126,31 @@ export class MenuJournal extends K1_MenuJournal {
 
   protected newQuestColour(): GUIRGB {
     return NEW_QUEST_COLOUR;
+  }
+
+  private activeRow: GUIControl | undefined;
+
+  /** A new quest's row goes back to the usual colours once the player moves off it. */
+  private leaveRow(next: GUIControl | undefined){
+    const left = this.activeRow;
+    this.activeRow = next;
+    if(!left || left === next || !(left.node as JournalEntry)?.isNew) return;
+    const { selectBorder, highlight } = TSL_TEXT_PALETTE;
+    left.setBorderColor(selectBorder.r, selectBorder.g, selectBorder.b);
+    left.setHighlightColor(highlight.r, highlight.g, highlight.b);
+  }
+
+  /** The list coming up takes the sort of the one left. */
+  protected swapQuestList(){
+    const sort = this.sort;
+    super.swapQuestList();
+    this.sort = sort;
+  }
+
+  updateList(){
+    // The rows are made again.
+    this.activeRow = undefined;
+    super.updateList();
   }
 
 

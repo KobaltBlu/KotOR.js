@@ -1,3 +1,4 @@
+import { ResRefInput } from "@apps/forge/components/resref-input/ResRefInput";
 import React, { useState, useEffect, useCallback } from "react"
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps"
 import { TabUTDEditorState } from "@apps/forge/states/tabs";
@@ -184,7 +185,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                   label="Tag" 
                   info="A unique identifier for this door/trigger. Used by scripts to reference this specific object. Must be unique within the module."
                 >
-                  <input type="text" placeholder="Enter tag" maxLength={32} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} />
+                  <input type="text" placeholder="Enter tag" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} />
                 </FormField>
                 <FormField 
                   label="Door Type" 
@@ -307,7 +308,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                 label="Key Name" 
                 info="The tag of the key item that can unlock this door/trigger. Must match the tag of an existing item in the module."
               >
-                <input type="text" placeholder="Enter key tag" maxLength={16} value={keyName} onChange={onUpdateResRefField(setKeyName, 'keyName')} />
+                <input type="text" placeholder="Enter key tag" maxLength={32} value={keyName} onChange={onUpdateCExoStringField(setKeyName, 'keyName')} />
               </FormField>
             </tbody>
           </table>
@@ -342,7 +343,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
                   </InfoBubble>
                 </td>
                 <td>
-                  <input type="text" placeholder="Enter conversation resref" maxLength={16} style={{width: 'auto'}} value={conversationResRef} onChange={onUpdateResRefField(setConversationResRef, 'conversation')} />
+                  <ResRefInput kind="dlg" placeholder="Conversation ResRef" value={conversationResRef} onChange={onUpdateResRefField(setConversationResRef, 'conversation')} />
                   <div className="ui-checkbox" style={{display: 'inline-block'}}>
                     <InfoBubble content="If checked, this conversation can be interrupted by combat or other events. If unchecked, the conversation must complete before other actions." position="right">
                       <ForgeCheckbox label="Interruptable" value={interruptable} onChange={onUpdateForgeCheckboxField(setInterruptable, 'interruptable')} />
@@ -469,7 +470,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
           <InfoBubble content="The description text that appears when players examine this door/trigger. This can be localized for different languages and is what players see in the examine window." position="right">
             <label style={{ cursor: 'help' }}>Description</label>
           </InfoBubble>
-          <CExoLocStringEditor 
+          <CExoLocStringEditor ariaLabel="Description" 
             value={description}
             onChange={onUpdateCExoLocStringField(setDescription, 'description')}
           />
@@ -486,7 +487,7 @@ export const TabUTDEditor = function(props: BaseTabProps){
           <InfoBubble content="Developer notes and comments about this door/trigger. These are not visible to players and are only for your reference during development." position="right">
             <label style={{ cursor: 'help' }}>Comments</label>
           </InfoBubble>
-          <textarea placeholder="Enter comments" value={comments} rows={5} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>
+          <textarea aria-label="Comments" placeholder="Enter comments" value={comments} rows={5} onChange={onUpdateCExoStringField(setComments, 'comment')}></textarea>
         </>
       )
     }

@@ -91,7 +91,7 @@ describe('a conversation a guest\'s hero starts', () => {
     hero.id = 8;
     (GameState as any).PartyManager.party = [player, hero, juhani];
     const lastSpeaker = (listenPatternNumber: number) =>
-      (NWScriptDefK1.Actions as any)[254].action.call({ listenPatternSpeaker: juhani, listenPatternNumber }, []);
+      (NWScriptDefK1.Actions as any)[254].action.call({ caller: { objectType: GameObjectType.Creature, lastSpeaker: juhani }, listenPatternNumber }, []);
     expect(lastSpeaker(-1)).toBe(juhani);
     setFollowers(new Map([[hero.id, juhani]]));
     expect([lastSpeaker(-1), lastSpeaker(3)]).toEqual([hero, juhani]);
@@ -111,7 +111,7 @@ describe('a conversation a guest\'s hero starts', () => {
     beforeEach(() => {
       Object.assign(player, { id: 10 });
       Object.assign(hero, { id: 11 });
-      (GameState as any).CutsceneManager = { owner: niklos, listener: player };
+      (GameState as any).CutsceneManager = { owner: niklos, listener: player, holdsScreens: () => false };
       setMultiplayerRole('host');
       setRemoteCreatures([hero.id]);
     });
@@ -138,7 +138,7 @@ describe('a conversation a guest\'s hero starts', () => {
       const asked: unknown[] = [];
       const host: unknown[] = [];
       const menu = { setStoreObject(){}, setCustomerObject: (who: unknown) => host.push(who), setBonusMarkUp(){}, setBonusMarkDown(){}, open(){} };
-      (GameState as any).MenuManager = { MenuStore: menu };
+      (GameState as any).MenuManager = { MenuStore: menu, hasGuiPauseMenu: () => false };
       setMultiplayerRole('host', { screen: (who) => { asked.push(who); } });
       setRemoteCreatures([hero.id]);
       const open = () => (NWScriptDefK1.Actions as any)[378].action.call({ caller: niklos }, [{ id: 60, objectType: GameObjectType.Store }, player, 0, 0]);

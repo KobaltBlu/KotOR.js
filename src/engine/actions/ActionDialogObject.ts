@@ -2,17 +2,21 @@ import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
 import { GameState } from "@engine/runtime/GameState";
 import { resolveBeginConversationDialog, resolveDialogStartOwner } from "@engine/actions/dialogStart";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { DLGObject } from "@engine/dialog/DLGObject";
-import { Utility } from "@core/utility/Utility";
+import type { Creature } from "@engine/module/creature/Creature";
+import { getUseRange, isInUseRange } from "@engine/actions/useRange";
 import { Action } from "@engine/actions/Action";
 import { isMultiplayerHost } from "@engine/multiplayer/multiplayerRole";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
@@ -31,13 +35,12 @@ export class ActionDialogObject extends Action {
   constructor( actionId: number = -1, groupId: number = -1 ){
     super(actionId, groupId);
     this.type = ActionType.ActionDialogObject;
-    this.clearable = false;
 
     //PARAMS
     // 0 - dword: oTarget (speaker / target object id to converse with)
     // 1 - string: sDialogResRef (conversation dialog resref)
     // 2 - int: bPrivate (private conversation flag)
-    // 3 - int: nConversationType (conversation type, default 0)
+    // 3 - int: walk up until in use range (cleared once that walk is queued)
     // 4 - int: bIgnoreStartRange (1 = ignore start distance check)
     // 5 - dword: oListener (listener object id; OBJECT_INVALID = use owner)
     // 6 - string: sNameObjectToIgnore1 (dialog non-dependant list item 1)
@@ -48,7 +51,44 @@ export class ActionDialogObject extends Action {
     // 11 - string: sNameObjectToIgnore6 (dialog non-dependant list item 6)
     // 12 - float: fBarkScreenX (TSL bark screen coordinate X, -1 default)
     // 13 - float: fBarkScreenY (TSL bark screen coordinate Y, -1 default)
-    // 14 - int: bUseLeader (TSL flag: 1 = route listener to party leader)
+    // 14 - int: bUseLeader (TSL: the party leader is the listener;
+    //      K1: the party leader is shown while the replies are up)
+  }
+
+  /**
+   * Nobody talks to or as the dead, to someone who takes no orders, or while
+   * the whole party is down. A downed party member is not dead.
+   */
+  private canConverse(): boolean {
+    const party = GameState.PartyManager.party;
+    const isGone = (object: GameObject) => {
+      if(isCreature(object)) return party.indexOf(object) < 0 && object.isDead();
+      if(isPlaceable(object) || isDoor(object)) return !object.plot && object.isDead();
+      return false;
+    };
+    if(isGone(this.owner) || isGone(this.target)) return false;
+    if(party.length && party.every((member) => member?.isDead())) return false;
+    return this.target.getCommadable();
+  }
+
+  /**
+   * A click walks up until in use range, once. Whoever cannot get that close
+   * (Greeta behind the counter) still talks from within 10 m.
+   */
+  private needsWalkUp(owner: Creature): boolean {
+    if(this.getParameter<number>(3)){
+      this.setParameter(3, ActionParameterType.INT, 0);
+      return !isInUseRange(owner, this.target, 1);
+    }
+    return owner.position.distanceTo(this.target.position) > 10;
+  }
+
+  /**
+   * Both games save only the first six and have room for thirteen when loading;
+   * the rest is about the conversation screen and is not kept.
+   */
+  protected getSavedParameters(){
+    return this.parameters.slice(0, 6);
   }
 
   update(delta: number = 0): ActionStatus {
@@ -56,8 +96,10 @@ export class ActionDialogObject extends Action {
     const conversation_resref: string = this.getParameter<string>(1) || '';
     const bPrivate = !!this.getParameter<number>(2);
     const ignoreStartRange = this.getParameter<number>(4) || 0;
+    const useLeader = !!this.getParameter<number>(14);
+    const isTSL = GameState.GameKey == GameEngineType.TSL;
     const listenerParam = this.getParameter<GameObject>(5);
-    const listener = isGameObject(listenerParam) &&
+    const listener = (isTSL || !useLeader) && isGameObject(listenerParam) &&
       (listenerParam as any).id !== GameObjectConstant.OBJECT_INVALID
       ? listenerParam
       : this.owner;
@@ -73,9 +115,10 @@ export class ActionDialogObject extends Action {
     const barkY = this.getParameter<number>(13);
     const barkScreenX = typeof barkX === 'number' ? barkX : -1;
     const barkScreenY = typeof barkY === 'number' ? barkY : -1;
-    const bUseLeader = !!this.getParameter<number>(14);
+    const bUseLeader = useLeader && isTSL;
 
     if(!this.target){
+      if(GameState.Mode != EngineMode.DIALOG) GameState.CutsceneManager.releaseWorldFadeHold();
       return ActionStatus.FAILED;
     }
 
@@ -97,6 +140,12 @@ export class ActionDialogObject extends Action {
       return ActionStatus.IN_PROGRESS;
     }
 
+    if(!this.canConverse()){
+      // Nothing will be said, so a fade held for the conversation lifts.
+      GameState.CutsceneManager.releaseWorldFadeHold();
+      return ActionStatus.FAILED;
+    }
+
     // TSL bUseLeader — force party leader as the conversation listener
     let effectiveListener = listener;
     if(bUseLeader && GameState.PartyManager?.party?.[0]){
@@ -105,16 +154,16 @@ export class ActionDialogObject extends Action {
 
     if(isCreature(this.owner))
     {
-      const distance = Utility.Distance2D(this.owner.position, this.target.position);
-      if(distance > 4.5 && !ignoreStartRange){
+      if(!ignoreStartRange && this.needsWalkUp(this.owner)){
+        const use = getUseRange(this.owner, this.target);
         const actionMoveToTarget = new GameState.ActionFactory.ActionMoveToPoint();
-        actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, this.target.position.x);
-        actionMoveToTarget.setParameter(1, ActionParameterType.FLOAT, this.target.position.y);
-        actionMoveToTarget.setParameter(2, ActionParameterType.FLOAT, this.target.position.z);
+        actionMoveToTarget.setParameter(0, ActionParameterType.FLOAT, use.point.x);
+        actionMoveToTarget.setParameter(1, ActionParameterType.FLOAT, use.point.y);
+        actionMoveToTarget.setParameter(2, ActionParameterType.FLOAT, use.point.z);
         actionMoveToTarget.setParameter(3, ActionParameterType.DWORD, this.owner.area?.id ?? this.target.area?.id ?? 0);
         actionMoveToTarget.setParameter(4, ActionParameterType.DWORD, this.target.id);
         actionMoveToTarget.setParameter(5, ActionParameterType.INT, 1);
-        actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, 4.5 );
+        actionMoveToTarget.setParameter(6, ActionParameterType.FLOAT, use.range + 1);
         actionMoveToTarget.setParameter(7, ActionParameterType.INT, 0);
         // Untimed: a walk-up that cannot reach the speaker gives up instead
         // of placing the walker on the speaker's spot.
@@ -132,6 +181,10 @@ export class ActionDialogObject extends Action {
     this.owner.heardStrings = [];
     this.target.heardStrings = [];
 
+    if(GameState.GameKey == GameEngineType.TSL && isCreature(this.target) && GameState.PartyManager.party.indexOf(this.target) >= 0){
+      this.target.rememberDialogFacing();
+    }
+
     // ActionDialogObject fires OnDialog on oObjectToConverseWith (creatures,
     // doors, placeables). Pass only an explicit resref DLG; blank leaves
     // instance.conversation unset so BeginConversation matches StartDialog.
@@ -140,6 +193,8 @@ export class ActionDialogObject extends Action {
     // Bark one-liners endConversation immediately (active=false, Mode stays INGAME),
     // so also watch conversationEpoch for BeginConversation that already barked.
     GameState.CutsceneManager.setDialogNonDependantNames(ignoreNames);
+    GameState.CutsceneManager.ignoreBarkRange = !!ignoreStartRange;
+    GameState.CutsceneManager.leaderShownForReplies = useLeader && !isTSL;
     if(typeof this.target.onDialog === 'function'){
       const epoch = GameState.CutsceneManager.conversationEpoch;
       // OnDialog starts the conversation without being told whether it is private.

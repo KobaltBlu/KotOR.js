@@ -22,5 +22,7 @@ export function followStandIn({ id, npcId, data }: SharedBody<SharedEvent.StandI
   GameObjectManager.GetClientObjectById(id)?.destroy();
   GameObjectManager.RemoveObjectById(id);
   npc.template = new GFFObject(data);
+  // Only companions who can be picked can take the place, and word of that comes later.
+  npc.available = true;
   return PartyManager.SwitchPlayerCharacter(npcId);
 }

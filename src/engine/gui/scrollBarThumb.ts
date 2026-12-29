@@ -69,6 +69,16 @@ export function scrollBarDragValue(params: {
   return next;
 }
 
+/**
+ * Where the thumb stands for one item taller than its list, in pixels from the
+ * top: `position` counts from 1 to `pages`, `hidden` is what does not fit.
+ */
+export function oversizedScrollValue(position: number, pages: number, hidden: number): number {
+  if (position <= 1 || pages <= 1) return 0;
+  if (position >= pages) return hidden;
+  return Math.trunc(((position - 1) / (pages - 1)) * hidden);
+}
+
 /** Y-up thumb center from 0..1 scroll fraction along travel. */
 export function scrollBarThumbCenterY(travel: number, t: number): number {
   const tr = Math.max(0, asExtentInt(travel));

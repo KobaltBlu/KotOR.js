@@ -61,12 +61,12 @@ describe("pthEdgeClear", () => {
     const area = {} as any;
     const a = new Vector3(0, 0, 0);
     const b = new Vector3(1, 0, 0);
-    expect(isPthStaticEdgeBlockedLive(area, a, b)).toBe(false);
+    expect(isPthStaticEdgeBlockedLive(area, a, b, 1.5)).toBe(false);
     expect(mockStaticDetailed).toHaveBeenCalledWith(
       area,
       a,
       b,
-      expect.objectContaining({ personalSpace: 0, skipMesh: true })
+      expect.objectContaining({ personalSpace: 1.5, skipMesh: true })
     );
   });
 
@@ -75,7 +75,7 @@ describe("pthEdgeClear", () => {
     mockGetObjectById.mockReturnValue({ static: true });
     const area = {} as any;
     expect(
-      isPthStaticEdgeBlockedLive(area, new Vector3(), new Vector3(1, 0, 0))
+      isPthStaticEdgeBlockedLive(area, new Vector3(), new Vector3(1, 0, 0), 0.5)
     ).toBe(true);
   });
 
@@ -94,16 +94,16 @@ describe("pthEdgeClear", () => {
     mockStaticDetailed.mockReturnValue({ clear: false, blockingObjectId: 1 });
     mockGetObjectById.mockReturnValue({ placeable: true });
 
-    const table = ensurePthStaticEdgeTable(area, [a, b]);
+    const table = ensurePthStaticEdgeTable(area, [a, b], 0.35);
     expect(table.get(pthEdgeKey(0, 1))).toBe(true);
     expect(mockStaticDetailed).toHaveBeenCalledTimes(1);
 
     // Second ensure reuses table — no extra static probes.
-    ensurePthStaticEdgeTable(area, [a, b]);
+    ensurePthStaticEdgeTable(area, [a, b], 0.35);
     expect(mockStaticDetailed).toHaveBeenCalledTimes(1);
 
     invalidatePthStaticEdgeTable(area);
-    expect(getPthStaticEdgeTable(area)).toBeUndefined();
+    expect(getPthStaticEdgeTable(area, 0.35)).toBeUndefined();
   });
 
   it("isPthStaticEdgeBlocked uses table for authored points", () => {
@@ -118,10 +118,27 @@ describe("pthEdgeClear", () => {
     a.area = area;
     b.area = area;
     mockStaticDetailed.mockReturnValue({ clear: true, blockingObjectId: undefined });
-    ensurePthStaticEdgeTable(area, [a, b]);
+    ensurePthStaticEdgeTable(area, [a, b], 0.35);
     mockStaticDetailed.mockClear();
     expect(isPthStaticEdgeBlocked(area, a, b)).toBe(false);
     expect(mockStaticDetailed).not.toHaveBeenCalled();
+  });
+
+  it("keeps the answers for wide and narrow walkers apart", () => {
+    const a = PathPoint.FromVector3(new Vector3(0, 0, 0));
+    const b = PathPoint.FromVector3(new Vector3(2, 0, 0));
+    a.id = 0;
+    b.id = 1;
+    a.isTemp = false;
+    b.isTemp = false;
+    a.addConnection(b);
+    const area = { path: { points: [a, b] } } as any;
+    // A crate a wide walker does not fit beside.
+    mockStaticDetailed.mockImplementation((...args: any[]) => ({ clear: args[3].personalSpace < 1, blockingObjectId: 1 }));
+    mockGetObjectById.mockReturnValue({ placeable: true });
+    expect(ensurePthStaticEdgeTable(area, [a, b], 0.35).get(pthEdgeKey(0, 1))).toBe(false);
+    expect(ensurePthStaticEdgeTable(area, [a, b], 1.5).get(pthEdgeKey(0, 1))).toBe(true);
+    expect(ensurePthStaticEdgeTable(area, [a, b], 0.35).get(pthEdgeKey(0, 1))).toBe(false);
   });
 
   it("isPthThinLineClear fails on creature capsule", () => {

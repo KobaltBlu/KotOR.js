@@ -3,7 +3,7 @@
 // only applies exposure, clamps, and applies the display gamma (the
 // brightness setting: output = input ^ gamma, 1 as drawn).
 struct PresentParams {
-  // x display gamma.
+  // x display gamma, y 1 keeps the scene's alpha (else the output is opaque).
   settings: vec4<f32>,
 };
 
@@ -26,5 +26,5 @@ fn vs_main(@builtin(vertex_index) index: u32) -> VertexOutput {
 fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let color = textureLoad(sceneColor, vec2<i32>(input.position.xy), 0);
   let c = clamp(color.rgb * EXPOSURE, vec3<f32>(0.0), vec3<f32>(1.0));
-  return vec4<f32>(pow(c, vec3<f32>(params.settings.x)), 1.0);
+  return vec4<f32>(pow(c, vec3<f32>(params.settings.x)), mix(1.0, clamp(color.a, 0.0, 1.0), params.settings.y));
 }

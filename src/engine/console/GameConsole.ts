@@ -12,7 +12,8 @@ import { GameState } from "@engine/runtime/GameState";
  * are on (`EnableCheats=1` under Game Options in the INI, or the debug
  * menu's Cheats switch), and does nothing while they are off. The line takes
  * every key: Enter runs it, Escape drops it, Tab completes it, Up and Down
- * step through the history. Running or dropping a line closes it.
+ * step through the history. Running or dropping a line closes it; closing it
+ * with the console key keeps what was typed for the next time.
  *
  * Shift with the console key opens and closes the debug menu, cheats on or
  * off. The menu and the line open and close on their own.
@@ -97,7 +98,7 @@ export class GameConsoleController {
   setCheatsEnabled(on: boolean){
     GameState.iniConfig?.setProperty?.(INI_ENABLE_CHEATS, on ? 1 : 0);
     void GameState.iniConfig?.save?.();
-    if(!on) this.setLineOpen(false);
+    if(!on) this.dropLine();
     this.emit();
   }
 
@@ -124,10 +125,13 @@ export class GameConsoleController {
     const next = open && this.cheatsEnabled;
     if(this.lineState === next) return;
     this.lineState = next;
-    if(!next){
-      this.line.clear();
-      this.completionOffset = 0;
-    }
+  }
+
+  /** Empty the line and close it. */
+  private dropLine(){
+    this.line.clear();
+    this.completionOffset = 0;
+    this.setLineOpen(false);
   }
 
   private emit(){
@@ -157,7 +161,7 @@ export class GameConsoleController {
       return false;
     }
     switch(e.key){
-      case 'Escape': this.setLineOpen(false); break;
+      case 'Escape': this.dropLine(); break;
       case 'Enter': this.submit(); break;
       case 'Backspace': this.line.backspace(); break;
       case 'Tab': this.complete(); break;
@@ -176,7 +180,7 @@ export class GameConsoleController {
     const text = this.line.text;
     consolePosts.post('* ', 0, 0, 5);
     consolePosts.post(text, 2, 0, 5);
-    this.setLineOpen(false);
+    this.dropLine();
     const result = CheatConsoleManager.processCommand(text);
     consolePosts.post(result.text, 0, 1, 5);
   }

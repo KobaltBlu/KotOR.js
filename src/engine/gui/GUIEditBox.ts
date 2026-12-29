@@ -22,11 +22,8 @@ export class GUIEditBox extends GUIControl {
   /** Save-name default 0x10; chargen uses 0x12 via setMaxLength. */
   maxLength: number = 16;
 
-  /** The characters it takes, besides a space. */
-  typeable: RegExp = /^[0-9A-Za-z]$/;
-
-  /** Leaves Ctrl or Cmd with a letter to the browser, whose paste the menu then takes. */
-  pasteable = false;
+  /** The only characters it takes besides a space, when it doesn't take all of them. */
+  typeable?: RegExp;
 
   /** Stored value without caret. */
   private editValue: string = '';
@@ -52,35 +49,40 @@ export class GUIEditBox extends GUIControl {
       this.menu?.openVirtualKeyboard?.(this);
     });
 
-    this.onKeyDown = (e: KeyboardEvent) => {
-      if(!this.isFocused()){
-        return;
-      }
+    this.onKeyDown = (e: KeyboardEvent) => this.typeKey(e);
+  }
 
-      if(this.pasteable && (e.ctrlKey || e.metaKey)) return;
+  private typeKey(e: KeyboardEvent): void {
+    if(!this.isFocused()){
+      return;
+    }
 
-      if(e.key === 'Backspace'){
-        this.setText(this.editValue.slice(0, -1));
-        e.preventDefault?.();
-        return;
-      }
+    // Both take the last character off.
+    if(e.key === 'Backspace' || e.key === 'Delete'){
+      this.setValueText(this.editValue.slice(0, -1));
+      e.preventDefault?.();
+      return;
+    }
 
-      // Enter / Escape are handled by the owning menu (e.g. MenuSaveName).
-      if(e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab'){
-        return;
-      }
+    // Enter / Escape are handled by the owning menu (e.g. MenuSaveName).
+    if(e.key === 'Enter' || e.key === 'Escape' || e.key === 'Tab'){
+      return;
+    }
 
-      if(e.key === ' '){
-        this.setText(this.editValue + ' ');
-        e.preventDefault?.();
-        return;
-      }
+    // A shortcut is not typing; AltGr comes as Ctrl and Alt together.
+    if(e.metaKey || (e.ctrlKey && !e.altKey)) return;
 
-      if(e.key.length === 1 && this.typeable.test(e.key)){
-        this.setText(this.editValue + e.key);
-        e.preventDefault?.();
-      }
-    };
+    if(GUIEditBox.isTypable(e.key) && (e.key === ' ' || !this.typeable || this.typeable.test(e.key))){
+      this.setValueText(this.editValue + e.key);
+      e.preventDefault?.();
+    }
+  }
+
+  /** Any printable character of the game's single-byte character sets. */
+  private static isTypable(key: string): boolean {
+    if(key.length !== 1) return false;
+    const code = key.charCodeAt(0);
+    return code > 0x1f && code !== 0x7f && code <= 0xff;
   }
 
   setMaxLength(length: number): void {
@@ -117,7 +119,12 @@ export class GUIEditBox extends GUIControl {
     const parsed = this.menu ? this.menu.gameStringParse(str) : str;
     // The token parse trims; keep the spaces being typed at the end.
     const trailing = /\s*$/.exec(str)?.[0] ?? '';
-    this.editValue = (parsed.replace(/\s+$/, '') + trailing).substr(0, this.maxLength);
+    this.setValueText(parsed.replace(/\s+$/, '') + trailing);
+  }
+
+  /** Store text as it is: < and { are ordinary characters when typed. */
+  private setValueText(text: string): void {
+    this.editValue = text.substr(0, this.maxLength);
     // Typing resets caret blink so the caret stays visible while editing.
     if(this.isFocused()){
       this.caretVisible = true;

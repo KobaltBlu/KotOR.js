@@ -42,6 +42,10 @@
   border-right: 1px solid var(--forge-border);
   background: var(--forge-bg);
   outline: none;
+
+  &:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--forge-accent-text);
+  }
 }
 
 .forge-settings__nav-group {
@@ -92,7 +96,7 @@
 
     span.fa-solid,
     span.fa-regular {
-      color: var(--forge-accent);
+      color: var(--forge-accent-text);
     }
   }
 }
@@ -217,6 +221,43 @@
   }
 }
 
+.forge-shortcuts {
+  td:last-child {
+    white-space: nowrap;
+  }
+
+  .forge-btn + .forge-btn {
+    margin-left: 4px;
+  }
+
+  kbd {
+    color: var(--forge-text-bright);
+    font-family: var(--forge-font-mono);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  &__bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+
+    .forge-input {
+      flex: 1;
+      margin-bottom: 0;
+    }
+  }
+
+  &__none {
+    color: var(--forge-text-muted);
+  }
+
+  &__problem {
+    margin-top: 4px;
+    white-space: normal;
+    color: var(--forge-danger-text);
+  }
+}
+
 .forge-theme-designer {
   margin-top: 18px;
   padding-top: 12px;
@@ -287,7 +328,7 @@
   }
 
   tr.is-customized .forge-theme-designer__token {
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
   }
 }
 
@@ -336,5 +377,24 @@
 
   .forge-btn {
     margin-bottom: 0;
+  }
+}
+
+// In a small window the pages list narrows and a control sits below its text.
+@media (max-width: 700px) {
+  .forge-settings__nav {
+    width: 140px;
+  }
+
+  .forge-setting-row {
+    flex-wrap: wrap;
+  }
+
+  .forge-setting-row__copy {
+    flex: 1 1 180px;
+  }
+
+  .forge-setting-row__control {
+    flex: 0 1 200px;
   }
 }

@@ -1,4 +1,5 @@
-import React, {forwardRef, useImperativeHandle, useState, useMemo, useCallback, memo} from "react";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { TabResourceExplorerState } from "@apps/forge/states/tabs";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
@@ -12,8 +13,12 @@ import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
 import { ResourceListNode } from "@apps/forge/components/tree-view/ResourceListNode";
 import { useContextMenu, ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import { promptForDirectory, fileExists, writeFile, ArchiveReadCache, createThrottledProgress, createConcurrencyGate, WRITE_CONCURRENCY } from "@apps/forge/helpers/AssetExtraction";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 import { createProgressModal, showExtractionResults } from "@apps/forge/helpers/AssetExtraction";
 import { ForgeState } from "@apps/forge/states/ForgeState";
+import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { copyResources, withCompanions, type CopyDestination } from "@apps/forge/helpers/copyResources";
 import { TabERFEditorState, TabGFFEditorState, TabSSFEditorState, TabTLKEditorState } from "@apps/forge/states/tabs";
 
 
@@ -30,9 +35,9 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
   const [hasGameData, setHasGameData] = useState(ForgeState.hasGameData);
   const ITEMS_PER_PAGE = 100; // Virtual scrolling chunk size
   const { showContextMenu, ContextMenuComponent } = useContextMenu();
-  let searchQuery = '';
-  let searchDelay: any;
-  let currentSearchId = 0;
+  /** What the list shows the results of; empty when it shows the whole tree. */
+  const [searched, setSearched] = useState('');
+  const searchRef = useRef<{ id: number; query: string; timer?: ReturnType<typeof setTimeout> }>({ id: 0, query: '' });
 
   const joinRelativePath = (...parts: string[]) => {
     return parts
@@ -59,9 +64,9 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     return results;
   }, []);
 
-  const exportEntries = useCallback(async (entries: Array<{ relativePath: string; path: string }>, defaultName: string) => {
+  const exportEntries = useCallback((entries: Array<{ relativePath: string; path: string }>, defaultName: string) => whileExporting(async () => {
     if (!entries.length) {
-      alert('No exportable resources found.');
+      notifyError('No exportable resources found.');
       return;
     }
 
@@ -130,7 +135,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
         failedFiles,
       }, progressModal);
     }
-  }, []);
+  }), []);
 
   const handleExportNode = useCallback(async (node: FileBrowserNode) => {
     const baseName = (node.name || 'resource-export').replace(/[\\/:*?"<>|]/g, '_');
@@ -147,6 +152,14 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     await exportEntries(await collectNodeResources(exportRoot), baseName);
   }, [collectNodeResources, exportEntries]);
 
+  const copyNode = useCallback(async (node: FileBrowserNode, destination: CopyDestination) => {
+    const files = (await collectNodeResources(node))
+      .map((entry) => ({ name: entry.relativePath.split('/').pop() as string, path: entry.path }));
+    if ((await copyResources(withCompanions(files), destination)).length && destination === 'override') {
+      await TabResourceExplorerState.RefreshOverride();
+    }
+  }, [collectNodeResources]);
+
   const onNodeContextMenu = useCallback((event: React.MouseEvent, node: FileBrowserNode) => {
     const nodeExt = (node.name?.split('.').pop() || '').toLowerCase();
     const gffLikeExtensions = new Set([
@@ -159,25 +172,53 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     const canOpenWithHex = !!node.data?.path && (node.type === 'resource' || !!node.data?.saveGameFolder);
     const canOpenWithErf = !!node.data?.path && (
       !!node.data?.saveGameFolder ||
-      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'mod'))
+      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'mod' || nodeExt === 'rim'))
     );
 
     const items: ContextMenuItem[] = [
       {
         id: 'export-node',
-        label: 'Export',
+        label: 'Export...',
         onClick: () => {
           void handleExportNode(node);
         },
       },
       {
         id: 'export-all',
-        label: 'Export All',
+        label: node.type === 'resource' ? `Export All in "${node.parent?.name}"...` : 'Export All...',
+        disabled: node.type === 'resource' && !node.parent,
         onClick: () => {
           void handleExportAllFromNode(node);
         },
       },
     ];
+    // On a folder both would do the same.
+    if (node.type !== 'resource') items.shift();
+
+    if (node.type !== 'resource' || node.data?.path) {
+      const all = node.type === 'resource' ? '' : 'All ';
+      items.unshift(
+        {
+          id: 'copy-to-project',
+          label: ProjectFileSystem.hasRoot() ? `Copy ${all}to Project` : `Copy ${all}to Project (open a project first)`,
+          disabled: !ProjectFileSystem.hasRoot(),
+          onClick: () => { void copyNode(node, 'project'); },
+        },
+        {
+          id: 'copy-to-override',
+          label: `Copy ${all}to Override`,
+          onClick: () => { void copyNode(node, 'override'); },
+        },
+        { id: 'sep-copy', separator: true },
+      );
+    }
+
+    if (node.type === 'resource') {
+      items.push(
+        { id: 'sep-uses', separator: true },
+        { id: 'find-uses', label: 'Where Is This Used?', onClick: () => TabSearchState.FindUses(node.name) },
+      );
+    }
 
     if (canOpenWithGff) {
       items.push(
@@ -238,7 +279,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
         { id: 'sep-open-with-erf', separator: true },
         {
           id: 'open-with-erf',
-          label: 'Open as ERF',
+          label: 'Open as Archive',
           onClick: () => {
             ForgeState.tabManager.addTab(new TabERFEditorState({
               editorFile: new EditorFile({
@@ -268,7 +309,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     }
 
     showContextMenu(event.clientX, event.clientY, items);
-  }, [handleExportNode, handleExportAllFromNode, showContextMenu]);
+  }, [handleExportNode, handleExportAllFromNode, copyNode, showContextMenu]);
 
   const onNodeToggle = useCallback(async (node: FileBrowserNode) => {
     await node.ensureChildren();
@@ -281,7 +322,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     const tab = props.tab as TabResourceExplorerState;
     if(tab){
       tab.onReload = () => {
-        updateVisibleItems(TabResourceExplorerState.Resources);
+        void search(searchRef.current.query);
       }
     }
     const onGameData = () => setHasGameData(ForgeState.hasGameData);
@@ -291,45 +332,31 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     };
   });
 
-  const onSearchInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    clearTimeout(searchDelay);
-    searchQuery = e.target.value.trim();
-    setLoading(true);
-    searchDelay = setTimeout(() => {
-      search(searchQuery);
-    }, 300); // Reduced debounce time for better responsiveness
+  const search = useCallback(async (value: string) => {
+    // A newer search, or a tree that was reloaded, drops this one's results.
+    const searchId = ++searchRef.current.id;
+    let found: FileBrowserNode[] = TabResourceExplorerState.Resources;
+    if (value.length) {
+      try {
+        found = (await Promise.all(TabResourceExplorerState.Resources.map((node) => node.searchFor(value)))).flat();
+      } catch (error) {
+        console.error('Search error:', error);
+        found = [];
+      }
+      if (searchId !== searchRef.current.id) return;
+    }
+    setSearched(value);
+    updateVisibleItems(found);
+    setLoading(false);
   }, []);
 
-  const search = useCallback(async (value: string) => {
-    // Increment search ID to cancel previous searches
-    const searchId = ++currentSearchId;
-    
-    try {
-      if(!!value.length){
-        // Process each root node asynchronously
-        const searchPromises = TabResourceExplorerState.Resources.map( n => n.searchFor(value) );
-        const searchResults = await Promise.all(searchPromises);
-        
-        // Only update if this is still the current search
-        if(searchId === currentSearchId){
-          updateVisibleItems(searchResults.flat());
-        }
-      }else{
-        if(searchId === currentSearchId){
-          updateVisibleItems(TabResourceExplorerState.Resources);
-        }
-      }
-    } catch (error) {
-      console.error('Search error:', error);
-      if(searchId === currentSearchId){
-        updateVisibleItems(TabResourceExplorerState.Resources);
-      }
-    } finally {
-      if(searchId === currentSearchId){
-        setLoading(false);
-      }
-    }
-  }, []);
+  const onSearchInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value.trim();
+    clearTimeout(searchRef.current.timer);
+    searchRef.current.query = value;
+    setLoading(true);
+    searchRef.current.timer = setTimeout(() => { void search(value); }, 300);
+  }, [search]);
 
   // Handle pagination for large lists
   const updateVisibleItems = useCallback((items: FileBrowserNode[]) => {
@@ -359,9 +386,10 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
         depth={0}
         onContextMenu={onNodeContextMenu}
         onToggleNode={onNodeToggle}
+        showSource={!!searched}
       />
     ));
-  }, [visibleItems, onNodeContextMenu, onNodeToggle]);
+  }, [visibleItems, searched, onNodeContextMenu, onNodeToggle]);
   
   return (
     <div className="resource-explorer">
@@ -372,8 +400,8 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
           </ForgeInputGroup.Text>
           <ForgeInput
             type="search"
-            placeholder="Search"
-            aria-label="Search"
+            placeholder="Search game files"
+            aria-label="Search game files"
             onChange={onSearchInput}
           />
         </ForgeInputGroup>
@@ -394,8 +422,17 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
             Load Game Directory…
           </ForgeButton>
         </div>
+      ) : searched && resourceList.length === 0 ? (
+        <div className="resource-explorer__empty" role="status">
+          <p>No game file is named like &ldquo;{searched}&rdquo;. Use * and ? to match part of a name, such as <code>p_*.utc</code>.</p>
+        </div>
       ) : (
         <div className="resource-explorer__tree">
+          {searched ? (
+            <p className="resource-explorer__count" role="status">
+              {resourceList.length.toLocaleString()} {resourceList.length === 1 ? 'file' : 'files'}
+            </p>
+          ) : null}
           <ForgeTreeView>
             {resourceListItems}
           </ForgeTreeView>

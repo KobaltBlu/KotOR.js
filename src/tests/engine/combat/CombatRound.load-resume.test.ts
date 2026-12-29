@@ -87,6 +87,7 @@ import {
   normalizeCombatObjectId,
 } from '@engine/combat/combatObjectId';
 import { CombatRound } from '@engine/combat/CombatRound';
+import { GameState } from '@engine/runtime/GameState';
 import { CombatRoundAction } from '@engine/combat/CombatRoundAction';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
 import { GameObjectConstant } from '@core/enums/module/GameObjectConstant';
@@ -211,6 +212,40 @@ describe('CombatRound mid-load duel / schedule recovery', () => {
 
     expect(queueAttackActions).toHaveBeenCalled();
     expect(owner.combatData.lastAttackTarget).toBe(foe);
+  });
+
+  it('saves what still waits, the feat of a swing, and no duel partner', () => {
+    const owner = makeCreature(5101);
+    const foe = makeCreature(5102);
+    const action = (type: CombatActionType) => Object.assign(new CombatRoundAction(owner), { actionType: type, target: foe });
+    for(const game of ['KOTOR', 'TSL']){
+      (GameState as any).GameKey = game;
+      const round = new CombatRound(owner);
+      Object.assign(round, { roundStarted: true, engaged: true, master: true, duelPartner: foe });
+      round.action = action(CombatActionType.ATTACK_USE_FEAT);
+      round.scheduledActionList = [action(CombatActionType.ATTACK)];
+      round.attackList[0].attackType = 28;
+      const saved = round.toStruct();
+      expect(saved.hasField('DuelPartner')).toBe(false);
+      expect(saved.getFieldByLabel('SchedActionList').getChildStructs()).toHaveLength(1);
+
+      const loaded = new CombatRound(owner);
+      loaded.fromStruct(saved);
+      expect(loaded.attackList[0].attackType).toBe(28);
+      expect(loaded.scheduledActionList.map((a) => a.actionType)).toEqual([CombatActionType.ATTACK]);
+    }
+    (GameState as any).GameKey = 0;
+  });
+
+  it('does not swing again in a loaded round that already had its swing', () => {
+    const owner = makeCreature(5201);
+    const foe = makeCreature(5202);
+    const round = owner.combatRound as CombatRound;
+    Object.assign(round, { roundStarted: true, dodgeTarget: foe, currentAttack: 1, scheduledActionList: [] });
+    round.recoverEmptyOrInvalidScheduleAfterLoad();
+    expect(queueAttackActions).not.toHaveBeenCalled();
+    expect(round.roundStarted).toBe(true);
+    expect(round.attackTarget).toBe(foe);
   });
 
   it('ends round when schedule empty and no fallback target', () => {

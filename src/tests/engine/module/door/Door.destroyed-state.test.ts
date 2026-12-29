@@ -47,6 +47,19 @@ describe('bashed door', () => {
     expect(door.alsoOpenState).toBe(ModuleDoorOpenState.DESTROYED);
   });
 
+  it('is still destroyed after a load, without dying again', () => {
+    const door = makeDoor(2);
+    door.openState = door.alsoOpenState = ModuleDoorOpenState.DESTROYED;
+    const onDeath = { run: jest.fn() };
+    door.scripts = new Proxy({}, { get: () => onDeath });
+    door.restoreOpenState();
+    door.applyDeath();
+    expect(door.openState).toBe(ModuleDoorOpenState.DESTROYED);
+    expect(door.isPassable()).toBe(true);
+    expect(door.setAnimationState).toHaveBeenCalledWith(ModuleDoorAnimState.DEAD);
+    expect(onDeath.run).not.toHaveBeenCalled();
+  });
+
   it('keeps swinging open when its model has no dead animation', () => {
     const door = makeDoor();
     const model = Object.create(GpuOdysseyModel.prototype);

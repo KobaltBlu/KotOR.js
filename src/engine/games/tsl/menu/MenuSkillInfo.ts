@@ -20,7 +20,7 @@ export class MenuSkillInfo extends K1_MenuSkillInfo {
     super();
     this.gui_resref = 'skillinfo_p';
     this.background = '';
-    this.voidFill = true;
+    this.voidFill = false;
     this.isOverlayGUI = true;
   }
 

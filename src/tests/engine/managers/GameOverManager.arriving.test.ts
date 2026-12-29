@@ -32,6 +32,7 @@ describe('a fallen host in a new area', () => {
   });
 
   it('is not the end before the area is ready', () => {
+    setMultiplayerRole('host');
     (GameState as any).module.readyToProcessEvents = false;
     GameOverManager.TempDeathUpdate(1);
     expect(lost).not.toHaveBeenCalled();

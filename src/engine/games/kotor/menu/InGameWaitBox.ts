@@ -83,12 +83,7 @@ export class InGameWaitBox extends InGameConfirm {
     if(look.back) this.BTN_CANCEL.setText(plain(look.back.label));
     this.showOk = !!look.main;
     this.showCancel = !!look.back;
-    this.LB_MESSAGE.extent.top = 0;
-    this.LB_MESSAGE.setItem(message);
-    this.messageBoxHeight = this.LB_MESSAGE.children[0].textSize.y;
-    this.LB_MESSAGE.extent.height = this.LB_MESSAGE.height = this.messageBoxHeight;
-    this.LB_MESSAGE.resizeControl();
-    this.resizeModal();
+    this.resizeModal(message);
     // Not the first button, which a second press on Play would pick.
     this.selectedControl = this.getBackControl();
     if(this.isVisible()){

@@ -10,6 +10,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
+import { isCreature } from "@engine/module/guards/isCreature";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 
 /**
@@ -30,6 +31,8 @@ import { isGameObject } from "@engine/module/guards/isGameObject";
 export type QueueAttackActionsOptions = {
   /** Sticky target died during end-round cleanup (force nearest-enemy retarget). */
   forceNearest?: boolean;
+  /** Who was just struck down: what it had seen is looked through first. */
+  fallen?: GameObject;
 };
 
 function isDeadOrMissing(target: GameObject | undefined): boolean {
@@ -148,7 +151,10 @@ export function queueAttackActions(
   let next: GameObject | undefined = requeueSticky ? sticky : undefined;
 
   if(useNearest){
-    next = getNearestEnemy(creature, maxRange);
+    if(isCreature(options?.fallen)){
+      next = getNearestEnemy(creature, maxRange, { searcher: options.fallen });
+    }
+    next ??= getNearestEnemy(creature, maxRange);
     if(!next){
       clearCombatModeNoEnemy(creature, maxRange);
       return false;
@@ -175,6 +181,9 @@ export function queueAttackActions(
   }
 
   creature.attackCreature(next);
+  if(creature.combatData.playerOrderedTarget === next){
+    creature.combatData.playerOrderedTarget = undefined;
+  }
 
   // AddAttackAction / QueueAttackActions: clear lastAttacker when
   // it equals the (re)queued target so hits cannot keep pulling focus.

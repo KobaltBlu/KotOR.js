@@ -1,11 +1,19 @@
 import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { extendGuestTrails } from "@engine/pathfinding/followTrail";
 import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer, sharedPazaak } from "@engine/multiplayer/multiplayerRole";
+import { getActiveSetStateType, isMobileSetState } from "@engine/effects/setStateEffect";
+import { HEARTBEAT_MIN_MS, resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
+import type { LogPart } from "@engine/combat/combatLog";
+import { canMoveByAIState } from "@engine/module/creature/aiState";
+import { updateColdBreath } from "@engine/module/creature/coldBreath";
 import { CreatureStealthVisuals } from "@engine/module/creature/CreatureStealthVisuals";
+import { CreatureConcealment } from "@engine/module/creature/CreatureConcealment";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import type { ModelPlayEvent } from "@engine/render/sceneNode";
-import { Vector3 } from "@math";
+import { Quaternion, Vector3 } from "@math";
+import { updateGroundTilt } from "@engine/module/creature/groundTilt";
 import { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import type { AreaRoom } from "@engine/module/area/AreaRoom";
@@ -17,6 +25,7 @@ import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { ModuleCreatureAnimState, isTransientCombatAnimIndex } from "@core/enums/module/ModuleCreatureAnimState";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
+import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { GameObjectLoadPipeline } from "@engine/module/serialization/GameObjectLoadPipeline";
 import { creatureSerializer } from "@engine/module/serialization/CreatureSerializer";
 import type { SerializeContext } from "@engine/module/serialization/types";
@@ -29,6 +38,7 @@ import { CExoLocString } from "@core/resource/CExoLocString";
 import { MDLLoader, ResourceLoader } from "@engine/loaders";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { SSFObject } from "@core/resource/SSFObject";
+import { SSFType } from "@core/enums/resource/SSFType";
 import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSkill } from "@engine/talents/TalentSkill";
@@ -36,11 +46,15 @@ import { TalentSpell } from "@engine/talents/TalentSpell";
 import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { CreatureStance } from "@engine/enums/engine/CreatureStance";
 import { CreaturePerceptionService } from "@engine/module/creature/CreaturePerceptionService";
+import { applyAutoBalance, repairUnscaledCreature } from "@engine/module/creature/autoBalance";
+import type { SpecialAbility } from "@engine/module/creature/specialAbilities";
 import { CreatureStatsService } from "@engine/module/creature/CreatureStatsService";
 import { CreatureCombatService } from "@engine/module/creature/CreatureCombatService";
+import { isCorpsePose, releaseCorpsePose } from "@engine/module/creature/deathPose";
 import { CreatureDeathCorpseService } from "@engine/module/creature/CreatureDeathCorpseService";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
 import { CreatureModelService } from "@engine/module/creature/CreatureModelService";
+import { applyClothedAppearance } from "@engine/module/creature/clothedAppearance";
 import { CreatureEquipmentService } from "@engine/module/creature/CreatureEquipmentService";
 import type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
 export type { CreaturePartyFollowInfo } from "@engine/module/creature/partyFollowInfo";
@@ -54,6 +68,8 @@ import { testStringAgainstPattern } from "@core/utility/listenPattern";
 import { drainHeardStringHead } from "@engine/combat/speakStringBroadcast";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { END_ROUND_SCRIPT_INTERVAL_MS } from "@engine/combat/combatEngagement";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
@@ -63,7 +79,7 @@ import { AttackResult } from "@core/enums/combat/AttackResult";
 // import { ICombatAction } from "@engine/interface/combat/ICombatAction";
 import { DLGObject } from "@engine/dialog/DLGObject";
 import {
-  APPEARANCE_EVIL_BODY_ALIGN_MAX,
+  evilBodyAlignment,
   SWCreatureAppearance,
 } from "@engine/rules/SWCreatureAppearance";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
@@ -74,6 +90,7 @@ import {
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import type { InterAreaWaypoint } from "@engine/pathfinding/interAreaPath";
 import { buildPathAroundCreature } from "@engine/pathfinding/pathAroundCreature";
+import { isPathEnemy, runPathBlockedScript } from "@engine/pathfinding/pathBlocked";
 import { nudgeFriendlyCreatures } from "@engine/pathfinding/friendlyNudge";
 import { resolvePlayerControlStep } from "@engine/movement/playerControlPolicy";
 import { tickExternalForceStep } from "@engine/movement/externalForcePolicy";
@@ -119,6 +136,7 @@ import { WeaponType } from "@core/enums/combat/WeaponType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { AudioEngine } from "@engine/audio/AudioEngine";
+import { LipSyncPlayer } from "@engine/audio/LipSyncPlayer";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { BitWise } from "@core/utility/BitWise";
 import { GameObjectConstant } from "@core/enums/module/GameObjectConstant";
@@ -142,7 +160,7 @@ import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { ExperienceType } from "@engine/enums/engine/ExperienceType";
 import { ScriptHook } from "@core/enums/module/ScriptHook";
-import { MineSkillResult, resolvePassiveMineDetect } from "@engine/actions/mineSkill";
+import { CreatureMineSpotting } from "@engine/module/creature/CreatureMineSpotting";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
 import {
   ExcitedDurationRow,
@@ -178,6 +196,7 @@ import {
 } from "@engine/module/saving-throw/savingThrowMath";
 import {
   getCreatureSpeedRates,
+  getRuleSpeedRates,
   coalesceDriveAnimRun,
   coalesceDriveAnimWalk,
   coalesceDriveMaxSpeed,
@@ -204,6 +223,7 @@ import {
   playerDesiredFacingRad,
   playerIntegrateRk4,
   playerKillReleasedAxisVelocity,
+  stickDesired,
   playerSetSWAnimationSpeedMag,
   playerShouldApplyTurn,
   playerStepAlongFacing,
@@ -214,23 +234,32 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import {
   applyMobilityMovementBonus,
   clampMovementRateFactor,
+  MOVEMENT_RATE_MAX,
+  MOVEMENT_RATE_MIN,
+  normalizeSpeedIncreasePercent,
 } from "@engine/pathfinding/locomotion";
 import { ModuleCreatureAmbientState } from "@core/enums/module/ModuleCreatureAmbientState";
 import { GameEffectSetStateType } from "@core/enums/effects/GameEffectSetStateType";
 import type { SWAnimation } from "@engine/rules/SWAnimation";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isAreaOfEffect } from "@engine/module/guards/isAreaOfEffect";
 import { isDoor } from "@engine/module/guards/isDoor";
 import type { Door } from "@engine/module/door/Door";
 import { ModuleDoorAnimState } from "@core/enums/module/ModuleDoorAnimState";
 import { isEncounter } from "@engine/module/guards/isEncounter";
 import { isGameObject } from "@engine/module/guards/isGameObject";
 import { isPlaceable } from "@engine/module/guards/isPlaceable";
-import { isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
+import { isCombatMovementBlocked, isFadeStoppingMovement } from "@engine/controls/gameplayOptions";
 import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { canFaceToward } from "@engine/module/facingMinDistance";
-import { creatureTurnStep } from "@engine/movement/facing";
 import { carriedBy } from "@engine/multiplayer/bags/guestBags";
+import { playHitSounds } from "@engine/combat/hitSounds";
+import { updateRollingSound } from "@engine/module/creature/rollingSound";
+import { FootstepVisuals } from "@engine/module/creature/footstepVisuals";
+import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@engine/module/creature/bodyFallSound";
+import { darkSideFace } from "@engine/rules/SWHead";
+import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
 
 /**
@@ -258,7 +287,8 @@ export class Creature extends GameObject {
       current === ModuleCreatureAnimState.DIE ||
       current === ModuleCreatureAnimState.DIE1 ||
       current === ModuleCreatureAnimState.DEAD ||
-      current === ModuleCreatureAnimState.DEAD1;
+      current === ModuleCreatureAnimState.DEAD1 ||
+      current === ModuleCreatureAnimState.DEAD_PRONE;
     if(requested === ModuleCreatureAnimState.DEAD){
       return isDeadFamily ? requested : ModuleCreatureAnimState.DIE;
     }
@@ -281,6 +311,7 @@ export class Creature extends GameObject {
     if(
       requested === ModuleCreatureAnimState.DEAD ||
       requested === ModuleCreatureAnimState.DEAD1 ||
+      requested === ModuleCreatureAnimState.DEAD_PRONE ||
       requested === ModuleCreatureAnimState.DIE ||
       requested === ModuleCreatureAnimState.DIE1 ||
       requested === ModuleCreatureAnimState.GET_UP_DEAD ||
@@ -289,7 +320,11 @@ export class Creature extends GameObject {
       return requested;
     }
     // DIE/DIE1 play over a looping DEAD/DEAD1, so a fall cut short gets up too.
-    if(current === ModuleCreatureAnimState.DEAD || current === ModuleCreatureAnimState.DIE){
+    if(
+      current === ModuleCreatureAnimState.DEAD ||
+      current === ModuleCreatureAnimState.DIE ||
+      current === ModuleCreatureAnimState.DEAD_PRONE
+    ){
       return ModuleCreatureAnimState.GET_UP_DEAD;
     }
     if(current === ModuleCreatureAnimState.DEAD1 || current === ModuleCreatureAnimState.DIE1){
@@ -331,6 +366,11 @@ export class Creature extends GameObject {
   head: GpuOdysseyModel;
   aiStyle: number;
   isCommandable: boolean;
+
+  /** Wait between the last heartbeat and the next. */
+  heartbeatIntervalMs: number = HEARTBEAT_MIN_MS;
+  /** The heartbeat runs on the next update, whatever the wait. */
+  heartbeatDue: boolean = false;
   bodyBag: number;
   /** Object id of the body-bag placeable spawned from this corpse (client link). */
   bodyBagObjectId: number = 0;
@@ -359,8 +399,10 @@ export class Creature extends GameObject {
   retainedCorpseFadeRemaining: number = -1;
   /** Party stealth mode (stealth_mode). */
   stealthMode: boolean = false;
-  /** TSL SetFakeCombatState — combat anims without real combat. */
+  /** TSL SetFakeCombatState: a combat stance for show. It doesn't run out by itself. */
   fakeCombatState: boolean = false;
+  /** TSL SetHealTarget: who the healer AI means to heal. */
+  healTarget: GameObject = undefined;
   /** Last object targeted by ActionMoveToObject / ForceMove (GetAttemptedMovementTarget). */
   attemptedMovementTarget: GameObject = undefined;
   /**
@@ -374,6 +416,8 @@ export class Creature extends GameObject {
    * (DesiredAttackRange − target cre_personal_space). 0 = use default perspace.
    */
   pathFindApproachPersonalSpace: number = 0;
+  /** The target being closed in on for an attack, and the range the attack wants. */
+  attackApproach: { target: GameObject, range: number } | undefined;
   /**
    * Temporary drive / walk-line personal space override for narrow corridor
    * escape (e.g. doorway jam recovery). < 0 = unset (use appearance perspace).
@@ -385,6 +429,8 @@ export class Creature extends GameObject {
    * Affects passive mine range/bonus and contested Awareness vs Stealth.
    */
   detectMode: boolean = true;
+  /** TSL: degrees behind this creature where the player is harder to spot. */
+  blindSpot: number = 120;
   /** Silence / Psychic Static */
   silenced: boolean = false;
   /** Deafness flag (perception / ASF parent) */
@@ -397,6 +443,8 @@ export class Creature extends GameObject {
   bodyFuel: boolean = false;
   /** Lightsaber Throw in progress */
   throwingLightsaber: boolean = false;
+  /** The lightsaber while it is in the air. */
+  thrownLightsaber: { dispose: () => void } | undefined;
   /** saber throw projectile rate */
   lightsaberThrowRate: number = 37;
   /**
@@ -446,6 +494,8 @@ export class Creature extends GameObject {
    * (walk-back toward a goal behind the creature).
    */
   moveDirOverride: { x: number; y: number } | undefined;
+  /** Whether the last move was at a run. Stays set after stopping, until the next walk. */
+  lastMoveRan: boolean = false;
   /** creature vision/detect bits. */
   visionFlags: number = 0;
 
@@ -458,13 +508,14 @@ export class Creature extends GameObject {
   fortbonus: number;
   refbonus: number;
   willbonus: number;
-  fortitudeSaveThrow: number;
-  reflexSaveThrow: number;
-  willSaveThrow: number;
 
   challengeRating: number;
-  /** TSL autobalance.2da row (0 = no autobalance); its CRMod adjusts kill experience. */
+  /** Whether the saved creature had spawned; undefined when the file doesn't say. */
+  spawnScriptFired?: boolean;
+  /** TSL autobalance.2da row (0 = no autobalance): scales the creature to the player's level (see autoBalance). */
   multiplierSet: number;
+  /** Kills made during a TSL Fury, undefined outside one. */
+  furyKills?: number;
   /** TSL player level when this creature spawned; the base of its autobalanced challenge rating. */
   pcLevelAtSpawn: number;
   /**
@@ -491,13 +542,16 @@ export class Creature extends GameObject {
   /** Active Jedi Form spell id (TSL); 0 = none. */
   currentForm: number;
   currentHitPoints: number;
+  /** Vitality from effects such as combat stims: goes first when hurt, and goes away with the effect. */
+  temporaryHitPoints = 0;
   deity: string;
   disarmable: number;
   isHologram: boolean;
-  /** Texture of the active bumped-out force shield shell (ProgFX 1400-1499), '' when none. */
-  forceShieldTexture = '';
+  /** What speed effects make of the creature's pace, before feats. */
+  movementRate = 1;
   /** Stealth sound, shell or distortion, and the cloak-off flash. */
   readonly stealthVisuals = new CreatureStealthVisuals(this);
+  readonly concealment = new CreatureConcealment(this);
   experience: number;
   feats: TalentFeat[];
   firstName: CExoLocString;
@@ -515,6 +569,7 @@ export class Creature extends GameObject {
   lastName: CExoLocString;
   /** — present for party members. */
   readonly creaturePerceptionService: CreaturePerceptionService;
+  readonly mineSpotting = new CreatureMineSpotting(this);
   readonly statsService: CreatureStatsService;
   readonly combatService: CreatureCombatService;
   readonly deathCorpseService: CreatureDeathCorpseService;
@@ -528,6 +583,8 @@ export class Creature extends GameObject {
   naturalAC: number;
   noPermDeath: number;
   notReorienting: number;
+  /** TSL: walks through other creatures, and they through it. */
+  ignoresCreatures: boolean = false;
   palletID: number;
   partyInteract: number;
   phenotype: number;
@@ -545,7 +602,11 @@ export class Creature extends GameObject {
   race: number;
   skills: TalentSkill[];
   soundSetFile: number;
-  specialAbilities: any[];
+  specialAbilities: SpecialAbility[];
+  /** Caster level of the special ability being used; unset when the last power was cast another way. */
+  abilityCasterLevel: number | undefined;
+  /** Portrait named by the creature itself, for when portraitId points at no row. */
+  portraitResRef: string = '';
   subrace: number;
   /** The creature's subrace name string (the int subrace stays in subrace). */
   subraceName: string = '';
@@ -596,6 +657,12 @@ export class Creature extends GameObject {
    * TestDistance fails before giving up (hex while < 6).
    */
   pathBlockFailCount: number;
+  /** Times the current move order walked into somebody who doesn't step aside. */
+  walkBumpCount = 0;
+  /** Who stood in the way, and where, when the script last heard of it. */
+  reportedInTheWay: { id: number; x: number; y: number } | undefined;
+  /** Which way round a creature in the way to try first. */
+  detourOtherSide = false;
   /**
    * Camera-relative client controller state.
    * Used for direct WASD / stick; ActionDrive remains the discrete server path.
@@ -603,7 +670,9 @@ export class Creature extends GameObject {
   playerControl: PlayerCamRelativeState;
   /** On a guest: the host says this creature is stunned, held or knocked down. */
   heldByHost = false;
-  groundTilt: Vector3;
+  /** Lean the ground called for last frame, and whether the model leans now. */
+  groundTilt = new Quaternion();
+  leaning = false;
   up: Vector3;
   declare lipObject: LIPObject;
   walk: boolean;
@@ -679,6 +748,8 @@ export class Creature extends GameObject {
   excitedDuration: number;
   /** Combat engagement timer (ms).; SetCombatState refreshes to 8000. */
   combatStateTimer: number;
+  /** TSL: milliseconds of combat left until the end-of-round script runs again. */
+  endRoundScriptTimer: number = END_ROUND_SCRIPT_INTERVAL_MS;
   /** ResolveInitiative — non-party AI combat refresh pending. */
   combatAiRefreshPending: boolean = false;
   /** 1=Damage, 2=SpellCast; Damage sticks over SpellCast. */
@@ -688,6 +759,7 @@ export class Creature extends GameObject {
    * inventory Use Item shows TLK 42409.
    */
   instantItemCooldownMs: number;
+  /** Which way the creature is turning, when far enough to step round (see turnStepDirection). */
   turning: number;
   deathAnimationPlayed: boolean;
   /** One-shot guard for Animation Missing console spam. */
@@ -706,6 +778,8 @@ export class Creature extends GameObject {
    * Head tracking enabled
    */
   headTrackingEnabled: boolean = true;
+  /** A script keeps the head still in conversations; the body does all the facing. */
+  headLockedInDialog: boolean = false;
   /** K2 SetOrientOnClick — when false, skip facing the player on dialog click. Default true. */
   orientOnClick: boolean = true;
   /**
@@ -780,6 +854,7 @@ export class Creature extends GameObject {
 
     //Last target this creature attempted to attack
     this.combatData.lastAttemptedAttackTarget = undefined;
+    this.combatData.playerOrderedTarget = undefined;
     //Last target attacked by this creature
     this.combatData.lastAttackTarget = undefined;
     //Last target attacked with a spell by this creature
@@ -794,8 +869,6 @@ export class Creature extends GameObject {
     this.combatData.lastHostileActor = undefined;
     //Last creature who attacked this creature with a spell
     this.combatData.lastSpellAttacker = undefined;
-    //Last Combat Feat Used
-    this.combatData.lastCombatFeatUsed = undefined;
     //Last Force Power Used
     this.combatData.lastForcePowerUsed = undefined;
     //Last Attack Result
@@ -816,9 +889,6 @@ export class Creature extends GameObject {
     this.fortbonus = 0;
     this.refbonus = 0;
     this.willbonus = 0;
-    this.fortitudeSaveThrow = 0;
-    this.reflexSaveThrow = 0;
-    this.willSaveThrow = 0;
 
     this.appearance = 0;
     this.pm_Appearance = 0;
@@ -945,7 +1015,6 @@ export class Creature extends GameObject {
     // SetAnimation runs after ReadStatsFromGff (LoadCreature).
     this.combatData.combatActionTimer = 3; 
     this.combatData.combatState = false;
-    this.combatData.lastAttackAction = ActionType.ActionInvalid;
     this.blockingTimer = 0;
     this.walkSpeedFactor = 0;
     this.pathBlockFailCount = 0;
@@ -962,7 +1031,6 @@ export class Creature extends GameObject {
     this.forcePushAnimPhase = -1;
 
     // this.groundFace = undefined;
-    this.groundTilt = new Vector3();
     this.up = new Vector3(0, 0, 1);
 
     this.lockDialogOrientation = false;
@@ -1011,38 +1079,46 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Recalc movement_rate_factor from MSI/MSD effects.
-   * : best increase (absolute %) × (100 − best decrease %) / 100,
-   * clamped to [0.125, 1.5] like GetWalkRate / GetRunRate.
-   * TSL GetMovementRateFactor: Mobility feat (0xc3) adds +0.1 before clamp.
+   * A speed effect took hold: each one multiplies the rate, which stays
+   * between 0.125 and 1.5 whatever is stacked.
    */
-  updateMovementSpeed(){
-    let bestIncrease = 100;
-    let bestDecrease = 0;
+  multiplyMovementRate(multiplier: number){
+    this.setMovementRate(this.movementRate * multiplier);
+  }
 
-    for(let i = 0, len = this.effects.length; i < len; i++){
-      const effect = this.effects[i];
+  /**
+   * A speed effect ended. The rate starts over from 1, and what every other
+   * effect gives or takes is added up instead. Effects linked to the one that
+   * ended are going too and no longer count.
+   */
+  rebuildMovementRate(removedId = 0){
+    let percent = 100;
+    for(const effect of this.effects){
+      if(removedId && effect.id === removedId) continue;
       if(effect.type == GameEffectType.EffectMovementSpeedIncrease){
-        let pct = effect.getInt(0) | 0;
-        if(pct < 100) pct += 100;
-        if(pct > bestIncrease) bestIncrease = pct;
+        percent += normalizeSpeedIncreasePercent(effect.getInt(0)) - 100;
       }else if(effect.type == GameEffectType.EffectMovementSpeedDecrease){
-        const pct = effect.getInt(0) | 0;
-        if(pct > 0 && pct < 100 && pct > bestDecrease){
-          bestDecrease = pct;
-        }
+        percent -= effect.getInt(0) | 0;
       }
     }
+    this.setMovementRate(percent / 100);
+  }
 
-    let factor = (bestIncrease / 100) * ((100 - bestDecrease) / 100);
-    // TSL Mobility (feat 0xc3 / 195) — GetMovementRateFactor +0.1
-    const hasMobility = this.getHasFeat(CombatFeatType.MOBILITY);
-    factor = applyMobilityMovementBonus(
-      factor,
-      hasMobility,
-      getDefaultRuntimeContext().getGameKey() === 'k2'
-    );
-    this.movementSpeed = clampMovementRateFactor(factor);
+  private setMovementRate(rate: number){
+    this.movementRate = Math.min(MOVEMENT_RATE_MAX, Math.max(MOVEMENT_RATE_MIN, rate));
+  }
+
+  /**
+   * What walking and running speeds are multiplied by. TSL looks for the
+   * Mobility feat each time, so it counts from the moment it is learned.
+   */
+  get movementSpeed(): number {
+    const isTsl = getDefaultRuntimeContext().getGameKey() === 'k2';
+    return clampMovementRateFactor(applyMobilityMovementBonus(
+      this.movementRate,
+      isTsl && this.getHasFeat(CombatFeatType.MOBILITY),
+      isTsl
+    ));
   }
 
   /**
@@ -1071,7 +1147,8 @@ export class Creature extends GameObject {
       return;
     }
 
-    if(this.isDebilitated()) return;
+    // Fear and confusion don't stop a creature from walking.
+    if(this.isDebilitated() && !isMobileSetState(getActiveSetStateType(this))) return;
 
     const action = this.actionQueue?.[0];
     if(!action) return;
@@ -1117,8 +1194,16 @@ export class Creature extends GameObject {
     if(this.destroyed || this.willDestroy) return;
     if(!this.isReady) return;
 
+    // The leader has something to do: back from free look to the normal camera.
+    if(
+      GameState.Mode === EngineMode.FREELOOK && this.actionQueue.length &&
+      this === (GameState.PartyManager.party[0] as any)
+    ){
+      EngineModeController.SetEngineMode(EngineMode.INGAME);
+    }
+
     const mode = getDefaultRuntimeContext().getMode();
-    if(mode != EngineMode.INGAME && mode != EngineMode.MINIGAME && mode != EngineMode.DIALOG){
+    if(mode != EngineMode.INGAME && mode != EngineMode.FREELOOK && mode != EngineMode.MINIGAME && mode != EngineMode.DIALOG){
       this._creatureLocoThisFrame = false;
       return;
     }
@@ -1128,12 +1213,13 @@ export class Creature extends GameObject {
     if(!this.isDead()){
       this.combatService.processDamageList(delta);
       this.deathStarted = false;
+      if(!this.isDead()) releaseCorpsePose(this);
 
       // Corpses lock the action queue on DEAD; living NPCs in a scripted dead
       // pose (ActionPlayAnimation) must still tick their timed action.
       // Damage above may have just killed this creature.
       const corpseActionLock =
-        this.isDead() && this.animationState.index == ModuleCreatureAnimState.DEAD;
+        this.isDead() && isCorpsePose(this.animationState.index);
       if(!corpseActionLock){
         if(!this._creatureLocoThisFrame){
           this.updateActionQueue(delta);
@@ -1148,14 +1234,10 @@ export class Creature extends GameObject {
     this.combatService.updateCombatTick(delta);
     this.creaturePerceptionService.updatePerceptionList(delta);
     this.creaturePerceptionService.updateListeningPatterns();
+    this.mineSpotting.update(delta);
 
     // Deferred effects (when deferEventUpdate was set)
-    if(this.deferEventUpdate){
-      for(let i = 0, len = this.effects.length; i < len; i++){
-        const effect = this.effects[i];
-        if(effect) effect.update(delta);
-      }
-    }
+    if(this.deferEventUpdate) this.updateEffects(delta);
 
     this.statsService.updateRegen(delta);
     this.combatService.adjustAILevel();
@@ -1178,6 +1260,12 @@ export class Creature extends GameObject {
     if(this.spawned){
       this.collisionManager.roomCheck(delta);
     }
+  }
+
+  /** A hidden creature is not drawn until the player's character notices it. */
+  updateModelVisibility(){
+    super.updateModelVisibility();
+    if(this.model && this.concealment.isHidden()) this.model.visible = false;
   }
 
   updatePaused(delta: number = 0){
@@ -1213,6 +1301,7 @@ export class Creature extends GameObject {
     }
 
     this.stealthVisuals.update(delta);
+    this.concealment.update(delta);
 
     // Converted to KeepCorpse during updateDestroy this frame
     if(this.isRetainedCorpse){
@@ -1236,12 +1325,9 @@ export class Creature extends GameObject {
     this.sphere.radius = this.getHitDistance() * 2;
 
     const mode = getDefaultRuntimeContext().getMode();
-    if(mode == EngineMode.INGAME || mode == EngineMode.MINIGAME || mode == EngineMode.DIALOG){
+    if(mode == EngineMode.INGAME || mode == EngineMode.FREELOOK || mode == EngineMode.MINIGAME || mode == EngineMode.DIALOG){
 
-      if(this.animationState.index == ModuleCreatureAnimState.IDLE){
-        this.footstepEmitter.isLooping = false;
-        this.footstepEmitter.stop();
-      }
+      updateRollingSound(this);
 
       if(!this.isReady){
         return;
@@ -1260,6 +1346,7 @@ export class Creature extends GameObject {
       const playerControlCommitted = this.updateLocomotionFrame(delta);
 
       this.animationService.promoteIdleCombatAnimation();
+      this.animationService.updateIdleFidget(delta);
 
       this.animationService.updateAnimationState();
       this.animationService.updateWorldSpaceAnimationPose();
@@ -1296,11 +1383,13 @@ export class Creature extends GameObject {
         this.collisionTimer = 0;
       }
 
+      this.keepFacingLock();
       this.turning = 0;
       if(this.facingAnim){
         const current = Utility.NormalizeRadian(this.rotation.z);
         const target = this.facing;
         const remaining = Utility.NormalizeRadian(target - current);
+        this.turning = turnStepDirection(remaining);
         const step = this.facingSpeed > 0
           ? this.facingSpeed * delta
           : creatureTurnStep(remaining, delta);
@@ -1310,12 +1399,12 @@ export class Creature extends GameObject {
           this.facingAnim = false;
         }else{
           this.rotation.z = Utility.NormalizeRadian(current + Math.sign(remaining) * step);
-          this.turning = Math.sign(remaining);
         }
         this.markCollisionMatrixDirty("facing");
       }
 
       this.animationService.updateStationaryTurnAnimation();
+      updateGroundTilt(this);
       this.equipmentService.updateWearableEquipment(delta);
 
       if(!this.position.equals(this.lastPosition)){
@@ -1405,12 +1494,14 @@ export class Creature extends GameObject {
     const inputHeld =
       mayPlayerControl &&
       !!this.playerControl?.active &&
-      !isCombatMovementBlocked(this, GameState.iniConfig);
+      !this.isMovementInputStopped();
     const inputIgnored = tickHeldMovement(this, inputHeld, delta);
     const usePlayerControl =
       mayPlayerControl &&
       !inputIgnored &&
       (!!this.playerControl?.active || playerControlMoving);
+
+    if(mayPlayerControl && !usePlayerControl) this.faceSelectedOpponent(delta);
 
     let playerControlCommitted = false;
     if(usePlayerControl){
@@ -1525,6 +1616,11 @@ export class Creature extends GameObject {
       
     this.actionQueue.process( delta );
     this.action = this.actionQueue[0];
+    // With no orders and no round left, there is no target either.
+    if(!this.action && !this.combatRound?.roundStarted && !this.combatRound?.scheduledActionList?.length){
+      this.combatData?.forgetAttackTargets?.();
+      this.combatData?.forgetSpellTargets?.();
+    }
     if(!(this.action)){
       const currentPlayer = guestLeaderOf(this) ?? runtime.getCurrentPlayer?.();
       if(
@@ -1533,22 +1629,8 @@ export class Creature extends GameObject {
         !isRemotelyPlayed(this) &&
         !this.facingAnim
       ){
-        if(this.combatData.combatState){
-          // Do not keep staring at the PC once combat starts.
-          if(this.lookAtObject === currentPlayer){
-            this.lookAtObject = undefined;
-          }
-        }else{
-          this.lookAtObject = currentPlayer;
-          const targetFacing = Math.atan2(
-            this.position.y - currentPlayer.position.y,
-            this.position.x - currentPlayer.position.x
-          ) + Math.PI/2;
-          const diff = Math.abs(Utility.NormalizeRadian(targetFacing - this.rotation.z));
-          if(diff > Math.PI / 6){
-            this.setFacing(targetFacing, false);
-          }
-        }
+        // With the head only: the body turns as part of following.
+        this.lookAt(currentPlayer, 8);
       }
     }
 
@@ -1556,6 +1638,11 @@ export class Creature extends GameObject {
 
   updateListeningPatterns(){
     return this.creaturePerceptionService.updateListeningPatterns();
+  }
+
+  /** Look at everyone nearby on the next update instead of waiting for the next look. */
+  requestLook(){
+    this.creaturePerceptionService.requestLook();
   }
 
   updatePerceptionList(delta = 0){
@@ -1639,7 +1726,6 @@ export class Creature extends GameObject {
       this.subtractHP(amount);
     }
     this.combatData.lastDamager = oAttacker;
-    this.combatData.lastAttacker = oAttacker;
     this.assignHostileActor(oAttacker);
 
     // Only adopt the damager as attack target when we have no live focus
@@ -1670,10 +1756,19 @@ export class Creature extends GameObject {
     return false;
   }
 
+  /**
+   * Movement input takes no steps while the character is choked, knocked down,
+   * frightened or otherwise out of action, or still getting up.
+   */
+  isMovementHeld(): boolean {
+    return !canMoveByAIState(this) || this.isDebilitated();
+  }
+
   canMove(){
-    return !this.heldByHost && !this.isParalyzed() && !this.isStunned() && (
+    return !this.heldByHost && canMoveByAIState(this) && !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
       this.animationState.index != ModuleCreatureAnimState.DEAD1 && 
+      this.animationState.index != ModuleCreatureAnimState.DEAD_PRONE && 
       this.animationState.index != ModuleCreatureAnimState.DIE && 
       this.animationState.index != ModuleCreatureAnimState.DIE1 && 
       this.animationState.index != ModuleCreatureAnimState.GET_UP_DEAD && 
@@ -1778,34 +1873,6 @@ export class Creature extends GameObject {
 
     if(target instanceof EngineLocation || target instanceof GameObject){
 
-      let distance = 0.1;
-      let creatures = this.area?.creatures ?? [];
-
-      //Check if creatures are too close to location
-      for(let i = 0; i < creatures.length; i++){
-        let creature = creatures[i];
-        if(this == creature)
-          continue;
-
-        let d = target.position.distanceTo(creature.position);
-        if(d < 1.0){
-          distance = 2.0;
-        }
-      }
-
-      //Check if party are too close to location
-      const party = getDefaultRuntimeContext().getParty?.() ?? [];
-      for(let i = 0; i < party.length; i++){
-        let creature = party[i];
-        if(this == creature)
-          continue;
-
-        let d = target.position.distanceTo(creature.position);
-        if(d < 1.0){
-          distance = 2.0;
-        }
-      }
-
       let action = getDefaultRuntimeContext().createAction('ActionMoveToPoint');
       action.setParameter(0, ActionParameterType.FLOAT, target.position.x);
       action.setParameter(1, ActionParameterType.FLOAT, target.position.y);
@@ -1813,7 +1880,8 @@ export class Creature extends GameObject {
       action.setParameter(3, ActionParameterType.DWORD, this.area?.id ?? target.area?.id ?? 0);
       action.setParameter(4, ActionParameterType.DWORD, target instanceof EngineLocation ? GameObjectConstant.OBJECT_INVALID : target.id );
       action.setParameter(5, ActionParameterType.INT, bRun ? 1 : 0);
-      action.setParameter(6, ActionParameterType.FLOAT, Math.max(1.5, distance));
+      // Walked all the way to the spot, however close somebody stands to it.
+      action.setParameter(6, ActionParameterType.FLOAT, 0);
       action.setParameter(7, ActionParameterType.INT, 0);
       action.setParameter(8, ActionParameterType.FLOAT, timeout > 0 ? timeout : 0);
       this.actionQueue.add(action);
@@ -1829,25 +1897,27 @@ export class Creature extends GameObject {
       action.setParameter(0, ActionParameterType.DWORD, target.id );
       // bWalkStraight → open/safe walk location requireLOS (default TRUE)
       action.setParameter(1, ActionParameterType.INT, bWalkStraight | 0);
-      this.actionQueue.add(action);
+      this.actionQueue.addFront(action);
 
     }
 
   }
 
-  jumpToLocation(target: EngineLocation){
+  /** Queue a jump within the creature's own area, or make it the next thing it does. */
+  jumpToLocation(target: EngineLocation, next = false){
     if(target instanceof EngineLocation){
       let action = getDefaultRuntimeContext().createAction('ActionJumpToPoint');
       action.setParameter(0, ActionParameterType.FLOAT, target.position.x);
       action.setParameter(1, ActionParameterType.FLOAT, target.position.y);
       action.setParameter(2, ActionParameterType.FLOAT, target.position.z);
-      const areaId = target.area?.id ?? this.area?.id ?? 0;
+      const areaId = this.area?.id ?? target.area?.id ?? 0;
       action.setParameter(3, ActionParameterType.DWORD, areaId);
-      action.setParameter(4, ActionParameterType.INT, 0);
+      action.setParameter(4, ActionParameterType.INT, 1);
       action.setParameter(5, ActionParameterType.FLOAT, 20.0);
       action.setParameter(6, ActionParameterType.FLOAT, target.rotation.x);
       action.setParameter(7, ActionParameterType.FLOAT, target.rotation.y);
-      this.actionQueue.add(action);
+      if(next) this.actionQueue.addFront(action);
+      else this.actionQueue.add(action);
     }
 
   }
@@ -1889,8 +1959,8 @@ export class Creature extends GameObject {
    * SetCombatState.
    * Active → refresh 8000ms timer; inactive → clear combat engagement.
    */
-  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage){
-    return this.combatService.setCombatState(active, reason);
+  setCombatState(active: boolean, reason: number = ExcitedDurationRow.Damage, fake: boolean = false){
+    return this.combatService.setCombatState(active, reason, fake);
   }
 
   /**
@@ -2025,6 +2095,10 @@ export class Creature extends GameObject {
     return this.animationService.playOverlayAnimation(NWScriptAnimId);
   }
 
+  playBoltDeflection(){
+    return this.animationService.playBoltDeflection();
+  }
+
   /**
    * SetOverlayAnimation — body + head Gobs.
    */
@@ -2118,8 +2192,8 @@ export class Creature extends GameObject {
    * PacifyCreature
    * area creatures that have this as a combat/hostile ref leave combat vs us.
    */
-  pacifyCreature(){
-    return this.combatService.pacifyCreature();
+  pacifyCreature(only?: Creature){
+    return this.combatService.pacifyCreature(only);
   }
 
   getModelAnimationByName(name: string): OdysseyModelAnimation {
@@ -2166,31 +2240,34 @@ export class Creature extends GameObject {
 
 
 
-  /** Best melee in possession; falls back to ranged. */
-  findMostDamagingMelee(offHand = false): Item | undefined {
-    return this.equipmentService.findMostDamagingMelee(offHand);
+  /** Draw the melee weapon that does the most damage to `target`. */
+  equipMostDamagingMelee(target?: GameObject, offHand = false){
+    this.equipmentService.equipMostDamagingMelee(target, offHand);
   }
 
-  /** Best ranged in possession; falls back to melee. */
-  findMostDamagingRanged(): Item | undefined {
-    return this.equipmentService.findMostDamagingRanged();
+  /** Draw the ranged weapon most likely to hit `target`; false when there is none better than the one in hand. */
+  equipMostDamagingRanged(target?: GameObject): boolean {
+    return this.equipmentService.equipMostDamagingRanged(target);
+  }
+
+  /** Take an item off by order; an off-hand weapon takes the place of a main-hand one. */
+  unequipItem(item: Item): boolean {
+    return this.equipmentService.unequipItem(item);
   }
 
   updateItems(delta = 0){
     return this.equipmentService.updateItems(delta);
   }
 
-  private getFootstepPriorityGroup(): AudioPriorityGroup {
+  getFootstepPriorityGroup(): AudioPriorityGroup {
     if(this === GameState.PartyManager.getCurrentPlayer()){
       return AudioPriorityGroup.PLAYER_FOOTSTEPS;
     }
 
-    // Simple creatures route to creature footstep groups.
-    if(this.isSimpleCreature()){
-      return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS;
-    }
-
-    return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS;
+    const size = this.creatureAppearance?.sizecategory ?? 3;
+    return size >= 1 && size <= 3
+      ? AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_FOOTSTEPS
+      : AudioPriorityGroup.LARGE_CREATURE_FOOTSTEPS;
   }
 
   private getSoundSetPriorityGroup(): AudioPriorityGroup {
@@ -2198,12 +2275,9 @@ export class Creature extends GameObject {
       return AudioPriorityGroup.PLAYER_CHAT;
     }
 
-    // Prefer creature vocal groups for non-humanoid simple creatures.
-    if(this.isSimpleCreature()){
-      return AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS;
-    }
-
-    return AudioPriorityGroup.NON_PLAYER_CHAT;
+    return (this.creatureAppearance?.sizecategory ?? 3) >= 4
+      ? AudioPriorityGroup.LARGE_CREATURE_VOCALIZATIONS
+      : AudioPriorityGroup.MEDIUM_AND_SMALL_CREATURE_VOCALIZATIONS;
   }
 
   showLightSaberContactVisual(): void {
@@ -2211,8 +2285,8 @@ export class Creature extends GameObject {
   }
 
   /**
-   * PlaySwingSound — weaponsounds row from weaponmattype,
-   * preferring off-hand when it is a lightsaber.
+   * The weaponsounds row of the main hand's weapon, or of a lightsaber in the
+   * off hand. With neither it is the first row, for bare hands.
    */
   private getPlaySwingWeaponSound(){
     const rh = this.equipment.RIGHTHAND;
@@ -2220,7 +2294,18 @@ export class Creature extends GameObject {
     if(lh?.isLightsaber?.()){
       return lh.weaponSound;
     }
-    return rh?.weaponSound || lh?.weaponSound;
+    return rh?.weaponSound ?? GameState.SWRuleSet.weaponSounds?.[0];
+  }
+
+  private _footstepVisuals: FootstepVisuals | undefined;
+  private get footstepVisuals(): FootstepVisuals {
+    return this._footstepVisuals ??= new FootstepVisuals(this);
+  }
+
+  /** TSL gear that dampens sound keeps a sneaking wearer's steps silent. */
+  private hasSilentSteps(): boolean {
+    if(!this.stealthMode || GameState.GameKey !== GameEngineType.TSL) return false;
+    return Object.values(this.equipment).some((item) => item?.hasProperty(ModuleItemProperty.DampenSound));
   }
 
   playEvent(event: ModelPlayEvent){
@@ -2230,26 +2315,38 @@ export class Creature extends GameObject {
     
     const appearance = this.creatureAppearance;
     const swingSounds = this.getPlaySwingWeaponSound();
-    const rhSounds = this.equipment.RIGHTHAND?.weaponSound;
-    const lhSounds = this.equipment.LEFTHAND?.weaponSound;
-    const footstepSounds = GameState.SWRuleSet.footSteps[appearance.footsteptype];
+    // Someone sneaking treads as softly as the first row, whatever they wear.
+    const footstepType = this.stealthMode ? 0 : appearance.footsteptype;
+    const footstepSounds = GameState.SWRuleSet.footSteps[footstepType];
 
     let weaponSoundResRef = '';
-    let rhWeaponSoundResRef = '';
-    let lhWeaponSoundResRef = '';
     let footstepSoundResRef = '';
-    let footstepIsLooping = false;
 
     // MDL event names match RegisterCallbacks casing; compare case-insensitively.
     const eventName = String((event as any).event || '').toLowerCase();
 
     switch(eventName){
       case 'snd_footstep':
-        if(footstepSounds){
-          const isRolling = footstepSounds.isRolling();
-          footstepSoundResRef = isRolling ? footstepSounds.getRollingResRef() : footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
-          footstepIsLooping = isRolling;
+        // Whatever rolls or floats hums along instead of stepping.
+        if(footstepSounds && !footstepSounds.isRolling()){
+          if(!this.hasSilentSteps()){
+            footstepSoundResRef = footstepSounds.getSurfaceSoundResRef(this.collisionManager.surfaceId);
+            if(footstepSounds.pitchOffset){
+              this.footstepEmitter.playbackRateVariation = Math.min(1, Math.max(0, footstepSounds.pitchOffset));
+            }
+          }
+          this.footstepVisuals.step(footstepType);
         }
+      break;
+      case 'snd_hitground': {
+        const fallSound = bodyFallSound(appearance.soundapptype, this.collisionManager.surfaceId);
+        if(fallSound){
+          this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.UNMASKABLE_SOUND);
+          this.audioEmitter.setMinDistance(BODY_FALL_MIN_DISTANCE);
+          this.audioEmitter.setMaxDistance(BODY_FALL_MAX_DISTANCE);
+          this.audioEmitter.playSoundFireAndForget(fallSound);
+        }
+      }
       break;
       case 'swingshort':
         weaponSoundResRef = swingSounds?.getSwingShortResRef() || '';
@@ -2277,29 +2374,17 @@ export class Creature extends GameObject {
           this.combatData.combatAction.target.damage(this.combatData.combatAction.damage, this);
         }
 
-        rhWeaponSoundResRef = rhSounds?.getLeatherResRef() || '';
-        lhWeaponSoundResRef = lhSounds?.getLeatherResRef() || '';
+        playHitSounds(this, this.combatRound?.attackList?.[0]);
       break;
     }
 
-    if(footstepSoundResRef && footstepIsLooping && !this.footstepEmitter.isPlayingSound(footstepSoundResRef)){
-      console.log('Playing rolling sound', footstepSoundResRef);
-      this.footstepEmitter.playSound(footstepSoundResRef);
-    }else if(footstepSoundResRef){
+    if(footstepSoundResRef){
       this.footstepEmitter.playSoundFireAndForget(footstepSoundResRef);
     }
 
     if(weaponSoundResRef){
       this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
       this.audioEmitter.playSoundFireAndForget(weaponSoundResRef);
-    }else if(rhWeaponSoundResRef || lhWeaponSoundResRef){
-      this.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
-      if(rhWeaponSoundResRef){
-        this.audioEmitter.playSoundFireAndForget(rhWeaponSoundResRef);
-      }
-      if(lhWeaponSoundResRef && lhWeaponSoundResRef !== rhWeaponSoundResRef){
-        this.audioEmitter.playSoundFireAndForget(lhWeaponSoundResRef);
-      }
     }
   }
 
@@ -2315,8 +2400,21 @@ export class Creature extends GameObject {
     return this.animationService.isFlourishMoving();
   }
 
+  flourishForPlayer(){
+    return this.combatService.flourishForPlayer();
+  }
+
   flourish(){
     return this.combatService.flourish();
+  }
+
+  /** Flourish asked for by a script (TSL). */
+  flourishForScript(){
+    return this.combatService.flourishForScript();
+  }
+
+  startSwapDelay(): boolean {
+    return this.combatService.startSwapDelay();
   }
 
   /**
@@ -2344,9 +2442,13 @@ export class Creature extends GameObject {
     return this.combatService.weaponPowered(on);
   }
 
-  setLIP(lip: LIPObject){
-    //console.log(lip);
-    this.lipObject = lip;
+  /** A script switches the weapons on or off, or (override false) lets the game decide again. */
+  overrideWeaponPower(override: boolean, powered: boolean, transition: boolean, hold: boolean): void {
+    return this.combatService.overrideWeaponPower(override, powered, transition, hold);
+  }
+
+  setLIP(lip: LIPObject | undefined){
+    this.lipObject = lip && LipSyncPlayer.isComplete(lip) ? lip : undefined;
   }
 
   getClosesetOpenSpot(oObject: GameObject){
@@ -2449,8 +2551,42 @@ export class Creature extends GameObject {
     }
   }
 
-  lookAt(oObject: GameObject | undefined){
-    return this.animationService.lookAt(oObject);
+  /** Whoever this creature keeps facing between blows, however they move about. */
+  private facingLock: GameObject | undefined;
+
+  /** Turn to an opponent and keep facing it. */
+  setFacingLock(target: GameObject){
+    this.facingLock = target === (this as GameObject) ? undefined : target;
+    this.setFacingObject(target);
+  }
+
+  /** Stop keeping an opponent in view, after one last turn toward it. */
+  releaseFacingLock(turn = true){
+    const target = this.facingLock;
+    this.facingLock = undefined;
+    if(target && turn && !target.destroyed && !this.isDead() && !this.getDeadTemp()) this.setFacingObject(target);
+  }
+
+  private keepFacingLock(){
+    const target = this.facingLock;
+    if(!target) return;
+    if(target.destroyed || this.isDead()){
+      this.facingLock = undefined;
+      return;
+    }
+    const pose = this.animationState.index;
+    if(pose !== ModuleCreatureAnimState.READY && pose !== ModuleCreatureAnimState.PAUSE) return;
+    if(getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) return;
+    this.setFacingObject(target);
+  }
+
+  /** Turn the head to an object no further off than `range` metres. */
+  lookAt(oObject: GameObject | undefined, range?: number){
+    return this.animationService.lookAt(oObject, range);
+  }
+
+  faceInDialog(partner: GameObject){
+    return this.animationService.faceInDialog(partner);
   }
 
   /**
@@ -2460,11 +2596,7 @@ export class Creature extends GameObject {
   getReticleNode(){
     if(!this.model){ return; }
 
-    if(this.model.headhook){
-      return this.model.headhook;
-    }
-
-    const headG = this.getModelNodeByName('head_g');
+    const headG = this.getFaceNodeByName('head_g');
     if(headG){
       return headG;
     }
@@ -2476,8 +2608,6 @@ export class Creature extends GameObject {
     return super.getReticleNode();
   }
 
-  static readonly HEAD_TRACKING_H_SPEED = Math.PI * 2;
-  static readonly HEAD_TRACKING_V_SPEED = Math.PI * 0.25;
   lookAtPosition: Vector3 = new Vector3();
 
   /** Unwind look compose on hturn when tracking has no valid target. */
@@ -2497,20 +2627,44 @@ export class Creature extends GameObject {
     }
 
     if(this.isHostile(callee) && !this.isDead()){
-      GameState.PartyManager.getCurrentPlayer().playerAttackCreature(this, undefined);
+      const attacker = GameState.PartyManager.getCurrentPlayer();
+      if(attacker?.area?.restrictMode) return;
+      const attack = () => {
+        if(GameState.TutorialManager?.interruptAttack?.(attack)) return;
+        attacker.playerAttackCreature(this, undefined);
+      };
+      attack();
+    }else if(GameState.noClickTimer > 0){
+      // A script can keep the player from talking and looting for a moment; attacking still works.
+      return;
     }else if(this.isDead() && this.canLootAsCorpse(callee)){
       this.clearAllActions();
       GameState.PartyManager.getCurrentPlayer().actionUseObject(this.getLootUseTarget() as GameObject);
     }else if(!this.isDead()){
+      // Someone fighting on the wrong side for a while has nothing to say.
+      if(this.changedSides) return;
+      // Nor has anyone in the middle of a fight.
+      if(this.combatData.combatState) return;
       this.clearAllActions();
       if(this.getConversation() && this.getConversation().resref){
-        GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false, undefined, undefined, true);
+        GameState.PartyManager.getCurrentPlayer().actionDialogObject(this, this.getConversation().resref, false);
       }
     }
     
   }
 
   positionChanged: boolean = false;
+
+  /** The line walked since the last position update. Being put somewhere else breaks it. */
+  walkedLine?: { from: Vector3; to: Vector3 };
+
+  addWalkedStep(from: Vector3, to: Vector3){
+    const walked = this.walkedLine;
+    this.walkedLine = {
+      from: walked?.to.equals(from) ? walked.from : from.clone(),
+      to: to.clone(),
+    };
+  }
 
   /**
    * Called when the creature's position changes
@@ -2519,7 +2673,9 @@ export class Creature extends GameObject {
     this.positionChanged = false;
     // Keep cull / trigger AABB current when position changes outside setPosition.
     this.computeBoundingBox?.();
-    AreaSubAreaPositionFanout.update(this);
+    const walked = this.walkedLine;
+    this.walkedLine = undefined;
+    AreaSubAreaPositionFanout.update(this, walked?.to.equals(this.position) ? walked.from : undefined);
     // ProcessPoint on leader walk — feed party follow ring
     if(GameState.PartyManager.party[0] === this){
       GameState.PartyManager.processLeaderFollowPoint(this);
@@ -2530,6 +2686,18 @@ export class Creature extends GameObject {
   //---------------//
   // SCRIPT EVENTS
   //---------------//
+
+  /**
+   * A creature that spawns has its first heartbeat right away; one that comes
+   * back from a save waits its turn.
+   */
+  override onSpawn(runScript = true){
+    resetHeartbeatTimer(this);
+    this.heartbeatDue = runScript;
+    if(!runScript) repairUnscaledCreature(this);
+    updateColdBreath(this);
+    super.onSpawn(runScript);
+  }
 
   override triggerHeartbeat(){
     if(!this.canProcessHeartbeat()){ return; }
@@ -2549,12 +2717,14 @@ export class Creature extends GameObject {
   override triggerSpellCastAtEvent(event: NWScriptEvent){
     if(!(event instanceof NWScriptEvent)){ return; }
 
-    const caster = event.getObject(0);
+    const source = event.getObject(0);
     const harmful = !!event.getInt(1);
+    // Whoever made an area effect answers for it.
+    const caster = isAreaOfEffect(source) ? source.creator : source;
 
+    // EventHandler OnSpellCastAt sets last hostile when harmful
+    if(harmful && isGameObject(caster)) this.assignHostileActor(caster);
     if(harmful && isCreature(caster)){
-      // EventHandler OnSpellCastAt sets last hostile when harmful
-      this.assignHostileActor(caster);
       caster.broadcastCombatStateToParty(this);
       caster.setExcitedState(ExcitedDurationRow.SpellCast);
       caster.removeCombatInvisibilityEffects();
@@ -2562,10 +2732,13 @@ export class Creature extends GameObject {
       this.setExcitedState(ExcitedDurationRow.Damage);
     }
 
-    this.runSpellCastAtScript(event, this.scripts[ScriptHook.CreatureOnSpellAt]);
+    // The dead still remember the power and its caster; only their script is skipped.
+    const down = this.isDead() || this.getDeadTemp();
+    this.runSpellCastAtScript(event, down ? undefined : this.scripts[ScriptHook.CreatureOnSpellAt]);
   }
 
   override runSpawnScript(): void {
+    applyAutoBalance(this);
     const onSpawn = this.scripts[ScriptHook.CreatureOnSpawn];
     if(onSpawn){
       onSpawn.run(this, 0);
@@ -2581,10 +2754,13 @@ export class Creature extends GameObject {
     // Keep the dead check so corpses never re-run OnEndRound AI.
     if(!runScript || this.isDead())
       return true;
-    
+
+    this.runEndRoundScript();
+  }
+
+  runEndRoundScript(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndRound];
-    if(!nwscript){ return true; }
-    nwscript.run(this);
+    nwscript?.run(this);
   }
 
   /**
@@ -2595,8 +2771,9 @@ export class Creature extends GameObject {
     return this.deathCorpseService.unlinkFromEncounter(fromDestroySelf);
   }
 
-  override onDeath(){
-    return this.deathCorpseService.onDeath();
+  /** `bodyStays`: the body never goes away, and the kill earns no experience. */
+  override onDeath(bodyStays = false){
+    return this.deathCorpseService.onDeath(bodyStays);
   }
 
   /**
@@ -2701,8 +2878,8 @@ export class Creature extends GameObject {
   }
 
   /** Corpse-cache overflow: reveal bag and fade this shell out. */
-  beginRetainedCorpseFadeOut(fadeSec: number = 1.0){
-    return this.deathCorpseService.beginRetainedCorpseFadeOut(fadeSec);
+  beginRetainedCorpseFadeOut(fadeSec: number = 1.0, delaySec: number = 0){
+    return this.deathCorpseService.beginRetainedCorpseFadeOut(fadeSec, delaySec);
   }
 
   /** Total fade length when eviction starts (for opacity). */
@@ -2731,6 +2908,8 @@ export class Creature extends GameObject {
   override onDialog(oSpeaker: GameObject, listenPatternNumber = -1, conversation: DLGObject = undefined, matchedSubstrings: string[] = []){
     // EventHandler case 7: store captures on the object, then run OnDialogue.
     this.setMatchedSubstrings(matchedSubstrings || []);
+    this.lastSpeaker = oSpeaker;
+    this.lastListenPatternNumber = listenPatternNumber;
 
     let nwscript = this.scripts[ScriptHook.CreatureOnDialog];
     // : empty or "default" OnDialogue resref → k_hen_dialogue01 (written back into the slot).
@@ -2757,11 +2936,24 @@ export class Creature extends GameObject {
    */
   override onEndDialog(){
     const nwscript = this.scripts[ScriptHook.CreatureOnEndDialog];
-    if(!nwscript){ return; }
-    // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
-    // Party templates leave this slot empty.
-    const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
-    nwscript.run(this, script_num);
+    if(nwscript){
+      // Wrappers hardcode KOTOR_DEFAULT_EVENT_ON_GLOBAL_DIALOGUE_END (1011).
+      // Party templates leave this slot empty.
+      const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2011 : 1011;
+      nwscript.run(this, script_num);
+    }
+    const before = this.beforeDialog;
+    this.beforeDialog = undefined;
+    if(before?.position.equals(this.position)){
+      this.setFacing(before.facing, true);
+    }
+  }
+
+  private beforeDialog: { position: Vector3, facing: number } | undefined;
+
+  /** TSL party members turn back once a conversation ends, unless they moved. */
+  rememberDialogFacing(){
+    this.beforeDialog = { position: this.position.clone(), facing: this.getFacing() };
   }
 
   override onAttacked(attackType: CombatActionType){
@@ -2775,6 +2967,7 @@ export class Creature extends GameObject {
     if(isCreature(attacker)){
       attacker.broadcastCombatStateToParty(this);
       attacker.removeCombatInvisibilityEffects();
+      if(this === GameState.PartyManager.getCurrentPlayer()) attacker.creaturePerceptionService.hurryStealthLoss();
     }
     this.broadcastCombatStateToParty(
       isGameObject(attacker)
@@ -2783,19 +2976,23 @@ export class Creature extends GameObject {
     );
 
     const nwscript = this.scripts[ScriptHook.CreatureOnAttacked];
-    if(!nwscript){ return; }
+    if(!nwscript || this.isDead() || this.getDeadTemp()){ return; }
     const script_num = (GameState.PartyManager.party.indexOf(this) > -1) ? 2005 : 1005;
     nwscript.run(this, script_num);
   }
 
-  override onDamaged(){
+  /** @param hurt - false when the blow took no vitality */
+  override onDamaged(hurt: boolean = true){
     if(this.isDead())
       return true;
 
     // effect apply — creatures do not BroadcastCombatStateToParty
     // (engagement is OnAttacked / harmful OnSpellCastAt). Door/placeable path is on
     // GameObject.onDamaged. Refresh ExcitedDuration Damage row when HP is lost.
-    this.setExcitedState(ExcitedDurationRow.Damage);
+    if(hurt) this.setExcitedState(ExcitedDurationRow.Damage);
+
+    // Whoever the player is controlling, and their own character, don't react on their own.
+    if(this === GameState.PartyManager.Player || this === GameState.PartyManager.getCurrentPlayer()) return true;
 
     const nwscript = this.scripts[ScriptHook.CreatureOnDamaged];
     if(!nwscript){ return true; }
@@ -2821,10 +3018,6 @@ export class Creature extends GameObject {
     // both arcs fail → pathfail with foundEnemy=INVALID;
     // splice ok + hostile on arc → pathfail with that enemy.
     if(isCreature(blocker)){
-      const runPathfail = () => {
-        GameState.NWScript.Run('k_def_pathfail01', this);
-      };
-
       // walk step distance test → nudgeFriendlyCreatures before hex/pathfail
       const bumpTo = this.position.clone();
       const lastVel = state.actualVelocity;
@@ -2844,10 +3037,8 @@ export class Creature extends GameObject {
       }
 
       // : reputation of blocker toward this mover (GetReputation < 11)
-      const hostileBlocker = (blocker.getReputation?.(this) ?? 100) < 11;
-      if(hostileBlocker){
-        this.foundEnemyCreature = blocker;
-        runPathfail();
+      if(isPathEnemy(blocker, this)){
+        runPathBlockedScript(this, blocker, blocker);
         // : commandable mover skips hex after hostile pathfail
         if(this.getCommadable?.()){
           return;
@@ -2858,16 +3049,14 @@ export class Creature extends GameObject {
 
       const result = buildPathAroundCreature(this, blocker);
       if(result.spliced){
-        if(result.foundEnemyOnPath && (result.foundEnemyOnPath.getReputation?.(this) ?? 100) < 11){
-          this.foundEnemyCreature = result.foundEnemyOnPath;
-          runPathfail();
+        if(result.foundEnemyOnPath && isPathEnemy(result.foundEnemyOnPath, this)){
+          runPathBlockedScript(this, blocker, result.foundEnemyOnPath);
         }
         return;
       }
 
-      // Both CW/CCW failed — clears foundEnemy then pathfail
       this.foundEnemyCreature = undefined;
-      runPathfail();
+      if(result.bothWaysShut) runPathBlockedScript(this, blocker);
       return;
     }
 
@@ -2901,7 +3090,7 @@ export class Creature extends GameObject {
   }
 
   retrieveInventory(){
-    GameState.InventoryManager.acquireItems(this.inventory, this);
+    GameState.InventoryManager.acquireItems(this.inventory);
   }
 
   isUseable(){
@@ -2915,13 +3104,23 @@ export class Creature extends GameObject {
   }
 
   isDead(){
-    return this.getHP() <= 0 && !this.min1HP;
+    if(this.min1HP) return false;
+    // Unhurt: the maximum is at least a point, and no damage comes off it.
+    const base = this.hitPoints | 0;
+    if(base > 0 && (this.currentHitPoints | 0) >= base) return false;
+    // Asked many times a frame for every creature: settle it without adding
+    // up equipment, effects and feats when the damage taken is under the
+    // least the maximum can be.
+    if(this.statsService.isDamageBelowLeastMaxHP() || this.statsService.isAliveBeforeFeats()) return false;
+    return this.getHP() <= 0;
   }
 
   /**
    * IsInjured — skip when appearance.disableinjuredanim.
    */
   isInjured(){
+    // At full vitality or above: settled without working the maximum out.
+    if((this.currentHitPoints | 0) >= (this.hitPoints | 0)) return false;
     if(this.getAppearance()?.disableinjuredanim) return false;
     return super.isInjured();
   }
@@ -3110,7 +3309,6 @@ export class Creature extends GameObject {
     }
     this.refreshAppearanceAlignment(oldValue);
     this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
   }
 
   /**
@@ -3125,6 +3323,11 @@ export class Creature extends GameObject {
     this.updateAlignmentMastery();
   }
 
+  /** The alignment underneath the player's influence, which only TSL saves. */
+  getSavedOwnAlignment(): number | undefined {
+    return GameState.GameKey === GameEngineType.TSL ? this.baseGoodEvil : undefined;
+  }
+
   /** Prestige tier from class level (HandleAlignmentInfluence). */
   static #prestigeTierFromLevel(level: number): number {
     const lv = level | 0;
@@ -3136,7 +3339,7 @@ export class Creature extends GameObject {
     return 5;
   }
 
-  /** PC prestige multiplier (1 + 0.2 * tier) + CHA*3 bonus. */
+  /** PC prestige multiplier (1 + 0.2 * tier) + three times the Charisma modifier. */
   static #getPcPrestigeFactor(pc: Creature | undefined): { factor: number; bonus: number } {
     if(!pc){
       return { factor: 1.0, bonus: 0 };
@@ -3146,8 +3349,7 @@ export class Creature extends GameObject {
     const CLASS_PRESTIGE_A = 0x0c;
     const CLASS_PRESTIGE_B = 0x0f;
 
-    const cha = typeof pc.getCHA === 'function' ? (pc.getCHA() | 0) : (pc.cha | 0);
-    const bonus = cha * 3;
+    const bonus = getAbilityModifier(pc.getCHA()) * 3;
     let tier = 0;
     const goodEvil = pc.getGoodEvil?.() ?? pc.goodEvil | 0;
 
@@ -3177,150 +3379,98 @@ export class Creature extends GameObject {
   }
 
   /**
-   * Handle the alignment influence for the creature.
-   * Kreia: influence.2da (SWRuleSet) + PC align + prestige math → goodEvil.
-   * Other CNPCs: goodEvil = baseGoodEvil.
+   * TSL: work a companion's alignment out again. It leans from the companion's
+   * own alignment towards the player's side as influence grows past 50, and
+   * towards the opposite side below that. Kreia always keeps her own.
    */
   handleAlignmentInfluence(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-
-    const clampAlign = (v: number) => {
-      if(v < 0) return 0;
-      if(v > 100) return 100;
-      return v | 0;
-    };
-
+    if(GameState.GameKey !== GameEngineType.TSL) return;
     const tag = (this.getTag?.() || this.tag || '').toLowerCase();
-    if(tag !== 'kreia'){
-      const base = typeof this.baseGoodEvil === 'number'
-        ? this.baseGoodEvil
-        : (this.goodEvil | 0);
-      this.setGoodEvilQuiet(clampAlign(base));
+    if(tag === 'kreia'){
+      this.setGoodEvilQuiet(this.baseGoodEvil);
       return;
     }
 
     const row = GameState.SWRuleSet?.GetInfluenceByTag?.(tag);
-    if(!row){
-      return;
-    }
-
-    let npcId = -1;
-    if(typeof this.npcId === 'number' && this.npcId >= 0){
-      npcId = this.npcId | 0;
-    }else{
-      npcId = GameState.PartyManager.npcIdFromTag(tag);
-    }
-    if(npcId < 0){
-      npcId = GameState.PartyManager.npcIdFromTag('kreia');
-    }
+    if(!row) return;
+    const npcId = this.npcId >= 0 ? this.npcId : GameState.PartyManager.npcIdFromTag(tag);
+    if(npcId < 0) return;
 
     let influence = GameState.PartyManager.getInfluence(npcId);
     if(influence === -1){
-      influence = clampAlign(row.baseInfluence);
+      influence = row.baseInfluence | 0;
       GameState.PartyManager.InfluenceMap.set(npcId, influence);
     }
 
-    const pcAlign = GameState.GlobalVariableManager?.GetGlobalNumber?.('G_PC_Align_Val') ?? 50;
-    const pc =
-      GameState.PartyManager.Player ||
-      GameState.PartyManager.getCurrentPlayer?.() ||
-      GameState.PartyManager.party?.[0];
-    const { factor, bonus } = Creature.#getPcPrestigeFactor(pc);
-
-    const baseNpc = typeof this.baseGoodEvil === 'number'
-      ? this.baseGoodEvil
-      : (this.goodEvil | 0);
-
-    let combined = (influence | 0) + (bonus | 0);
-    if(combined > 100) combined = 100;
-    if(combined < 0) combined = 0;
-
-    const inflNorm = ((combined - 50) * factor) / 50.0;
-    const pcNorm = ((pcAlign | 0) - 50) / 50.0;
-    const product = pcNorm * inflNorm;
-
-    let next: number;
-    if(product >= 0){
-      next = baseNpc + (100 - baseNpc) * product;
-    }else{
-      next = (product + 1.0) * baseNpc;
-    }
-
-    this.setGoodEvilQuiet(clampAlign(Math.round(next)));
+    const pcAlign = GameState.GlobalVariableManager.GetGlobalNumber('G_PC_Align_Val');
+    const { factor, bonus } = Creature.#getPcPrestigeFactor(GameState.PartyManager.Player);
+    // Single precision throughout: the result is cut off, not rounded, so the
+    // last digit matters.
+    const lean = Math.fround(Math.min(100, Math.max(0, influence + bonus)) - 50) * Math.fround(factor) / 50;
+    const pull = Math.fround(Math.fround((pcAlign - 50) / 50) * Math.fround(lean));
+    const base = this.baseGoodEvil;
+    const next = Math.fround(pull > 0 ? (100 - base) * pull + base : (pull + 1) * base);
+    this.setGoodEvilQuiet(Math.trunc(next));
   }
 
   /**
-   * Adds to the alignment of the creature.
+   * Adds to the alignment of the creature, without the icon a script's shift shows.
    * @param value - The amount to add to the alignment.
    */
   addGoodEvil(value: number = 0){
-    const oldValue = this.goodEvil;
-    this.goodEvil += value;
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember()){
-      GameState.UINotificationManager.EnableUINotificationIconType(value >= 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
-    }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.shiftAlignment(value);
   }
 
   /**
    * Adjusts the alignment of the creature.
    * @param value - The amount to adjust the alignment by.
    * @param alignment - The alignment to adjust the creature's alignment to. 1 = NEUTRAL, 2 = LIGHT, 3 = DARK
+   * @param quiet - TSL: leave the story's record of the player's alignment, and the companions, alone.
    */
-  adjustAlignment(value: number = 0, alignment: number = 0){
-    value = Math.abs(value);
-    const oldValue = this.goodEvil;
-    let alignmentShifted = 0
+  adjustAlignment(value: number = 0, alignment: number = 0, quiet: boolean = false){
+    let shift = 0;
     if(alignment == 1){
-      /**
-       * Shifted to DARK
-       */
-      if(this.goodEvil > 50){
-        this.goodEvil -= value;
-        if(this.goodEvil < 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 3;
-      }
-      /**
-       * Shifted to LIGHT
-       */
-      else{
-        this.goodEvil += value;
-        if(this.goodEvil > 50){
-          this.goodEvil = 50;
-        }
-        alignmentShifted = 2;
-      }
+      shift = this.goodEvil > 50 ? -Math.min(value, this.goodEvil - 50) : Math.min(value, 50 - this.goodEvil);
+    }else if(alignment == 2){
+      shift = value;
+    }else if(alignment == 3){
+      shift = -value;
     }
-    /**
-     * Shift light
-     */
-    else if(alignment == 2){
-      this.goodEvil += value;
-      alignmentShifted = 2;
+    if(shift && !quiet && GameState.GameKey === GameEngineType.TSL && this.isPlayerCharacter()){
+      const total = shift > 0 ? 'G_PC_Light_Total' : 'G_PC_Dark_Total';
+      const globals = GameState.GlobalVariableManager;
+      globals.SetGlobalNumber(total, Math.min(127, globals.GetGlobalNumber(total) + Math.abs(shift)));
     }
-    /**
-     * Shift dark
-     */
-    else if(alignment == 3){
-      this.goodEvil -= value;
-      alignmentShifted = 3;
+    if(shift && !quiet && this.isPartyMember()){
+      GameState.UINotificationManager.EnableUINotificationIconType(shift > 0 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
     }
-    if(this.goodEvil < 0) this.goodEvil = 0;
-    if(this.goodEvil > 100) this.goodEvil = 100;
-    if(this.isPartyMember() && (alignmentShifted == 2 || alignmentShifted == 3)){
-      GameState.UINotificationManager.EnableUINotificationIconType(alignmentShifted == 2 ? UIIconTimerType.LIGHT_SHIFT : UIIconTimerType.DARK_SHIFT);
+    this.shiftAlignment(shift, quiet);
+  }
+
+  /** The player's own character, not a companion switched in for them. */
+  isPlayerCharacter(): boolean {
+    return this.playerCreated || (this === GameState.PartyManager?.Player && !(GameState.PartyManager.SwitchedPlayerNPC >= 0));
+  }
+
+  /**
+   * Moves the alignment. In TSL a companion's own alignment moves, and what it
+   * shows follows from that and the player's influence. The player's is noted
+   * for the story and passed on to the companions.
+   */
+  private shiftAlignment(shift: number, quiet = false){
+    const clamp = (value: number) => Math.min(100, Math.max(0, value));
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    const isHero: boolean = isGuestHero(this);
+    if(isTSL && this.isPartyMember() && !this.isPlayerCharacter() && !isHero){
+      this.baseGoodEvil = clamp(this.baseGoodEvil + shift);
+      this.handleAlignmentInfluence();
+      return;
     }
-    this.refreshAppearanceAlignment(oldValue);
-    this.updateAlignmentMastery();
-    this.fanoutAlignmentInfluenceIfPC();
+    this.setGoodEvilQuiet(clamp(this.goodEvil + shift));
+    if(isTSL && !quiet && this.isPlayerCharacter()){
+      GameState.GlobalVariableManager.SetGlobalNumber('G_PC_Align_Val', this.goodEvil);
+      GameState.PartyManager.fanoutAlignmentInfluenceFromPC();
+    }
   }
 
   /**
@@ -3340,28 +3490,19 @@ export class Creature extends GameObject {
   }
 
   /**
-   * TSL: when the PC's alignment changes, refresh companion HandleAlignmentInfluence.
-   */
-  fanoutAlignmentInfluenceIfPC(){
-    if(GameState.GameKey !== GameEngineType.TSL){
-      return;
-    }
-    if(!(this.getIsPC?.() || this.isPC || this === GameState.PartyManager?.Player)){
-      return;
-    }
-    GameState.PartyManager.fanoutAlignmentInfluenceFromPC?.();
-  }
-
-  /**
    * SetAppearanceAlignment — reload body/head when GoodEvil crosses
    * headtex bands or the TEX*Evil threshold (GoodEvil < 0x29).
    */
   refreshAppearanceAlignment(oldGoodEvil: number){
     if(!this.isReady || !this.model) return;
-    const headBand = (v: number) => Math.min(4, Math.floor(Math.min(v | 0, 50) / 10));
-    const bodyEvil = (v: number) => (v | 0) < APPEARANCE_EVIL_BODY_ALIGN_MAX;
+    if(this.equipment.ARMOR && applyClothedAppearance(this, this.equipment.ARMOR)){
+      void this.loadModel();
+      return;
+    }
+    const evilBodyBelow = evilBodyAlignment(GameState.GameKey === GameEngineType.TSL);
+    const bodyEvil = (v: number) => (v | 0) < evilBodyBelow;
     if(
-      headBand(oldGoodEvil) !== headBand(this.goodEvil) ||
+      darkSideFace(oldGoodEvil) !== darkSideFace(this.goodEvil) ||
       bodyEvil(oldGoodEvil) !== bodyEvil(this.goodEvil)
     ){
       void this.loadModel();
@@ -3390,6 +3531,11 @@ export class Creature extends GameObject {
 
   getHP(){
     return this.statsService.getHP();
+  }
+
+  /** Vitality without what effects lend. */
+  getOwnHP(){
+    return this.statsService.getOwnHP();
   }
 
   getMaxHP(){
@@ -3430,11 +3576,19 @@ export class Creature extends GameObject {
     return this.statsService.subtractFP(nAmount);
   }
 
-  /**
-   * GetAdjustedForcePoints — forceadjust.2da by alignment band.
-   */
+  /** Force points a power costs this creature, before Force Body. */
   getAdjustedForcePointCost(spell: { forcepoints?: number; goodEvil?: string }): number {
     return this.statsService.getAdjustedForcePointCost(spell);
+  }
+
+  /** What is taken for a power, in Force points and (under Force Body) vitality. */
+  getForcePowerPrice(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; hp: number } {
+    return this.statsService.getForcePowerPrice(spell);
+  }
+
+  /** The Force points a power asks for, and whether there is vitality enough for Force Body's share. */
+  getForcePowerNeeds(spell: { forcepoints?: number; goodEvil?: string }): { fp: number; vitality: boolean } {
+    return this.statsService.getForcePowerNeeds(spell);
   }
 
   /**
@@ -3472,6 +3626,10 @@ export class Creature extends GameObject {
     return this.statsService.getForceSpellClassIndex();
   }
 
+  getSpellClassIndex(spellId: number): number {
+    return this.statsService.getSpellClassIndex(spellId);
+  }
+
   getCameraHeight(){
     return this.statsService.getCameraHeight();
   }
@@ -3481,6 +3639,11 @@ export class Creature extends GameObject {
    */
   getAC(){
     return this.statsService.getAC();
+  }
+
+  /** Defense as the menus show it. */
+  getDisplayedAC(): number {
+    return this.statsService.getDisplayedAC();
   }
 
   /**
@@ -3494,11 +3657,11 @@ export class Creature extends GameObject {
   /**
    * GetArmorClassVersus.
    * @param attacker - creature rolling the attack (for invis / SEEN gates)
-   * @param touch - when true, omit armor / shield / natural equipment AC and
-   * armor/shield effect AC (types 2–3); dodge + deflection still apply
+   * @param touch - when true, leave out natural Defense and armour
+   * @param damageFlags - the damage the attacker's weapon does
    */
-  getArmorClassVersus(attacker?: Creature, touch = false): number {
-    return this.statsService.getArmorClassVersus(attacker, touch);
+  getArmorClassVersus(attacker?: Creature, touch = false, damageFlags = 1, parts?: LogPart[]): number {
+    return this.statsService.getArmorClassVersus(attacker, touch, damageFlags, parts);
   }
 
   /**
@@ -3531,7 +3694,7 @@ export class Creature extends GameObject {
 
   /**
    * Get the fortitude save — GetFortSavingThrow.
-   * CON + FortSaveThrow + class/conditioning + effects.
+   * CON + own bonus + class/conditioning + effects.
    */
   getFortitudeSave(){
     return this.statsService.getFortitudeSave();
@@ -3587,8 +3750,8 @@ export class Creature extends GameObject {
    * CalculateSpellSaveDC
    * 5 + total level + WIS mod + CHA mod + Force Focus (+1/+2/+4).
    */
-  getSpellSaveDC(){
-    return this.statsService.getSpellSaveDC();
+  getSpellSaveDC(spellId = -1){
+    return this.statsService.getSpellSaveDC(spellId);
   }
 
   getSpellCasterLevel(){
@@ -3620,6 +3783,10 @@ export class Creature extends GameObject {
     return this.statsService.getName();
   }
 
+  getFullName(){
+    return this.statsService.getFullName();
+  }
+
   getAppearance(): SWCreatureAppearance | undefined {
     return this.statsService.getAppearance();
   }
@@ -3646,20 +3813,15 @@ export class Creature extends GameObject {
 
   private resolveCreatureSpeed(){
     const speeds = GameState.SWRuleSet?.creatureSpeeds;
-    const table = speeds?.length
-      ? {
-          rows: Object.fromEntries(
-            speeds.map((s, i) => [i, {
-              walkrate: s.walkrate,
-              runrate: s.runrate,
-              '2daname': s.twoDAName,
-              label: s.label,
-            }])
-          ),
-        }
-      : GameState.TwoDAManager.datatables.get('creaturespeed');
     const token = this.creatureAppearance?.moverate;
+    if(speeds?.length) return getRuleSpeedRates(speeds, this.getWalkRateId(), token);
+    const table = GameState.TwoDAManager.datatables.get('creaturespeed');
     return getCreatureSpeedRates(this.getWalkRateId(), token, table as any);
+  }
+
+  /** creaturespeed.2da row this creature moves by; row 1 can't move. */
+  getMovementType(): number {
+    return this.resolveCreatureSpeed().rowIndex;
   }
 
   getRunSpeed(){
@@ -3674,8 +3836,9 @@ export class Creature extends GameObject {
    * Clear locomotion sticky state (walk / scale / override / tickCreatureWalk ramp).
    * Called from Action.dispose and clearAllActions.
    * @param resetPlayerControl When true (action dispose), also zero cam-relative axes/velocity.
+   * @param keepAnimation When true, a walk or run in progress is left playing.
    */
-  clearLocomotionState(resetPlayerControl: boolean = false){
+  clearLocomotionState(resetPlayerControl: boolean = false, keepAnimation: boolean = false){
     this.force = 0;
     this.speed = 0;
     this.walk = false;
@@ -3684,7 +3847,7 @@ export class Creature extends GameObject {
     resetWalkSpeedFactor(this);
     // creature walk update end-of-path: SetAnimation(10000 / PAUSE).
     // Walk/run clips are forced looping, so they never demote on their own.
-    this.clearLocomotionAnimation();
+    if(!keepAnimation) this.clearLocomotionAnimation();
     if(resetPlayerControl && this.playerControl){
       this.playerControl.active = false;
       this.playerControl.axisForward = 0;
@@ -3762,9 +3925,35 @@ export class Creature extends GameObject {
     this.settleWalkableAttachment();
   }
 
+  /** Stealth means creeping, except with the TSL Stealth Run feat. */
+  isSlowedByStealth(): boolean {
+    if(!this.stealthMode) return false;
+    return !(GameState.GameKey === GameEngineType.TSL && this.getHasFeat(CombatFeatType.STEALTH_RUN));
+  }
+
+  /** Movement input counts as zero in combat mode with Combat Movement off, and in TSL while the screen is faded. */
+  private isMovementInputStopped(): boolean {
+    return isCombatMovementBlocked(this, GameState.iniConfig)
+      || isFadeStoppingMovement(GameState.GameKey, GameState.FadeOverlayManager?.material);
+  }
+
   /**
    * Control — RK4 accel/drag + turn + DriveAnimationUpdate gate.
    */
+  /** With the fighting camera, a leader who stands idle turns to the enemy the player has selected. */
+  private faceSelectedOpponent(delta: number){
+    if((GameState.clientCameraMode | 0) !== ClientCameraMode.COMBAT) return;
+    if(this !== GameState.PartyManager.getCurrentPlayer() || this.isDead() || !this.canMove()) return;
+    if(this.facingLock || this.action || this.actionQueue.length || this.isDriveAnimationBlocked()) return;
+    const target = GameState.CursorManager.selectedObject;
+    if(!(target instanceof Creature) || target === this || target.destroyed) return;
+    if(this.getReputation(target) > 10) return;
+    const dx = target.position.x - this.position.x;
+    const dy = target.position.y - this.position.y;
+    if(dx * dx + dy * dy <= 1e-8) return;
+    this.setFacing(playerCombatFaceStep(this.rotation.z, Math.atan2(dy, dx) - Math.PI / 2, delta), true);
+  }
+
   applyPlayerCamRelativeControl(delta: number = 0){
     const ctrl = this.playerControl;
     if(!ctrl) return;
@@ -3772,7 +3961,7 @@ export class Creature extends GameObject {
     const walking = !!ctrl.walking;
     // GetMaxSpeed / GetDriveAcceleration: activity_ bit 0 = stealth, not detect
     const limits = resolvePlayerDriveLimits(
-      !!this.stealthMode,
+      this.isSlowedByStealth(),
       appearance?.driveaccl ?? 0,
       appearance?.drivemaxspeed ?? 0,
       appearance?.driveanimwalk ?? 0
@@ -3781,8 +3970,7 @@ export class Creature extends GameObject {
     const driveMax = coalesceDriveMaxSpeed(appearance?.drivemaxspeed ?? 0);
     const vmax = limits.maxSpeed * (this.movementSpeed > 0 ? this.movementSpeed : 1);
 
-    // Combat Movement off: the movement input counts as zero while in combat mode.
-    const inputBlocked = isCombatMovementBlocked(this, GameState.iniConfig);
+    const inputBlocked = this.isMovementInputStopped();
     const axisForward = inputBlocked ? 0 : ctrl.axisForward;
     const axisRight = inputBlocked ? 0 : ctrl.axisRight;
 
@@ -3793,32 +3981,34 @@ export class Creature extends GameObject {
       FollowerCamera.facing,
       walking
     );
-    playerKillReleasedAxisVelocity(
-      ctrl,
-      axisForward,
-      axisRight,
-      FollowerCamera.facing
-    );
+    const stick = stickDesired(axisForward, axisRight, walking);
+    playerKillReleasedAxisVelocity(ctrl, axisForward, axisRight);
 
     const stickZero =
       Math.abs(axisForward) < 1e-4 && Math.abs(axisRight) < 1e-4;
     const prevAnimSpeed = ctrl.lastAnimMoveSpeed;
 
-    const step = playerIntegrateRk4(ctrl, desired.x, desired.y, driveAccl, vmax, delta);
-    this.speed = step.speed;
-    this.force = step.speed > 1e-4 ? 1 : 0;
+    const step = playerIntegrateRk4(ctrl, stick.x, stick.y, driveAccl, vmax, delta);
+    const held = this.isMovementHeld();
+    this.speed = held ? 0 : step.speed;
+    this.force = this.speed > 1e-4 ? 1 : 0;
 
     // SetSWAnimationSpeed(mag, 0): total |v|; 0 when |v| <= 1
-    let animMoveSpeed = playerSetSWAnimationSpeedMag(step.speed);
+    let animMoveSpeed = held ? 0 : playerSetSWAnimationSpeedMag(step.speed);
+    // The first and last moments of a move build or lose speed without a step.
+    const movedOn = animMoveSpeed > 0;
     // DriveAnimationUpdate: stealth clamps to drive_anim_walk before gate
-    if(this.stealthMode && animMoveSpeed > 0){
+    if(animMoveSpeed > 0 && this.isSlowedByStealth()){
       const walkCap = coalesceDriveAnimWalk(appearance?.driveanimwalk ?? 0);
       if(animMoveSpeed > walkCap) animMoveSpeed = walkCap;
     }
 
     // : turn only while stick non-zero, toward stick world desired (not velocity).
     // Full-release coast freezes facing.
-    if(!stickZero && step.speed > 1e-4){
+    if(held){
+      ctrl.facingErrorDeg = 0;
+    }else if(!stickZero && step.speed > 1e-4){
+      this.facingLock = undefined;
       const desiredFacing = playerDesiredFacingRad(desired.x, desired.y);
       let facingError = ((desiredFacing - this.rotation.z) * 180) / Math.PI;
       while(facingError > 180) facingError -= 360;
@@ -3840,33 +4030,12 @@ export class Creature extends GameObject {
         // Do not route through facingAnim — its turn rate would override Min/MaxTurnRate.
         this.setFacing(nextFacing, true);
       }
-    }else if(
-      stickZero &&
-      step.speed <= 1e-4 &&
-      (GameState.clientCameraMode | 0) === ClientCameraMode.COMBAT
-    ){
-      // Control camera_mode 6 idle face toward last hostile target @ 900°/s
-      const target = FollowerCamera.getCombatLookTarget(this);
-      if(
-        target &&
-        target !== this &&
-        !target.destroyed &&
-        this.getReputation(target) <= 10
-      ){
-        const dx = target.position.x - this.position.x;
-        const dy = target.position.y - this.position.y;
-        if(dx * dx + dy * dy > 1e-8){
-          const targetYaw = Math.atan2(dy, dx) - Math.PI / 2;
-          this.setFacing(
-            playerCombatFaceStep(this.rotation.z, targetYaw, delta),
-            true
-          );
-        }
-      }
+    }else if(stickZero && !movedOn){
+      this.faceSelectedOpponent(delta);
     }
 
     // : pos += normalize(orientation) * |RK4 delta| (facing-aligned; no slide).
-    const stepMag = Math.hypot(step.dx, step.dy);
+    const stepMag = movedOn ? Math.hypot(step.dx, step.dy) : 0;
     const aligned = playerStepAlongFacing(stepMag, this.rotation.z);
     this.forceVector.set(aligned.dx, aligned.dy, 0);
 
@@ -3877,13 +4046,13 @@ export class Creature extends GameObject {
     // frame (setAnimationState clears started) is not.
     if(animMoveSpeed > 0){
       let nextAnim: ModuleCreatureAnimState;
-      if(isDriveAnimRunning(animMoveSpeed, driveMax) && !walking && !this.stealthMode){
+      if(isDriveAnimRunning(animMoveSpeed, driveMax) && !walking && !this.isSlowedByStealth()){
         nextAnim = ModuleCreatureAnimState.RUNNING;
-      }else if(ctrl.axisForward < -0.2){
-        nextAnim = ModuleCreatureAnimState.WALKING_BACK;
       }else{
         nextAnim = ModuleCreatureAnimState.WALKING;
       }
+      // Steering only counts for the player character; companions go by their walking orders.
+      if(this.isPC) this.lastMoveRan = nextAnim === ModuleCreatureAnimState.RUNNING;
       if(this.animationState.index !== nextAnim){
         this.setAnimationState(nextAnim);
       }
@@ -4080,6 +4249,11 @@ export class Creature extends GameObject {
    * Get whether the creature is stealthed or invisible.
    * @returns True if the creature is stealthed or invisible, false otherwise.
    */
+  /** Whether this creature sees or hears the other. */
+  hasNoticed(object: GameObject): boolean {
+    return this.creaturePerceptionService.hasNoticed(object);
+  }
+
   isStealthedOrInvisible(): boolean {
     return this.creaturePerceptionService.isStealthedOrInvisible();
   }
@@ -4101,8 +4275,13 @@ export class Creature extends GameObject {
     return this.creaturePerceptionService.doSpotDetection(target);
   }
 
-  doListenDetection(target: Creature): boolean {
-    return this.creaturePerceptionService.doListenDetection(target);
+  /** Listen check: can this creature hear one in stealth? */
+  doListenDetection(target: Creature, invisible = false): boolean {
+    return this.creaturePerceptionService.doListenDetection(target, invisible);
+  }
+
+  getHideDice(){
+    return this.creaturePerceptionService.getHideDice();
   }
 
   /**
@@ -4185,6 +4364,10 @@ export class Creature extends GameObject {
     return this.statsService.getHasSpell(id);
   }
 
+  canCastKnownSpell(id = 0): boolean {
+    return this.statsService.canCastKnownSpell(id);
+  }
+
   /**
    * Set the active Jedi Form spell id if the creature knows it.
    */
@@ -4239,7 +4422,7 @@ export class Creature extends GameObject {
     this.isListening = bVal ? true : false;
   }
 
-  /** NWScript GetPersonalSpace — appearance.perspace. */
+  /** appearance.perspace. */
   getPersonalSpace(){
     return this.creatureAppearance?.perspace ?? 1;
   }
@@ -4352,6 +4535,10 @@ export class Creature extends GameObject {
    */
   resolveAppearanceHeadId(): number {
     return this.modelService.resolveAppearanceHeadId();
+  }
+
+  copyHeadFrom(source: Creature): void {
+    this.modelService.copyHeadFrom(source);
   }
 
   /**
@@ -4577,6 +4764,7 @@ export class Creature extends GameObject {
       }
 
       this.parseEquipmentSlots();
+      if(this.equipment.ARMOR) applyClothedAppearance(this, this.equipment.ARMOR);
 
       const pendingSavedMaxHitPoints = (this as any)._pendingSavedMaxHitPoints;
       this.statsService.reconcileSavedVitals(pendingSavedMaxHitPoints);
@@ -4617,7 +4805,7 @@ export class Creature extends GameObject {
     if(!resolved || isTransientCombatAnimIndex(anim)){
       anim = inCombat ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE;
     }
-    this.setAnimationState(anim);
+    if(!this.deathCorpseService.restoreCorpse()) this.setAnimationState(anim);
 
     if(needsRegister){
       runtime.register(this);
@@ -4664,15 +4852,16 @@ export class Creature extends GameObject {
     return this.equipmentService.loadItem(template);
   }
 
+  /** A new line cuts off the last one. The dead and the downed only give their death cry. */
   playSoundSet(type = -1){
+    if(type !== SSFType.DEAD && this.isDead()) return;
     if(!(this.ssf instanceof SSFObject)){
       return;
     }
     const resref = this.ssf.GetSoundResRef(type).replace(/\0.*$/g,'');
     if(resref != ''){
       if(this.audioEmitter){
-        this.audioEmitter.setPriorityGroupId(this.getSoundSetPriorityGroup());
-        this.audioEmitter.playSoundFireAndForget(resref);
+        this.audioEmitter.playVoiceLine(resref, this.getSoundSetPriorityGroup());
       }
     }
   }

@@ -2,8 +2,8 @@ import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 
 describe('isTrapModelShown', () => {
   const model = {};
-  const pc = { id: 1 };
-  const enemy = { id: 2 };
+  const pc: any = { id: 1, factionId: 0 };
+  const enemy: any = { id: 2 };
 
   it('keeps a hidden mine invisible', () => {
     expect(isTrapModelShown({ trapModel: model, trapDetected: false }, [pc])).toBe(false);
@@ -19,6 +19,13 @@ describe('isTrapModelShown', () => {
 
   it('hides an undetected mine an enemy set', () => {
     expect(isTrapModelShown({ trapModel: model, trapDetected: false, trapCreator: enemy }, [pc])).toBe(false);
+  });
+
+  it('shows a mine that is flagged, on the leader\'s own side or of friends', () => {
+    expect(isTrapModelShown({ trapModel: model, trapFlagged: true }, [pc])).toBe(true);
+    expect(isTrapModelShown({ trapModel: model, factionId: 0 }, [pc])).toBe(true);
+    expect(isTrapModelShown({ trapModel: model, factionId: 2, getReputation: () => 90 }, [pc])).toBe(true);
+    expect(isTrapModelShown({ trapModel: model, factionId: 1, getReputation: () => 89 }, [pc])).toBe(false);
   });
 
   it('draws nothing before the model has loaded', () => {

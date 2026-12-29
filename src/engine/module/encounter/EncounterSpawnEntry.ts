@@ -1,6 +1,7 @@
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
+import type { Creature } from "@engine/module/creature/Creature";
 
 /**
  * EncounterSpawnEntry class.
@@ -15,8 +16,8 @@ export class EncounterSpawnEntry {
 
   spawnResref = '';
   spawnCR = 0;
-  /** Precomputed pool cost. */
-  poolPoints = 0;
+  /** The creature, made but still waiting for a free spot. */
+  creature: Creature | undefined;
 
   save(){
     let struct = new GFFStruct();

@@ -1,13 +1,18 @@
+import { damageWord, logPoisoned, sendFeedbackToBoth } from "@engine/combat/combatLog";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { SSFType } from "@core/enums/resource/SSFType";
 import { GameEffect } from "@engine/effects/GameEffect";
 import { hasImmunityType } from "@engine/effects/hasteSlow";
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { Creature } from "@engine/module/creature/Creature";
+import { isConversationActive } from "@engine/nwscript/startConversation";
 import type { SWPoison } from "@engine/rules/SWPoison";
 
+/** Message to both sides when immunity stops some damage; a poison stopped outright counts as 0. */
+const FEEDBACK_IMMUNITY = 0x3e;
 /** IMMUNITY_TYPE_POISON */
 const IMMUNITY_POISON = 2;
 /** SAVING_THROW_TYPE_POISON */
@@ -16,6 +21,9 @@ const SAVE_TYPE_POISON = 0x0c;
 const POISON_VFX = 1003;
 /** Damage flag poison hit point damage is dealt as. */
 const POISON_DAMAGE_FLAG = 0x2000;
+
+/** Force powers that poison: Affliction and Plague. */
+const POISON_POWERS = [7, 38];
 
 /** poison.2da ability columns, in ABILITY_* order. */
 const ABILITY_COLUMNS = ['dam_str', 'dam_dex', 'dam_con', 'dam_int', 'dam_wis', 'dam_chr'];
@@ -95,6 +103,7 @@ export class EffectPoison extends GameEffect {
     const creator = this.getCreator();
     const versus = isCreature(creator) ? creator as Creature : undefined;
     if(hasImmunityType(creature, IMMUNITY_POISON, versus)){
+      sendFeedbackToBoth(creature, versus, FEEDBACK_IMMUNITY, [creature, 0, damageWord(POISON_DAMAGE_FLAG)]);
       this.pendingRemoval = true;
       return;
     }
@@ -113,10 +122,12 @@ export class EffectPoison extends GameEffect {
 
     const dc = Number(poison.dc_save) || 0;
     if(creature.fortitudeSave(dc, SAVE_TYPE_POISON, versus)){
+      if(GameState.GameKey === GameEngineType.TSL && POISON_POWERS.includes(this.getSpellId())) this.showResisted(creature);
       this.pendingRemoval = true;
       return;
     }
 
+    logPoisoned(creature, Number(poison.name) || 0);
     creature.playSoundSet?.(SSFType.POISONED);
     this.setFloat(0, 2);
     this.applyPoisonDamage(1);
@@ -152,9 +163,14 @@ export class EffectPoison extends GameEffect {
 
     const sinceTick = timeManager.getMilisecondsElapsed(this.getInt(3), this.getInt(4));
     if(sinceTick > this.getInt(6) * 1000){
-      const tick = this.getFloat(0) || 1;
-      this.applyPoisonDamage(tick);
-      this.setFloat(0, tick + 1);
+      if(isConversationActive()){
+        // It does nothing during a conversation, and lasts that much longer.
+        this.setInt(5, this.getInt(5) + this.getInt(6));
+      }else{
+        const tick = this.getFloat(0) || 1;
+        this.applyPoisonDamage(tick);
+        this.setFloat(0, tick + 1);
+      }
       this.setInt(3, timeManager.pauseDay);
       this.setInt(4, timeManager.pauseTime);
     }
@@ -243,6 +259,15 @@ export class EffectPoison extends GameEffect {
       decrease.initialize();
       creature.addEffect(decrease);
     }
+  }
+
+  /** TSL: shaking off a poisoning power looks like resisting it. */
+  private showResisted(creature: Creature){
+    const resisted = new GameState.GameEffectFactory.EffectForceResisted();
+    resisted.setCreator(this.getCreator());
+    resisted.setSpellId(this.getSpellId());
+    resisted.setObject(0, this.getCreator());
+    creature.addEffect(resisted, GameEffectDurationType.INSTANT);
   }
 
   private playVisual(){

@@ -1,4 +1,3 @@
-import { Vector3 } from "@math";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { PathPoint } from "@engine/pathfinding/PathPoint";
 import { PathPointDfsTransTable } from "@engine/pathfinding/PathPointDfsTransTable";
@@ -17,14 +16,12 @@ import { PathPointDfsTransTable } from "@engine/pathfinding/PathPointDfsTransTab
 export type PathPointDfsEdgeEval = {
   /** Edge cost; < 0 = blocked (skip). */
   cost: number;
-  detour?: Vector3;
 };
 
 export type PathPointDfsResult = {
   ok: boolean;
-  /** Goal node (or best near-goal) with parent chain set. */
+  /** The goal, or the nearest point reached when the search ran out of time. */
   end?: PathPoint;
-  detours: WeakMap<PathPoint, Vector3>;
   visits: number;
   /** True when wall-clock budget expired before a full solution (return 1). */
   timedOut?: boolean;
@@ -37,12 +34,12 @@ export type PathPointDfsResult = {
 type Successor = {
   node: PathPoint;
   cost: number;
-  detour?: Vector3;
   h: number;
 };
 
 const MAX_VISITS = 0xfff;
-const MAX_DEPTH = 256;
+/** TSL gives up on a route that needs more path points than this; K1 has no limit. */
+export const TSL_MAX_ROUTE_POINTS = 51;
 /** Default sync budget — enough for typical areas without hitching the frame. */
 const DEFAULT_TIME_BUDGET_MS = 12;
 
@@ -64,18 +61,22 @@ export function pathPointDfsSearch(options: {
   transTable?: PathPointDfsTransTable;
   /** Resume cost-budget deepening from a prior timed-out search. */
   costBudget?: number;
+  /**
+   * Most path points a route may hold between origin and destination, the
+   * point next to the destination not counted. Needing more ends the search.
+   */
+  maxRoutePoints?: number;
 }): PathPointDfsResult {
   const origin = options.origin;
   const destination = options.destination;
-  const detours = new WeakMap<PathPoint, Vector3>();
   const table = options.transTable ?? new PathPointDfsTransTable();
   const resumeTable = !!options.transTable;
 
   if(!origin || !destination){
-    return { ok: false, detours, visits: 0 };
+    return { ok: false, visits: 0 };
   }
   if(origin === destination){
-    return { ok: true, end: destination, detours, visits: 0 };
+    return { ok: true, end: destination, visits: 0 };
   }
 
   const timeBudgetMs = options.timeBudgetMs === undefined
@@ -89,9 +90,10 @@ export function pathPointDfsSearch(options: {
   };
 
   const goalDist0 = origin.vector.distanceTo(destination.vector);
-  const closeEnough = Math.max(0.01, goalDist0);
   const budgetStep = Math.max(0.5, goalDist0 * 0.25);
   let budget = options.costBudget ?? (budgetStep + 10);
+
+  const maxRoutePoints = options.maxRoutePoints ?? Infinity;
 
   let bestEnd: PathPoint | undefined;
   let bestDist = Infinity;
@@ -129,7 +131,7 @@ export function pathPointDfsSearch(options: {
 
       visits++;
       totalVisits++;
-      if(visits > MAX_VISITS || depth > MAX_DEPTH){
+      if(visits > MAX_VISITS){
         abort = true;
         return false;
       }
@@ -152,7 +154,14 @@ export function pathPointDfsSearch(options: {
 
       const px = node.vector.x;
       const py = node.vector.y;
-      if(table.shouldPrune(px, py, gCost, remaining)){
+      // The walker's own spot stays out of the table: standing right on a path
+      // point, it would rule that point out.
+      if(depth > 0 && table.shouldPrune(px, py, gCost, remaining)){
+        return false;
+      }
+
+      if(depth > maxRoutePoints && !node.connections?.includes(destination)){
+        abort = true;
         return false;
       }
 
@@ -169,7 +178,7 @@ export function pathPointDfsSearch(options: {
           return false;
         }
       );
-      table.put(px, py, gCost, remaining);
+      if(depth > 0) table.put(px, py, gCost, remaining);
 
       onPath.add(node);
       for(let i = 0; i < successors.length; i++){
@@ -177,11 +186,6 @@ export function pathPointDfsSearch(options: {
         const s = successors[i];
         if(onPath.has(s.node)) continue;
         s.node.parent = node;
-        if(s.detour){
-          detours.set(s.node, s.detour);
-        }else{
-          detours.delete(s.node);
-        }
         if(dfs(s.node, gCost + s.cost, remaining - s.cost, depth + 1)){
           onPath.delete(node);
           return true;
@@ -199,7 +203,6 @@ export function pathPointDfsSearch(options: {
       return {
         ok: true,
         end,
-        detours,
         visits: totalVisits,
         timedOut: false,
       };
@@ -211,22 +214,9 @@ export function pathPointDfsSearch(options: {
     budget += budgetStep;
   }
 
-  if(bestEnd && bestDist < closeEnough * 0.5){
-    return {
-      ok: true,
-      end: bestEnd,
-      detours,
-      visits: totalVisits,
-      timedOut: hitTimeLimit,
-      transTable: hitTimeLimit ? table : undefined,
-      costBudget: hitTimeLimit ? budget + budgetStep : undefined,
-    };
-  }
-
   return {
     ok: false,
     end: bestEnd,
-    detours,
     visits: totalVisits,
     timedOut: hitTimeLimit,
     transTable: hitTimeLimit ? table : undefined,
@@ -235,7 +225,7 @@ export function pathPointDfsSearch(options: {
 }
 
 /**
- * GenerateSuccessors: connections with LOS/detour costs, sorted by goal heuristic.
+ * Connected points with their edge costs, nearest to the goal first.
  * `shouldAbort` is checked between neighbor evals so a single expansion cannot
  * blow past the wall-clock slice (timeBudgetMs).
  */
@@ -258,7 +248,6 @@ function generateSuccessors(
     out.push({
       node: neighbor,
       cost: evaled.cost,
-      detour: evaled.detour,
       h: neighbor.vector.distanceTo(destination.vector),
     });
   }

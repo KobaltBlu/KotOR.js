@@ -1,6 +1,6 @@
 import { Vector3 } from "@math";
 import { ScriptHook } from '@core/enums';
-import { getSpeakStringNotifyPlan, listenerHearsSpeaker } from '@engine/combat/speakStringBroadcast';
+import { getSpeakStringNotifyPlan, listenerHearsSpeaker, SILENT_TALK_EARSHOT } from '@engine/combat/speakStringBroadcast';
 import { PerceptionMask } from '@engine/enums/engine/PerceptionMask';
 import { TalkVolume } from '@engine/enums/engine';
 import type { Creature } from '@engine/module/creature/Creature';
@@ -15,6 +15,9 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** ranges.2da rows that replace a creature's own perception range. */
+const PerceptionRow = { DEFAULT: 11, PLAYER: 12, COMBAT: 18 } as const;
+
 export class GameObjectPerceptionService {
   private readonly tmpPositionA = new Vector3();
   private readonly tmpPositionB = new Vector3();
@@ -24,14 +27,27 @@ export class GameObjectPerceptionService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /**
+   * The ranges.2da row in use: whoever leads the party looks as far as the
+   * player does, companions use the default, and anyone else in a fight looks
+   * further than usual.
+   */
+  private getPerceptionRange(){
+    const own = this.host.perceptionRange;
+    if(!isCreature(this.host)) return own;
+    const ranges = this.runtime.getSWRuleSet?.()?.ranges;
+    if(this.host === this.runtime.getCurrentPlayer?.()) return ranges?.[PerceptionRow.PLAYER] ?? own;
+    if(this.host.combatData?.combatState) return ranges?.[PerceptionRow.COMBAT] ?? own;
+    if(this.host.isPartyMember?.()) return ranges?.[PerceptionRow.DEFAULT] ?? own;
+    return own;
+  }
+
   getPerceptionRangePrimary(){
-    if(!this.host.perceptionRange){ return 1; }
-    return this.host.perceptionRange.primaryRange;
+    return this.getPerceptionRange()?.primaryRange ?? 1;
   }
 
   getPerceptionRangeSecondary(){
-    if(!this.host.perceptionRange){ return 1; }
-    return this.host.perceptionRange.secondaryRange;
+    return this.getPerceptionRange()?.secondaryRange ?? 1;
   }
 
   /**
@@ -79,13 +95,6 @@ export class GameObjectPerceptionService {
         };
         this.host.perceptionList.push(newObject);
         triggerOnNotice = true;
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.subtractStealthXP();
-        }
-      }else{
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.addStealthXP();
-        }
       }
     }
 
@@ -94,13 +103,17 @@ export class GameObjectPerceptionService {
       onNotice = this.host.scripts[ScriptHook.CreatureOnNotice];
     }
 
-    if(triggerOnNotice && onNotice){
-      // sets discrete event flags (0x904 Heard / 0x90c Inaudible) — not cumulative list bits
-      onNotice.lastPerceived = {
+    if(triggerOnNotice){
+      this.host.lastPerceived = {
         object: object,
         objectId: object.id,
         data: heard ? PerceptionMask.HEARD : PerceptionMask.INAUDIBLE
       };
+    }
+
+    if(triggerOnNotice && onNotice){
+      // sets discrete event flags (0x904 Heard / 0x90c Inaudible) — not cumulative list bits
+      onNotice.lastPerceived = this.host.lastPerceived;
       onNotice.run(this.host);
       return true;
     }
@@ -129,13 +142,6 @@ export class GameObjectPerceptionService {
         };
         this.host.perceptionList.push(newObject);
         triggerOnNotice = true;
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.subtractStealthXP();
-        }
-      }else{
-        if(object.isPlayer && this.host.isHostile(object)){
-          this.host.area?.addStealthXP();
-        }
       }
     }
 
@@ -144,63 +150,55 @@ export class GameObjectPerceptionService {
       onNotice = this.host.scripts[ScriptHook.CreatureOnNotice];
     }
 
-    if(triggerOnNotice && onNotice){
-      // sets discrete event flags (0x908 Seen / 0x910 Vanished)
-      onNotice.lastPerceived = {
+    if(triggerOnNotice){
+      this.host.lastPerceived = {
         object: object,
         objectId: object.id,
         data: seen ? PerceptionMask.SEEN : PerceptionMask.INVISIBLE
       };
+    }
+
+    if(triggerOnNotice && onNotice){
+      // sets discrete event flags (0x908 Seen / 0x910 Vanished)
+      onNotice.lastPerceived = this.host.lastPerceived;
       onNotice.run(this.host);
       return true;
     }
   }
 
   speakString(str: string, volume: TalkVolume){
-    // BroadcastDialog — area objects in range with
-    // listening set. Party members live in PartyManager.party (not always in
-    // area.creatures), so they must be notified for every volume that notifies.
     const plan = getSpeakStringNotifyPlan(volume);
-    const talkVolume = volume;
-    const rangeSquared = plan.range * plan.range;
-    // Keep original case — captures slice from the original-case
-    // input; matching lowercases internally when case-insensitive.
-    const spoken = str;
-    const notified = new Set<number>();
+    const speaker = this.host;
+    const notified = new Set<GameObject>([speaker]);
 
-    const pushHeard = (creature: any, requireHeardPerception: boolean) => {
-      if(!creature || creature === (this.host as any) || creature.isDead?.()) return;
-      const id = creature.id;
-      if(id != null){
-        if(notified.has(id)) return;
-        notified.add(id);
+    const tell = (listener: GameObject, inParty: boolean) => {
+      if(!listener || notified.has(listener)) return;
+      notified.add(listener);
+      if(!listener.isListening || listener.isDead?.()) return;
+      const distance = speaker.position.distanceTo(listener.position);
+      if(distance > plan.range) return;
+      // Creatures must already hear one another; companions always do. A thing
+      // that speaks is heard within the creature's hearing range, and a thing
+      // that listens hears anyone in range.
+      if(isCreature(listener) && isCreature(speaker)){
+        const needsSight = plan.needsSight && distance >= SILENT_TALK_EARSHOT;
+        const companions = inParty && speaker.isPartyMember();
+        if(!companions && !listenerHearsSpeaker(listener, speaker, needsSight)) return;
+      }else if(isCreature(listener) && distance > listener.getPerceptionRangeSecondary()){
+        return;
       }
-      const d2 = this.host.position.distanceToSquared(creature.position);
-      if(d2 > rangeSquared) return;
-      // : creature→creature needs HEARD visibility bit. Party path skips
-      // (forces mutual party perception).
-      if(requireHeardPerception && !listenerHearsSpeaker(creature, this.host)) return;
-      creature.heardStrings.push({
-        speaker: this.host,
-        string: spoken,
-        volume: talkVolume
-      });
+      // Keep the original case: what a pattern captures is cut from this text.
+      listener.heardStrings.push({ speaker, string: str, volume });
     };
 
     if(plan.notifyParty){
-      const party = this.runtime.getParty?.() ?? [];
-      for(let i = 0, len = party.length; i < len; i++){
-        if(!isTooFarToHelp(party[i], this.host)) pushHeard(party[i], false);
-      }
+      for(const member of this.runtime.getParty?.() ?? []) if(!isTooFarToHelp(member, this.host)) tell(member, true);
     }
-
-    if(plan.notifyCreatures){
-      const creatures = this.host.area?.creatures;
-      if(creatures){
-        for(let i = 0, len = creatures.length; i < len; i++){
-          pushHeard(creatures[i], true);
-        }
-      }
+    if(plan.notifyArea && speaker.area){
+      const { creatures = [], placeables = [], doors = [] } = speaker.area;
+      for(const creature of creatures) tell(creature, false);
+      for(const placeable of placeables) tell(placeable, false);
+      for(const door of doors) tell(door, false);
     }
   }
 
@@ -261,6 +259,10 @@ export class GameObjectPerceptionService {
        * false-block short door/placeable interactions.
        */
       skipRoomWalkmesh?: boolean;
+      /** Placeables in between do not block the view. */
+      seePastPlaceables?: boolean;
+      /** Glass and other see-through walls block too. */
+      everySurface?: boolean;
     }
   ){
     if(!this.host.spawned || !this.runtime.isReadyToProcessEvents())
@@ -329,6 +331,8 @@ export class GameObjectPerceptionService {
       eyeHeight,
       ignoreSource: this.host,
       ignoreObject,
+      seePastPlaceables: opts?.seePastPlaceables,
+      everySurface: opts?.everySurface,
     });
   }
 }

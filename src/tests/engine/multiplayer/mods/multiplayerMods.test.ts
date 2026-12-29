@@ -7,6 +7,7 @@ import { ResourceTypes } from '@core/resource/ResourceTypes';
 import { addToRunningModule, hasMultiplayerMods, isMultiplayerMod, multiplayerArchives, readHostMods, useMods } from '@engine/multiplayer/mods/multiplayerMods';
 import { heroEntered, heroLeaves, welcomeHero } from '@engine/multiplayer/mods/heroScripts';
 import { HERO_HOOK, walkerSeenBy } from '@engine/multiplayer/hero/storyParty';
+import { NWScriptDefK1 } from '@engine/nwscript/NWScriptDefK1';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { isPrivateGlobal } from '@engine/multiplayer/private-talks/privateThings';
 import { NWScript } from '@engine/nwscript/NWScript';
@@ -92,8 +93,16 @@ describe('multiplayer mods', () => {
   });
 });
 
+/** What the script command answers a running script. */
+function asked(command: string, script: object, caller: unknown){
+  const { action } = Object.values(NWScriptDefK1.Actions).find(({ name }) => name === command)!;
+  return action.call(Object.assign(script, { caller }) as any, []);
+}
+
 describe('the script for a new hero', () => {
-  const area = {};
+  // The area remembers the host, who came in first.
+  const host = { id: 1, npcId: -1 };
+  const area = { lastEnteringObject: host, lastExitingObject: host };
   const live: any = { id: 7, npcId: 1000 };
   let ran: any[];
 
@@ -102,7 +111,7 @@ describe('the script for a new hero', () => {
     (GameState as any).module = { area };
     (GameState as any).PartyManager = { party: [{ id: 1, npcId: -1 }, live] };
     (GameState as any).NWScript = { Load: (name: string) => ({
-      run(this: any, caller: unknown){ ran.push([name, caller, walkerSeenBy(this, this.enteringObject)]); },
+      run(this: any, caller: unknown){ ran.push([name, caller, asked('GetEnteringObject', this, caller)]); },
     }) };
   });
 
@@ -124,7 +133,7 @@ describe('the script for a new hero', () => {
     beforeEach(() => {
       (GameState as any).module = { area, filename: 'END_M01AA' };
       (GameState as any).NWScript = { Load: (name: string) => ({
-        run(this: any, caller: unknown){ ran.push([name, caller, walkerSeenBy(this, this.enteringObject ?? this.exitingObject)]); },
+        run(this: any, caller: unknown){ ran.push([name, caller, asked(this.enteringObject ? 'GetEnteringObject' : 'GetExitingObject', this, caller)]); },
       }) };
       setMultiplayerRole('host');
     });
@@ -142,7 +151,7 @@ describe('the script for a new hero', () => {
 
     it('catch up with a hero who was away when the party left', async () => {
       const read = jest.fn(async (..._args: unknown[]) => ({
-        run(this: any){ ran.push(['old mp_leave', undefined, walkerSeenBy(this, this.exitingObject)]); },
+        run(this: any, caller: unknown){ ran.push(['old mp_leave', undefined, asked('GetExitingObject', this, caller)]); },
       }) as any);
       const hero: any = { live, enteredIn: 'tar_m02aa' };
       await heroEntered(hero, read);
@@ -168,6 +177,6 @@ describe('the script for a new hero', () => {
 
   it('is the only one that is told apart from the host\'s character', () => {
     expect(walkerSeenBy({ scriptKey: 'OnEnter' }, live)).toMatchObject({ id: 1 });
-    expect(walkerSeenBy({ scriptKey: HERO_HOOK }, live)).toBe(live);
+    expect(walkerSeenBy({ scriptKey: HERO_HOOK }, undefined, live)).toBe(live);
   });
 });

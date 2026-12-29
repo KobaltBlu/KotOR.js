@@ -47,7 +47,6 @@ function setup(){
   const rootdummy = node('rootdummy', new Vector3(0, 0, 1.05), new Vector3(-0.15, 0, 0.97));
   const model: any = {
     nodes: new Map([['cutscenedummy', cutscenedummy], ['rootdummy', rootdummy]]),
-    nodesById: [],
     onNodesPosed: jest.fn(),
   };
   const manager = new OdysseyModelAnimationManager(model);

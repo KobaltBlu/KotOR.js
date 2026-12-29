@@ -12,6 +12,7 @@ import {
   type CharGenPortraitEntry,
 } from "@engine/rules/chargenAppearance";
 import { GameState } from "@engine/runtime/GameState";
+import { portraitPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 
 /**
  * CharGenPortCust class.
@@ -285,6 +286,7 @@ export class CharGenPortCust extends GameMenu {
     try {
       const creature = GameState.CharGenManager.selectedCreature;
       let modelControl = this.LBL_HEAD;
+      portraitPauseCycle(creature, delta);
       creature.update(delta);
       this._3dView.render(delta);
       modelControl.markChromeNeedsUpdate();
@@ -318,6 +320,7 @@ export class CharGenPortCust extends GameMenu {
       console.error(e);
     }
     this._3dView.addModel(creature.model);
+    portraitPauseCycle(creature, 0, true);
     this.LBL_PORTRAIT.setChromeBlending(1);
     this.updateCamera();
     this.UpdatePortrait();
@@ -344,27 +347,27 @@ export class CharGenPortCust extends GameMenu {
 
   /** Left / right (and LB / RB) step through portraits; A and Start accept. */
   triggerControllerDLeftPress() {
-    this.BTN_ARRL?.click();
+    this.pressControl(this.BTN_ARRL, 'gui_scroll');
   }
 
   triggerControllerDRightPress() {
-    this.BTN_ARRR?.click();
+    this.pressControl(this.BTN_ARRR, 'gui_scroll');
   }
 
   triggerControllerBumperLPress() {
-    this.BTN_ARRL?.click();
+    this.pressControl(this.BTN_ARRL, 'gui_scroll');
   }
 
   triggerControllerBumperRPress() {
-    this.BTN_ARRR?.click();
+    this.pressControl(this.BTN_ARRR, 'gui_scroll');
   }
 
   triggerControllerAPress() {
-    this.BTN_ACCEPT?.click();
+    this.pressControl(this.BTN_ACCEPT);
   }
 
   triggerControllerStartPress() {
-    this.BTN_ACCEPT?.click();
+    this.triggerControllerAPress();
   }
 
 

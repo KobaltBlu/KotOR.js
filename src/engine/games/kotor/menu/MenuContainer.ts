@@ -4,9 +4,12 @@ import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { InventoryDisturbType } from "@core/enums/nwscript/InventoryDisturbType";
 import { GameState } from "@engine/runtime/GameState";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { EngineState } from "@engine/enums/engine/EngineState";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameMenu, GUILabel, GUIListBox, GUIButton } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { MenuContainerMode } from "@core/enums/gui/MenuContainerMode";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
@@ -52,6 +55,9 @@ export class MenuContainer extends GameMenu {
   container: GameObject;
   mode: MenuContainerMode = MenuContainerMode.TAKE_ITEMS;
   selectedItem: Item;
+  /** Whether there was anything inside when the screen opened. */
+  protected openedWithItems = false;
+  private pausedWorld = false;
 
   constructor(){
     super();
@@ -92,8 +98,8 @@ export class MenuContainer extends GameMenu {
         this.selectedItem = item;
       };
 
-      // : list-item activate (0x27/0x2d) calls GiveItem
-      this.LB_ITEMS.onClicked = (item: Item) => {
+      // A double click on an item puts it in the container.
+      this.LB_ITEMS.onActivated = (item: Item) => {
         this.selectedItem = item;
         if(this.mode == MenuContainerMode.GIVE_ITEMS){
           this.giveItem(item);
@@ -127,15 +133,31 @@ export class MenuContainer extends GameMenu {
 
   open() {
     super.open();
+    this.stopWorld();
   }
 
   close() {
     super.close();
+    this.resumeWorld();
     this.closeContainerObject();
+  }
+
+  /** The world waits while a container is open, unless others are playing in it. */
+  protected stopWorld() {
+    if(isMultiplayer() || GameState.State !== EngineState.RUNNING) return;
+    GameState.AutoPauseManager.SetPausedByCombat(true, AutoPauseState.Container);
+    this.pausedWorld = true;
+  }
+
+  protected resumeWorld() {
+    if(!this.pausedWorld) return;
+    this.pausedWorld = false;
+    if(GameState.State === EngineState.PAUSED) GameState.AutoPauseManager.SetPausedByCombat(false);
   }
 
   show() {
     super.show();
+    this.openedWithItems = !!this.container?.inventory?.length;
     this.setMode(MenuContainerMode.TAKE_ITEMS);
   }
 
@@ -176,15 +198,18 @@ export class MenuContainer extends GameMenu {
     this.refreshItemList(false);
   }
 
-  /** SetContainer message selection for take mode. */
+  /** TSL says a body's inventory is empty rather than a container: a creature, its remains, or anything that is searched. */
+  protected isSearchedTarget(): boolean {
+    if(GameState.GameKey != GameEngineType.TSL) return false;
+    if(this.container instanceof GameState.Module.Area.Creature) return true;
+    const placeable = this.container as any;
+    return !!placeable?.isBodyBag || !!placeable?.getAppearance?.()?.usesearch;
+  }
+
+  /** The heading for taking; it keeps to what was inside when the screen opened. */
   getTakeModeMessage(): string {
-    const inventory = this.container?.inventory;
-    const empty = !Array.isArray(inventory) || inventory.length === 0;
-    if(empty){
-      if(
-        GameState.GameKey == GameEngineType.TSL &&
-        this.container instanceof GameState.Module.Area.Creature
-      ){
+    if(!this.openedWithItems){
+      if(this.isSearchedTarget()){
         return GameState.TLKManager.GetStringById(STR_TARGET_INVENTORY_EMPTY).Value;
       }
       return GameState.TLKManager.GetStringById(STR_CONTAINER_EMPTY).Value;
@@ -202,6 +227,13 @@ export class MenuContainer extends GameMenu {
     const previous = preserveSelection ? this.selectedItem : null;
     this.LB_ITEMS.setProtoBuilder(GUIInventoryItem);
     const inventory = this.getModeInventory();
+    // Everything is taken at once, so there is nothing to pick, except among several players.
+    if(this.mode == MenuContainerMode.TAKE_ITEMS && !isMultiplayer()){
+      this.selectedItem = null;
+      this.LB_ITEMS.setItems(inventory, { requestNoSelect: true });
+      return;
+    }
+    this.LB_ITEMS.setNoSelectMode(false);
     if(previous && inventory.indexOf(previous) >= 0){
       this.selectedItem = previous;
     }else if(inventory.length > 0){
@@ -209,8 +241,6 @@ export class MenuContainer extends GameMenu {
     }else{
       this.selectedItem = null;
     }
-    // Prefer setSelectedIndex over setItems(selectIndex) — select fires onClicked
-    // and would re-enter giveItem while refreshing the give-mode list.
     this.LB_ITEMS.setItems(inventory);
     if(this.selectedItem){
       const idx = inventory.indexOf(this.selectedItem);
@@ -239,15 +269,15 @@ export class MenuContainer extends GameMenu {
     else this.refreshContents();
   }
 
-  /** Input handling OK in take mode — loot all and close. */
+  /** Take everything and close. A container that opened empty just closes, even with something given to it since. */
   takeAllItems(){
     this.LB_ITEMS.setItems([]);
     if(isMultiplayerGuest()){
       sendOrder(makeOrder(OrderKind.TakeAll));
-    }else if(
+    }else if(this.openedWithItems && (
       this.container instanceof GameState.Module.Area.Placeable ||
       this.container instanceof GameState.Module.Area.Creature
-    ){
+    )){
       this.container.retrieveInventory();
     }
     // Do not placeable.close() here — this.close() → closeContainerObject() does it once.
@@ -271,9 +301,9 @@ export class MenuContainer extends GameMenu {
       sendOrder(makeOrder(OrderKind.GiveItem, { item: item.id, value: count }));
       return;
     }
-    GameState.InventoryManager.removeItem(item, count);
-    const donated = item.clone();
-    donated.setStackSize(count);
+    const donated = GameState.InventoryManager.removeItem(item, count);
+    if(!donated) return;
+    notifyModuleItemLost(donated, GameState.PartyManager.getCurrentPlayer());
     // A donation that merges into a stack already in the container leaves
     // only that stack behind, so report the item the container now holds.
     const stored = this.container.addItem(donated) || donated;

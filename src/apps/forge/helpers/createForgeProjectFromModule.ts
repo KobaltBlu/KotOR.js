@@ -7,7 +7,7 @@
  */
 
 import { ProjectType } from "@apps/forge/enum/ProjectType";
-import { createForgeProject } from "@apps/forge/helpers/createForgeProject";
+import { createForgeProject, discardNewProject } from "@apps/forge/helpers/createForgeProject";
 import type { CreateForgeProjectOptions } from "@apps/forge/helpers/projectCreateOptions";
 import {
   importModuleArchive,
@@ -20,8 +20,7 @@ import { copyProjectModuleRooms } from "@apps/forge/module-editor/room/copyModul
 export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectOptions {
   buffer: Uint8Array;
   filename: string;
-  companionBuffer?: Uint8Array;
-  includeCompanion?: boolean;
+  companions?: Uint8Array[];
   openEditor?: boolean;
   /**
    * Copy the module's rooms under names starting with this (the project's
@@ -29,7 +28,8 @@ export interface CreateForgeProjectFromModuleOptions extends CreateForgeProjectO
    * name. Unset keeps the rooms as they are.
    */
   copyRoomsAs?: string;
-  onProgress?: (current: number, total: number, filename: string) => void;
+  /** Told what is being done. Steps that can't be counted have no `total`. */
+  onProgress?: (progress: { step: string; current?: number; total?: number }) => void;
 }
 
 export interface CreateForgeProjectFromModuleResult {
@@ -58,16 +58,25 @@ export function projectNameFromModuleArchive(filename: string): string {
 export async function createForgeProjectFromModule(
   options: CreateForgeProjectFromModuleOptions,
 ): Promise<CreateForgeProjectFromModuleResult> {
-  const project = await createForgeProject(options);
+  let project: Project;
+  options.onProgress?.({ step: "Creating the project" });
+  try {
+    project = await createForgeProject(options);
+  } catch (e) {
+    return { ok: false, reason: e instanceof Error ? e.message : String(e) };
+  }
   const imported = await importModuleArchive({
     buffer: options.buffer,
     filename: options.filename,
-    companionBuffer: options.companionBuffer,
-    includeCompanion: options.includeCompanion,
+    companions: options.companions,
     overwriteExisting: true,
-    onProgress: options.onProgress,
+    onProgress: (current, total) => options.onProgress?.({ step: "Writing the module's files", current, total }),
+  }).catch(async (e) => {
+    await discardNewProject();
+    throw e;
   });
   if (!imported.ok) {
+    await discardNewProject();
     return {
       ok: false,
       reason: imported.reason || "Failed to unpack module archive.",
@@ -84,7 +93,7 @@ export async function createForgeProjectFromModule(
       const copied = await copyProjectModuleRooms(
         imported.entryArea,
         options.copyRoomsAs,
-        (current, total, room) => options.onProgress?.(current, total, `Copying room ${room}`),
+        (current, total, room) => options.onProgress?.({ step: `Copying room ${room}`, current, total }),
       );
       roomCopies = copied.renamed;
       for (const skipped of copied.skipped) warnings.push(`Room not copied: ${skipped}`);
@@ -95,11 +104,13 @@ export async function createForgeProjectFromModule(
   }
 
   project.settings.type = ProjectType.MODULE;
+  options.onProgress?.({ step: "Opening the project" });
   await project.saveSettings();
   await project.open();
   await ProjectFileSystem.initializeProjectExplorer();
 
   if (options.openEditor !== false && project.hasModule()) {
+    options.onProgress?.({ step: "Opening the module editor" });
     try {
       await project.initEditor();
     } catch (e) {

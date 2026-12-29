@@ -1,16 +1,21 @@
+import { releaseStoredCompanions } from "@engine/games/companionGear";
 import { Color } from "@math";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
 import type { Item } from "@engine/module/Item";
+import { K1_TEXT_PALETTE, rgbArgs, type GUIRGB } from "@engine/gui/guiTextPalette";
 import {
   UpgradeCategory,
   categoryToKey,
   getCategoryAvailability,
-  getFirstAvailableCategory,
   getUpgradableType,
   type UpgradeCategoryKey,
 } from "@engine/games/itemUpgrade";
+
+const WHITE: GUIRGB = { r: 1, g: 1, b: 1 };
+const DISABLED_TEXT: GUIRGB = { r: 0, g: 0.33, b: 0.49 };
+const DISABLED_BORDER: GUIRGB = { r: 0.35, g: 0.35, b: 0.35 };
 
 /**
  * MenuUpgradeSelect class.
@@ -87,31 +92,34 @@ export class MenuUpgradeSelect extends GameMenu {
     });
   }
 
-  select(type: UpgradeCategoryKey) {
-    const btn = this.buttonForCategory(type);
-    if(btn?.disableSelection) return;
+  /** Categories the party has something for. */
+  private available = new Set<UpgradeCategoryKey>();
 
-    this.selected = type;
-    this.BTN_RANGED.selected = this.selected == 'RANGED';
-    this.BTN_LIGHTSABER.selected = this.selected == 'LIGHTSABER';
-    this.BTN_MELEE.selected = this.selected == 'MELEE';
-    this.BTN_ARMOR.selected = this.selected == 'ARMOR';
+  /** Light a category up. Upgrade Items opens it, unless there is nothing in it. */
+  select(type: UpgradeCategoryKey) {
+    this.selected = this.available.has(type) ? type : 'NONE';
+    this.BTN_RANGED.selected = type == 'RANGED';
+    this.BTN_LIGHTSABER.selected = type == 'LIGHTSABER';
+    this.BTN_MELEE.selected = type == 'MELEE';
+    this.BTN_ARMOR.selected = type == 'ARMOR';
     this.BTN_RANGED.hover = (this.BTN_RANGED.selected);
     this.BTN_MELEE.hover = (this.BTN_MELEE.selected);
     this.BTN_LIGHTSABER.hover = (this.BTN_LIGHTSABER.selected);
     this.BTN_ARMOR.hover = (this.BTN_ARMOR.selected);
-    this.BTN_LIGHTSABER.border.color.copy( this.selected == 'LIGHTSABER' ? this.btnSelectedColor : this.btnNormalColor);
-    this.BTN_MELEE.border.color.copy( this.selected == 'MELEE' ? this.btnSelectedColor : this.btnNormalColor);
-    this.BTN_RANGED.border.color.copy( this.selected == 'RANGED' ? this.btnSelectedColor : this.btnNormalColor);
-    this.BTN_ARMOR.border.color.copy( this.selected == 'ARMOR' ? this.btnSelectedColor : this.btnNormalColor);
+    this.BTN_LIGHTSABER.border.color.copy( type == 'LIGHTSABER' ? this.btnSelectedColor : this.btnNormalColor);
+    this.BTN_MELEE.border.color.copy( type == 'MELEE' ? this.btnSelectedColor : this.btnNormalColor);
+    this.BTN_RANGED.border.color.copy( type == 'RANGED' ? this.btnSelectedColor : this.btnNormalColor);
+    this.BTN_ARMOR.border.color.copy( type == 'ARMOR' ? this.btnSelectedColor : this.btnNormalColor);
 
-    this.BTN_UPGRADEITEMS.disableSelection = this.selected === 'NONE';
+    const usable = this.selected !== 'NONE';
+    this.BTN_UPGRADEITEMS.setTextColor(...rgbArgs(usable ? K1_TEXT_PALETTE.standard : DISABLED_TEXT));
+    this.BTN_UPGRADEITEMS.setBorderColor(...rgbArgs(usable ? WHITE : DISABLED_BORDER));
   }
 
   /** Open the item list for an available category. */
   openCategory(type: UpgradeCategoryKey) {
     if(type === 'NONE') return;
-    if(this.buttonForCategory(type)?.disableSelection) return;
+    if(!this.available.has(type)) return;
     GameState.MenuManager.MenuUpgradeItems.itemType = type;
     GameState.MenuManager.MenuUpgradeItems.forcedItem = undefined;
     GameState.MenuManager.MenuUpgradeItems.open();
@@ -148,6 +156,7 @@ export class MenuUpgradeSelect extends GameMenu {
     disableUpgrade?: boolean;
     createItemString?: string;
   }) {
+    releaseStoredCompanions();
     this.forcedItem = args?.forcedItem;
     this.skillCharacter = args?.skillCharacter;
     this.disableItemCreation = !!args?.disableItemCreation;
@@ -174,19 +183,27 @@ export class MenuUpgradeSelect extends GameMenu {
     this.setCategoryEnabled('MELEE', availability[UpgradeCategory.MELEE]);
     this.setCategoryEnabled('ARMOR', availability[UpgradeCategory.ARMOR]);
 
-    const first = getFirstAvailableCategory(availability);
-    if(first !== UpgradeCategory.NONE){
-      this.select(categoryToKey(first));
-    }else{
-      this.selected = 'NONE';
-      this.BTN_UPGRADEITEMS.disableSelection = true;
-    }
+    this.select('LIGHTSABER');
   }
 
+  /** An empty category loses its picture and its text dims, but it can still be pointed at. */
   setCategoryEnabled(type: UpgradeCategoryKey, enabled: boolean) {
-    const btn = this.buttonForCategory(type);
-    if(!btn) return;
-    btn.disableSelection = !enabled;
+    if(enabled) this.available.add(type);
+    else this.available.delete(type);
+    this.buttonForCategory(type)?.setTextColor(...rgbArgs(enabled ? K1_TEXT_PALETTE.standard : DISABLED_TEXT));
+    const picture = this.pictureForCategory(type);
+    if(enabled) picture?.show();
+    else picture?.hide();
+  }
+
+  private pictureForCategory(type: UpgradeCategoryKey): GUILabel | undefined {
+    switch(type){
+      case 'RANGED': return this.LBL_RANGED;
+      case 'LIGHTSABER': return this.LBL_LSABER;
+      case 'MELEE': return this.LBL_MELEE;
+      case 'ARMOR': return this.LBL_ARMOR;
+      default: return undefined;
+    }
   }
 
   close() {

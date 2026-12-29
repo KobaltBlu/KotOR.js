@@ -3,7 +3,7 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { EngineState } from "@engine/enums/engine/EngineState";
 import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
-import { Mouse } from "@engine/controls/Mouse";
+import { DOUBLE_TAP_SLOP, Mouse } from "@engine/controls/Mouse";
 import { IngameControls } from "@engine/controls/IngameControls";
 import {
   createPlayerCamRelativeState,
@@ -26,6 +26,8 @@ import {
 
 const INI_TOUCH_SENSITIVITY = 'Game Options.Touch Sensitivity';
 const INI_AUTO_RUN = 'Game Options.Auto Run';
+/** A finger travels less than a mouse, so a drag turns the camera four times as far. */
+const TOUCH_LOOK_NORMALIZE_PX = 25;
 
 function ensurePlayerControl(creature: Creature){
   if(!creature.playerControl){
@@ -217,7 +219,7 @@ export class TouchControls {
     if(overGui || GameState.Mode != EngineMode.INGAME){
       this.phase = 'gui';
       Mouse.leftDown = true;
-      this.controls.primaryDownAt(this.startX, this.startY, false, true, true);
+      this.controls.primaryDownAt(this.startX, this.startY, false, true, true, DOUBLE_TAP_SLOP);
       return;
     }
     this.phase = 'world';
@@ -264,7 +266,7 @@ export class TouchControls {
 
     if(this.released){
       if(isTap(this.maxTravel)){
-        this.controls.primaryDownAt(this.lastX, this.lastY, false, true, true);
+        this.controls.primaryDownAt(this.lastX, this.lastY, false, true, true, DOUBLE_TAP_SLOP);
         this.controls.primaryUpAt(this.lastX, this.lastY);
       }
       this.reset();
@@ -316,12 +318,12 @@ export class TouchControls {
     if(!step) return;
     if((GameState.clientCameraMode | 0) === ClientCameraMode.NAVIGATE){
       const sens = Mouse.getSensitivityDegrees();
-      let nx = step / FollowerCamera.MOUSE_DELTA_NORMALIZE_PX;
+      let nx = step / TOUCH_LOOK_NORMALIZE_PX;
       if(nx > 1) nx = 1;
       else if(nx < -1) nx = -1;
       FollowerCamera.setNavigateAxes(-nx * (sens / 30));
     }else{
-      FollowerCamera.applyMouseLookDelta(step, 0);
+      FollowerCamera.applyMouseLookDelta(step, 0, undefined, TOUCH_LOOK_NORMALIZE_PX);
     }
   }
 

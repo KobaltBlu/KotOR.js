@@ -12,6 +12,9 @@ import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBin
 import {
   addNode, copyNodeTree, deleteNode, duplicateNode, nodesDepthFirst, pasteNodeTree, reparentNode,
 } from '@engine/odyssey/edit/editModelTree';
+import { addTrack, newAnimation } from '@engine/odyssey/edit/editModelAnimation';
+import { matchClipBones } from '@engine/odyssey/matchClipBones';
+import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
 import { buildTestModelBuffers } from '@/tests/helpers/testOdysseyModel';
 import { Quaternion, Vector3 } from '@math';
 
@@ -81,6 +84,18 @@ describe('editModelTree', () => {
     const again = reread(model);
     expect(again.nodes.get('floor')!.parent.name).toBe('hook');
     expect(again.nodes.get('floor')!.position.x).toBeCloseTo(worldBefore.x - 1, 4);
+  });
+
+  it('moves a node in the clips along with the model, or they would leave it still', () => {
+    const model = open();
+    const clip = newAnimation(model, 'open');
+    addTrack(model, clip, 'floor', OdysseyModelControllerType.Position);
+    const hook = addNode(model, model.rootNode, 'dummy', 'hook');
+    reparentNode(model, model.nodes.get('floor')!, hook);
+    const again = reread(model);
+    const moved: string[] = [];
+    matchClipBones(again, again.animations[0], (bone, node) => { if(bone.controllers.size) moved.push(node.name); });
+    expect(moved).toEqual(['floor']);
   });
 
   it('pastes a copied node into another model', () => {

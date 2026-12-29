@@ -102,8 +102,8 @@ export class ForgeMGEnemy {
       for(let i = 0; i < models.length; i++){
         const modelStruct = models[i];
         this.modelProps.push({
-          model: modelStruct.getFieldByLabel('Model').getValue(),
-          rotating: modelStruct.getFieldByLabel('RotatingModel').getValue() ? true : false
+          model: modelStruct.getFieldByLabel('Model')?.getValue() || '',
+          rotating: !!modelStruct.getFieldByLabel('RotatingModel')?.getValue()
         });
       }
     }

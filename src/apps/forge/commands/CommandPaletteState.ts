@@ -8,9 +8,13 @@
 
 export type CommandPaletteEventListenerTypes = "onShow" | "onHide" | "onToggle";
 
+/** What the palette lists: commands, or files to open. */
+export type CommandPaletteMode = "commands" | "files";
+
 export class CommandPaletteState {
 
   static visible: boolean = false;
+  static mode: CommandPaletteMode = "commands";
   static eventListeners: Record<CommandPaletteEventListenerTypes, Function[]> = {
     onShow: [],
     onHide: [],
@@ -50,7 +54,8 @@ export class CommandPaletteState {
     }
   }
 
-  static Show() {
+  static Show(mode: CommandPaletteMode = "commands") {
+    CommandPaletteState.mode = mode;
     CommandPaletteState.visible = true;
     CommandPaletteState.TriggerEventListener("onShow");
   }
@@ -60,11 +65,11 @@ export class CommandPaletteState {
     CommandPaletteState.TriggerEventListener("onHide");
   }
 
-  static Toggle() {
-    if(CommandPaletteState.visible){
+  static Toggle(mode: CommandPaletteMode = "commands") {
+    if(CommandPaletteState.visible && CommandPaletteState.mode === mode){
       CommandPaletteState.Hide();
     }else{
-      CommandPaletteState.Show();
+      CommandPaletteState.Show(mode);
     }
   }
 }

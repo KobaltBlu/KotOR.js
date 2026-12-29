@@ -63,6 +63,7 @@ export type HexOffsetDisplay = "hex" | "dec";
 export type HexBytesPerRow = 8 | 16 | 32;
 export type TwoDACellWrap = "clip" | "wrap";
 export type DLGGraphLayout = "horizontal" | "vertical";
+export type DLGViewMode = "graph" | "tree" | "catalog";
 export type ImageFilterMode = "nearest" | "linear";
 export type ImageDefaultZoom = "fit" | "100";
 
@@ -124,7 +125,6 @@ export interface ForgeModuleSettings {
   /** Enable Unity/Unreal-inspired workbench chrome (hierarchy / assets / problems). */
   workbenchEnabled: boolean;
   /** Prefer transactional command history; fall back to full snapshots when false. */
-  commandHistoryEnabled: boolean;
   /** Autosave recovery snapshots into.forge/recovery. */
   autosaveEnabled: boolean;
   /** Autosave interval in seconds. */
@@ -152,6 +152,9 @@ export interface ForgeBlueprintsSettings {
 }
 
 export interface ForgeDLGSettings {
+  viewMode: DLGViewMode;
+  /** Play each line's voice clip in the walkthrough. */
+  walkVoices: boolean;
   graphLayout: DLGGraphLayout;
 }
 
@@ -264,7 +267,6 @@ export const DEFAULT_FORGE_MODULE_SETTINGS: ForgeModuleSettings = {
     waypoint: true,
   },
   workbenchEnabled: true,
-  commandHistoryEnabled: true,
   autosaveEnabled: true,
   autosaveIntervalSec: 120,
   sidebarSceneHeight: 280,
@@ -287,6 +289,8 @@ export const DEFAULT_FORGE_BLUEPRINTS_SETTINGS: ForgeBlueprintsSettings = {
 };
 
 export const DEFAULT_FORGE_DLG_SETTINGS: ForgeDLGSettings = {
+  viewMode: "graph",
+  walkVoices: true,
   graphLayout: "vertical",
 };
 
@@ -467,10 +471,6 @@ export function sanitizeModuleSettings(value: unknown): ForgeModuleSettings {
   return {
     helpers: sanitizeHelpers(raw.helpers),
     workbenchEnabled: sanitizeBoolean(raw.workbenchEnabled, DEFAULT_FORGE_MODULE_SETTINGS.workbenchEnabled),
-    commandHistoryEnabled: sanitizeBoolean(
-      raw.commandHistoryEnabled,
-      DEFAULT_FORGE_MODULE_SETTINGS.commandHistoryEnabled,
-    ),
     autosaveEnabled: sanitizeBoolean(raw.autosaveEnabled, DEFAULT_FORGE_MODULE_SETTINGS.autosaveEnabled),
     autosaveIntervalSec: sanitizeInteger(
       raw.autosaveIntervalSec,
@@ -527,6 +527,8 @@ export function sanitizeBlueprintsSettings(value: unknown): ForgeBlueprintsSetti
 export function sanitizeDlgSettings(value: unknown): ForgeDLGSettings {
   const raw = asSettingsRecord(value);
   return {
+    viewMode: sanitizeEnum(raw.viewMode, ["graph", "tree", "catalog"] as const, DEFAULT_FORGE_DLG_SETTINGS.viewMode),
+    walkVoices: sanitizeBoolean(raw.walkVoices, DEFAULT_FORGE_DLG_SETTINGS.walkVoices),
     graphLayout: sanitizeEnum(raw.graphLayout, ["horizontal", "vertical"] as const, DEFAULT_FORGE_DLG_SETTINGS.graphLayout),
   };
 }

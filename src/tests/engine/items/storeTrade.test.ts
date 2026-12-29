@@ -6,7 +6,7 @@ const added: unknown[] = [];
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     get PartyManager() { return party; },
-    InventoryManager: { addItem: (item: unknown) => added.push(item), removeItem: (): void => undefined },
+    InventoryManager: { acquireItem: (item: unknown): void => { added.push(item); }, removeItem: (): void => undefined },
   },
 }));
 
@@ -15,10 +15,13 @@ import { buyFromStore, storeBuyPrice, storeSellPrice } from "@engine/items/store
 function stock(value: number, count: number, infinite = false): any {
   let size = count;
   return {
-    template: {}, getGoldPieceValue: () => value, getStackSize: () => size, setStackSize: (n: number) => { size = n; }, isInfinite: () => infinite,
+    template: {}, getGoldPieceValue: () => value, getStackSize: () => size, setStackSize: (n: number) => { size = n; }, isInfinite: () => infinite, clone: () => stock(value, 1),
   };
 }
-const shop = (...inventory: unknown[]): any => ({ markUp: 100, markDown: 25, inventory, getInventory: () => inventory });
+const shop = (...inventory: unknown[]): any => ({
+  markUp: 100, markDown: 25, inventory,
+  removeItem: (item: unknown) => inventory.splice(inventory.indexOf(item), 1)[0],
+});
 
 describe('trading with a store', () => {
   beforeEach(() => { party.Gold = 100; added.length = 0; });

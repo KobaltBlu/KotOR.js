@@ -104,21 +104,21 @@
   }
 
   .blueprint-browser-source {
-    font-size: 0.6rem;
+    font-size: var(--forge-font-size-sm);
     text-transform: uppercase;
     letter-spacing: 0.04em;
     color: var(--forge-text-muted);
 
     &--project {
-      color: var(--forge-accent, #6cf);
+      color: var(--forge-accent-text);
     }
 
     &--override {
-      color: #c9a227;
+      color: light-dark(#755e17, #c9a227);
     }
 
     &--module {
-      color: #b48cf0;
+      color: light-dark(#6c5490, #b48cf0);
     }
   }
 
@@ -204,7 +204,7 @@
   }
 
   .blueprint-browser-resref {
-    font-size: 0.65rem;
+    font-size: var(--forge-font-size-sm);
     color: var(--forge-text-muted);
     white-space: nowrap;
     overflow: hidden;
@@ -241,7 +241,7 @@
 
   .blueprint-browser-details-path {
     color: var(--forge-text-muted);
-    font-size: 0.65rem;
+    font-size: var(--forge-font-size-sm);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -330,7 +330,7 @@
     }
 
     &--none {
-      font-size: 0.65rem;
+      font-size: var(--forge-font-size-sm);
       font-weight: normal;
       color: var(--forge-text-muted);
     }

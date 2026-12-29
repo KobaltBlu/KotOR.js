@@ -11,8 +11,8 @@ export enum LogList {
 }
 
 /** On a guest: writes down what the host's game did, as this player's own settings have it. */
-export function showLog({ list, speaker, words, color, type, always }: SharedBody<SharedEvent.Log>): void {
+export function showLog({ list, speaker, words, color, type }: SharedBody<SharedEvent.Log>): void {
   if(list === LogList.Combat) GameState.PartyManager.AddCombatMessage(words, color, type);
   else if(list === LogList.Dialog) GameState.DialogMessageManager.AddEntry(new DialogMessageEntry(speaker, words));
-  else GameState.FeedbackMessageManager.AddMessage(words, color, type, { bypassStatusSummary: always });
+  else GameState.FeedbackMessageManager.AddMessage(words, color, type);
 }

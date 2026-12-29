@@ -12,6 +12,7 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ActionParameter } from "@engine/actions/ActionParameter";
 import { ActionQueue } from "@engine/actions/ActionQueue";
+import { ActionParameterSerializer } from "@engine/module/serialization/ActionParameterSerializer";
 import { ComputedPath } from "@engine/pathfinding/ComputedPath";
 import {
   CreatureLocoState,
@@ -198,6 +199,11 @@ export class Action {
     }
   }
 
+  /** The parameters a save keeps. */
+  protected getSavedParameters(): ActionParameter[] {
+    return this.parameters;
+  }
+
   /**
    * Serialize this action to a GFF ActionList child struct.
    */
@@ -206,13 +212,14 @@ export class Action {
     struct.addField(new GFFField(GFFDataType.DWORD, 'ActionId', this.type));
     struct.addField(new GFFField(GFFDataType.WORD, 'GroupActionId', this.groupId));
 
-    // Only emit defined params; NumParams must match list length (LoadActionQueue loops NumParams)
-    const definedParams = this.parameters.filter((p) => !!p);
-    struct.addField(new GFFField(GFFDataType.WORD, 'NumParams', definedParams.length));
+    // NumParams must match list length (LoadActionQueue loops NumParams)
+    const savedParams = Array.from(this.getSavedParameters());
+    while(savedParams.length && !savedParams[savedParams.length - 1]) savedParams.pop();
+    struct.addField(new GFFField(GFFDataType.WORD, 'NumParams', savedParams.length));
 
     const params = struct.addField(new GFFField(GFFDataType.LIST, 'Paramaters'));
-    for(let i = 0, len = definedParams.length; i < len; i++){
-      params.addChildStruct(definedParams[i].toStruct());
+    for(const param of savedParams){
+      params.addChildStruct(param ? param.toStruct() : ActionParameterSerializer.writeEmpty());
     }
 
     return struct;
@@ -262,7 +269,9 @@ export class Action {
         param.value = !isNaN((value | 0)) ? (value | 0) : 0;
         break;
       case ActionParameterType.FLOAT:
-        param.value = !isNaN(parseFloat(value)) ? parseFloat(value) : 0;
+        // A number is itself; anything else is read as text.
+        if (typeof value === 'number') param.value = isNaN(value) ? 0 : value + 0;
+        else param.value = !isNaN(parseFloat(value)) ? parseFloat(value) : 0;
         break;
       case ActionParameterType.DWORD:
         if (isGameObject(value)) {

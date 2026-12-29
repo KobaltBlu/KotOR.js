@@ -1,4 +1,3 @@
-import { ActionType } from "@core/enums/actions/ActionType";
 import { clearAllCombatActions } from "@engine/combat/combatOrders";
 import type { Creature } from "@engine/module/creature/Creature";
 
@@ -7,12 +6,12 @@ export const HELD_MOVEMENT_CANCEL_SECONDS = 0.3;
 
 /**
  * Whether the creature has orders that held movement would cancel: a queued
- * action or a scheduled combat action. Unclearable actions (a running
- * conversation) and waits survive the cancel, so they don't count.
+ * action or a scheduled combat action. Unclearable actions (a power already
+ * being used) survive the cancel, so they don't count.
  */
 export function hasCancellableOrders(creature: Creature): boolean {
   for(const action of creature.actionQueue ?? []){
-    if(!action || action.type == ActionType.ActionWait) continue;
+    if(!action) continue;
     if(typeof action.clearable === 'undefined' || action.clearable) return true;
   }
   return !!creature.combatRound?.scheduledActionList?.length;
@@ -46,6 +45,8 @@ export function tickHeldMovement(creature: Creature, held: boolean, delta: numbe
   }else{
     creature.clearAllActions(true);
   }
+  // So does getting up from a knockdown.
+  creature.animationService?.cutGettingUpShort();
   Object.assign(ctrl, { axisForward, axisRight, walking, driveFlags, active: true, holdTime: 0 });
   // The cancelled walk may have moved the character already this frame, so the
   // player takes over on the next one.

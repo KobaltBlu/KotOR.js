@@ -1,11 +1,12 @@
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
-import { ScriptHook } from "@core/enums/module/ScriptHook";
+import { SignalEventType } from "@core/enums/events/SignalEventType";
 import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import type { Item } from "@engine/module/Item";
 import { carrierOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
+import { logCreditsChange } from "@engine/items/creditsLog";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 
 import { isCreature } from "@engine/module/guards/isCreature";
@@ -68,10 +69,13 @@ export function splitItemStack(item: Item, nCount: number): Item {
   if (count <= 0 || count >= stack) {
     return item;
   }
-  const clone = item.clone();
-  clone.setStackSize(count);
-  item.setStackSize(stack - count);
-  return clone;
+  return item.split(count);
+}
+
+function changePartyGold(owner: GameObject, change: number): void {
+  const held = GameState.PartyManager.Gold;
+  GameState.PartyManager.AddGold(change);
+  logCreditsChange(owner, GameState.PartyManager.Gold - held);
 }
 
 function removeGoldFromOwner(owner: GameObject, amount: number): void {
@@ -80,7 +84,9 @@ function removeGoldFromOwner(owner: GameObject, amount: number): void {
     return;
   }
   if (isPartyCreature(owner)) {
-    withBagOf(owner, () => GameState.PartyManager.AddGold(-n));
+    withBagOf(owner, () => changePartyGold(owner, -n));
+  } else if (isCreature(owner)) {
+    owner.removeGold(n);
   }
 }
 
@@ -90,25 +96,16 @@ function addGoldToOwner(owner: GameObject, amount: number): void {
     return;
   }
   if (isPartyCreature(owner)) {
-    withBagOf(owner, () => GameState.PartyManager.AddGold(n));
+    withBagOf(owner, () => changePartyGold(owner, n));
+  } else if (isCreature(owner)) {
+    owner.addGold(n);
   }
 }
 
-/**
- * Best-effort RemovePazaakCard — decrement first matching deck count > 0.
- */
-export function removePazaakCardFromParty(): void {
-  const cards = GameState.PazaakManager?.Cards;
-  if (!cards) {
-    return;
-  }
-  for (const [key, entry] of cards) {
-    if (entry && (entry.count | 0) > 0) {
-      entry.count = (entry.count | 0) - 1;
-      cards.set(key, entry);
-      return;
-    }
-  }
+/** Take the cards an item stands for out of the party's collection. */
+export function removePazaakCardFromParty(item: Item): void {
+  const manager = GameState.PazaakManager;
+  manager?.RemoveCard(manager.CardFromModelVariation(item.getModelVariation()), item.getStackSize());
 }
 
 export function showGiveTakeStatus(updateStatusId: number, itemName?: string): void {
@@ -139,8 +136,6 @@ export function acquireItem(
     addAsItem?: boolean;
     displayStatus?: boolean;
     statusId?: number;
-    /** Previous possessor (GetModuleItemAcquiredFrom). */
-    from?: GameObject;
   } = {},
 ): boolean {
   if (!target || !item) {
@@ -148,7 +143,6 @@ export function acquireItem(
   }
 
   const addAsItem = options.addAsItem !== false;
-  const from = options.from;
 
   if (!addAsItem && isCreditsItem(item)) {
     const amount = item.getStackSize?.() ?? 1;
@@ -159,12 +153,12 @@ export function acquireItem(
         UIIconTimerType.CREDITS_RECEIVED,
       );
     }
-    notifyModuleItemAcquired(item, from);
     return true;
   }
 
+  let held: Item | undefined = item;
   if (isPartyCreature(target)) {
-    GameState.InventoryManager.acquireItem(item);
+    held = GameState.InventoryManager.acquireItem(item);
   } else if (
     isCreature(target) ||
     isPlaceable(target) ||
@@ -183,39 +177,39 @@ export function acquireItem(
   if (options.displayStatus && isPartyCreature(target)) {
     showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN, item.getName?.() ?? '');
   }
-  notifyModuleItemAcquired(item, from);
+  if (held) notifyModuleItemAcquired(held, target);
   return true;
 }
 
-/**
- * Module OnAcquireItem: fires whenever an item comes into the party's
- * possession (container loot included), with the previous holder as
- * GetModuleItemAcquiredFrom.
- */
-export function notifyModuleItemAcquired(item: Item, from?: GameObject){
+/** The module's scripts run once the hand-over is done, so queue them. */
+function queueModuleItemEvent(eventType: SignalEventType, item: Item, holder?: GameObject){
   const mod = GameState.module;
-  if(!mod) return;
-  mod.lastItemAcquired = item;
-  mod.lastItemAcquiredFrom = from;
-  const script = mod.scripts?.[ScriptHook.ModuleOnPlayerAcquireItem];
-  if(script){
-    const instance = script.newInstance?.() ?? script;
-    instance.run(mod.area ?? mod, 0);
-  }
+  if(!mod?.addEvent || !mod.timeManager) return;
+  const event = new GameState.GameEventFactory.EventSignalEvent();
+  event.signalModule = true;
+  event.eventType = eventType;
+  event.objects = holder ? [item, holder] : [item];
+  event.setCaller(item);
+  event.setObject(mod.area);
+  event.setDay(mod.timeManager.pauseDay);
+  event.setTime(mod.timeManager.pauseTime);
+  mod.addEvent(event);
 }
 
-function notifyModuleItemLost(item: Item, owner: GameObject){
-  const mod = GameState.module;
-  if(!mod) return;
-  mod.lastItemLost = item;
-  mod.lastItemLostBy = isCreature(owner)
-    ? owner
-    : undefined;
-  const script = mod.scripts?.[ScriptHook.ModuleOnUnAcquireItem];
-  if(script){
-    const instance = script.newInstance?.() ?? script;
-    instance.run(mod.area ?? mod, 0);
-  }
+/**
+ * Module OnAcquireItem: fires whenever a creature comes to hold an item,
+ * however it got it. GetModuleItemAcquiredFrom answers with that creature,
+ * not with whoever had the item before.
+ */
+export function notifyModuleItemAcquired(item: Item, holder: GameObject){
+  if(!isCreature(holder)) return;
+  queueModuleItemEvent(SignalEventType.OnAcquireItem, item, holder);
+}
+
+/** Module OnUnAcquireItem: fires whenever a creature stops holding an item. */
+export function notifyModuleItemLost(item: Item, holder: GameObject){
+  if(!isCreature(holder)) return;
+  queueModuleItemEvent(SignalEventType.OnLoseItem, item);
 }
 
 /** The equipped slot bit holding item on a creature, or 0. */
@@ -233,7 +227,7 @@ function equippedSlotOf(owner: GameObject, item: Item): number {
 
 /**
  * Detach item from current possessor / party inventory before AcquireItem.
- * Credits: RemoveGold. Pazaak: RemovePazaakCard. Else removeItem / InventoryManager.
+ * Credits: RemoveGold for the whole stack, even when only part is handed on. Pazaak: RemovePazaakCard. Else removeItem / InventoryManager.
  */
 export function releaseItemFromOwner(
   owner: GameObject,
@@ -246,7 +240,7 @@ export function releaseItemFromOwner(
 
   if (isCreditsItem(item)) {
     const amount = nCount > 0 ? nCount : (item.getStackSize?.() ?? 1);
-    removeGoldFromOwner(owner, amount);
+    removeGoldFromOwner(owner, item.getStackSize?.() ?? 1);
     const payload = item.clone?.() ?? item;
     payload.setStackSize?.(amount);
     notifyModuleItemLost(payload, owner);
@@ -254,7 +248,7 @@ export function releaseItemFromOwner(
   }
 
   if (isPazaakCardItem(item) && isPartyCreature(owner)) {
-    removePazaakCardFromParty();
+    removePazaakCardFromParty(item);
   }
 
   const count = nCount > 0 ? nCount : (item.getStackSize?.() ?? 1);
@@ -350,6 +344,15 @@ function asGuestHero<T>(creature: GameObject, work: () => T): T {
   return isGuestHero(creature) ? withBagOf(creature, work) : work();
 }
 
+/** Whether oItem is oHolder's to hand on; the party shares what it carries. */
+export function holdsItem(oHolder: GameObject, oItem: Item): boolean {
+  const holder = findItemHolder(oItem);
+  if (!holder) {
+    return false;
+  }
+  return holder === oHolder || (isPartyCreature(holder) && isPartyCreature(oHolder));
+}
+
 /**
  * Instant give (both games): the item leaves whoever holds it (backpack or
  * equip slot) and goes to the target in one step. A target that cannot hold
@@ -373,5 +376,5 @@ export function giveItemNow(item: Item, target: GameObject): boolean {
     return true;
   }
   const moved = holder ? (asGuestHero(holder, () => releaseItemFromOwner(holder, item, -1)) ?? item) : item;
-  return asGuestHero(target, () => acquireItem(target, moved, { from: holder }));
+  return asGuestHero(target, () => acquireItem(target, moved));
 }

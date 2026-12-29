@@ -105,7 +105,7 @@ describe('a guest playing one of the game\'s characters', () => {
   });
 
   it('leaves the host\'s side deck alone and may use the cards in it', () => {
-    DECK.forEach((id, slot) => { PazaakManager.MoveCardToSideDeck(id, slot); });
+    DECK.forEach((id, slot) => { PazaakManager.PlayerSideDeck.set(slot, id); });
     start(anna, niklos);
     expect(seen().collection.slice(0, 6)).toEqual([2, 2, 2, 2, 2, 0]);
     pick([4, 4, 3, 3, 2, 2, 1, 1, 0, 0]);

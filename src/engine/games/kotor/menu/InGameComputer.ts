@@ -22,7 +22,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
  * InGameComputer class.
  *
  * — computer terminal dialog UI.
- * SetType backgrounds follow K1 (Aspyr TSL SetType is a stub).
+ * The computer's type picks its panel and backdrop in K1 only.
  * UpdateSkills; ambient computer_lp_04 @ ctor.
  *
  * @file InGameComputer.ts
@@ -85,26 +85,33 @@ export class InGameComputer extends GameMenu {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    if(this.LB_MESSAGE) this.LB_MESSAGE.scrollSound = false;
+    if(this.LB_REPLIES) this.LB_REPLIES.hideIdleScrollBar = true;
     if(skipInit) return;
     return new Promise<void>((resolve) => {
-      this.LB_MESSAGE.setTextColor(this.LB_MESSAGE.defaultColor.r, this.LB_MESSAGE.defaultColor.g, this.LB_MESSAGE.defaultColor.b);
-      this.LB_REPLIES.setTextColor(this.LB_MESSAGE.defaultColor.r, this.LB_MESSAGE.defaultColor.g, this.LB_MESSAGE.defaultColor.b);
-      // Reply list: click-to-confirm (not hover-select).
-      this.LB_REPLIES.setSelectOnLeftClick(true);
+      // The line and the replies are written in the layout's own colour.
+      const textColor = this.LB_MESSAGE.protoItem?.text.color.clone();
+      this.LB_MESSAGE.rowTextColor = textColor;
+      this.LB_REPLIES.rowTextColor = textColor;
+      this.LBL_COMP_SKILL?.setText(GameState.SWRuleSet?.skills[SkillType.COMPUTER_USE]?.getName() ?? '');
+      this.LBL_REP_SKILL?.setText(GameState.SWRuleSet?.skills[SkillType.REPAIR]?.getName() ?? '');
+      for(const label of [this.LBL_STATIC1, this.LBL_STATIC2, this.LBL_STATIC3, this.LBL_STATIC4]){
+        if(label) label.borderAlpha = 0.4;
+      }
+      // Pointing at a reply highlights it; one click picks it.
       this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-        if (index < 0) return;
+        if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
         const replyIndex = this.replyIndexMap[index];
         if (replyIndex === undefined) return;
-        GameState.CutsceneManager.selectReplyAtIndex(replyIndex);
+        GameState.CutsceneManager.selectReplyAtIndex(replyIndex, false);
       }
       resolve();
     });
   }
 
   /**
-   * K1 SetType
-   * comptypes.2da[ComputerType].ComputerBackground → panel background.
-   * Out-of-range index clamps to row 0.
+   * comptypes.2da names the panel's own art for each type of computer, and the
+   * full-screen art behind it goes with it. An unknown type counts as 0.
    */
   setType(computerType: number = 0) {
     this.computerType = computerType & 0xff;
@@ -130,8 +137,9 @@ export class InGameComputer extends GameMenu {
     if(!bg){
       return;
     }
+    void this.tGuiPanel?.setFillTextureName(bg, false);
     // The background quad follows `background`; the GUI loads the texture by name.
-    this.background = bg;
+    this.background = `1600x1200comp${rowIndex}`;
   }
 
   /**
@@ -328,9 +336,8 @@ export class InGameComputer extends GameMenu {
 
   /** Up / down choose a reply, A picks it, the right stick scrolls the message. */
   triggerControllerAPress() {
-    if(!this.LB_REPLIES?.isVisible()) return;
-    const row = this.LB_REPLIES.selectedItem;
-    if(row) row.click();
+    if(!this.LB_REPLIES?.isVisible() || GameState.CutsceneManager.isAcceptHeld()) return;
+    if(this.LB_REPLIES.selectedItem) this.acceptHighlightedReply();
     else if(this.LB_REPLIES.children.length) this.LB_REPLIES.setSelectedControl(0, false);
   }
 

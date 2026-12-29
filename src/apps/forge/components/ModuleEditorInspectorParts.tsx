@@ -8,6 +8,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useState } from "react";
 import type { TabModuleEditorState } from "@apps/forge/states/tabs";
 import type { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
@@ -84,7 +85,7 @@ export function useBlueprintInfo(ext: string | undefined, resref: string, revisi
         const original = await locateBlueprint(source, ext as any);
         if(original.buffer){
           changes = diffBlueprintGff(new KotOR.GFFObject(original.buffer), new KotOR.GFFObject(located.buffer))
-            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef');
+            .filter((diff) => diff.changed && diff.label !== 'TemplateResRef' && diff.label !== 'ResRef');
         }
       }
       if(live) setInfo({ location: located.location, source, changes });
@@ -201,9 +202,12 @@ export function BlueprintLockedSection(props: { object: ForgeGameObject; tab: Ta
   const details = root ? blueprintDetailsOf(root, ext) : undefined;
   const reset = async (labels?: string[]) => {
     if(resetting) return;
-    if(!labels && !window.confirm(`Put every changed field of ${resref}.${ext} back to ${info?.source}'s values? Its name and tag stay its own.
-
-This changes the blueprint file, and every object made from it.`)) return;
+    if(!labels && !(await askConfirm({
+      title: `Reset ${resref}.${ext}?`,
+      message: `Every changed field goes back to ${info?.source}'s values. Its name and tag stay its own.\n\nThis changes the blueprint file, and every object made from it.`,
+      confirmLabel: 'Reset',
+      danger: true,
+    }))) return;
     setResetting(true);
     try{
       await tab.resetBlueprintFields(resref, ext, labels);

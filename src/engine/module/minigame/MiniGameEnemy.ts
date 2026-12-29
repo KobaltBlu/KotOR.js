@@ -1,3 +1,4 @@
+import { readMiniGameAnimEvent } from "@engine/module/minigame/miniGameAnimEvent";
 import { Node } from "@gpu/scene/Node";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -7,9 +8,12 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { Box3, Vector3 } from "@math";
 
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { MiniGameType } from "@engine/enums/engine/MiniGameType";
 import { GameState } from "@engine/runtime/GameState";
 import { getDefaultRuntimeContext } from "@engine/runtime/context";
 import { OdysseyModel, OdysseyModelAnimationManager } from "@engine/odyssey";
+import { playMiniGameAnimation, removeOverlays, updateOverlays } from "@engine/module/minigame/mgOverlayAnimations";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { IModelListItem } from "@core/interface/module/minigame/IModelListItem";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -52,6 +56,8 @@ export class MiniGameEnemy extends GameObject {
   /** Engine loop + death oneshot (Go / Stop / OnDeath). */
   trackFollowerAudio: MGTrackFollowerAudio = new MGTrackFollowerAudio(this.trackFollowerSounds, false);
   animationManagers: OdysseyModelAnimationManager[] = [];
+  /** Models that have been given their idle clip. */
+  private readonly idledModels = new WeakSet<GpuOdysseyModel>();
   gun_hook: Node;
 
   modelProps: IModelListItem[] = [];
@@ -67,7 +73,7 @@ export class MiniGameEnemy extends GameObject {
   /** Id of the collision sphere in {@link DebugDraw} (drawn with the collision helpers). */
   readonly debugDrawId = DebugDraw.newId('MiniGameEnemy');
   sphere_radius: number;
-  hit_points: number;
+  hit_points: number = 100;
   died: any;
   invince_period: number;
   accel_secs: any;
@@ -78,7 +84,7 @@ export class MiniGameEnemy extends GameObject {
   /** Swoop accel ceiling when present in ARE; not the track playback speed. */
   maximum_speed: number = 0;
   minimum_speed: number = 0;
-  num_loops: any;
+  num_loops: number = 1;
   /** bit0 — Go sets, Stop clears. */
   running: boolean = false;
   /** True when track model was created for this follower. */
@@ -200,7 +206,8 @@ export class MiniGameEnemy extends GameObject {
     if(!want){ return; }
     const cur = this.track.animationManager?.currentAnimation;
     if(!cur || cur !== want){
-      this.track.playAnimation(want, true);
+      // On its last loop the track plays once and stops at the end.
+      this.track.playAnimation(want, this.num_loops !== 1);
     }
   }
 
@@ -231,24 +238,22 @@ export class MiniGameEnemy extends GameObject {
     this.sphere.radius = this.sphere_radius;
     this.syncWorldSphereAndAudio();
 
-    for(let i = 0; i < this.animationManagers.length; i++){
-      const aManager = this.animationManagers[i];
-      aManager.updateAnimation(aManager.currentAnimation, aManager.currentAnimationState, delta);
-    }
-
     for(let i = 0; i < this.models.length; i++){
       let child_model = this.models[i];
       if(child_model instanceof GpuOdysseyModel && child_model.bonesInitialized && child_model.visible){
 
         if(this.alive && this.hit_points > 0){
-          if(!child_model.animationManager.currentAnimation || (child_model.animationManager.currentAnimation.name != 'Ready_01' && child_model.animationManager.currentAnimation.name != 'damage')){
-            child_model.playAnimation('Ready_01', false);
+          // Idle from the start; after that whatever was played last holds.
+          if(!this.idledModels.has(child_model)){
+            this.idledModels.add(child_model);
+            if(!child_model.animationManager.currentAnimation) child_model.playAnimation('Ready_01', true);
           }
         }
 
         child_model.update(delta);
       }
     }
+    updateOverlays(this.animationManagers, delta);
 
     // TrackFollowerPartDie / donedie — purge model when non-looping die ends.
     if(!this.alive && this.died){
@@ -275,7 +280,7 @@ export class MiniGameEnemy extends GameObject {
 
     if(this.track instanceof GpuOdysseyModel){
       if(this.alive && this.running){
-        this.ensureTrackAnimation();
+        if(this.num_loops !== 1){ this.ensureTrackAnimation(); }
         // SetSpeed/Go: rate = speed*0.01 — never fall back to 1 when speed is 0.
         const rate = this.trackAnimRate;
         this.track.update(delta * rate);
@@ -298,8 +303,8 @@ export class MiniGameEnemy extends GameObject {
       // (the track-and-fire behaviour). A gun bank's fire is otherwise
       // only triggered by the player firing, so non-targeting enemy banks
       // never auto-fire.
-      if(bank.isTargetting() && bank.isPlayerInSensingRange(player)){
-        bank.fire();
+      if(bank.isTargetting()){
+        bank.fire((gunIndex) => bank.isPlayerInSensingRange(player, gunIndex));
       }
     }
 
@@ -344,7 +349,7 @@ export class MiniGameEnemy extends GameObject {
     if(adjust < 0){
       if(hp > 0){
         this.playAnimation('damage', 0, 0, 0);
-        this.playAnimation('Ready_01', 0, 0, 1);
+        this.playAnimation('Ready_01', 1, 1, 0);
       }else if(this.alive){
         this.die(false);
       }
@@ -357,28 +362,12 @@ export class MiniGameEnemy extends GameObject {
     this.invince = this.invince_period || 0;
   }
 
-  playAnimation(name = '', n1 = 0, n2 = 0, n3 = 0){
-    //I think n3 may be loop
-    for(let i = 0; i < this.models.length; i++){
-      const model = this.models[i];
-      const anim = model.odysseyAnimationMap.get(name.toLowerCase().trim());
-      if(anim){
-        if(n3){
-          console.log(anim);
-          const animManager = new OdysseyModelAnimationManager(model);
-          const state = animManager.createAnimationState();
-          state.loop = true;
-          animManager.setCurrentAnimation(anim, state);
-          this.animationManagers.push(animManager);
-        }else{
-          model.playAnimation(anim, false);
-        }
-      }
-    }
+  playAnimation(name = '', bLooping = 0, bQueue = 0, bOverlay = 0){
+    playMiniGameAnimation(this.animationManagers, this.models, name, !!bLooping, !!bQueue, !!bOverlay);
   }
 
   removeAnimation(name = ''){
-
+    removeOverlays(this.animationManagers, name);
     let model: GpuOdysseyModel
     for(let i = 0; i < this.models.length; i++){
       model = this.models[i];
@@ -416,15 +405,15 @@ export class MiniGameEnemy extends GameObject {
   async loadModel (){
     for(let i = 0; i < this.modelProps.length; i++){
       const item = this.modelProps[i];
-      const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
-      const mdl = await MDLLoader.loader.load(resref);
-      const model = await GameModels.create(mdl, {
-        animatedByOwner: true,
-        context: this.context,
-        castShadow: true,
-        receiveShadow: true
-      });
       try{
+        const resref = item.model.replace(/\0[\s\S]*$/g,'').toLowerCase();
+        const mdl = await MDLLoader.loader.load(resref);
+        const model = await GameModels.create(mdl, {
+          animatedByOwner: true,
+          context: this.context,
+          castShadow: true,
+          receiveShadow: true
+        });
         this.models.push(model);
         this.container.add(model);
         model.name = item.model;
@@ -460,18 +449,16 @@ export class MiniGameEnemy extends GameObject {
    * OnAnimKeyEvent stand-in via GpuOdysseyModel playEvent.
    */
   handleAnimPlayEvent(e: { event?: string; target?: { name?: string } }){
-    const raw = String(e?.event ?? '');
-    if(!raw){ return; }
-    const lower = raw.toLowerCase();
+    const { custom, loop } = readMiniGameAnimEvent(e?.event, getDefaultRuntimeContext().getGameKey());
     const modelName = e?.target?.name || this.models?.[0]?.name || this.name || '';
     const mg = getDefaultRuntimeContext().getModule()?.area?.miniGame;
 
-    if(lower.startsWith('custom_')){
-      mg?.recordAnimEvent?.(raw.substring(7), modelName, this);
+    if(custom !== undefined){
+      mg?.recordAnimEvent?.(custom, modelName, this);
       this.onAnimEvent();
       return;
     }
-    if(lower === 'loop'){
+    if(loop){
       if(typeof this.num_loops === 'number' && this.num_loops !== -1){
         this.num_loops = this.num_loops - 1;
         this.setFollowerSpeed(this.speed);
@@ -534,7 +521,7 @@ export class MiniGameEnemy extends GameObject {
     for(let i = 0; i < this.models.length; i++){
       const model = this.models[i];
       if(model instanceof GpuOdysseyModel && model.bonesInitialized){
-        model.playAnimation('Ready_01', false);
+        model.playAnimation('Ready_01', true);
       }
     }
 
@@ -599,6 +586,7 @@ export class MiniGameEnemy extends GameObject {
       if(this.models.length){
         mg.noteDyingEnemy(this);
       }else{
+        mg.adoptBullets(this);
         this.disposeFollower();
       }
     }else if(!this.models.length){
@@ -714,8 +702,8 @@ export class MiniGameEnemy extends GameObject {
       }
     }
     const info = this.lastBulletHit;
-    if((info.targetType & MG_TARGET_ENEMY) !== 0 && info.damage){
-      this.adjustHitPoints(-info.damage, 0);
+    if((info.targetType & MG_TARGET_ENEMY) !== 0){
+      this.adjustHitPoints(-info.damage || 0, 0);
     }
     void playMG3DOneShot(info.collisionSound, info.point, false);
   }
@@ -732,7 +720,7 @@ export class MiniGameEnemy extends GameObject {
    */
   hit(){
     this.playAnimation('damage', 0, 0, 0);
-    this.playAnimation('Ready_01', 0, 0, 1);
+    this.playAnimation('Ready_01', 1, 1, 0);
     for(let i = 0; i < this.gunBanks.length; i++){
       this.gunBanks[i]?.hit?.();
     }
@@ -767,6 +755,8 @@ export class MiniGameEnemy extends GameObject {
         return;
       }
     }
+    // Without a script, an obstacle does nothing in a TSL race.
+    if(GameState.GameKey == GameEngineType.TSL && getDefaultRuntimeContext().getModule()?.area?.miniGame?.type === MiniGameType.SWOOPRACE){ return; }
     if(this.alive){
       this.die(false);
     }
@@ -810,25 +800,19 @@ export class MiniGameEnemy extends GameObject {
     if(this.template.RootNode.hasField('Models')){
       let models = this.template.getFieldByLabel('Models').getChildStructs();
       for(let i = 0; i < models.length; i++){
-        let modelStruct = models[i];
+        const modelStruct = models[i];
+        const model = String(modelStruct.getFieldByLabel('Model')?.getValue() ?? '');
+        if(!model.replace(/\0[\s\S]*$/g, '').trim()){ continue; }
         this.modelProps.push({
-          model: modelStruct.getFieldByLabel('Model').getValue(),
-          rotating: modelStruct.getFieldByLabel('RotatingModel').getValue() ? true : false
+          model,
+          rotating: !!(modelStruct.getFieldByLabel('RotatingModel')?.getValue() ?? 1)
         });
       }
     }
 
     if(this.template.RootNode.hasField('Gun_Banks')){
       const gun_banks = this.template.getFieldByLabel('Gun_Banks').getChildStructs();
-      for(let i = 0; i < gun_banks.length; i++){
-        this.gunBanks.push(
-          new MiniGameGunBank(
-            GFFObject.FromStruct(gun_banks[i]),
-            this,
-            false
-          )
-        );
-      }
+      this.gunBanks.push(...MiniGameGunBank.fromStructs(gun_banks, this, false));
     }
 
     this.hydrateScriptResRefsFromStruct(

@@ -5,7 +5,8 @@ import { DEFAULT_ENHANCED_WATER, INI_ENHANCED_WATER, INI_WATER_FOAM, INI_WATER_R
  * The graphics features the original game does not have, listed in the
  * Enhanced Graphics menu, plus a switch for each of the original's screen
  * effects. Each is stored in the INI as the index of its chosen value (or its
- * `stored` entry); every one defaults to the original look.
+ * `stored` entry); every one defaults to the original look, but for the
+ * minigame side bars.
  */
 export interface EnhancedGraphicsOption {
   /** INI key, `Graphics Options.<name>`. */
@@ -20,6 +21,8 @@ export interface EnhancedGraphicsOption {
   /** Value labels; the stored value is the index. */
   values: readonly string[];
   defaultValue: number;
+  /** The original game's setting, when the default is not the original look. */
+  originalValue?: number;
   /** The INI value for each of `values`, when it is not the index. */
   stored?: readonly number[];
   /** How much the option's highest setting costs in frame time or loading. */
@@ -95,6 +98,12 @@ export const INI_DEPTH_OF_FIELD_STRENGTH = 'Graphics Options.Depth of Field Stre
 /** The grain of 35mm film over the whole picture, in play and in cutscenes (see GpuFilmGrain.ts). */
 export const INI_CINEMA_GRAIN = 'Graphics Options.Cinema Film Grain';
 export const INI_CINEMA_GRAIN_STRENGTH = 'Graphics Options.Cinema Film Grain Strength';
+/** The glow of film around bright things, in play and in cutscenes (see GpuFilmGlow.ts). */
+export const INI_FILM_GLOW = 'Graphics Options.Film Glow';
+export const INI_FILM_GLOW_STRENGTH = 'Graphics Options.Film Glow Strength';
+/** The colour fringes of a lens toward the edges of the picture (see GpuChromaticAberration.ts). */
+export const INI_CHROMATIC_ABERRATION = 'Graphics Options.Chromatic Aberration';
+export const INI_CHROMATIC_ABERRATION_STRENGTH = 'Graphics Options.Chromatic Aberration Strength';
 /** The original game's screen effects, each on by default; all but lens flares still need Frame Buffer Effects. */
 export const INI_BLOOM = 'Graphics Options.Bloom';
 export const INI_SPEED_BLUR = 'Graphics Options.Speed Blur';
@@ -105,11 +114,20 @@ export const INI_COLOR_TINT = 'Graphics Options.Color Tint';
 export const INI_VISION_WARP = 'Graphics Options.Vision Warp';
 export const INI_FURY_OVERLAY = 'Graphics Options.Fury Overlay';
 export const INI_LENS_FLARES = 'Graphics Options.Lens Flares';
+/** Black bars that keep swoop races and turret fights at 4:3 on wide screens. On by default; the original games have none. */
+export const INI_MINIGAME_SIDE_BARS = 'Graphics Options.Minigame Side Bars';
 /** The graphics options' Grass box (the original game's). */
 export const INI_GRASS = 'Graphics Options.Grass';
 /** Grass detail levels for weaker GPUs (see grassDetail.ts). */
 export const INI_GRASS_QUALITY = 'Graphics Options.Grass Quality';
 export const INI_GRASS_DISTANCE = 'Graphics Options.Grass Draw Distance';
+export const INI_ENHANCED_GRASS = 'Graphics Options.Enhanced Grass';
+/**
+ * TSL areas and models name dirt overlays, but the game never draws them.
+ * Set this to 1 in the INI to see them from the next area on; no menu shows it.
+ */
+export const INI_DIRT = 'Graphics Options.Dirt Overlays';
+
 /** The stops of a strength slider, in percent (stored as such). The middle is the look we chose; the end is twice that. */
 export const STRENGTH_STOPS: readonly number[] = Array.from({ length: 21 }, (_, i) => i * 5);
 const STRENGTH_LABELS: readonly string[] = STRENGTH_STOPS.map((stop) => `${stop}%`);
@@ -317,6 +335,52 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     needs: INI_CINEMA_GRAIN,
   },
   {
+    key: INI_FILM_GLOW,
+    label: 'Film Glow',
+    description: 'The warm halo and soft mist that 1970s film and lens filters gave lightsabers, lamps and other bright things, in play and in cutscenes. Menus and text stay clean.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+    taste: true,
+  },
+  {
+    key: INI_FILM_GLOW_STRENGTH,
+    label: 'Glow Level',
+    name: 'Film Glow Strength',
+    description: 'How strong Film Glow is. The middle is the recommended look, and the far right is twice as strong.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_FILM_GLOW,
+  },
+  {
+    key: INI_CHROMATIC_ABERRATION,
+    label: 'Chromatic Aberration',
+    description: 'The thin red and blue fringes that old camera lenses left on edges toward the sides of the picture, in play and in cutscenes. The middle of the picture, menus and text stay clean.',
+    category: CATEGORY_IMAGE,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Low',
+    taste: true,
+  },
+  {
+    key: INI_CHROMATIC_ABERRATION_STRENGTH,
+    label: 'Fringe Level',
+    name: 'Chromatic Aberration Strength',
+    description: 'How wide the fringes of Chromatic Aberration are. The middle is the recommended look, and the far right is twice as wide.',
+    category: CATEGORY_IMAGE,
+    values: STRENGTH_LABELS,
+    stored: STRENGTH_STOPS,
+    defaultValue: STRENGTH_STOPS.indexOf(DEFAULT_STRENGTH),
+    cost: 'Low',
+    slider: true,
+    needs: INI_CHROMATIC_ABERRATION,
+  },
+  {
     key: INI_TEXTURE_UPSCALING,
     label: 'Textures',
     name: 'AI Texture Upscaling',
@@ -338,9 +402,19 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     cost: 'High',
   },
   {
+    key: INI_ENHANCED_GRASS,
+    label: 'Enhanced Grass',
+    description: 'Thick clumps of grass that reach far into the distance, darker at the roots, with taller, shorter and drier patches, that never quite stand still and part around whoever walks through. Off grows the grass of the original game.',
+    category: CATEGORY_WORLD,
+    values: OFF_ON,
+    defaultValue: 0,
+    cost: 'Medium',
+  },
+  {
     key: INI_GRASS_QUALITY,
+    needs: INI_ENHANCED_GRASS,
     label: 'Grass Quality',
-    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and draw each blade card only where it has grass, for smoother play on weaker graphics cards.',
+    description: 'How much grass grows and how it is drawn. High is the full look. Medium and Low thin the clumps out and trim faint blade edges, for smoother play on weaker graphics cards.',
     category: CATEGORY_WORLD,
     values: LOW_MEDIUM_HIGH,
     defaultValue: 2,
@@ -348,6 +422,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   },
   {
     key: INI_GRASS_DISTANCE,
+    needs: INI_ENHANCED_GRASS,
     label: 'Grass Range',
     name: 'Grass Draw Distance',
     description: 'How far away grass is drawn. Lower settings thin grass out and end it closer to you, for smoother play on weaker graphics cards in open areas.',
@@ -411,7 +486,7 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
   {
     key: INI_VISION_WARP,
     label: 'Vision Warp',
-    description: 'The wavering of the screen during Force visions and dreams.',
+    description: 'The drifting pattern and wavering of the screen in Force visions, dreams and Force Sight.',
     category: CATEGORY_SCREEN_EFFECTS,
     values: OFF_ON,
     defaultValue: 1,
@@ -439,15 +514,26 @@ export const ENHANCED_GRAPHICS_OPTIONS: EnhancedGraphicsOption[] = [
     defaultValue: 1,
     cost: 'Low',
   },
+  {
+    key: INI_MINIGAME_SIDE_BARS,
+    label: 'Minigame Bars',
+    name: 'Minigame Side Bars',
+    description: 'Black bars at the sides keep swoop races and turret fights in the 4:3 picture their dashboards and gun sights were made for. Off fills the whole screen.',
+    category: CATEGORY_SCREEN_EFFECTS,
+    values: OFF_ON,
+    defaultValue: 1,
+    originalValue: 0,
+    cost: 'Low',
+  },
 ];
 
 /**
  * An original-game on/off INI switch: on unless it is set to 0 or false
  * (unset is on, as the game ships).
  */
-export function iniSwitch(ini: INIReader | null | undefined, key: string): boolean {
+export function iniSwitch(ini: INIReader | null | undefined, key: string, unset = true): boolean {
   const raw = ini?.getProperty(key);
-  if (raw === undefined || raw === null || raw === '') return true;
+  if (raw === undefined || raw === null || raw === '') return unset;
   const text = String(raw).toLowerCase();
   return text !== '0' && text !== 'false';
 }
@@ -606,7 +692,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
   {
     name: 'Original',
     description: 'The game as it originally looked: every enhanced feature off.',
-    values: { ...presetValues((option) => option.defaultValue), [INI_CINEMA_GRAIN]: 0 },
+    values: { ...presetValues((option) => option.defaultValue), [INI_CINEMA_GRAIN]: 0, [INI_FILM_GLOW]: 0, [INI_CHROMATIC_ABERRATION]: 0 },
   },
   {
     name: 'Performance',
@@ -631,6 +717,7 @@ export const ENHANCED_GRAPHICS_PRESETS: readonly EnhancedGraphicsPreset[] = [
       [INI_TEMPORAL_AA]: 1,
       [INI_GRASS_QUALITY]: 2,
       [INI_GRASS_DISTANCE]: 2,
+      [INI_ENHANCED_GRASS]: 1,
     },
   },
   {
@@ -665,7 +752,7 @@ export function enhancedGraphicsDetails(option: EnhancedGraphicsOption, frameBuf
   const lines = [option.description, ''];
   // The original has no such effect, so nothing to say about how strong it was.
   if (option.slider) lines.push(`Default: ${option.values[option.defaultValue]}`);
-  else lines.push(`Original game: ${option.values[option.defaultValue]}`, `Performance impact: ${option.cost}`);
+  else lines.push(`Original game: ${option.values[option.originalValue ?? option.defaultValue]}`, `Performance impact: ${option.cost}`);
   if (option.needs && !needsOn) lines.push(`Unavailable: turn on ${findEnhancedGraphicsOption(option.needs)?.label} first.`);
   if (option.reloadsTextures) lines.push('Applies on OK: textures reload behind a load screen.');
   if (option.needsFrameBuffer && !frameBufferOn) {

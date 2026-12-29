@@ -22,10 +22,22 @@ describe('filter split', () => {
     split.encode(encoder, target);
     expect(steps.slice(1)).toEqual(['copy 50x100', 'effect', 'copy 50x100']);
   });
+
+  it('puts it back where the effect left the picture', () => {
+    const device = { createTexture: () => ({ label: 'left', format: 'rgba8unorm', destroy: jest.fn(), createView: () => ({}) }) } as unknown as GPUDevice;
+    const [before, after] = ['before', 'after'].map((label) => ({ width: 200, height: 100, handle: { label } }));
+    const target = { color: before, format: 'rgba8unorm', generation: 0 } as any;
+    const copies: string[][] = [];
+    const encoder = { copyTextureToTexture: (from: any, to: any) => { copies.push([from.texture.label, to.texture.label]); } } as unknown as GPUCommandEncoder;
+    const split = new GpuFilterSplit(device, { stage: 'final' as const, enabled: true, encode: (_encoder, scene) => { (scene as any).color = after; } });
+    split.split = 0.25;
+    split.encode(encoder, target);
+    expect(copies).toEqual([['before', 'left'], ['left', 'after']]);
+  });
 });
 
 describe('colour tables', () => {
-  const values = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0 };
+  const values = { exposure: 0, contrast: 0, saturation: 0, temperature: 0, tint: 0, colorize: 0, fade: 0, vignette: 0, grain: 0, blur: 0, sharpen: 0, scanlines: 0, fringe: 0, halation: 0, diffusion: 0 };
   const lut = { size: 2, data: Float32Array.from({ length: 24 }, (_, i) => i / 24) };
 
   it('run the grade by themselves, each with its own amount', () => {

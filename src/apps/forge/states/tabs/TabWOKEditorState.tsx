@@ -6,6 +6,7 @@ import { Box3, Color, Line3, Raycaster, Vector2, Vector3 } from "@math";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import { TabWOKEditor } from "@apps/forge/components/tabs/tab-wok-editor/TabWOKEditor";
+import { ForgeState } from "@apps/forge/states/ForgeState";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
 
 export enum TabWOKEditorControlMode {
@@ -84,7 +85,11 @@ export class TabWOKEditorState extends TabState {
   private readonly _pickRaycaster = new Raycaster();
 
   private _isDragging: boolean = false;
+  /** A vertex moved in this drag, so the edge handles no longer lie on their edges. */
+  private _vertexMoved: boolean = false;
   private _paintStrokeActive: boolean = false;
+  /** The stroke has its undo step: taken when it first changes a face. */
+  private _paintStrokeCaptured: boolean = false;
 
   constructor(options: BaseTabStateOptions = {}){
     super(options);
@@ -146,6 +151,17 @@ export class TabWOKEditorState extends TabState {
       this.captureUndoSnapshot();
     } else if (!dragging && this._isDragging) {
       this._isDragging = false;
+      if (this._vertexMoved) {
+        this._vertexMoved = false;
+        this.buildEdgeHelpers();
+      }
+    }
+  }
+
+  private markUnsaved(): void {
+    if (this.file) {
+      this.file.unsaved_changes = true;
+      this.editorFileUpdated();
     }
   }
 
@@ -241,10 +257,7 @@ export class TabWOKEditorState extends TabState {
   protected override applyUndoState(buffer: Uint8Array): void {
     if (!buffer || !this.wok) return;
     this.rebuildFromBuffer(buffer);
-    if (this.file) {
-      this.file.unsaved_changes = true;
-      this.editorFileUpdated();
-    }
+    this.markUnsaved();
   }
 
   private rebuildFromBuffer(buffer: Uint8Array): void {
@@ -297,6 +310,28 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
+  /** True while the walkmesh waits for the game's surface materials. */
+  waitingForGameData: boolean = false;
+
+  /** Every face needs its surface material, which comes from the game's 2DAs. */
+  private whenMaterialsLoaded(): Promise<void> {
+    const loaded = () => KotOR.OdysseyModelUtility.SURFACEMATERIALS.length > 0;
+    if(loaded()) return Promise.resolve();
+    this.waitingForGameData = true;
+    this.processEventListener('onWaitingForGameData', [this]);
+    return new Promise<void>((resolve) => {
+      const stop = () => {
+        ForgeState.removeEventListener('onGameDataChanged', check);
+        this.waitingForGameData = false;
+        this.processEventListener('onWaitingForGameData', [this]);
+        resolve();
+      };
+      const check = () => { if(loaded()) stop(); };
+      ForgeState.addEventListener('onGameDataChanged', check);
+      this.addEventListener('onTabRemoved', stop);
+    });
+  }
+
   public openFile(file?: EditorFile){
     return new Promise<KotOR.OdysseyWalkMesh>( (resolve, reject) => {
       if(!file && this.file instanceof EditorFile){
@@ -307,7 +342,9 @@ export class TabWOKEditorState extends TabState {
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then( (response) => {
+        this.loadEditorFile(file, 'wok', async (response) => {
+          await this.whenMaterialsLoaded();
+          if(this.isDestroyed) return;
           const reader = response.buffer instanceof Uint8Array && response.buffer.length
             ? new KotOR.BinaryReader(response.buffer)
             : undefined;
@@ -478,9 +515,14 @@ export class TabWOKEditorState extends TabState {
     const ndc = this.getMouseNDC(event);
     if (!ndc) return;
     const hit = this.raycastWok(ndc);
-    if (hit) {
+    if (hit && this.wok.faces[hit.faceIndex].walkIndex !== this.paintWalkIndex) {
+      if (!this._paintStrokeCaptured) {
+        this._paintStrokeCaptured = true;
+        this.captureUndoSnapshot();
+      }
       // Recolours the face in the view; a selected face keeps its highlight.
       this.wok.setFaceWalkIndex(hit.faceIndex, this.paintWalkIndex);
+      this.markUnsaved();
       this.processEventListener('onFacePainted', [this.wok.faces[hit.faceIndex]]);
     }
   }
@@ -489,7 +531,7 @@ export class TabWOKEditorState extends TabState {
     if (this.controlMode === TabWOKEditorControlMode.PAINT && event.button === 0) {
       if (!this._paintStrokeActive) {
         this._paintStrokeActive = true;
-        this.captureUndoSnapshot();
+        this._paintStrokeCaptured = false;
       }
       this.paintFaceAtCursor(event);
     }
@@ -537,6 +579,11 @@ export class TabWOKEditorState extends TabState {
     }
   }
 
+  destroy(): void {
+    this.ui3DRenderer.destroy();
+    super.destroy();
+  }
+
   animate(delta: number = 0){
 
     this.vertexHelpersGroup.visible = false;
@@ -558,7 +605,7 @@ export class TabWOKEditorState extends TabState {
           tcHelper.visible = !!this.ui3DRenderer.transformControls?.object;
         }
 
-        const selectedVertex = this.wok.vertices[this.selectedVertexIndex];
+        const selectedVertex = this.wok?.vertices[this.selectedVertexIndex];
         if(selectedVertex){
           const selectedVertexHelper = this.vertexHelpers[this.selectedVertexIndex];
           const expectedLocal = this._vertexSyncScratch.copy(selectedVertex).sub(this.walkmeshRootOffset);
@@ -568,6 +615,9 @@ export class TabWOKEditorState extends TabState {
             this.syncNormalHelperArrowsFromWalkmesh();
             // The view redraws the faces, wireframe and normals from the moved vertex.
             this.wok.renderRevision++;
+            if(this._isDragging) this._vertexMoved = true;
+            else this.buildEdgeHelpers();
+            this.markUnsaved();
           }
 
         }
@@ -644,9 +694,10 @@ export class TabWOKEditorState extends TabState {
 
   setEdgeTransition(edgeIndex: number, transition: number) {
     const edge = this.wok?.edges.get(edgeIndex);
-    if (edge) {
-      this.captureUndoSnapshot();
+    if (edge && edge.transition !== transition) {
+      this.captureCoalescedUndo(`wok-transition:${edgeIndex}`);
       edge.transition = transition;
+      this.markUnsaved();
       this.processEventListener('onEdgeTransitionChange', [edge]);
     }
   }
@@ -685,10 +736,7 @@ export class TabWOKEditorState extends TabState {
     const selIdx = this.selectedFaceIndex;
     this.selectFace(this.wok.faces[selIdx]);
 
-    if (this.file) {
-      this.file.unsaved_changes = true;
-      this.editorFileUpdated();
-    }
+    this.markUnsaved();
   }
 
   selectVertex(index: number = -1){
@@ -709,6 +757,7 @@ export class TabWOKEditorState extends TabState {
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
+    if(!this.wok) return super.getExportBuffer(resref, ext);
     return this.wok.toExportBuffer();
   }
 

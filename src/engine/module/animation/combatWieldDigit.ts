@@ -114,7 +114,8 @@ export function combatReactionClipDigit(weaponDigit: number): number {
 }
 
 /** READY / READY_ALT → g*r1 combatanimations rows. */
-export function readyAnimationRow(weaponType: number): number {
+export function readyAnimationRow(weaponType: number, trainedUnarmed = false): number {
+  if(trainedUnarmed && weaponType === 8){ return 535; }
   switch(weaponType){
     case 1: return 92;
     case 2: return 133;
@@ -132,7 +133,8 @@ export function readyAnimationRow(weaponType: number): number {
 /**
  * DAMAGED (10302) weapon-dependent rows (not DAMAGE 10014 → 303).
  */
-export function damagedAnimationRow(weaponType: number): number {
+export function damagedAnimationRow(weaponType: number, trainedUnarmed = false): number {
+  if(trainedUnarmed && weaponType === 8){ return 526; }
   switch(weaponType){
     case 2: return 124;
     case 3: return 206;
@@ -166,17 +168,47 @@ export function blasterDeflection2HAnimationRow(weaponType: number): number {
   }
 }
 
-/** MELEE_WIELD → G*F1 overlay rows (overlay=1). */
-export function meleeWieldAnimationRow(weaponType: number): number {
+/**
+ * TSL blaster deflection: only a fighter with nothing but lightsabers in hand
+ * uses the saber blocks; anyone else shares one block, and trained unarmed
+ * fighters have their own.
+ */
+export function tslDeflectionAnimationRow(
+  secondClip: boolean, weaponType: number, onlyLightsabers = false, trainedUnarmed = false,
+): number {
+  if(weaponType === 8 && trainedUnarmed){ return secondClip ? 493 : 492; }
+  if(!onlyLightsabers){ return 455; }
   switch(weaponType){
-    case 2: return 377;
-    case 4: return 376;
-    default: return 378;
+    case 2: return secondClip ? 110 : 109;
+    case 3: return secondClip ? 151 : 150;
+    case 4: return secondClip ? 192 : 191;
+    default: return 455;
   }
 }
 
-/** FLOURISH / MELEE_COMBAT_WIELD → g*w1 fireforget rows. */
-export function flourishAnimationRow(weaponType: number): number {
+/** MELEE_WIELD → G*F1 overlay rows (overlay=1). K1 only has them for melee weapons. */
+export function meleeWieldAnimationRow(weaponType: number, tsl = false): number | undefined {
+  switch(weaponType){
+    case 2: return 377;
+    case 3: return 378;
+    case 4: return 376;
+  }
+  if(!tsl){ return undefined; }
+  switch(weaponType){
+    case 5: return 473;
+    case 6: return 474;
+    case 7: return 475;
+    case 9: return 476;
+    default: return undefined;
+  }
+}
+
+/** Seconds a flourish or weapon draw lasts. */
+export const WIELD_GESTURE_LENGTH = 1.5;
+
+/** FLOURISH → g*w1 fireforget rows. */
+export function flourishAnimationRow(weaponType: number, trainedUnarmed = false): number {
+  if(trainedUnarmed && weaponType === 8){ return 534; }
   switch(weaponType){
     case 1: return 91;
     case 2: return 132;
@@ -191,7 +223,9 @@ export function flourishAnimationRow(weaponType: number): number {
   }
 }
 
-/** Same g*w1 table as FLOURISH. */
-export function meleeCombatWieldAnimationRow(weaponType: number): number {
-  return flourishAnimationRow(weaponType);
+/** Same g*w1 clips as FLOURISH, for melee weapons only in K1 and for any held weapon but a baton in TSL. */
+export function meleeCombatWieldAnimationRow(weaponType: number, tsl = false): number | undefined {
+  const melee = weaponType >= 2 && weaponType <= 4;
+  const blaster = weaponType >= 5 && weaponType <= 9 && weaponType !== 8;
+  return melee || (tsl && blaster) ? flourishAnimationRow(weaponType) : undefined;
 }

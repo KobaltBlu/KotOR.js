@@ -2,7 +2,10 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabTLKEditorState } from "@apps/forge/states/tabs/TabTLKEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { askConfirm } from "@apps/forge/messages/ForgeMessages";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeSpinner, ForgeTextArea } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import type { TLKSearchResult } from "@core/managers/TLKManager";
@@ -10,6 +13,7 @@ import type { TLKStringUpdate } from "@core/resource/TLKObject";
 import { normalizeSoundResRef } from "@apps/forge/states/tabs/soundResRef";
 import { forgeTlkSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { TLKEditorResultRow } from "./TLKEditorResultRow";
+import { TLKReplaceDialog } from "./TLKReplaceDialog";
 
 import "./TabTLKEditor.scss";
 
@@ -48,6 +52,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   const [draftSoundResRef, setDraftSoundResRef] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showGoTo, setShowGoTo] = useState(false);
+  const [showReplace, setShowReplace] = useState(false);
   const [goToInput, setGoToInput] = useState("");
   const [goToError, setGoToError] = useState<string | null>(null);
   const pendingAutoplay = useRef(false);
@@ -58,7 +63,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   const listPaneRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const valueInputRef = useRef<HTMLTextAreaElement>(null);
-  const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const [soundPreview] = useState(() => new SoundPreview(() => setPreviewPlaying(false)));
   const lastUndoKey = useRef<string | null>(null);
   const searchGenerationRef = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -67,28 +72,12 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   const isFiltering = activeQuery.length > 0;
   const isQueryPending = trimmedQuery !== activeQuery;
 
-  const stopWebAudioPreview = useCallback(() => {
-    if (bufferSourceRef.current) {
-      try {
-        bufferSourceRef.current.stop();
-      } catch {
-        /* already stopped */
-      }
-      try {
-        bufferSourceRef.current.disconnect();
-      } catch {
-        /* ignore */
-      }
-      bufferSourceRef.current = null;
-    }
+  const stopPreview = useCallback(() => {
+    soundPreview.stop();
     setPreviewPlaying(false);
     setPreviewLoading(false);
-  }, []);
-
-  const stopPreview = useCallback(() => {
-    stopWebAudioPreview();
     setPreviewError(null);
-  }, [stopWebAudioPreview]);
+  }, [soundPreview]);
 
   const resetListScroll = useCallback(() => {
     if (listScrollRef.current) {
@@ -146,7 +135,6 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   );
 
   const onEntryRestoredRef = useRef(onEntryRestored);
-  onEntryRestoredRef.current = onEntryRestored;
   const onFileLoadRef = useRef(onFileLoad);
   onFileLoadRef.current = onFileLoad;
 
@@ -191,6 +179,12 @@ export const TabTLKEditor = function (props: BaseTabProps) {
     },
     [applySearchResults, tab],
   );
+
+  // Without an index many strings changed, so what the search finds may have too.
+  onEntryRestoredRef.current = (index: number) => {
+    onEntryRestored(index < 0 ? selectedIndexRef.current : index);
+    if (index < 0 && isFiltering) runSearch(activeQuery);
+  };
 
   useEffect(() => {
     if (debounceTimerRef.current) {
@@ -260,12 +254,20 @@ export const TabTLKEditor = function (props: BaseTabProps) {
     };
     tab.addEventListener("onEditorFileLoad", onLoad);
     tab.addEventListener("onTLKDataChanged", onDataChanged);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "h" && tab.tlkObject) {
+        e.preventDefault();
+        setShowReplace(true);
+      }
+    };
+    tab.addEventListener("onKeyDown", onKeyDown);
     if (tab.tlkObject) {
       onLoad();
     }
     return () => {
       tab.removeEventListener("onEditorFileLoad", onLoad);
       tab.removeEventListener("onTLKDataChanged", onDataChanged);
+      tab.removeEventListener("onKeyDown", onKeyDown);
       stopPreview();
     };
   });
@@ -374,11 +376,16 @@ export const TabTLKEditor = function (props: BaseTabProps) {
   );
 
   const onAddString = useCallback(
-    (afterIndex?: number) => {
-      const insertAt =
-        afterIndex === undefined || afterIndex < 0
-          ? tab.tlkObject?.getStringCount() ?? 0
-          : afterIndex + 1;
+    async (afterIndex?: number) => {
+      const count = tab.tlkObject?.getStringCount() ?? 0;
+      const insertAt = afterIndex === undefined || afterIndex < 0 ? count : afterIndex + 1;
+      if (insertAt < count && !(await askConfirm({
+        title: `Insert a string at ${insertAt}?`,
+        message: `The ${count - insertAt === 1 ? "string" : `${count - insertAt} strings`} from ${insertAt} on would get a new ID, one higher. `
+          + "Whatever uses those IDs, in the game or in a mod, would then show the wrong text. Add String puts it at the end, where nothing moves.",
+        confirmLabel: "Insert",
+        danger: true,
+      }))) return;
       tab.captureInsertUndo(insertAt);
       setHistoryVersion((v) => v + 1);
       const newIndex = tab.addString(afterIndex);
@@ -458,7 +465,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
       } else if (field === "PitchVariance") {
         tab.updateString(selectedIndex, { PitchVariance: Number(raw) >>> 0 });
       } else if (field === "SoundLength") {
-        tab.updateString(selectedIndex, { SoundLength: Number(raw) >>> 0 });
+        tab.updateString(selectedIndex, { SoundLength: KotOR.TLKString.soundLengthFromSeconds(Number(raw)) });
       }
       setDataVersion((v) => v + 1);
     },
@@ -479,43 +486,16 @@ export const TabTLKEditor = function (props: BaseTabProps) {
       return;
     }
 
-    stopWebAudioPreview();
-    setPreviewError(null);
+    stopPreview();
     setPreviewLoading(true);
-
     try {
-      const data = await KotOR.AudioLoader.LoadSound(resRef);
-      if (data == null || !data.byteLength) {
-        throw new Error("Sound not found");
-      }
-
-      const audioCtx = KotOR.AudioEngine.GetAudioEngine().audioCtx;
-      if (audioCtx.state === "suspended") {
-        await audioCtx.resume();
-      }
-
-      const u8 = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
-      const pcmBuffer = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
-      const audioBuffer = await audioCtx.decodeAudioData(pcmBuffer);
-
-      const bufferSourceNode = audioCtx.createBufferSource();
-      bufferSourceNode.buffer = audioBuffer;
-      bufferSourceNode.connect(KotOR.AudioEngine.sfxChannel.getGainNode());
-      bufferSourceNode.onended = () => {
-        bufferSourceRef.current = null;
-        setPreviewPlaying(false);
-      };
-      bufferSourceNode.start(0, 0);
-      bufferSourceRef.current = bufferSourceNode;
+      if (!(await soundPreview.play(resRef))) return;
       setPreviewPlaying(true);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Load failed";
-      setPreviewError(msg);
-      stopWebAudioPreview();
-    } finally {
-      setPreviewLoading(false);
+      setPreviewError(e instanceof Error ? e.message : "Load failed");
     }
-  }, [previewPlaying, selectedString, stopPreview, stopWebAudioPreview]);
+    setPreviewLoading(false);
+  }, [previewPlaying, selectedString, soundPreview, stopPreview]);
 
   useEffect(() => {
     if (!pendingAutoplay.current || selectedIndex < 0 || !selectedString) {
@@ -636,6 +616,21 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           },
           disabled: !tlkObject,
         },
+        { id: "sep-csv", separator: true },
+        {
+          label: "Import CSV...",
+          onClick: () => {
+            void tab.importCsv();
+          },
+          disabled: !tlkObject,
+        },
+        {
+          label: "Export CSV...",
+          onClick: () => {
+            void tab.exportCsv();
+          },
+          disabled: !tlkObject,
+        },
       ],
     },
     {
@@ -666,15 +661,21 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           onClick: () => openGoTo(),
           disabled: !tlkObject,
         },
+        {
+          label: "Replace Text...",
+          shortcut: "Ctrl+H",
+          onClick: () => setShowReplace(true),
+          disabled: !tlkObject,
+        },
         { id: "sep-strings", separator: true },
         {
           label: "Add String",
-          onClick: () => onAddString(),
+          onClick: () => void onAddString(),
           disabled: !tlkObject,
         },
         {
           label: "Insert After Selection",
-          onClick: () => onAddString(selectedIndex),
+          onClick: () => void onAddString(selectedIndex),
           disabled: !tlkObject || selectedIndex < 0,
         },
         {
@@ -726,7 +727,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-tlk-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-tlk-editor__body">
         <div
@@ -831,7 +832,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
             <ForgeButton
               size="sm"
               variant="outline-secondary"
-              onClick={() => onAddString()}
+              onClick={() => void onAddString()}
               disabled={!tlkObject}
             >
               Add String
@@ -839,7 +840,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
             <ForgeButton
               size="sm"
               variant="outline-secondary"
-              onClick={() => onAddString(selectedIndex)}
+              onClick={() => void onAddString(selectedIndex)}
               disabled={!tlkObject || selectedIndex < 0}
             >
               Insert After
@@ -919,10 +920,12 @@ export const TabTLKEditor = function (props: BaseTabProps) {
 
                 <div className="tab-tlk-editor__field-row">
                   <div className="tab-tlk-editor__field">
-                    <label>Sound length</label>
+                    <label>Sound length (seconds)</label>
                     <ForgeInput
                       type="number"
-                      value={selectedString.SoundLength}
+                      min={0}
+                      step="any"
+                      value={Number(selectedString.getDisplaySoundLength().toPrecision(6))}
                       onFocus={() => onBeforeEdit("SoundLength")}
                       onChange={(e) => commitField("SoundLength", e.target.value)}
                       onBlur={onAfterEdit}
@@ -953,7 +956,7 @@ export const TabTLKEditor = function (props: BaseTabProps) {
 
               <div
                 className="tab-tlk-editor__flags-meta"
-                title="TLK string flags (read-only, derived from content on save)"
+                title="What the game is told this string has. Filling in or clearing a field changes its flag."
               >
                 {formatFlagsSummary(selectedString)}
               </div>
@@ -979,8 +982,8 @@ export const TabTLKEditor = function (props: BaseTabProps) {
             ) : null}
           </p>
           <p className="tab-tlk-editor__goto-hint">
-            Later string IDs will shift down. Existing STRREFs above this index are unaffected; at
-            and above the next index they will point to different strings.
+            Every string after it gets a new ID, one lower. Whatever uses those IDs, in the game or in
+            a mod, would then show the wrong text. To keep them, clear this string&rsquo;s text instead.
           </p>
         </ForgeDialog.Body>
         <ForgeDialog.Footer>
@@ -992,6 +995,15 @@ export const TabTLKEditor = function (props: BaseTabProps) {
           </ForgeButton>
         </ForgeDialog.Footer>
       </ForgeDialog>
+
+      {tlkObject && showReplace ? (
+        <TLKReplaceDialog
+          strings={tlkObject.TLKStrings}
+          initialFind={/^\d+$/.test(trimmedQuery) ? "" : trimmedQuery}
+          onReplace={(options) => tab.replaceText(options)}
+          onHide={() => setShowReplace(false)}
+        />
+      ) : null}
 
       <ForgeDialog show={showGoTo} onHide={() => setShowGoTo(false)} size="sm">
         <ForgeDialog.Header closeButton>

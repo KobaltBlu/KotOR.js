@@ -63,7 +63,6 @@ export class DialogFollower {
     cutscene.cutsceneMode = dialog.isAnimatedCutscene ? CutsceneMode.ANIMATED : CutsceneMode.DIALOG;
     void Promise.all([dialog.loadStuntCamera(), dialog.loadStuntActors(), dialog.loadBackgroundMusic()]).then(() => {
       if(this.#conversation !== body.conversation || cutscene.dialog !== dialog) return;
-      cutscene.applyDialogUnequipFlags();
       if(dialog.getConversationType() === DLGConversationType.COMPUTER){
         GameState.MenuManager.InGameComputer.setType(dialog.computerType ?? 0);
         GameState.MenuManager.InGameComputer.open();

@@ -38,6 +38,7 @@ export class MenuMouse extends K1_MenuMouse {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.BTN_BACK.addEventListener('click', (e) => {

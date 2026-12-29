@@ -56,10 +56,12 @@ export class TextureLoader {
   }
 
   private static async _load(resRef: string, noCache: boolean): Promise<OdysseyTexture> {
-    const tga = await TextureLoader.tgaLoader.fetch(resRef);
-    if(!!tga){
-      if(!noCache) TextureLoader.textures.set(resRef, tga);
-      return tga;
+    if(!await TextureLoader.tpcLoader.prefersTPC(resRef)){
+      const tga = await TextureLoader.tgaLoader.fetch(resRef);
+      if(!!tga){
+        if(!noCache) TextureLoader.textures.set(resRef, tga);
+        return tga;
+      }
     }
 
     const texture = await TextureLoader.tpcLoader.fetch(resRef);

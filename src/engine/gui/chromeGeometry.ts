@@ -15,6 +15,9 @@ export interface ChromeWorldQuad {
   region: number;
 }
 
+/** FILLSTYLE of a fill that repeats its picture; the others stretch or centre it. */
+export const FILL_TILED = 0;
+
 const MESH_EPS = 1e-5;
 
 function isHalfPiRotation(rotateZ: number): boolean {
@@ -188,6 +191,34 @@ export function chromeWorldQuadCorners(quad: ChromeWorldQuad): {
     positions: [minX, maxY, maxX, maxY, minX, minY, maxX, minY],
     uvs: uvsForRotatedWorldQuad(minX, maxX, minY, maxY, rotateZ),
   };
+}
+
+/** Starts and ends of whole tiles along a side: as many as fit, spread over all of it. */
+function tileSpans(min: number, max: number, tile: number): [number, number][] {
+  const size = max - min;
+  const count = Math.max(1, Math.trunc(size / tile));
+  const each = Math.trunc(size / count);
+  const wider = size - each * count;
+  const spans: [number, number][] = [];
+  let at = min;
+  for(let i = 0; i < count; i++){
+    const end = at + each + (i < wider ? 1 : 0);
+    spans.push([at, end]);
+    at = end;
+  }
+  return spans;
+}
+
+/** Repeat the fill piece's picture, `tileWidth` by `tileHeight`, over the fill. */
+export function tileFillQuads(quads: ChromeWorldQuad[], tileWidth: number, tileHeight: number): ChromeWorldQuad[] {
+  if(!(tileWidth > 0) || !(tileHeight > 0)) return quads;
+  return quads.flatMap((quad) => {
+    if(quad.region !== GUI_CHROME_REGION_FILL || quad.maxX - quad.minX < 1 || quad.maxY - quad.minY < 1) return [quad];
+    const columns = tileSpans(quad.minX, quad.maxX, tileWidth);
+    // Rows run from the top down.
+    const rows = tileSpans(-quad.maxY, -quad.minY, tileHeight);
+    return rows.flatMap(([top, bottom]) => columns.map(([minX, maxX]) => ({ ...quad, minX, maxX, minY: -bottom, maxY: -top })));
+  });
 }
 
 /** A single centred fill piece (checkbox / progress fill). */

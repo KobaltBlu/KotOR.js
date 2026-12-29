@@ -13,7 +13,7 @@ jest.mock('@engine/managers/LevelUpManager', () => ({ LevelUpManager: {} }));
 jest.mock('@engine/multiplayer/shared/sharedTopics', () => ({ shareItem: (item: any) => ({ id: item.id, stack: item.getStackSize(), data: new Uint8Array() }) }));
 
 const thing = (id: number, stack = 1): any => ({
-  id, stack, template: { id }, getStackSize(){ return this.stack; }, setStackSize(n: number){ this.stack = n; }, getGoldPieceValue: () => 10, isInfinite: () => id === 23,
+  id, stack, template: { id }, getStackSize(){ return this.stack; }, setStackSize(n: number){ this.stack = n; }, getGoldPieceValue: () => 10, isInfinite: () => id === 23, clone: () => thing(id + 100),
 });
 const [anna, ben]: any[] = [{ id: 1 }, { id: 2 }];
 const bags: Record<number, any[]> = {};
@@ -30,12 +30,17 @@ beforeEach(() => {
   bags[1] = [];
   bags[2] = [];
   purses = { 1: { items: bags[1], credits: 25 }, 2: { items: bags[2], credits: 10 } };
-  store = { id: 9, markUp: 100, markDown: 50, buySellFlag: 3, inventory: [thing(21, 2), thing(22)], getInventory: () => store.inventory };
-  const manager: any = { inventory: [], addItem: (template: any) => manager.inventory.push(thing(template.id + 100)) };
+  store = { id: 9, markUp: 100, markDown: 50, buySellFlag: 3, inventory: [thing(21, 2), thing(22)], getInventory: () => store.inventory,
+    removeItem: (item: any) => {
+      if(--item.stack <= 0) store.inventory.splice(store.inventory.indexOf(item), 1);
+      return thing(item.id + 100);
+    },
+  };
+  const manager: any = { inventory: [], acquireItem: (item: any) => { manager.inventory.push(item); } };
   (GameState as any).InventoryManager = manager;
   (GameState as any).CutsceneManager = { active: false };
   (GameState as any).GameObjectManager = { GetClientObjectById: () => store };
-  (GameState as any).PartyManager = { Gold: 300, AddGold: (n: number) => { (GameState as any).PartyManager.Gold += n; } };
+  (GameState as any).PartyManager = { getCurrentPlayer: () => anna, Gold: 300, AddGold: (n: number) => { (GameState as any).PartyManager.Gold += n; } };
   orders = new GuestOrders({ of: () => 0 } as any, {
     creatureOf: (id) => ({ id: 100 + id }) as any,
     resend: () => {}, talk: () => {}, pazaak: () => {}, playerAction: () => {}, trade: () => {}, answer: () => {}, challenge: () => {}, sawTip: () => {}, pickCompanion: () => {}, play: () => {}, askToSave: () => {}, askToLeave: () => {}, give: () => {}, giveCredits: () => {}, known: () => new Map(),

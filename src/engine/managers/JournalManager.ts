@@ -12,6 +12,8 @@ import { StatusUpdate } from "@engine/rules/StatusSummary";
 import { ModuleCalendar } from "@engine/module/ModuleCalendar";
 import { GameEngineType } from "@core/enums/engine";
 
+const FEEDBACK_JOURNAL_UPDATED = 0xb8;
+
 /** module world-notice entry (AddJournalWorldEntry*). */
 export interface JournalWorldEntry {
   id: number;
@@ -97,6 +99,8 @@ export class JournalManager {
    * state (0 for a quest not in the journal yet); a repeat changes nothing.
    * Each update awards the quest's stored entry XP. The Status Summary lists
    * that XP for conversation updates, and for script updates in TSL only.
+   * A tag that is not in global.jrl keeps the first state it was given, and
+   * its updates are not announced.
    */
   static AddJournalQuestEntry(szPlotID: string = '', state: number = 0, allowOverrideHigher: boolean = false, fromDialog: boolean = false): boolean {
     // The host keeps the journal and sends it.
@@ -109,7 +113,13 @@ export class JournalManager {
       return false;
     }
 
-    GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.JOURNAL_ENTRY_ADDED);
+    const listed = !!JournalManager.GetCategoryByTag(szPlotID);
+    if(listed){
+      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.JOURNAL_ENTRY_ADDED);
+    }else if(entry){
+      JournalManager.stampEntryTime(entry);
+      return true;
+    }
     if(!entry){
       entry = new JournalEntry();
       entry.plot_id = szPlotID;
@@ -123,6 +133,7 @@ export class JournalManager {
     if(entry.category && entry.entry?.hasXPPercentage){
       entry.questXP = JournalManager.ComputeQuestEntryXP(entry);
     }
+    if(!listed){ return true; }
     JournalManager.journalUpdated(entry);
 
     const xp = JournalManager.GetQuestEntryXP(entry);
@@ -155,17 +166,25 @@ export class JournalManager {
   static journalUpdated(entry: JournalEntry){
     if(entry) entry.isNew = true;
     JournalManager.ResetSortOnOpen = true;
+    if(entry) GameState.FeedbackMessageManager?.SendFeedbackMessage?.(FEEDBACK_JOURNAL_UPDATED, [entry.category?.name?.getValue?.() ?? '']);
     const summary = GameState.StatusSummaryManager;
     if(!summary) return;
     summary.UpdateStatus(StatusUpdate.JOURNAL);
     summary.UpdateStatus(entry?.isComplete?.() ? StatusUpdate.QUEST_COMPLETE_SOUND : StatusUpdate.NEW_QUEST_SOUND);
   }
 
+  /** Whether a quest was added or updated since the player last looked at it. */
+  static HasNewEntries(): boolean {
+    return JournalManager.Entries.some((entry) => entry.isNew);
+  }
+
+  /** Removing a quest is announced like an update to it. */
   static RemoveJournalQuestEntry(szPlotID: string = ''): boolean {
     const entry = JournalManager.GeJournalEntryByTag(szPlotID);
     const index = JournalManager.Entries.indexOf(entry);
     if(index >= 0){
       JournalManager.Entries.splice(index, 1);
+      JournalManager.journalUpdated(entry);
       return true;
     }
     return false;

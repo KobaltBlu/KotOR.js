@@ -6,6 +6,9 @@ import { SSFType } from "@core/enums/resource/SSFType";
 /** Number of sound slots in a KotOR creature sound set (matches {@link SSFType}). */
 export const SSF_SLOT_COUNT = 28;
 
+/** Bytes before the first slot. */
+const SSF_HEADER_SIZE = 12;
+
 /** STRREF value used when padding unused slots (invalid TLK index). */
 const SSF_PAD_STRREF = 0xffffffff >>> 0;
 
@@ -25,7 +28,7 @@ export class SSFObject {
   sound_refs: number[];
   FileType: string;
   FileVersion: string;
-  /** Third uint32 in the file header (preserved on round-trip). */
+  /** Third uint32 in the file header: where the slots start. */
   headerPadding: number;
 
   constructor(data: Uint8Array) {
@@ -33,7 +36,7 @@ export class SSFObject {
     this.sound_refs = [];
     this.FileType = "SSF ";
     this.FileVersion = "V1.1";
-    this.headerPadding = 0;
+    this.headerPadding = SSF_HEADER_SIZE;
 
     this.Open(this.data);
   }
@@ -45,7 +48,7 @@ export class SSFObject {
     if (!(data instanceof Uint8Array) || data.length === 0) {
       this.FileType = "SSF ";
       this.FileVersion = "V1.1";
-      this.headerPadding = 0;
+      this.headerPadding = SSF_HEADER_SIZE;
       this.sound_refs = new Array(SSF_SLOT_COUNT).fill(SSF_PAD_STRREF);
       this.data = new Uint8Array(0);
       return;
@@ -67,13 +70,10 @@ export class SSFObject {
     this.data = new Uint8Array(0);
   }
 
-  /** Pad or trim {@link sound_refs} to {@link SSF_SLOT_COUNT} entries. */
+  /** Pad {@link sound_refs} to {@link SSF_SLOT_COUNT} entries. Files can hold more slots than the game names; those are kept. */
   normalizeSlots(): void {
     while (this.sound_refs.length < SSF_SLOT_COUNT) {
       this.sound_refs.push(SSF_PAD_STRREF);
-    }
-    if (this.sound_refs.length > SSF_SLOT_COUNT) {
-      this.sound_refs.length = SSF_SLOT_COUNT;
     }
   }
 
@@ -83,7 +83,7 @@ export class SSFObject {
   }
 
   /**
-   * Serialize to binary.ssf bytes (12-byte header + 28 × uint32 STRREFs).
+   * Serialize to binary.ssf bytes (12-byte header + one uint32 STRREF per slot).
    */
   toExportBuffer(): Uint8Array {
     this.normalizeSlots();
@@ -91,7 +91,7 @@ export class SSFObject {
     bw.writeChars(this.padFourChars(this.FileType));
     bw.writeChars(this.padFourChars(this.FileVersion));
     bw.writeUInt32(this.headerPadding >>> 0);
-    for (let i = 0; i < SSF_SLOT_COUNT; i++) {
+    for (let i = 0; i < this.sound_refs.length; i++) {
       bw.writeUInt32((this.sound_refs[i] ?? 0) >>> 0);
     }
     return bw.buffer.subarray(0, bw.position);

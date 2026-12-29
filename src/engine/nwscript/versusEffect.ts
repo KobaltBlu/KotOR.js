@@ -1,6 +1,7 @@
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { GameEffect } from "@engine/effects/GameEffect";
+import type { GameObject } from "@engine/module/game-object/GameObject";
 
 /**
  * VersusEffect.
@@ -9,9 +10,9 @@ import type { GameEffect } from "@engine/effects/GameEffect";
  * @file versusEffect.ts
  */
 
-/** VersusRacialTypeEffect — set racialtypes row on the effect. */
+/** VersusRacialTypeEffect — set racialtypes row on the effect. A race outside 0-7 changes nothing. */
 export function versusRacialTypeEffect(effect: GameEffect | undefined, racialType: number): GameEffect | undefined {
-  if(!effect) return effect;
+  if(!effect || racialType < 0 || racialType > 7) return effect;
   const t = effect.type;
   // Attack / Damage / AC / Skill: race at int[2]
   if(
@@ -48,13 +49,13 @@ export function versusRacialTypeEffect(effect: GameEffect | undefined, racialTyp
   return effect;
 }
 
-/** VersusAlignmentEffect — law/chaos + good/evil. */
+/** VersusAlignmentEffect — law/chaos + good/evil. Only the first is checked: outside 0-3 it changes nothing. */
 export function versusAlignmentEffect(
   effect: GameEffect | undefined,
   lawChaos: number,
   goodEvil: number
 ): GameEffect | undefined {
-  if(!effect) return effect;
+  if(!effect || lawChaos < 0 || lawChaos > 3) return effect;
   const t = effect.type;
   if(
     t === GameEffectType.EffectAttackIncrease ||
@@ -110,6 +111,18 @@ export function nextListedEffect(effects: GameEffect[], start: number): number {
     if(duration === GameEffectDurationType.TEMPORARY || duration === GameEffectDurationType.PERMANENT) break;
   }
   return i;
+}
+
+/**
+ * The next effect a script's GetFirstEffect / GetNextEffect loop sees. The
+ * object keeps the place, so a loop can carry on in another script. It starts
+ * over once there is nothing left.
+ */
+export function nextEffectForScript(object: GameObject): GameEffect | undefined {
+  const index = nextListedEffect(object.effects, object.effectCursor);
+  const effect = object.effects[index];
+  object.effectCursor = effect ? index + 1 : 0;
+  return effect;
 }
 
 /**

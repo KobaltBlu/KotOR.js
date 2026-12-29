@@ -1,8 +1,12 @@
+import { setPartyLeader } from "@apps/forge/savegame/saveGameCodecs";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabSaveGameEditorState } from "@apps/forge/states/tabs/TabSaveGameEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
-import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
+import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
+import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SubTabHost } from "@apps/forge/components/sub-tab-host";
 import type { SubTab } from "@apps/forge/components/sub-tab-host";
@@ -19,6 +23,8 @@ import {
   SavePackedModule,
   SavePartyMember,
 } from "@apps/forge/savegame/SaveGameDocument";
+import { companionName } from "@apps/forge/savegame/companionNames";
+import * as KotOR from "@apps/forge/KotOR";
 import { compareSaveModuleGffKeys, isSaveModuleGffExt } from "@apps/forge/savegame/saveGamePaths";
 import "@/apps/forge/components/tabs/tab-savegame-editor/TabSaveGameEditor.scss";
 
@@ -54,6 +60,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
   const tab = props.tab as TabSaveGameEditorState;
   const [generation, setGeneration] = useState(tab.generation);
   const [historyVersion, setHistoryVersion] = useState(0);
+  const [globalFilter, setGlobalFilter] = useState("");
   const shotRef = useRef<HTMLCanvasElement>(null);
 
   const refresh = useCallback(() => {
@@ -176,16 +183,18 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             <span>{doc.folderName}</span>
             <label>Save name</label>
             <ForgeInput
+              aria-label="Save name"
               value={nfo.saveGameName}
               onChange={(e) => {
                 tab.markDirty("nfo.saveGameName");
                 nfo.saveGameName = e.target.value;
-                tab.tabName = nfo.saveGameName || doc.folderName;
+                tab.editorFileUpdated();
                 tab.notifyView();
               }}
             />
             <label>PC name</label>
             <ForgeInput
+              aria-label="PC name"
               value={nfo.pcName}
               onChange={(e) => {
                 tab.markDirty("nfo.pcName");
@@ -195,6 +204,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Area</label>
             <ForgeInput
+              aria-label="Area"
               value={nfo.areaname}
               onChange={(e) => {
                 tab.markDirty("nfo.areaname");
@@ -204,6 +214,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Last module</label>
             <ForgeInput
+              aria-label="Last module"
               value={nfo.lastModule}
               onChange={(e) => {
                 tab.markDirty("nfo.lastModule");
@@ -213,21 +224,23 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Time played (s)</label>
             <ForgeInput
+              aria-label="Time played (s)"
               type="number"
               min={0}
               value={nfo.timePlayed}
               onChange={(e) => {
                 tab.markDirty("nfo.timePlayed");
-                nfo.timePlayed = Number(e.target.value) || 0;
+                nfo.timePlayed = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
             <label>Played</label>
             <span>{formatPlayed(nfo.timePlayed)}</span>
             <label>Timestamp</label>
-            <span>{nfo.timestampMs != null ? new Date(nfo.timestampMs).toLocaleString() : "—"}</span>
+            <span>{nfo.timestampMs != null ? new Date(nfo.timestampMs).toLocaleString(undefined, { timeZone: 'UTC' }) : "Not recorded"}</span>
             <label>Portrait 0</label>
             <ForgeInput
+              aria-label="Portrait 0"
               value={nfo.portrait0}
               onChange={(e) => {
                 tab.markDirty("nfo.portrait0");
@@ -237,6 +250,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Portrait 1</label>
             <ForgeInput
+              aria-label="Portrait 1"
               value={nfo.portrait1}
               onChange={(e) => {
                 tab.markDirty("nfo.portrait1");
@@ -246,6 +260,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Portrait 2</label>
             <ForgeInput
+              aria-label="Portrait 2"
               value={nfo.portrait2}
               onChange={(e) => {
                 tab.markDirty("nfo.portrait2");
@@ -255,7 +270,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <label>Cheats</label>
             <ForgeCheckbox
-              label="CHEATUSED"
+              label="Cheats were used"
               value={nfo.cheatUsed}
               onChange={(value) => {
                 tab.markDirty();
@@ -277,17 +292,19 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
       return <p className="tab-savegame-editor__muted">No PARTYTABLE.res</p>;
     }
     const pcKey = doc.findErfKey("pc", "utc");
+    const isTSL = KotOR.GameState.GameKey === KotOR.GameEngineType.TSL;
     return (
       <div className="tab-savegame-editor__pane">
         <div className="tab-savegame-editor__form">
-          <label>Gold</label>
+          <label>Credits</label>
           <ForgeInput
+              aria-label="Credits"
             type="number"
             min={0}
             value={party.gold}
             onChange={(e) => {
               tab.markDirty("party.gold");
-              party.gold = Number(e.target.value) || 0;
+              party.gold = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
               tab.notifyView();
             }}
           />
@@ -295,12 +312,13 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             <>
               <label>Chemicals</label>
               <ForgeInput
+              aria-label="Chemicals"
                 type="number"
                 min={0}
                 value={party.chemicalCount}
                 onChange={(e) => {
                   tab.markDirty("party.chemical");
-                  party.chemicalCount = Number(e.target.value) || 0;
+                  party.chemicalCount = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                   tab.notifyView();
                 }}
               />
@@ -310,12 +328,13 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             <>
               <label>Components</label>
               <ForgeInput
+              aria-label="Components"
                 type="number"
                 min={0}
                 value={party.componentCount}
                 onChange={(e) => {
                   tab.markDirty("party.component");
-                  party.componentCount = Number(e.target.value) || 0;
+                  party.componentCount = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                   tab.notifyView();
                 }}
               />
@@ -333,32 +352,40 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
         <h4 className="tab-savegame-editor__section-title">Current party</h4>
         <div className="tab-savegame-editor__grid-header tab-savegame-editor__party-members">
           <span>Leader</span>
-          <span>Member ID</span>
+          <span>Companion</span>
           <span className="text-end">UTC</span>
         </div>
         {party.members.length === 0 && (
-          <p className="tab-savegame-editor__muted">No companion members in PT_MEMBERS (PC is stored as pc.utc).</p>
+          <p className="tab-savegame-editor__muted">No companions in the party. The player character is stored in pc.utc.</p>
         )}
         {party.members.map((member: SavePartyMember, index: number) => (
           <div className="tab-savegame-editor__grid-row tab-savegame-editor__party-members" key={`member-${index}`}>
             <ForgeCheckbox
               label=""
+              name={`Leader: member ${index + 1}`}
               value={member.isLeader}
               onChange={(value) => {
                 tab.markDirty();
-                member.isLeader = value;
+                setPartyLeader(party, value ? member : undefined);
                 tab.notifyView();
               }}
             />
-            <ForgeInput
-              type="number"
+            <ForgeSelect
+              aria-label={`Companion ${index + 1}`}
               value={member.memberId}
               onChange={(e) => {
                 tab.markDirty(`party.member.${index}`);
                 member.memberId = Number(e.target.value);
                 tab.notifyView();
               }}
-            />
+            >
+              {party.availNpcs.map((_npc, id) => (
+                <option key={id} value={id}>{companionName(id, isTSL)}</option>
+              ))}
+              {!party.availNpcs[member.memberId] && (
+                <option value={member.memberId}>{companionName(member.memberId, isTSL)}</option>
+              )}
+            </ForgeSelect>
             <div className="tab-savegame-editor__actions">
               {doc.findErfKey(`availnpc${member.memberId}`, "utc") && (
                 <ForgeButton size="sm" onClick={() => openErf(`availnpc${member.memberId}`, "utc")}>
@@ -371,7 +398,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
 
         <h4 className="tab-savegame-editor__section-title">Available NPCs</h4>
         <div className="tab-savegame-editor__grid-header tab-savegame-editor__avail">
-          <span>ID</span>
+          <span>Companion</span>
           <span>Available</span>
           <span>Selectable</span>
           <span>Influence</span>
@@ -379,9 +406,10 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
         </div>
         {party.availNpcs.map((npc: SaveAvailNpc, index: number) => (
           <div className="tab-savegame-editor__grid-row tab-savegame-editor__avail" key={`npc-${index}`}>
-            <span>{index}</span>
+            <span>{companionName(index, isTSL)}</span>
             <ForgeCheckbox
               label=""
+              name={`Available: ${companionName(index, isTSL)}`}
               value={npc.available}
               onChange={(value) => {
                 tab.markDirty();
@@ -391,6 +419,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <ForgeCheckbox
               label=""
+              name={`Selectable: ${companionName(index, isTSL)}`}
               value={npc.canSelect}
               onChange={(value) => {
                 tab.markDirty();
@@ -400,10 +429,11 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
             />
             <ForgeInput
               type="number"
+              aria-label={`Influence: ${companionName(index, isTSL)}`}
               value={npc.influence}
               onChange={(e) => {
                 tab.markDirty(`party.npc.${index}.inf`);
-                npc.influence = Number(e.target.value);
+                npc.influence = fitNumber(GFFDataType.INT, Number(e.target.value));
                 tab.notifyView();
               }}
             />
@@ -431,10 +461,11 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
           type="number"
           min={0}
           max={255}
+          aria-label={row.name}
           value={row.value}
           onChange={(e) => {
             tab.markDirty(`glob.num.${row.name}`);
-            row.value = Number(e.target.value) || 0;
+            row.value = fitNumber(GFFDataType.BYTE, Number(e.target.value) || 0);
             tab.notifyView();
           }}
         />
@@ -445,6 +476,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
         <span>{row.name}</span>
         <ForgeCheckbox
           label={row.value ? "true" : "false"}
+          name={row.name}
           value={row.value}
           onChange={(value) => {
             tab.markDirty();
@@ -458,6 +490,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
       <div className="tab-savegame-editor__grid-row tab-savegame-editor__globals" key={`str-${index}`}>
         <span>{row.name}</span>
         <ForgeInput
+          aria-label={row.name}
           value={row.value}
           onChange={(e) => {
             tab.markDirty(`glob.str.${row.name}`);
@@ -475,38 +508,51 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
         </span>
       </div>
     );
+    const wanted = globalFilter.trim().toLowerCase();
+    const matching = <T extends { name: string }>(rows: T[]) =>
+      wanted ? rows.filter((row) => row.name.toLowerCase().includes(wanted)) : rows;
+    const section = <T extends { name: string }>(
+      title: string, valueTitle: string, rows: T[], render: (row: T, index: number) => React.ReactNode
+    ) => {
+      const shown = matching(rows);
+      if (!shown.length) return null;
+      return (
+        <React.Fragment key={title}>
+          <h4 className="tab-savegame-editor__section-title">{title}</h4>
+          <div className="tab-savegame-editor__grid-header tab-savegame-editor__globals">
+            <span>Name</span>
+            <span>{valueTitle}</span>
+          </div>
+          {shown.map(render)}
+        </React.Fragment>
+      );
+    };
+    const sections = [
+      section("Numbers", "Value", globals.numbers, renderNumberRow),
+      section("Booleans", "Value", globals.booleans, renderBoolRow),
+      section("Strings", "Value", globals.strings, renderStringRow),
+      section("Locations", "XYZ", globals.locations, renderLocRow),
+    ];
     return (
       <div className="tab-savegame-editor__pane">
-        <div className="tab-savegame-editor__actions">
+        <div className="tab-savegame-editor__toolbar">
+          <ForgeInput
+            aria-label="Filter globals"
+            placeholder="Filter by name..."
+            value={globalFilter}
+            onChange={(e) => setGlobalFilter(e.target.value)}
+          />
           <ForgeButton size="sm" onClick={() => openLoose("GLOBALVARS.res", "gff")}>Open GLOBALVARS.res as GFF</ForgeButton>
         </div>
-        <h4 className="tab-savegame-editor__section-title">Numbers</h4>
-        <div className="tab-savegame-editor__grid-header tab-savegame-editor__globals">
-          <span>Name</span>
-          <span>Value</span>
-        </div>
-        {globals.numbers.map(renderNumberRow)}
-        <h4 className="tab-savegame-editor__section-title">Booleans</h4>
-        <div className="tab-savegame-editor__grid-header tab-savegame-editor__globals">
-          <span>Name</span>
-          <span>Value</span>
-        </div>
-        {globals.booleans.map(renderBoolRow)}
-        <h4 className="tab-savegame-editor__section-title">Strings</h4>
-        <div className="tab-savegame-editor__grid-header tab-savegame-editor__globals">
-          <span>Name</span>
-          <span>Value</span>
-        </div>
-        {globals.strings.map(renderStringRow)}
-        <h4 className="tab-savegame-editor__section-title">Locations</h4>
-        <div className="tab-savegame-editor__grid-header tab-savegame-editor__globals">
-          <span>Name</span>
-          <span>XYZ / facing</span>
-        </div>
-        {globals.locations.map(renderLocRow)}
+        {sections}
+        {!sections.some(Boolean) && (
+          <p className="tab-savegame-editor__muted">
+            {wanted ? `No globals match "${globalFilter.trim()}".` : "This save has no globals."}
+          </p>
+        )}
       </div>
     );
-  }, [doc, globals, generation, historyVersion, openLoose, tab]);
+  }, [doc, globals, globalFilter, generation, historyVersion, openLoose, tab]);
 
   const journalPane = useMemo(() => {
     const entries = party?.journal || [];
@@ -534,7 +580,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.state}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.state`);
-                entry.state = Number(e.target.value) || 0;
+                entry.state = fitNumber(GFFDataType.INT, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -543,7 +589,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.date}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.date`);
-                entry.date = Number(e.target.value) || 0;
+                entry.date = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -552,7 +598,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
               value={entry.time}
               onChange={(e) => {
                 tab.markDirty(`jnl.${index}.time`);
-                entry.time = Number(e.target.value) || 0;
+                entry.time = fitNumber(GFFDataType.DWORD, Number(e.target.value) || 0);
                 tab.notifyView();
               }}
             />
@@ -690,7 +736,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-savegame-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
       <div className="tab-savegame-editor__host">
         <SubTabHost tabs={tabs} defaultTab="overview" />
       </div>

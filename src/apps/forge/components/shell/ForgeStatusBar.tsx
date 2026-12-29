@@ -61,6 +61,8 @@ export const ForgeStatusBar = function ForgeStatusBar() {
     manager.addEventListener("onTabRemoved", sync);
     manager.addEventListener("onTabHide", sync);
     ForgeState.addEventListener("onGameDataChanged", syncGame);
+    // Fires on each save, so a file saved under a new name shows its new path.
+    ForgeState.addEventListener("onRecentFilesUpdated", sync);
     ForgeStatusBarState.addEventListener("onChange", syncItems);
     sync();
     syncItems();
@@ -70,6 +72,7 @@ export const ForgeStatusBar = function ForgeStatusBar() {
       manager.removeEventListener("onTabRemoved", sync);
       manager.removeEventListener("onTabHide", sync);
       ForgeState.removeEventListener("onGameDataChanged", syncGame);
+      ForgeState.removeEventListener("onRecentFilesUpdated", sync);
       ForgeStatusBarState.removeEventListener("onChange", syncItems);
     };
   });

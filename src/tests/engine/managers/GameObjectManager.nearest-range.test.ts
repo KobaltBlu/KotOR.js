@@ -91,6 +91,25 @@ describe('getNearestObjects ranges', () => {
     expect(nearest([container(15)])).toHaveLength(0);
   });
 
+  it('settles objects past 30 by distance alone, and keeps one right at 30', () => {
+    const far = hostile(30.01), edge = hostile(30);
+    far.isDead = jest.fn(() => false);
+    expect(nearest([far, edge])).toEqual([edge]);
+    expect(far.isDead).not.toHaveBeenCalled();
+  });
+
+  it('a placeable marked hostile counts as an enemy, and TSL sees it from further off', () => {
+    mockState.GameKey = 'TSL';
+    const conductor = { ...container(15), getAppearance: () => ({ hostile: true }), getReputation: () => 0 };
+    expect(nearest([conductor])).toHaveLength(1);
+    expect(GameObjectManager.isNearestHostile(conductor)).toBe(true);
+    const friendly = { ...conductor, getReputation: () => 50 };
+    expect(nearest([friendly])).toHaveLength(0);
+    const plain = { ...container(5), getAppearance: () => ({ hostile: false }) };
+    nearest([plain]);
+    expect(GameObjectManager.isNearestHostile(plain)).toBe(false);
+  });
+
   it('a hostile 20 away stays in range with the pad', () => {
     setPadInputActive(true);
     expect(nearest([hostile(20)])).toHaveLength(1);

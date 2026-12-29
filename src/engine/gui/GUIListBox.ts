@@ -7,6 +7,7 @@ import { Color, Vector2, Vector3 } from "@math";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GameState } from "@engine/runtime/GameState";
+import { Mouse } from "@engine/controls/Mouse";
 import { GameEngineType } from "@core/enums/engine";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIProtoItem } from "@engine/gui/GUIProtoItem";
@@ -33,6 +34,7 @@ import {
 } from "@engine/gui/GUICoord";
 import { commitGuiTransform, flushGuiMatrices, freezeGuiObject } from "@engine/gui/guiMatrix";
 import { ScrollBarHit } from "@engine/gui/GUIScrollBar";
+import { oversizedScrollValue } from "@engine/gui/scrollBarThumb";
 import {
   listBoxLeftoverStretch,
   snapshotListBoxExtent,
@@ -84,11 +86,20 @@ export class GUIListBox extends GUIControl {
     // read-only from 's perspective; kept for assignment safety
   }
 
+  /** Up and Down make a sound when they move this list's text (some screens scroll in silence). */
+  scrollSound = true;
+
   GUIProtoItemClass: typeof GUIProtoItem;
   onSelected: (node: any, control: GUIControl, index: number) => void;
   onClicked: (node: any, control: GUIControl, index: number) => void;
+  /** Double click on a row of a click-to-select list, or the pad's press on it. */
+  onActivated?: (node: any, control: GUIControl, index: number) => void;
   hasProtoItem: boolean;
   protoItem: GUIControl;
+  /** Text colour of rows that are not selected, instead of the game's usual one. */
+  rowTextColor: Color | undefined;
+  /** Text colour of the selected row, instead of the game's usual one. */
+  rowHighlightColor: Color | undefined;
   hasScrollBar: boolean;
   _scrollbar: GFFStruct;
   itemGroup: GUIGroup;
@@ -96,6 +107,8 @@ export class GUIListBox extends GUIControl {
   scene: GUINode;
   scrollbar: GUIScrollBar;
   scrollWrapper: GUIGroup;
+  /** Hide the scroll bar while everything fits, as message boxes and conversation replies do. */
+  hideIdleScrollBar: boolean = false;
   width: number;
   height: number;
   clearColor: Color;
@@ -116,8 +129,10 @@ export class GUIListBox extends GUIControl {
   itemHeight: number = 0;
   /** 1-based page scroll for oversized single items (scroll_position). */
   scrollPosition: number = 1;
-  /** Viewport height / font height when in oversized mode. */
+  /** Viewport height / scroll step when in oversized mode. */
   pageCount: number = 1;
+  /** Pixels one scroll step moves an oversized item; a line of text when unset. */
+  scrollStepPixels: number | undefined;
   listColor: Vector3 = new Vector3(0, 0, 0);
   /** Explicit override; when unset, heights are compared during organize. */
   forceVariableItemHeight: boolean | undefined;
@@ -285,7 +300,7 @@ export class GUIListBox extends GUIControl {
     if (this.scrollbar && this.scrollWrapper?.visible) {
       // Scrollbar is not in children — must update chrome enable flags / pulse itself.
       this.scrollbar.update();
-      this.scrollbar.updateArrowPulse(delta);
+      this.scrollbar.updateArrowPulse();
       this.scrollbar.updateHoldRepeat(delta);
     }
 
@@ -614,7 +629,7 @@ export class GUIListBox extends GUIControl {
         }
         ctrl.addEventListener('click', (e) => {
           e.stopPropagation();
-          this.select(ctrl);
+          this.clickRow(ctrl);
           if (typeof options.onClick === 'function') {
             options.onClick(node, ctrl);
           }
@@ -676,10 +691,25 @@ export class GUIListBox extends GUIControl {
     // always sets AutoScroll and re-organizes (brings selection back into view)
     this.bitFlags.autoScrollToSelection = true;
     this.organizeControls();
-    if (this.scrollbar) {
+    if (this.scrollbar && !this.shouldScroll()) {
       this.scrollbar.setCurValue(this.topVisibleIndex);
     }
     this.markListRttDirty();
+  }
+
+  /** A click on a row: a double click in a click-to-select list also activates it. */
+  clickRow(control: GUIControl): void {
+    this.select(control);
+    if ((this.bitFlags.selectOnLeftClick || this.protoClickSelects) && Mouse.doubleClick) {
+      this.activateSelected();
+    }
+  }
+
+  /** Run the selected row's own action (use, buy, load...). */
+  activateSelected(): void {
+    const control = this.children[this.selectionIndex];
+    if(!control || control.disableSelection) return;
+    this.onActivated?.(control.node, control, this.selectionIndex);
   }
 
   /**
@@ -746,6 +776,11 @@ export class GUIListBox extends GUIControl {
     this.removeItem(node);
   }
 
+  /** Give the rows added from now on another font than the layout's. Returns the font they had. */
+  setRowFont(font: string): string | undefined {
+    return this.protoItem?.setFont(font);
+  }
+
   rebuildItems() {
     this.setItems(this.listItems.slice());
   }
@@ -804,7 +839,7 @@ export class GUIListBox extends GUIControl {
     return (a - b) + 1;
   }
 
-  private getFontHeight(): number {
+  getFontHeight(): number {
     const src = this.children[0] || this.protoItem;
     if (src?.guiFont?.height) {
       return src.guiFont.height;
@@ -974,15 +1009,13 @@ export class GUIListBox extends GUIControl {
       if (itemsPerPage === 0) {
         // Oversized: drive scrollbar in page units (scroll_position / getPagesToScroll)
         if (vh < (this.padding + this.itemHeight)) {
-          const fontH = this.getFontHeight();
-          if (fontH !== 0) {
-            this.pageCount = vh / fontH;
+          const step = this.scrollStepPixels ?? this.getFontHeight();
+          if (step !== 0) {
+            this.pageCount = vh / step;
           }
         }
         if (this.scrollbar) {
-          const pages = this.getPagesToScroll();
-          this.scrollbar.setMaxValue(Math.max(1, pages), this.bitFlags.noSelectMode);
-          this.scrollbar.setVisibleValue(1);
+          this.syncOversizedScrollBar(vh);
         }
       } else {
         let maxVal = (count - itemsPerPage) + 1;
@@ -1006,9 +1039,9 @@ export class GUIListBox extends GUIControl {
       }
 
       if (vh < (this.padding + this.itemHeight) && count > 0) {
-        const fontH = this.getFontHeight();
-        if (fontH !== 0) {
-          this.pageCount = vh / fontH;
+        const step = this.scrollStepPixels ?? this.getFontHeight();
+        if (step !== 0) {
+          this.pageCount = vh / step;
         }
       }
 
@@ -1235,6 +1268,15 @@ export class GUIListBox extends GUIControl {
     }
   }
 
+  /** One item taller than the list: the thumb measures pixels, though scrolling still goes by steps. */
+  private syncOversizedScrollBar(viewHeight: number): void {
+    const hidden = Math.max(0, this.itemHeight - viewHeight);
+    const pages = Math.max(1, this.getPagesToScroll());
+    this.scrollbar.setMaxValue(hidden + 1, this.bitFlags.noSelectMode);
+    this.scrollbar.setVisibleValue(viewHeight);
+    this.scrollbar.setCurValue(oversizedScrollValue(this.scrollPosition, pages, hidden));
+  }
+
   /**
    * OrganizeOversized.
    */
@@ -1256,10 +1298,7 @@ export class GUIListBox extends GUIControl {
     }
 
     if (this.scrollbar) {
-      this.scrollbar.setMaxValue(pages, this.bitFlags.noSelectMode);
-      this.scrollbar.setVisibleValue(1);
-      // Map 1-based scrollPosition onto 0..max for thumb (cur 0 = top)
-      this.scrollbar.setCurValue(this.scrollPosition - 1);
+      this.syncOversizedScrollBar(vh);
       this.scrollbar.layoutThumb();
       this.scrollbar.syncArrowVisibility();
     }
@@ -1565,8 +1604,12 @@ export class GUIListBox extends GUIControl {
     }
 
     if (this.bitFlags.noSelectMode) {
+      const top = this.topVisibleIndex, position = this.scrollPosition;
       if (direction === 'up') this.scrollUp();
       else if (direction === 'down') this.scrollDown();
+      if (this.scrollSound && (this.topVisibleIndex !== top || this.scrollPosition !== position)) {
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
+      }
       return;
     }
 
@@ -1585,6 +1628,8 @@ export class GUIListBox extends GUIControl {
         if (index < 1) {
           if (this.bitFlags.looping) {
             this.setSelectedControl(maxItems - 1, true);
+            // A held key stops at the wrap instead of running round and round.
+            GameState.controls?.stopMenuRepeat?.();
           }
           return;
         }
@@ -1598,6 +1643,7 @@ export class GUIListBox extends GUIControl {
         if (index >= maxItems - 1) {
           if (this.bitFlags.looping) {
             this.setSelectedControl(0, true);
+            GameState.controls?.stopMenuRepeat?.();
           }
           return;
         }
@@ -1641,8 +1687,9 @@ export class GUIListBox extends GUIControl {
       ? this.getPagesToScroll() > 1
       : (this.scrollbar.maxValue > 1);
 
-    this.bitFlags.scrollbarVisible = needsScrolling;
-    this.scrollWrapper.visible = needsScrolling && this.bitFlags.scrollbarVisible;
+    // A full bar stays with nothing to scroll; one with only arrows has none to show then.
+    this.bitFlags.scrollbarVisible = needsScrolling || !(this.hideIdleScrollBar || this.scrollbar.drawMode);
+    this.scrollWrapper.visible = this.bitFlags.scrollbarVisible;
 
     if(this.scrollbar.widget) {
       this.scrollbar.widget.visible = this.scrollWrapper.visible;

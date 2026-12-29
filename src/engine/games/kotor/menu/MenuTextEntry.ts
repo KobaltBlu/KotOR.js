@@ -22,7 +22,6 @@ export class MenuTextEntry extends MenuSaveName {
     const box = this.EDITBOX as GUIEditBox | undefined;
     if(!box) return;
     box.typeable = TYPEABLE;
-    box.pasteable = true;
     this.BTN_CANCEL.addEventListener('click', () => this.onCancel?.());
   }
 

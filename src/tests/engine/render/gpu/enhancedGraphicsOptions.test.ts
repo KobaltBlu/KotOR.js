@@ -4,7 +4,8 @@
  * The Enhanced Graphics menu lists every graphics feature the original game
  * does not have, each stored in the INI as the index of its value and off
  * (the original look) by default, and a switch for each of the original's
- * screen effects, on by default.
+ * screen effects, on by default. The minigame side bars are not the
+ * original's, but on by default too.
  */
 import { describe, expect, it } from "@jest/globals";
 import {
@@ -30,12 +31,17 @@ import {
   INI_BLOOM,
   INI_CINEMA_GRAIN,
   INI_CINEMA_GRAIN_STRENGTH,
+  INI_FILM_GLOW,
+  INI_FILM_GLOW_STRENGTH,
+  INI_CHROMATIC_ABERRATION,
+  INI_CHROMATIC_ABERRATION_STRENGTH,
   INI_DEPTH_OF_FIELD,
   INI_DEPTH_OF_FIELD_STRENGTH,
   effectStrength,
   INI_FILM_GRAIN,
   INI_GRASS,
   INI_LENS_FLARES,
+  INI_MINIGAME_SIDE_BARS,
   iniSwitch,
   screenEffectSwitches,
   enhancedGraphicsOptionAvailable,
@@ -83,6 +89,16 @@ describe("enhanced graphics options", () => {
     // Lens flares are not a frame buffer effect.
     expect(none.lensFlares).toBe(true);
     expect(screenEffectSwitches(ini({ [INI_LENS_FLARES]: 0 }), true).lensFlares).toBe(false);
+  });
+
+  it("keeps minigames at 4:3 unless switched off, and says the original had no bars", () => {
+    const option = findEnhancedGraphicsOption(INI_MINIGAME_SIDE_BARS)!;
+    expect(enhancedGraphicsValue(ini({}), INI_MINIGAME_SIDE_BARS)).toBe(1);
+    expect(enhancedGraphicsValue(ini({ [INI_MINIGAME_SIDE_BARS]: 0 }), INI_MINIGAME_SIDE_BARS)).toBe(0);
+    expect(enhancedGraphicsDetails(option, true)).toContain("Original game: Off");
+    expect(enhancedGraphicsDetails(option, false).some((l) => /Frame Buffer/.test(l))).toBe(false);
+    // Presets never touch it.
+    expect(ENHANCED_GRAPHICS_PRESETS.some((p) => INI_MINIGAME_SIDE_BARS in p.values)).toBe(false);
   });
 
   it("read the original game's on/off switches as on unless set to 0", () => {
@@ -224,7 +240,7 @@ describe("enhanced graphics options", () => {
     for (const preset of ENHANCED_GRAPHICS_PRESETS) {
       for (const option of ENHANCED_GRAPHICS_OPTIONS) {
         const value = preset.values[option.key];
-        if (option.key === INI_CINEMA_GRAIN && preset.name === "Original") { expect(value).toBe(0); continue; }
+        if ([INI_CINEMA_GRAIN, INI_FILM_GLOW, INI_CHROMATIC_ABERRATION].includes(option.key) && preset.name === "Original") { expect(value).toBe(0); continue; }
         if (!presetCovers(option)) { expect(value).toBeUndefined(); continue; }
         expect(value).toBeGreaterThanOrEqual(0);
         expect(value).toBeLessThan(option.values.length);
@@ -235,7 +251,7 @@ describe("enhanced graphics options", () => {
   });
 
   it("strength sliders stop every 5%, start at the chosen look in the middle and belong to an effect that is off", () => {
-    for (const [key, effect] of [[INI_DEPTH_OF_FIELD_STRENGTH, INI_DEPTH_OF_FIELD], [INI_CINEMA_GRAIN_STRENGTH, INI_CINEMA_GRAIN]]) {
+    for (const [key, effect] of [[INI_DEPTH_OF_FIELD_STRENGTH, INI_DEPTH_OF_FIELD], [INI_CINEMA_GRAIN_STRENGTH, INI_CINEMA_GRAIN], [INI_FILM_GLOW_STRENGTH, INI_FILM_GLOW], [INI_CHROMATIC_ABERRATION_STRENGTH, INI_CHROMATIC_ABERRATION]]) {
       const option = findEnhancedGraphicsOption(key)!;
       expect(option.needs).toBe(effect);
       expect(enhancedGraphicsValue(ini({}), effect)).toBe(0);

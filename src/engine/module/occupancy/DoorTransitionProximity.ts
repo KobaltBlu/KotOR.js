@@ -17,24 +17,14 @@ export class DoorTransitionProximity {
     const leader = runtime.getParty?.()?.[0];
     if(!leader) return;
 
-    const transitionMenu = runtime.getAreaTransitionController?.();
-    if(!transitionMenu) return;
     const outerDistance = leader.position.distanceTo(door.position);
     if(outerDistance >= OUTER_PROXIMITY){
-      transitionMenu.unsetTransitionObject(door);
       this.exitIfNeeded(door, leader);
       return;
     }
 
     door.testTransitionLine(leader);
     const linkedOpen = !!(door.getLinkedToModule() && door.isPassable());
-    if(door.transitionDistance < TRANSITION_PROXIMITY){
-      if(linkedOpen){
-        transitionMenu.setTransitionObject(door);
-      }
-    }else{
-      transitionMenu.unsetTransitionObject(door);
-    }
 
     const enterDistance = linkedOpen
       ? TRANSITION_PROXIMITY

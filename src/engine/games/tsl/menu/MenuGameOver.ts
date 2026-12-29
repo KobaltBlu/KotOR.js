@@ -2,6 +2,7 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameMenu } from "@engine/gui";
 import type { GUIButton, GUILabel } from "@engine/gui";
 import { GameState } from "@engine/runtime/GameState";
+import { TSL_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
 import { GameOverManager } from "@engine/managers/GameOverManager";
 
 /**
@@ -43,9 +44,7 @@ export class MenuGameOver extends GameMenu {
         if(this.buttonEnableDelay > 0) return;
         // With no saves the button does nothing.
         if(!GameOverManager.HasSaves()) return;
-        const pc = GameState.PartyManager.party[0];
-        if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
-        GameOverManager.LoadMostRecentSave();
+        void GameOverManager.LoadMostRecentSave();
       });
 
       this.BTN_LOADGAME?.addEventListener('click', (e) => {
@@ -53,8 +52,6 @@ export class MenuGameOver extends GameMenu {
         if(this.buttonEnableDelay > 0) return;
         // With no saves the button does nothing.
         if(!GameOverManager.HasSaves()) return;
-        const pc = GameState.PartyManager.party[0];
-        if(pc) GameState.module?.notifyRespawnButtonPresser?.(pc);
         GameOverManager.OpenLoadGameFromDeath();
       });
 
@@ -72,36 +69,26 @@ export class MenuGameOver extends GameMenu {
   }
 
   /** Show the box and lock its buttons briefly. */
-  openDeath(options?: {
-    respawnEnabled?: boolean;
-    waitForHelpEnabled?: boolean;
-    message?: string;
-  }){
+  openDeath(){
     this.buttonEnableDelay = GameOverManager.BUTTON_ENABLE_DELAY;
-
-    // A script can hide Last Save and Load Game.
-    void options?.waitForHelpEnabled;
-    const respawn = options?.respawnEnabled !== false;
-    if(this.BTN_LASTSAVE){
-      if(respawn) this.BTN_LASTSAVE.show();
-      else this.BTN_LASTSAVE.hide();
-    }
-    if(this.BTN_LOADGAME){
-      if(respawn) this.BTN_LOADGAME.show();
-      else this.BTN_LOADGAME.hide();
-    }
-
-    if(options?.message && this.LBL_MESSAGE){
-      this.LBL_MESSAGE.setText(options.message);
-    }
-
+    this.colourButtons(true);
     this.open();
+  }
+
+  /** Locked buttons are drab until they answer. */
+  private colourButtons(locked: boolean){
+    const { disabled, selectBorder, standard } = TSL_TEXT_PALETTE;
+    for(const button of [this.BTN_LASTSAVE, this.BTN_LOADGAME, this.BTN_QUIT]){
+      button?.setBorderColor(...rgbArgs(locked ? disabled : selectBorder));
+      button?.setTextColor(...rgbArgs(locked ? selectBorder : standard));
+    }
   }
 
   updateDeathButtons(delta: number = 0){
     if(!this.bVisible) return;
     if(this.buttonEnableDelay > 0){
       this.buttonEnableDelay = Math.max(0, this.buttonEnableDelay - delta);
+      if(this.buttonEnableDelay === 0) this.colourButtons(false);
     }
   }
 

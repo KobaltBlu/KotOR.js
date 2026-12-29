@@ -104,7 +104,7 @@
   min-height: 0;
   border: 1px solid var(--forge-border, #333);
   border-radius: 4px;
-  background: var(--forge-bg-raised, #1a1a1a);
+  background: var(--forge-bg-elevated, #1a1a1a);
 
   &__toolbar {
     display: flex;
@@ -177,7 +177,7 @@
     cursor: text;
 
     &:hover {
-      background: rgba(18, 142, 199, 0.28);
+      background: var(--forge-accent-muted);
     }
   }
 
@@ -207,8 +207,8 @@
     font-size: inherit;
     line-height: 18px;
     color: inherit;
-    background: rgba(18, 142, 199, 0.16) !important;
-    border: 1px solid rgba(18, 142, 199, 0.65) !important;
+    background: var(--forge-bg-input) !important;
+    border: 1px solid var(--forge-accent) !important;
     border-radius: 2px !important;
     box-shadow: none !important;
     outline: none !important;
@@ -229,15 +229,15 @@
   min-width: 0;
 
   &__name {
-    color: #fff;
+    color: var(--forge-text-bright);
   }
 
   &__title {
-    color: #a378ff;
+    color: light-dark(#674ba0, #c0a2ff);
   }
 
   &__value {
-    color: #8f8f8f;
+    color: var(--forge-text-muted);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -247,7 +247,7 @@
 
 .gff-inline-rename {
   width: 140px;
-  background: var(--forge-input-bg, #111);
+  background: var(--forge-bg-input, #111);
   color: var(--forge-text, #eee);
   border: 1px solid var(--forge-accent, #337ab7);
   font: inherit;
@@ -259,7 +259,7 @@
 
 #gffContainer {
   white-space: nowrap;
-  background: #212121;
+  background: var(--forge-bg-input);
 }
 
 ul.gff-struct, ul.gff-fields {
@@ -285,90 +285,90 @@ li.gff-field.selected, li.gff-struct.selected {
 }
 
 li.gff-struct.gff-root-struct > label {
-  color: #8476A2;
+  color: light-dark(#615676, #b6aec8);
 }
 
 li.gff-struct > label {
-  color: #a378ff;
+  color: light-dark(#674ba0, #c0a2ff);
 }
 
 li.gff-field span.field-label {
-  color: #FFFFFF;
+  color: var(--forge-text-bright);
 }
 
 .gff-node-label__type,
 li.gff-field span.field-type {
 
   &.BYTE {
-    color: #2e8b57;
+    color: light-dark(#226741, #88bd9f);
   }
 
   &.CHAR {
-    color: #c08080;
+    color: light-dark(#795050, #d4a7a7);
   }
   
   &.WORD {
-    color: #c0c060;
+    color: light-dark(#5e5e2f, #c0c060);
   }
   
   &.SHORT {
-    color: #c060c0;
+    color: light-dark(#844284, #d99ed9);
   }
   
   &.DWORD {
-    color: #ff6b6b;
+    color: light-dark(#983f3f, #ff9393);
   }
   
   &.INT {
-    color: #ffa500;
+    color: light-dark(#7e5200, #ffa500);
   }
   
   &.DWORD64 {
-    color: #ffff80;
+    color: light-dark(#5e5e30, #ffff80);
   }
   
   &.INT64 {
-    color: #7ea0ff;
+    color: light-dark(#46598e, #93afff);
   }
   
   &.FLOAT {
-    color: #00ff00;
+    color: light-dark(#006a00, #00ff00);
   }
   
   &.DOUBLE {
-    color: #00fa9a;
+    color: light-dark(#006841, #00fa9a);
   }
   
   &.CEXOSTRING {
-    color: #7aa2f7;
+    color: light-dark(#445a8a, #8fb1f8);
   }
   
   &.RESREF {
-    color: #00ffff;
+    color: light-dark(#006666, #00ffff);
   }
   
   &.CEXOLOCSTRING {
-    color: #00bfff;
+    color: light-dark(#006384, #00bfff);
   }
   
   &.VOID {
-    color: #9a9a9a;
+    color: var(--forge-text-muted);
   }
   
   &.STRUCT {
-    color: #ff00ff;
+    color: light-dark(#a400a4, #ff82ff);
   }
   
   &.LIST {
-    color: #dda0dd;
+    color: light-dark(#705170, #dda0dd);
   }
   
   &.ORIENTATION {
-    color: #ff1493;
+    color: light-dark(#b10d66, #ff8cca);
   }
   
   &.VECTOR {
-    color: #ffdab9;
+    color: light-dark(#67584b, #ffdab9);
   }
 
 }

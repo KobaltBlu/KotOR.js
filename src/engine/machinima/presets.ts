@@ -327,14 +327,15 @@ function tarisUpperCityRun(): MachinimaSequence {
 /**
  * The cutscene after the Taris Upper City: Malak orders Admiral Karath to
  * destroy the planet. The module opens on it; the take aborts that opening
- * when the module loads and starts the conversation again on "go".
+ * when the module loads and starts the conversation again on "go". The last
+ * line is over at 68 seconds and the next module loads at 72.
  */
 function leviathanBridge(): MachinimaSequence {
   return gameShot({
     name: 'Leviathan bridge cutscene',
     description: "The cutscene on the Leviathan's bridge, with its own cameras and subtitles: Malak orders the destruction of Taris.",
     module: 'stunt_03a',
-    duration: 32,
+    duration: 70,
     actors: { DarthMalak: [{ t: 0, type: 'conversation', dialog: 'm40ab_c01' }] },
   });
 }

@@ -1,3 +1,5 @@
+import { isMissingPathError } from "@core/filesystem/GameFileSystem";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabProjectExplorerState } from "@apps/forge/states/tabs";
@@ -9,12 +11,6 @@ import {
 import * as path from "path";
 import * as fs from "fs";
 import type { IGameFileSystemReadDirOptions } from "@core/interface/filesystem/IGameFileSystemReadDirOptions";
-
-const spleep = (time: number = 0) => {
-  return new Promise( (resolve, reject) => {
-    setTimeout(resolve, time);
-  });
-}
 
 /** Project-relative path for File System Access API (forward slashes, no leading slash). */
 function normalizeWebProjectRelativeDir(rel: string): string {
@@ -56,19 +52,19 @@ export class ProjectFileSystem {
     this.directoryCache.clear();
   }
 
-  static initializeProjectExplorer() {
-    return new Promise<void>( (resolve, reject) => {
-      TabProjectExplorerState.GenerateResourceList( ForgeState.projectExplorerTab ).then( (resourceList) => {
-        ForgeState.loaderHide();
-        resolve();
-      });
-    });
+  /** List the project's files and bring them to the front of the sidebar. */
+  static async initializeProjectExplorer(): Promise<void> {
+    await TabProjectExplorerState.GenerateResourceList(ForgeState.projectExplorerTab);
+    ForgeState.projectExplorerTab.show();
+    ForgeState.loaderHide();
   }
 
-  static async openEditorFile(resource: string): Promise<EditorFile> {
+  /** `trackRecent: false` for files Forge reads itself, which nobody opened. */
+  static async openEditorFile(resource: string, options: { trackRecent?: boolean } = {}): Promise<EditorFile> {
     return new EditorFile({
       path: EditorFile.referenceURIForProjectRelative(resource),
       useProjectFileSystem: true,
+      trackRecent: options.trackRecent,
     });
   }
 
@@ -94,11 +90,8 @@ export class ProjectFileSystem {
                 resolve(false);
                 return;
               }
-              this.directoryCache.set(cacheKey, currentDirHandle);
             }
-            if(!isMemoryDirectoryHandle(this.rootDirectoryHandle)){
-              await spleep(100);
-            }
+            this.directoryCache.set(cacheKey, currentDirHandle);
             resolve(true);
           }catch(e){
             console.error(e);
@@ -114,15 +107,13 @@ export class ProjectFileSystem {
           resolve(false);
           return;
         }
-        fs.mkdir(path.join(this.rootDirectoryPath, dirPath), { recursive: !!opts.recursive }, async (err) => {
+        fs.mkdir(path.join(this.rootDirectoryPath, dirPath), { recursive: !!opts.recursive }, (err) => {
           if(err){
             console.error(err);
             resolve(false);
             return;
           }
-          await spleep(100);
           resolve(true);
-          return;
         });
       }
     });
@@ -151,51 +142,116 @@ export class ProjectFileSystem {
     });
   }
 
+  /** When a file was last written, in milliseconds; undefined when it can't be told. */
+  static async modifiedTime(filepath: string): Promise<number | undefined> {
+    try{
+      if(this.useHandleBackend()){
+        const handle = await this.open(filepath);
+        return handle ? (await handle.getFile()).lastModified : undefined;
+      }
+      if(!this.rootDirectoryPath) return undefined;
+      return (await fs.promises.stat(path.join(this.rootDirectoryPath, filepath))).mtimeMs;
+    }catch{
+      return undefined;
+    }
+  }
+
   // Override writeFile to use project directory
   static async writeFile(filepath: string, data: Uint8Array): Promise<boolean> {
-    return new Promise<boolean>( async (resolve, reject) => {
-      if(this.useHandleBackend()){
-        filepath = this.normalizePathProject(filepath);
-        const parts = splitHandlePathSegments(filepath);
-        const filename = parts.pop();
-        if(!filename){
-          resolve(false);
-          return;
-        }
-        if(parts.length){
-          await this.mkdir(parts.join("/"), { recursive: true });
-        }
-        const dirHandle = await this.resolveFilePathDirectoryHandleProject(filepath);
-        
-        if(!dirHandle) throw new Error('Failed to locate file directory');
-        
-        const newFile = await dirHandle.getFileHandle(filename, {
-          create: true
-        });
-
-        if(!newFile) throw new Error('Failed to create file');
-
-        try{
-          let stream = await newFile.createWritable();
-          await stream.write(data as any);
-          await stream.close();
-          resolve(true);
-          return;
-        }catch(e){
-          console.error(e);
-          resolve(false);
-          return;
-        }
-      }else{
-        if(!this.rootDirectoryPath){
-          resolve(false);
-          return;
-        }
-        fs.writeFile(path.join(this.rootDirectoryPath, filepath), data, (err) => {
-          resolve(!err);
-        })
-      }
+    const ok = await this.writeFileBytes(filepath, data).catch((e): boolean => {
+      console.error('ProjectFileSystem.writeFile', filepath, e);
+      return false;
     });
+    if(ok){
+      this.filePlaces = undefined;
+      this.notifyChanged(filepath);
+    }
+    return ok;
+  }
+
+  private static async writeFileBytes(filepath: string, data: Uint8Array): Promise<boolean> {
+    if(this.useHandleBackend()){
+      filepath = this.normalizePathProject(filepath);
+      const parts = splitHandlePathSegments(filepath);
+      const filename = parts.pop();
+      if(!filename){
+        return false;
+      }
+      if(parts.length){
+        await this.mkdir(parts.join("/"), { recursive: true });
+      }
+      const dirHandle = await this.resolveFilePathDirectoryHandleProject(filepath);
+      if(!dirHandle) throw new Error('Failed to locate file directory');
+      const newFile = await dirHandle.getFileHandle(filename, { create: true });
+      const stream = await newFile.createWritable();
+      await stream.write(data as any);
+      await stream.close();
+      return true;
+    }
+    if(!this.rootDirectoryPath){
+      return false;
+    }
+    const target = path.join(this.rootDirectoryPath, filepath);
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    await writeFileSafely(target, data);
+    return true;
+  }
+
+  /** Each file's place in the project by its lower-case name, top-level files first. */
+  private static filePlaces: { root: unknown; until: number; places: Promise<Map<string, string>> } | undefined;
+
+  /** Files moved outside Forge are noticed after this long. */
+  private static readonly FILE_PLACES_MS = 5000;
+
+  private static async readFilePlaces(): Promise<Map<string, string>> {
+    const files = (await this.readdir("", { recursive: true })).map((file) => normalizeWebProjectRelativeDir(String(file)));
+    const depth = (file: string) => file.split("/").length;
+    files.sort((a, b) => depth(a) - depth(b) || (a < b ? -1 : 1));
+    const places = new Map<string, string>();
+    for(const file of files){
+      // .forge holds recovery copies, which aren't the project's files.
+      if(file.split("/").some((part) => part.startsWith("."))) continue;
+      const name = file.split("/").pop()!.toLowerCase();
+      if(!places.has(name)) places.set(name, file);
+    }
+    return places;
+  }
+
+  /**
+   * Where the project keeps the file with this name: at the top, else in a
+   * folder (exports and the preview pack those too). Undefined when it has none.
+   */
+  static async locate(filename: string): Promise<string | undefined> {
+    if(!this.hasRoot()) return undefined;
+    if(await this.exists(filename)) return filename;
+    const root = this.rootDirectoryHandle ?? this.rootDirectoryPath;
+    if(!this.filePlaces || this.filePlaces.root !== root || Date.now() > this.filePlaces.until){
+      const places = this.readFilePlaces().catch((e) => {
+        console.error('ProjectFileSystem.locate', e);
+        return new Map<string, string>();
+      });
+      this.filePlaces = { root, until: Date.now() + this.FILE_PLACES_MS, places };
+    }
+    const found = (await this.filePlaces.places).get(filename.toLowerCase());
+    return found && await this.exists(found) ? found : undefined;
+  }
+
+  /** Where to save the file with this name: over the project's own, wherever it is, else at the top. */
+  static async placeFor(filename: string): Promise<string> {
+    return (await this.locate(filename)) ?? filename;
+  }
+
+  private static changeListeners = new Set<(relPath: string) => void>();
+
+  /** Hear about each file written, made or taken away. Returns the way to stop. */
+  static onChanged(listener: (relPath: string) => void): () => void {
+    this.changeListeners.add(listener);
+    return () => { this.changeListeners.delete(listener); };
+  }
+
+  private static notifyChanged(relPath: string): void {
+    const rel = normalizeWebProjectRelativeDir(relPath);
+    this.changeListeners.forEach((listener) => listener(rel));
   }
 
   // Override readdir to use project directory
@@ -218,8 +274,7 @@ export class ProjectFileSystem {
         }
         fs.stat(path.join(this.rootDirectoryPath, dirOrFilePath), (err, stats) => {
           if(err){
-            console.log(dirOrFilePath);
-            console.error(err);
+            if(!isMissingPathError(err)) console.error(dirOrFilePath, err);
             resolve(false);
             return;
           }
@@ -332,7 +387,7 @@ export class ProjectFileSystem {
           }
         }
         if(!found){
-          throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+          throw Object.assign(new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`), { name: 'NotFoundError' });
         }
       }
       this.directoryCache.set(cacheKey, currentDirHandle);
@@ -362,7 +417,7 @@ export class ProjectFileSystem {
           }
         }
         if(!found){
-          throw new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`);
+          throw Object.assign(new Error(`Failed to resolve file path directory handle: Filepath: ${filepath} | Current Directory: ${dirs[i]} | Index: ${i}`), { name: 'NotFoundError' });
         }
       }
       this.directoryCache.set(cacheKey, currentDirHandle);
@@ -412,8 +467,9 @@ export class ProjectFileSystem {
               for(let i = 0, len = dir_files.length; i < len; i++){
                 file = dir_files[i];
                 file_path = path.join(resource_path, file.name);
-                is_dir = (await this.isFSDirectoryProject(file_path));
                 try{
+                  // The listing says what each entry is; only a link has to be followed.
+                  is_dir = file.isSymbolicLink() ? await this.isFSDirectoryProject(file_path) : file.isDirectory();
                   if(!!is_dir){
                     if(!!opts.recursive){
                       if(!!opts.include_dirs){
@@ -532,88 +588,92 @@ export class ProjectFileSystem {
     });
   }
 
-  static async copyToDirectory(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<boolean> {
-    if(!this.hasRoot()){
-      return false;
-    }
-    if(!dest?.path && !isProjectDirectoryHandle(dest?.handle)){
-      return false;
-    }
-    let files: string[] = [];
-    try{
-      files = await this.readdir("", { recursive: true });
-    }catch(e){
-      console.error(e);
-      return false;
-    }
-    for(let i = 0; i < files.length; i++){
-      const rel = normalizeWebProjectRelativeDir(String(files[i] || ""));
-      if(!rel.length){
-        continue;
-      }
-      let data: Uint8Array;
+  static async copyToDirectory(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<number> {
+    const files = await this.projectFiles();
+    for(const rel of files){
       try{
-        data = await this.readFile(rel);
-      }catch(e){
-        console.error(e);
-        return false;
-      }
-      const written = await this.writeFileToDest(dest, rel, data);
-      if(!written){
-        return false;
+        await this.writeFileToDest(dest, rel, await this.readFile(rel));
+      }catch(e: any){
+        throw new Error(`${rel} could not be copied. ${e?.message || e}`);
       }
     }
-    return true;
+    return files.length;
+  }
+
+  private static async projectFiles(): Promise<string[]> {
+    return (await this.readdir("", { recursive: true }))
+      .map((file) => normalizeWebProjectRelativeDir(String(file || "")))
+      .filter((file) => file.length);
+  }
+
+  /** The project's files that another folder already has one of. */
+  static async alreadyIn(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<string[]> {
+    const there: string[] = [];
+    for(const rel of await this.projectFiles()){
+      const parts = rel.split("/");
+      const filename = parts.pop()!;
+      try{
+        if(isProjectDirectoryHandle(dest.handle)){
+          let dir = dest.handle;
+          for(const part of parts) dir = await dir.getDirectoryHandle(part);
+          await dir.getFileHandle(filename);
+        }else{
+          await fs.promises.stat(path.join(dest.path!, ...parts, filename));
+        }
+        there.push(rel);
+      }catch(e: any){
+        if(!isMissingPathError(e)) throw e;
+      }
+    }
+    return there;
+  }
+
+  /** Whether a folder is the one the project is in. */
+  static async isRoot(dest: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<boolean> {
+    if(dest.handle){
+      const root = this.rootDirectoryHandle as FileSystemDirectoryHandle | undefined;
+      return !!root && (root === dest.handle || (typeof root.isSameEntry === "function" && await root.isSameEntry(dest.handle).catch(() => false)));
+    }
+    if(!dest.path || !this.rootDirectoryPath) return false;
+    const clean = (dir: string) => dir.replace(/\\/g, "/").replace(/\/+$/, "");
+    const [a, b] = [clean(dest.path), clean(this.rootDirectoryPath)];
+    // A drive letter means Windows, which ignores capitals.
+    return a === b || (/^[a-z]:/i.test(a) && a.toLowerCase() === b.toLowerCase());
+  }
+
+  /** Throws when a project folder is not there (any more). */
+  static async checkFolder(folder: { path?: string; handle?: FileSystemDirectoryHandle }): Promise<void> {
+    try{
+      if(isProjectDirectoryHandle(folder.handle)){
+        for await(const _ of (folder.handle as any).values()) break;
+      }else if(folder.path){
+        await fs.promises.stat(folder.path);
+      }
+    }catch(e: any){
+      if(isMissingPathError(e)) throw new Error("Its folder is not there any more. It may have been moved, renamed or deleted.");
+      throw e;
+    }
   }
 
   private static async writeFileToDest(
     dest: { path?: string; handle?: FileSystemDirectoryHandle },
     rel: string,
     data: Uint8Array
-  ): Promise<boolean> {
-    const posix = normalizeWebProjectRelativeDir(rel);
-    const parts = posix.split("/").filter(Boolean);
-    const filename = parts.pop();
-    if(!filename){
-      return false;
-    }
+  ): Promise<void> {
+    const parts = rel.split("/").filter(Boolean);
+    const filename = parts.pop()!;
     if(isProjectDirectoryHandle(dest.handle)){
-      try{
-        let dir = dest.handle;
-        for(let i = 0; i < parts.length; i++){
-          dir = await dir.getDirectoryHandle(parts[i], { create: true });
-        }
-        const file = await dir.getFileHandle(filename, { create: true });
-        const stream = await file.createWritable();
-        await stream.write(data as any);
-        await stream.close();
-        return true;
-      }catch(e){
-        console.error(e);
-        return false;
-      }
+      let dir = dest.handle;
+      for(const part of parts) dir = await dir.getDirectoryHandle(part, { create: true });
+      const file = await dir.getFileHandle(filename, { create: true });
+      const stream = await file.createWritable();
+      await stream.write(data as any);
+      await stream.close();
+      return;
     }
-    if(dest.path){
-      const full = path.join(dest.path, ...parts, filename);
-      return new Promise<boolean>((resolve) => {
-        fs.mkdir(path.dirname(full), { recursive: true }, (err) => {
-          if(err){
-            console.error(err);
-            resolve(false);
-            return;
-          }
-          fs.writeFile(full, data, (writeErr) => {
-            if(writeErr){
-              console.error(writeErr);
-              resolve(false);
-              return;
-            }
-            resolve(true);
-          });
-        });
-      });
-    }
-    return false;
+    const full = path.join(dest.path!, ...parts, filename);
+    await fs.promises.mkdir(path.dirname(full), { recursive: true });
+    await writeFileSafely(full, data);
   }
 
   static async isDirectory(relPath: string): Promise<boolean> {
@@ -722,13 +782,45 @@ export class ProjectFileSystem {
     });
   }
 
+  /** The names in a project folder, spelled as they are on disk. */
+  private static async namesListedIn(dir: string): Promise<Set<string>> {
+    const names = new Set<string>();
+    if(this.useHandleBackend()){
+      const handle = await this.resolvePathDirectoryHandleProject(dir);
+      if(handle) for await(const entry of handle.values()) names.add(entry.name);
+    }else if(this.rootDirectoryPath){
+      for(const name of await fs.promises.readdir(path.join(this.rootDirectoryPath, dir))) names.add(name);
+    }
+    return names;
+  }
+
   static async rename(fromRel: string, toRel: string): Promise<boolean> {
+    this.filePlaces = undefined;
     const from = normalizeWebProjectRelativeDir(fromRel);
     const to = normalizeWebProjectRelativeDir(toRel);
-    if(!from.length || !to.length || from.toLowerCase() === to.toLowerCase()){
+    if(!from.length || !to.length || from === to){
       return false;
     }
-    if(await this.exists(to)){
+    if(from.toLowerCase() === to.toLowerCase()){
+      // Only the capitals change. Most disks see one name there, so the usual
+      // check would find the file itself; a second one is only real when listed.
+      const dir = from.split("/").slice(0, -1).join("/");
+      if((await this.namesListedIn(dir)).has(to.split("/").pop()!)){
+        return false;
+      }
+      if(this.useHandleBackend()){
+        // Moving here copies and then deletes, which would delete the copy too.
+        const between = `${dir ? `${dir}/` : ""}renaming-${Date.now().toString(36)}-${to.split("/").pop()}`;
+        if(!(await this.rename(from, between))){
+          return false;
+        }
+        if(await this.rename(between, to)){
+          return true;
+        }
+        await this.rename(between, from);
+        return false;
+      }
+    }else if(await this.exists(to)){
       return false;
     }
     if(!this.useHandleBackend()){

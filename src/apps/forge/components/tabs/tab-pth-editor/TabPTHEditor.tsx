@@ -3,7 +3,9 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ModelViewerLayerKey, TabPTHEditorState } from "@apps/forge/states/tabs";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
-import { UI3DRendererView, MenuItem } from "@apps/forge/components/UI3DRendererView";
+import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { UI3DOverlayComponent } from "@apps/forge/components/UI3DOverlayComponent";
 import { MenuBar } from "@apps/forge/components/common/MenuBar";
 import { faArrowPointer } from "@fortawesome/free-solid-svg-icons/faArrowPointer";
@@ -313,7 +315,7 @@ export const TabPTHEditor = function(props: BaseTabProps){
       <LayoutContainerProvider>
         <LayoutContainer>
           <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
-            <MenuBar items={menuItems} variant="overlay" />
+            <EditorMenu tab={tab} items={menuItems} />
             <TabPTHMap2D tab={tab} />
             <PTHToolPalette tab={tab} />
           </div>
@@ -325,7 +327,8 @@ export const TabPTHEditor = function(props: BaseTabProps){
   return (
     <LayoutContainerProvider>
       <LayoutContainer eastContent={<SceneGraphTreeView manager={tab.ui3DRenderer.sceneGraphManager} />}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems}>
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer}>
           <UI3DOverlayComponent context={tab.ui3DRenderer}></UI3DOverlayComponent>
           <PTHToolPalette tab={tab} />
         </UI3DRendererView>

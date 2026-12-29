@@ -1,4 +1,5 @@
 import { tellAreaLeft } from "@engine/multiplayer/multiplayerRole";
+import { clearAllConfusion } from "@engine/menu/confusionPowers";
 import { GameState } from "@engine/runtime/GameState";
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { AudioEngine, AudioEmitter } from "@engine/audio";
@@ -7,11 +8,16 @@ import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { AudioEmitterType } from "@core/enums/audio/AudioEmitterType";
 import { EngineMode, EngineState } from "@engine/enums/engine";
 import { EventManager } from "@engine/managers";
+import { TargetFlash } from "@engine/managers/TargetFlash";
 import { ResourceLoader, TextureLoader } from "@engine/loaders";
 import { CurrentGame } from "@engine/save/CurrentGame";
+import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { SaveGame } from "@engine/save/SaveGame";
 import { consumeAreaTransitionLoadBackground } from "@engine/movement/areaTransitionBmp";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { whenSaved } from "@engine/save/saveInProgress";
 import { planPostLoadRevealFade } from "@engine/runtime/postLoadRevealFade";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { ModulePlayEntrySequence } from "@engine/runtime/ModulePlayEntrySequence";
@@ -19,6 +25,8 @@ import { MotionBlurController } from "@engine/render/MotionBlurController";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { flushWorldMatrices } from "@engine/render/worldMatrix";
 import { GameLoop } from '@engine/runtime/GameLoop';
+import { unlockPlanetSongs } from "@engine/games/tsl/planetSongs";
+import { startLoadMusic } from "@engine/audio/coverMusic";
 
 /**
  * Module load/unload, area-transition fades, and post-load GPU warm-up.
@@ -33,11 +41,18 @@ export class ModuleLoadCoordinator {
    */
   static skipAutoSave = false;
 
+  /** The next module load is an autosave entered like a transition. */
+  static enteringAutoSave = false;
+
   static ResetModuleAudio(){
-    GameState.CutsceneManager.audioEmitter =
-    GameState.audioEmitter = new AudioEmitter(AudioEngine.GetAudioEngine(), AudioEngineChannel.VO);
+    const engine = AudioEngine.GetAudioEngine();
+    const dialogEmitter = GameState.CutsceneManager.audioEmitter = new AudioEmitter(engine, AudioEngineChannel.VO);
+    dialogEmitter.type = AudioEmitterType.GLOBAL;
+    dialogEmitter.setPriorityGroupId(AudioPriorityGroup.NON_PLAYER_CHAT);
+    dialogEmitter.load();
+    GameState.audioEmitter = new AudioEmitter(engine);
     GameState.audioEmitter.type = AudioEmitterType.GLOBAL;
-    GameState.audioEmitter.setPriorityGroupId(AudioPriorityGroup.ONE_SHOT_STREAMS);
+    GameState.audioEmitter.setPriorityGroupId(AudioPriorityGroup.SCRIPTED_PLAYSOUND);
     GameState.audioEmitter.load();
     AudioEngine.ensureGameBusesAudible();
   }
@@ -45,8 +60,9 @@ export class ModuleLoadCoordinator {
   /**
    * door/trigger area transition: StartGlobalFade(0, wait=0, length=0.5)
    * then load after the fade. Skips the pre-fade if a load is already in progress.
+   * @param entering whoever is leaving; if they go down during the fade, nobody leaves
    */
-  static LoadModuleWithAreaTransitionFade(name = '', waypoint: string = null){
+  static LoadModuleWithAreaTransitionFade(name = '', waypoint: string = null, entering?: GameObject){
     // A guest follows when the host's game moves on.
     if(isMultiplayerGuest()) return;
     if(GameState.loadingModule || GameState.areaTransitionPending){
@@ -70,6 +86,10 @@ export class ModuleLoadCoordinator {
       // the transition panel is removed rather than kept behind the load screen.
       if(GameState.module?.area){
         GameState.module.area.setTransitionPending(false);
+      }
+      if(isCreature(entering) && (entering.isDead() || entering.getDeadTemp())){
+        GameState.FadeOverlayManager.FadeIn(0);
+        return;
       }
       void ModuleLoadCoordinator.LoadModule(name, waypoint);
     }, delayMs);
@@ -96,7 +116,7 @@ export class ModuleLoadCoordinator {
   static clearPartyActions(){
     const party = GameState.PartyManager?.party || [];
     for(const member of party){
-      try{ member?.clearAllActions?.(true); }catch(e){ console.error(e); }
+      try{ member?.clearAllActions?.(member.getCommadable?.() !== false); }catch(e){ console.error(e); }
     }
   }
 
@@ -116,9 +136,16 @@ export class ModuleLoadCoordinator {
         sMovie6: sMovie6
       });
       GameState.loadingModule = true;
+      await whenSaved();
+      // While the party and everything in the area is still there to act on.
+      if(!GameState.isLoadingSave){
+        try{ GameState.module?.area?.runOnExitScript?.(); }catch(e){ console.error(e); }
+      }
       // Destination ARE not loaded yet — fall back to load_<module> / loadscreens row / custom
       const loadBg = consumeAreaTransitionLoadBackground(name, 0);
       await GameState.MenuManager.LoadScreen.setLoadBackground(loadBg);
+      // A script's movies play out before the module change that follows them.
+      await GameState.VideoManager.whenIdle();
       // Clear any leftover K2 hold so the load cover FadeOut is not blocked.
       GameState.FadeOverlayManager.holdForScript = false;
       GameState.FadeOverlayManager.FadeOut(0, 0, 0, 0);
@@ -131,19 +158,31 @@ export class ModuleLoadCoordinator {
       GameState.FadeOverlayManager.FadeOut(0, 0, 0, 0);
 
       GameState.MenuManager.LoadScreen.setProgress(0);
-      GameState.MenuManager.LoadScreen.showRandomHint();
+      const loadingSave = GameState.isLoadingSave || ModuleLoadCoordinator.enteringAutoSave;
+      ModuleLoadCoordinator.enteringAutoSave = false;
+      await GameState.MenuManager.LoadScreen.showLoadingMessage(name, loadingSave);
+      unlockPlanetSongs(name);
       GameState.MenuManager.LoadScreen.open();
+      // Movies on the way to the module keep the load quiet.
+      if(![sMovie1, sMovie2, sMovie3, sMovie4, sMovie5, sMovie6].some(Boolean)){
+        AudioEngine.Unmute(AudioEngineChannel.MUSIC);
+        startLoadMusic(ModuleSaveTable.getLoadMusicForModule(name));
+      }
+
+      // Those movies start now, over the load screen; the module loads behind
+      // them and waits for the last one to end.
+      for(const movie of [sMovie1, sMovie2, sMovie3, sMovie4, sMovie5, sMovie6]){
+        if(movie) GameState.VideoManager.queueMovie(movie, true);
+      }
+      if(GameState.VideoManager.movieQueue?.length){
+        AudioEngine.Unmute(AudioEngineChannel.MOVIE);
+        void GameState.VideoManager.playMovieQueue(undefined, false);
+      }
 
       await GameState.MenuManager.LoadInGameMenus();
       
       GameState.VideoEffectManager.SetVideoEffect(-1);
       GameState.GameObjectManager.playerSelectableObjects = [];
-      GameState.VideoManager.queueMovie(sMovie1, true);
-      GameState.VideoManager.queueMovie(sMovie2, true);
-      GameState.VideoManager.queueMovie(sMovie3, true);
-      GameState.VideoManager.queueMovie(sMovie4, true);
-      GameState.VideoManager.queueMovie(sMovie5, true);
-      GameState.VideoManager.queueMovie(sMovie6, true);
       EngineModeController.SetEngineMode(EngineMode.LOADING);
       
       if(GameState.module){
@@ -154,6 +193,7 @@ export class ModuleLoadCoordinator {
           // before they are stored, so a walk or door use started in the old
           // module does not carry into the new one (or into its saves).
           ModuleLoadCoordinator.clearPartyActions();
+          clearAllConfusion();
           try{ await CurrentGame.alone(() => GameState.module.save(true)); }catch(e){
             console.error(e);
           }
@@ -185,7 +225,14 @@ export class ModuleLoadCoordinator {
       GameState.controls.initKeys();
       await GameState.FactionManager.Load();
 
+      await SaveSpace.updateEstimate(name);
+
       const module = await GameState.Module.Load(name, waypoint);
+      if(!module?.ifo){
+        await GameState.VideoManager.whenIdle();
+        ModuleLoadCoordinator.leaveForMainMenu(name);
+        return;
+      }
       GameState.module = module;
       GameState.scene.visible = false;
 
@@ -237,8 +284,7 @@ export class ModuleLoadCoordinator {
           // MainLoop after StartSounds: SetSoundMode(0) again (clears BusyWait mute under load).
           GameState.MenuManager.LoadScreen.close();
           GameState.module.area.updateDayNightCycle();
-          GameState.module.area.musicBackgroundPlay();
-          GameState.module.area.ambientSoundPlay();
+          GameState.module.area.startSounds();
           GameState.loadingModule = false;
         },
       });
@@ -249,13 +295,28 @@ export class ModuleLoadCoordinator {
     }
   }
 
+  /** A module that is missing or can't be read ends the load at the main menu. */
+  private static leaveForMainMenu(name: string){
+    console.error(`Module ${name} could not be loaded.`);
+    // The module left behind is disposed already.
+    GameState.module = undefined;
+    GameState.isLoadingSave = false;
+    GameState.loadingModule = false;
+    GameState.MenuManager.LoadScreen.close();
+    GameState.GameOverManager.QuitToMainMenu();
+    AudioEngine.Unmute();
+  }
+
   static UnloadModule(){
+    GameState.module?.noteIdCounters?.();
     if(GameState.module){
       EventManager.FireEvent('module.unload', {
         name: GameState.module.name
       });
     }
     GameState.GameOverManager?.Reset?.();
+    GameState.AutoPauseManager?.ClearPendingPause?.();
+    TargetFlash.clear();
     // A pause ends with its module: the next one always starts running.
     if(GameState.State == EngineState.PAUSED){
       GameState.AutoPauseManager?.Unpause?.();
@@ -275,7 +336,9 @@ export class ModuleLoadCoordinator {
     // SWMG_SetSpeedBlurEffect / Force Speed leave AurEnableSpeedBlur set; clear so
     // AccumulationBlurPass does not smear the next module (AurDisableSpeedBlur).
     MotionBlurController.resetForUnload();
+    GameState.FollowerCamera?.resetForUnload?.();
     const audioEngine = AudioEngine.GetAudioEngine();
+    audioEngine.fadeOutArea();
     audioEngine.reset();
 
     GameState.windManager.clear();
@@ -295,7 +358,7 @@ export class ModuleLoadCoordinator {
   /**
    * After primePostLoadReveal: world FadeIn unless hold or dialog already active.
    * Forces hold when dialog is active so the deferred first entry releases with
-   * HOLD_WORLD_FADE_IN_*. Re-enables dialog send and flushes any queued entry.
+   * HOLD_WORLD_FADE_IN_*. A second later dialog send opens and any queued entry goes out.
    */
   static applyPostLoadRevealFade(): void {
     const plan = planPostLoadRevealFade({
@@ -316,8 +379,8 @@ export class ModuleLoadCoordinator {
         GameState.FadeOverlayManager.WORLD_FADE_IN_WAIT
       );
     }
-    // After hold/fade decision: allow entry send and flush queued first entry.
-    GameState.CutsceneManager?.enableDialogSendAndFlush?.();
+    // After hold/fade decision: the queued first entry goes out once the module has been up a second.
+    GameState.CutsceneManager?.allowDialogSendSoon?.();
   }
 
   static ReloadTextureCache(){
@@ -348,7 +411,7 @@ export class ModuleLoadCoordinator {
 
   /**
    * Load every texture again behind the load screen, for a setting that
-   * changes how they load (AI Texture Upscaling): the GPU view is built anew
+   * changes how they load (Texture Quality, AI Texture Upscaling): the GPU view is built anew
    * on a fresh texture cache with every model rebuilt on it, and the load
    * screen stays up, its bar following the texture loads, until the area
    * draws whole. The menus underneath come back as they were.
@@ -363,7 +426,7 @@ export class ModuleLoadCoordinator {
     try{
       await loadScreen.setLoadBackground('');
       loadScreen.open();
-      loadScreen.showRandomHint();
+      await loadScreen.showLoadingMessage();
       // Let the load screen draw on the current view before it is torn down.
       await ModuleLoadCoordinator.nextFrames(2);
       const shown = performance.now();

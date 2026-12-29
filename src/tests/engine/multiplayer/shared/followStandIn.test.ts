@@ -19,7 +19,7 @@ beforeEach(() => {
   manager = {
     // On a guest someone else may lead than on the host.
     party: [companion, player], Player: player, NPCS: { 8: { template: undefined } },
-    SwitchPlayerCharacter: jest.fn((npcId: number) => { manager.party[0] = manager.Player = creature(471, npcId); return manager.Player; }),
+    SwitchPlayerCharacter: jest.fn((npcId: number) => { if(!manager.NPCS[npcId].available) return undefined; manager.party[0] = manager.Player = creature(471, npcId); return manager.Player; }),
   };
   (GameState as any).PartyManager = manager;
   (GameState as any).GameObjectManager = { GetClientObjectById: (id: number) => area.get(id), RemoveObjectById: (id: number) => area.delete(id) };

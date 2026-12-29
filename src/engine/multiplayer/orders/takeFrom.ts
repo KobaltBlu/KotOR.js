@@ -12,7 +12,7 @@ export function contentsKey(items: readonly Item[]): string {
 export function takeFrom(container: GameObject, contents: Item[], wanted: readonly Item[], taker: GameObject): void {
   const taken = wanted.filter((item) => contents.includes(item));
   for(const item of taken) contents.splice(contents.indexOf(item), 1);
-  GameState.InventoryManager.acquireItems([...taken], container);
+  GameState.InventoryManager.acquireItems([...taken]);
   // Scripts watch over what everyone shares.
   if(contents === container.inventory && isPlaceable(container)) container.itemsTaken(taken, taker);
 }

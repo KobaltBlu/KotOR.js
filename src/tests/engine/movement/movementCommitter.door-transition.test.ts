@@ -104,7 +104,8 @@ describe("commitMovement door transition", () => {
     expect(creature.position.x).toBeCloseTo(10);
     expect(creature.position.y).toBeCloseTo(20);
     expect(creature.speed).toBe(0);
-    expect(addEventMock).toHaveBeenCalled();
+    // The OnClick script is only for doors that lead nowhere else.
+    expect(addEventMock).not.toHaveBeenCalled();
   });
 
   it("lets a walk carry on through a linked open door and only signals it", () => {

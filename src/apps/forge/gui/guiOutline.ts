@@ -239,6 +239,14 @@ export function buildGuiOutline(gff: GFFObject | undefined): GUIOutlineNode | un
   return root;
 }
 
+/** Whether another control of the layout has this control's name, which children find their parent by. */
+export function guiTagIsShared(gff: GFFObject | undefined, struct: GFFStruct | undefined): boolean {
+  const tag = readGuiTag(struct).toLowerCase();
+  if (!tag || !gff?.RootNode) return false;
+  return [gff.RootNode, ...getGuiControlsList(gff.RootNode)]
+    .some((other) => other !== struct && readGuiTag(other).toLowerCase() === tag);
+}
+
 export function findGuiOutlineNode(
   root: GUIOutlineNode | undefined,
   path: string | undefined,

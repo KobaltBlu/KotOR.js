@@ -6,7 +6,6 @@ import type { Item } from "@engine/module/Item";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Vector3 } from "@math";
-import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameState } from "@engine/runtime/GameState";
@@ -56,8 +55,6 @@ export interface LogLine {
   speaker?: string;
   color?: number;
   type?: number;
-  /** Shown whatever the player's settings. */
-  always?: boolean;
 }
 
 /** What the running multiplayer game wants to hear from the engine. */
@@ -72,8 +69,6 @@ export interface MultiplayerHooks {
   isInUse?(container: GameObject): boolean;
   /** Host: a script opens a menu for a guest. */
   screen?(creature: Creature, request: RemoteScreenRequest): void;
-  /** Host: a guest's character is in or can see this room. */
-  watches?(room: AreaRoom): boolean;
   /** Host: a line was spoken over someone's head. */
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
   /** Host: a script put a line of the talk table on screen. */
@@ -102,7 +97,7 @@ export interface MultiplayerHooks {
   /** Host: a script ended the game, as at the end of the story. */
   storyEnded?(): void;
   /** Host: a script started the credits. */
-  credits?(isTransparent: boolean): void;
+  credits?(isTransparent: boolean, music: string): void;
   /** Guest: a new level was asked for. Returns true when their character has to pick a Jedi class first. */
   picksPath?(creature: Creature): boolean;
   /** The other players this one can hand things to. */
@@ -376,8 +371,8 @@ export function tellStoryEnded(): void {
   hooks.storyEnded?.();
 }
 
-export function tellCredits(isTransparent: boolean): void {
-  hooks.credits?.(isTransparent);
+export function tellCredits(isTransparent: boolean, music: string): void {
+  hooks.credits?.(isTransparent, music);
 }
 
 export function openRemoteScreen(creature: Creature, request: RemoteScreenRequest): void {
@@ -392,11 +387,6 @@ export function remoteUserOf(caller: unknown): Creature | undefined {
     ?? heroWhoSpokeTo(caller) ?? GameState.CutsceneManager.listener;
   // A hero stays the one the script is about while their guest plays a companion.
   return isGuestsOwn(user) ? user as Creature : undefined;
-}
-
-/** The host's own camera may be elsewhere; the rooms around a guest are live too. */
-export function isRoomWatchedRemotely(room: AreaRoom): boolean {
-  return hooks.watches?.(room) ?? false;
 }
 
 /** The host's listener for shots, powers and other visuals; undefined on any other machine. */

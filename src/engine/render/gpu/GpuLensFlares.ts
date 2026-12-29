@@ -81,7 +81,6 @@ export function computeFlareElements(lights: Iterable<FlareLight>, camera: Flare
     const radius = flare.radius || 0;
     if (isBeyondFlareRadius(camera.position.distanceTo(_light), radius)) continue;
     _view.copy(_light).applyMatrix4(camera.viewMatrix);
-    if (_view.z >= 0) continue;
     const viewLength = _view.length();
     if (viewLength < 1e-8) continue;
 
@@ -93,6 +92,8 @@ export function computeFlareElements(lights: Iterable<FlareLight>, camera: Flare
     } else {
       light.flareOcclusionFade = 1;
     }
+    // One behind the camera keeps fading in and out unseen, ready for a cut or a turn.
+    if (_view.z >= 0) continue;
 
     const facing = flareFacing(_view.z / viewLength);
     _clip.set(_view.x, _view.y, _view.z, 1).applyMatrix4(projection);

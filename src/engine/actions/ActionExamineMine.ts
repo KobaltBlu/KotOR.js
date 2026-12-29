@@ -2,12 +2,15 @@ import { GameState } from "@engine/runtime/GameState";
 import { ActionParameterType } from "@core/enums/actions/ActionParameterType";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
-import { markTrapDetected, MineSkillResult, resolveMineSkillCheck } from "@engine/actions/mineSkill";
+import { reportMineCheck, resolveMineSkillCheck } from "@engine/actions/mineSkill";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
+import { SkillCheckName } from "@engine/enums/engine/SkillCheck";
 
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isTrigger } from "@engine/module/guards/isTrigger";
 
 /**
  * ActionExamineMine class.
@@ -52,21 +55,19 @@ export class ActionExamineMine extends Action {
       this.animQueued = true;
       this.owner.setFacingObject(this.target);
       const playAnim = new GameState.ActionFactory.ActionPlayAnimation();
-      playAnim.setParameter(0, ActionParameterType.INT, 0x274b);
+      playAnim.setParameter(0, ActionParameterType.INT, isTrigger(this.target) ? ModuleCreatureAnimState.GET_LOW : ModuleCreatureAnimState.GET_MID);
       playAnim.setParameter(1, ActionParameterType.FLOAT, 1.0);
       playAnim.setParameter(2, ActionParameterType.FLOAT, 4.5);
+      playAnim.setParameter(3, ActionParameterType.INT, 1);
       this.owner.actionQueue.addFront(playAnim);
       if(this.owner === GameState.PartyManager.getCurrentPlayer()){
-        GameState.GUITimingBarManager?.startMs?.(0x1194, 'Examine Mine', this.owner, 1);
+        GameState.GUITimingBarManager?.startMs?.(0x1194, 'Examine Mine', this.owner, 4);
       }
       return ActionStatus.IN_PROGRESS;
     }
 
     const check = resolveMineSkillCheck(this.owner, this.target, { examine: true });
-    if(check.result === MineSkillResult.SUCCESS || check.result === MineSkillResult.OWNED){
-      markTrapDetected(this.target);
-    }
-
+    reportMineCheck(this.owner, SkillCheckName.EXAMINE_MINE, check);
     GameState.GUITimingBarManager?.stopFor?.(this.owner);
     return ActionStatus.COMPLETE;
   }

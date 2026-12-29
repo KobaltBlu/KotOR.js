@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
@@ -110,11 +111,6 @@ export class MenuPazaakSetup extends GameMenu {
 
   knownCards: Map<number, boolean> = new Map();
 
-  /** Face-down card art for empty side deck slots, from the game's pazaak config. */
-  get cardBackTexture(): string {
-    return GameState.PazaakManager.Config.textures[0]?.file ?? 'lbl_cardback';
-  }
-
   constructor(){
     super();
     this.gui_resref = 'pazaaksetup';
@@ -136,9 +132,11 @@ export class MenuPazaakSetup extends GameMenu {
           return;
         }
         GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+        GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
         GameState.MenuManager.InGameConfirm.showConfirmDialog(
           MSG_CONFIRM_SIDE_DECK,
           () => {
+            GameState.PazaakManager.CommitSetup();
             this.close();
             if(sharedPazaak()?.ready()){
               return;
@@ -162,30 +160,29 @@ export class MenuPazaakSetup extends GameMenu {
        * Available cards
        */
       for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
-        const card = GameState.PazaakManager.Cards.get(i);
-        if(card){
-          const button = this.getCardButton(i);
-          if(!button){
-            continue;
-          }
-          button.swapBorderAndHighlightOnHover = false;
-          button.addEventListener('click', () => {
-            this.selectedCard = i;
-            console.log(`PazaakSetup: Selected card ${i}, count: ${card.count}`);
-            if(card.count <= 0){
-              return;
-            }
-            for(let j = 0; j < PazaakSideDeckSlots.MAX_SLOTS; j++){
-              const sideCard = GameState.PazaakManager.PlayerSideDeck.get(j);
-              if(sideCard != PazaakCards.INVALID){
-                continue;
-              }
-              GameState.PazaakManager.MoveCardToSideDeck(card.card, j);
-              this.rebuild();
+        const button = this.getCardButton(i);
+        if(!button){
+          continue;
+        }
+        button.swapBorderAndHighlightOnHover = false;
+        button.pulseHighlightFill = true;
+        button.addEventListener('click', () => {
+          this.selectedCard = i;
+          for(let j = 0; j < PazaakSideDeckSlots.MAX_SLOTS; j++){
+            if(GameState.PazaakManager.SetupSideDeck.get(j) == PazaakCards.INVALID){
+              this.chooseCard(i, j);
               break;
             }
-          });
-        }
+          }
+        });
+        button.drag = {
+          label: this.getCardLabel(i),
+          canDrag: () => this.isCardAvailable(i),
+          onDrop: () => {
+            const slot = this.sideSlotUnderCursor();
+            if(slot >= 0) this.chooseCard(i, slot);
+          },
+        };
       }
 
       /**
@@ -197,19 +194,78 @@ export class MenuPazaakSetup extends GameMenu {
           continue;
         }
         button.swapBorderAndHighlightOnHover = false;
+        button.pulseHighlightFill = true;
         button.addEventListener('click', () => {
-          const card = GameState.PazaakManager.PlayerSideDeck.get(i);
           this.selectedSideCard = i;
-          console.log(`PazaakSetup: Side card ${i} - ${card}`);
-          if(card != PazaakCards.INVALID){
-            GameState.PazaakManager.MoveSideDeckCardToMainDeck(i);
-            this.rebuild();
-          }
+          this.returnCard(i);
         });
+        button.drag = {
+          label: this.getSideCardLabel(i),
+          canDrag: () => GameState.PazaakManager.SetupSideDeck.get(i) != PazaakCards.INVALID,
+          onDrop: () => {
+            const slot = this.sideSlotUnderCursor();
+            if(slot >= 0){
+              GameState.PazaakManager.SwapSideDeckCards(i, slot);
+              [this.sideLabels[i], this.sideLabels[slot]] = [this.sideLabels[slot], this.sideLabels[i]];
+              this.rebuild();
+            }else if(this.isCursorOverAvailableCard()){
+              this.returnCard(i);
+            }
+          },
+        };
       }
 
       resolve();
     });
+  }
+
+  /** Texts of the side deck slots: a card put there keeps the text it had among the available ones. */
+  private sideLabels: string[] = [];
+
+  protected isCardAvailable(card: PazaakCards): boolean {
+    return (GameState.PazaakManager.SetupCards.get(card) ?? 0) > 0;
+  }
+
+  /** Put an available card in a side deck slot. */
+  private chooseCard(card: PazaakCards, slot: number){
+    if(!this.isCardAvailable(card)) return;
+    GameState.PazaakManager.MoveCardToSideDeck(card, slot);
+    this.sideLabels[slot] = this.getCardLabel(card)?.getText() ?? '';
+    this.rebuild();
+  }
+
+  /** Take a card back out of the side deck. */
+  private returnCard(slot: number){
+    if(GameState.PazaakManager.SetupSideDeck.get(slot) == PazaakCards.INVALID) return;
+    GameState.PazaakManager.MoveSideDeckCardToMainDeck(slot);
+    this.rebuild();
+  }
+
+  /** @returns true if there was anything to clear */
+  protected clearSideDeck(): boolean {
+    let changed = false;
+    for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
+      if(GameState.PazaakManager.SetupSideDeck.get(i) != PazaakCards.INVALID){
+        GameState.PazaakManager.MoveSideDeckCardToMainDeck(i);
+        changed = true;
+      }
+    }
+    if(changed) this.rebuild();
+    return changed;
+  }
+
+  private sideSlotUnderCursor(): number {
+    for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
+      if(this.isCursorOver(this.getSideCardButton(i))) return i;
+    }
+    return -1;
+  }
+
+  private isCursorOverAvailableCard(): boolean {
+    for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
+      if(this.knownCards.get(i) && this.isCursorOver(this.getCardButton(i))) return true;
+    }
+    return false;
   }
 
   open(){
@@ -221,20 +277,14 @@ export class MenuPazaakSetup extends GameMenu {
     // Show the side deck setup tutorial help.
     PazaakTutorial.setEnabled(!!GameState.PazaakManager.ShowTutorial);
     GameState.PazaakManager.queueTutorialHelp(PazaakTutorial.beginSetup());
+    GameState.PazaakManager.BeginSetup();
     this.knownCards.clear();
     for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
-      const card = GameState.PazaakManager.Cards.get(i);
-      if(card && card.count > 0){
-        this.knownCards.set(i, true);
-      }else{
-        this.knownCards.set(i, false);
-      }
+      this.knownCards.set(i, (GameState.PazaakManager.Cards.get(i)?.count ?? 0) > 0);
     }
     for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
-      const card = GameState.PazaakManager.PlayerSideDeck.get(i);
-      if(card && card != PazaakCards.INVALID){
-        this.knownCards.set(card, true);
-      }
+      const card = GameState.PazaakManager.SetupSideDeck.get(i);
+      this.sideLabels[i] = GameState.PazaakManager.getHandCardLabelText(card, false, false);
     }
     this.rebuild();
   }
@@ -287,50 +337,50 @@ export class MenuPazaakSetup extends GameMenu {
       this.BTN_ATEXT.disableSelection = !GameState.PazaakManager.IsSideDeckComplete();
     }
     for(let i = 0; i < PazaakCards.MAX_CARDS; i++){
-      const card = GameState.PazaakManager.Cards.get(i);
-      if(card){
-        this.setCardCount(i, card.count);
-      }
-
-      const bCardAvailable = card.count > 0;
-      const bCardKnown = this.knownCards.get(i);
+      const available = this.isCardAvailable(i);
+      const known = !!this.knownCards.get(i);
+      this.setCardCount(i, GameState.PazaakManager.SetupCards.get(i) ?? 0);
 
       const button = this.getCardButton(i);
       if(button){
-        button.swapBorderAndHighlightOnHover = false;
-        button.disableSelection = !bCardAvailable;
-        bCardAvailable || bCardKnown ? button.show() : button.hide();
+        button.disableSelection = !available;
+        // A card with no copy left stays in place, darkened.
+        const shade = available ? 1 : 0.667;
+        button.setFillColor(shade, shade, shade);
       }
-      const label = this.getCardCountLabel(i);
-      if(label){
-        bCardAvailable || bCardKnown ? label.show() : label.hide();
-      }
-      const label2 = this.getCardLabel(i);
-      if(label2){
-        bCardAvailable || bCardKnown ? label2.show() : label2.hide();
-      }
+      this.showCardSlot(i, known);
     }
 
     for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
-      const card = GameState.PazaakManager.PlayerSideDeck.get(i);
+      const card = GameState.PazaakManager.SetupSideDeck.get(i);
       const button = this.getSideCardButton(i);
       const label = this.getSideCardLabel(i);
       if(!button || !label){
         continue;
       }
-      button.swapBorderAndHighlightOnHover = false;
       // Card art comes from the game's pazaak config: K1 and TSL name their
-      // card textures differently (lbl_card* vs pcards_*_p).
-      const cfg = typeof card === 'number' && card != PazaakCards.INVALID
-        ? GameState.PazaakManager.Config.data.sideDeckCards[card]
-        : undefined;
-      if(cfg){
-        button.setFillTextureName(cfg.textures[0], false);
-        label.setText(cfg.modifierLabel);
-      }else{
-        label.setText('');
-        button.setFillTextureName(this.cardBackTexture, false);
-      }
+      // card textures differently (lbl_card* vs pcards_*_p). An empty slot is bare.
+      const cfg = GameState.PazaakManager.Config.data.sideDeckCards[card];
+      this.setCardFill(button, cfg ? cfg.textures[0] : '');
+      label.setText(cfg ? this.sideLabels[i] : '');
+    }
+  }
+
+  /** Change a card's picture, leaving the button's highlight as it is. */
+  protected setCardFill(button: GUIButton, texture: string){
+    if(button.getFillTextureName() === texture) return;
+    if(texture){
+      button.setFillTextureName(texture, false);
+    }else{
+      button.clearBorderFill();
+    }
+  }
+
+  /** A card the player has never owned has no slot. */
+  protected showCardSlot(card: PazaakCards, known: boolean){
+    for(const control of [this.getCardButton(card), this.getCardCountLabel(card), this.getCardLabel(card)]){
+      if(!control) continue;
+      known ? control.show() : control.hide();
     }
   }
 
@@ -374,16 +424,8 @@ export class MenuPazaakSetup extends GameMenu {
 
   /** Y empties the side deck back into the available cards. */
   triggerControllerYPress() {
-    let changed = false;
-    for(let i = 0; i < PazaakSideDeckSlots.MAX_SLOTS; i++){
-      if(GameState.PazaakManager.PlayerSideDeck.get(i) != PazaakCards.INVALID){
-        GameState.PazaakManager.MoveSideDeckCardToMainDeck(i);
-        changed = true;
-      }
-    }
-    if(changed){
+    if(this.clearSideDeck()){
       GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
-      this.rebuild();
     }
   }
 
@@ -395,6 +437,7 @@ export class MenuPazaakSetup extends GameMenu {
   /** B and Back ask to quit Pazaak. */
   triggerControllerBPress() {
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     GameState.MenuManager.InGameConfirm.showConfirmDialog(
       TLK_QUIT_PAZAAK_CONFIRM,
       () => { GameState.PazaakManager.CancelPazaak(); },

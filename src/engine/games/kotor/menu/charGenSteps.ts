@@ -13,7 +13,7 @@ export interface CharGenStepSlot {
 /** TSL's dimmed grey: the border of steps not reached yet, and a disabled Back. */
 const TSL_GREY: GUIRGB = Object.freeze({ r: 0.4, g: 0.4, b: 0.3 });
 
-function setButtonText(btn: GUIButton | undefined, c: GUIRGB) {
+export function setButtonText(btn: GUIButton | undefined, c: GUIRGB) {
   if(!btn) return;
   const rgb = rgbArgs(c);
   btn.defaultColor?.setRGB(...rgb);
@@ -22,9 +22,9 @@ function setButtonText(btn: GUIButton | undefined, c: GUIRGB) {
 
 /**
  * Every step stays on the panel; only the current one can be clicked. Its
- * circle pulses and its name and number are highlighted. In TSL the steps
- * already taken read in the normal colour and the ones still ahead are
- * dimmed, each with a matching border.
+ * circle pulses and its name and number are highlighted. The others are
+ * switched off; in TSL those already taken have a brighter border than those
+ * still ahead.
  */
 export function styleCharGenSteps(slots: CharGenStepSlot[], current: number) {
   const palette = guiTextPalette();
@@ -35,14 +35,10 @@ export function styleCharGenSteps(slots: CharGenStepSlot[], current: number) {
     num?.show();
     const isCurrent = i === current;
     if(btn) btn.disableSelection = !isCurrent;
-    let text = palette.standard;
+    const text = isCurrent ? palette.highlight : palette.switchedOff;
     let border: GUIRGB | undefined;
-    if(isCurrent){
-      text = palette.highlight;
-      border = tsl ? palette.highlight : undefined;
-    }else if(tsl){
-      text = i < current ? palette.standard : palette.selectBorder;
-      border = i < current ? palette.selectBorder : TSL_GREY;
+    if(tsl){
+      border = isCurrent ? palette.highlight : (i < current ? palette.selectBorder : TSL_GREY);
     }
     setButtonText(btn, text);
     num?.setTextColor?.(...rgbArgs(text));
@@ -68,9 +64,6 @@ export function styleCharGenBack(btn: GUIButton | undefined, current: number, di
   btn.disableSelection = !enabled;
   const palette = guiTextPalette();
   const tsl = GameState.GameKey === GameEngineType.TSL;
-  const off = !tsl ? K1_DISABLED_TEXT : (dimmedTeal ? palette.selectBorder : TSL_GREY);
+  const off = !tsl ? palette.disabled : (dimmedTeal ? palette.selectBorder : TSL_GREY);
   setButtonText(btn, enabled ? palette.standard : off);
 }
-
-/** KotOR's dark blue for disabled text. */
-const K1_DISABLED_TEXT: GUIRGB = Object.freeze({ r: 0, g: 0.33, b: 0.49 });

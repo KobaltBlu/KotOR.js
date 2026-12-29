@@ -1,3 +1,4 @@
+import { notifyModuleItemAcquired, notifyModuleItemLost } from "@engine/actions/itemTransfer";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
 import { GameState } from "@engine/runtime/GameState";
@@ -24,30 +25,20 @@ export function buyFromStore(store: Store, item: Item, bonus = 0): boolean {
   const price = storeBuyPrice(store, item, bonus);
   if(GameState.PartyManager.Gold < price) return false;
   GameState.PartyManager.AddGold(-price);
-  // Infinite stock is copied; InventoryManager.addItem clears the copy's Infinite flag.
-  GameState.InventoryManager.addItem(item.template, true);
-  if(!item.isInfinite?.()){
-    item.setStackSize(item.getStackSize() - 1);
-    if(item.getStackSize() <= 0){
-      const stock = store.getInventory();
-      const index = stock.indexOf(item);
-      if(index >= 0) stock.splice(index, 1);
-    }
-  }
+  // Endless stock hands out copies; the last of any other stock moves over itself.
+  const bought = item.isInfinite() ? item.clone() : store.removeItem(item, 1);
+  const held = GameState.InventoryManager.acquireItem(bought);
+  if(held) notifyModuleItemAcquired(held, GameState.PartyManager.getCurrentPlayer());
   return true;
 }
 
 /** Moves one of `item` from the party to the store. */
 export function sellToStore(store: Store, item: Item, bonus = 0): void {
   GameState.PartyManager.AddGold(storeSellPrice(store, item, bonus));
-  GameState.InventoryManager.removeItem(item, 1);
-  try{
-    const sold = new GameState.Module.Area.Item(item.template);
-    sold.initProperties?.();
-    sold.setStackSize?.(1);
-    // Sold player items are finite store stock, not Infinite.
-    sold.setInfinite?.(0);
-    const stacked = store.addItem(sold);
-    stacked.setPossessor?.(store);
-  }catch(_e){ /* optional stock return */ }
+  const sold = GameState.InventoryManager.removeItem(item, 1);
+  if(!sold) return;
+  notifyModuleItemLost(sold, GameState.PartyManager.getCurrentPlayer());
+  // Sold player items are finite store stock, not Infinite.
+  sold.setInfinite(0);
+  store.addItem(sold);
 }

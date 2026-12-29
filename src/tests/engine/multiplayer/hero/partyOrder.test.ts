@@ -5,7 +5,7 @@ import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole, setRemoteCreatures } from '@engine/multiplayer/multiplayerRole';
 import { GameState } from '@engine/runtime/GameState';
 
-const member = (id: number, npcId: number): any => ({ id, npcId, getPortraitResRef: () => `po_${id}` });
+const member = (id: number, npcId: number): any => ({ id, npcId, getPortraitResRef: () => `po_${id}`, perceptionList: [], clearVisibleList: () => {} });
 const player = member(1, -1);
 const carth = member(2, 1);
 const mission = member(3, 2);

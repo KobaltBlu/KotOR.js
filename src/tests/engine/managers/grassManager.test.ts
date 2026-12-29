@@ -116,7 +116,9 @@ describe('grassDistribution', () => {
   test('binCellKey and colorFromAreDword', () => {
     expect(binCellKey(0, 0, 12)).toBe('0,0');
     expect(binCellKey(12, 24, 12)).toBe('1,2');
-    expect(colorFromAreDword(0x00ff8040).getHex()).toBe(0xff8040);
+    // Red is the low byte, and the values are used as they are.
+    const { r, g, b } = colorFromAreDword(0x00ff8040);
+    expect([r, g, b].map((v) => Math.round(v * 255))).toEqual([0x40, 0x80, 0xff]);
   });
 
   test('grassMeshOffset is zero for WOK world verts', () => {
@@ -167,6 +169,21 @@ describe('GrassTrampleField', () => {
     field.setFocus(100, 100);
     expect(field.activeCount).toBe(0);
     expect(field.sample(0, 0).length()).toBe(0);
+  });
+});
+
+describe('GrassManager without grass', () => {
+  test('drops what was trampled and simulates again once grass grows', () => {
+    const mgr = new GrassManager();
+    mgr.trample.setFocus(0, 0);
+    mgr.trample.stamp(0, 0, 1, 0, 0, 1, 1 / 60);
+    mgr.grown = false;
+    mgr.update(1 / 60);
+    expect(mgr.trample.activeCount).toBe(0);
+    expect(mgr.trample.window.w).toBe(0);
+    mgr.grown = true;
+    mgr.update(1 / 60);
+    expect(mgr.trample.window.w).toBe(1);
   });
 });
 

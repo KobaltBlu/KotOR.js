@@ -2,13 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabSSFEditorState } from "@apps/forge/states/tabs/TabSSFEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
+import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { ForgeButton, ForgeSpinner, ForgeInput } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { SSFType } from "@core/enums/resource/SSFType";
 
 import { forgeSsfSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import "@/apps/forge/components/tabs/tab-ssf-editor/TabSSFEditor.scss";
+
+/** What a sound set stores for a slot without a sound. */
+const NO_SOUND = 0xffffffff;
 
 export const TabSSFEditor = function (props: BaseTabProps) {
   const tab = props.tab as TabSSFEditorState;
@@ -20,30 +25,13 @@ export const TabSSFEditor = function (props: BaseTabProps) {
   const [previewPlayingSlot, setPreviewPlayingSlot] = useState<SSFType | null>(null);
   const [previewErrors, setPreviewErrors] = useState<Record<number, string>>({});
 
-  /** Same pattern as TabUTSEditor: Web Audio through sfx bus (not HTML audio / blob URLs). */
-  const bufferSourceRef = useRef<AudioBufferSourceNode | null>(null);
-
-  const stopWebAudioPreview = useCallback(() => {
-    if (bufferSourceRef.current) {
-      try {
-        bufferSourceRef.current.stop();
-      } catch {
-        /* already stopped */
-      }
-      try {
-        bufferSourceRef.current.disconnect();
-      } catch {
-        /* ignore */
-      }
-      bufferSourceRef.current = null;
-    }
-    setPreviewPlayingSlot(null);
-    setPreviewLoadingSlot(null);
-  }, []);
+  const [soundPreview] = useState(() => new SoundPreview(() => setPreviewPlayingSlot(null)));
 
   const stopPreview = useCallback(() => {
-    stopWebAudioPreview();
-  }, [stopWebAudioPreview]);
+    soundPreview.stop();
+    setPreviewPlayingSlot(null);
+    setPreviewLoadingSlot(null);
+  }, [soundPreview]);
 
   useEffect(() => {
     return () => {
@@ -100,7 +88,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
   const onStrRefChange = useCallback(
     (slot: SSFType, raw: string) => {
       const parsed = parseInt(raw, 10);
-      const v = Number.isFinite(parsed) ? parsed >>> 0 : 0;
+      const v = Number.isFinite(parsed) ? parsed >>> 0 : NO_SOUND;
       if (!tab.ssfObject) return;
       tab.ssfObject.setStrRef(slot, v);
       if (tab.file) tab.file.unsaved_changes = true;
@@ -138,7 +126,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
         return;
       }
 
-      stopWebAudioPreview();
+      stopPreview();
       setPreviewErrors((p) => {
         const next = { ...p };
         delete next[slot];
@@ -147,39 +135,15 @@ export const TabSSFEditor = function (props: BaseTabProps) {
       setPreviewLoadingSlot(slot);
 
       try {
-        const data = await KotOR.AudioLoader.LoadSound(resRef);
-        if (data == null || !data.byteLength) {
-          throw new Error("Sound not found");
-        }
-
-        const audioCtx = KotOR.AudioEngine.GetAudioEngine().audioCtx;
-        if (audioCtx.state === "suspended") {
-          await audioCtx.resume();
-        }
-
-        const u8 = data instanceof Uint8Array ? data : new Uint8Array(data as ArrayBuffer);
-        const pcmBuffer = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) as ArrayBuffer;
-        const audioBuffer = await audioCtx.decodeAudioData(pcmBuffer);
-
-        const bufferSourceNode = audioCtx.createBufferSource();
-        bufferSourceNode.buffer = audioBuffer;
-        bufferSourceNode.connect(KotOR.AudioEngine.sfxChannel.getGainNode());
-        bufferSourceNode.onended = () => {
-          bufferSourceRef.current = null;
-          setPreviewPlayingSlot(null);
-        };
-        bufferSourceNode.start(0, 0);
-        bufferSourceRef.current = bufferSourceNode;
+        if (!(await soundPreview.play(resRef))) return;
         setPreviewPlayingSlot(slot);
       } catch (e: unknown) {
         const msg = e instanceof Error ? e.message : "Load failed";
         setPreviewErrors((p) => ({ ...p, [slot]: msg }));
-        stopWebAudioPreview();
-      } finally {
-        setPreviewLoadingSlot(null);
       }
+      setPreviewLoadingSlot(null);
     },
-    [tab, previewPlayingSlot, stopPreview, stopWebAudioPreview],
+    [tab, previewPlayingSlot, soundPreview, stopPreview],
   );
 
   const ssf = tab.ssfObject;
@@ -233,7 +197,7 @@ export const TabSSFEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-ssf-editor">
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-ssf-editor__scroll">
         {!ssf ? (
@@ -275,8 +239,10 @@ export const TabSSFEditor = function (props: BaseTabProps) {
                       <ForgeInput
                         type="number"
                         min={0}
-                        max={4294967295}
-                        value={ssf.getStrRef(slot)}
+                        max={NO_SOUND - 1}
+                        placeholder="None"
+                        aria-label={`${label}: string number`}
+                        value={ssf.getStrRef(slot) === NO_SOUND ? "" : ssf.getStrRef(slot)}
                         onFocus={() => onStrRefFocus(slot)}
                         onBlur={onStrRefBlur}
                         onChange={(e) => onStrRefChange(slot, e.target.value)}
@@ -285,10 +251,10 @@ export const TabSSFEditor = function (props: BaseTabProps) {
                       />
                     </div>
                     <div className="tab-ssf-editor__sound-ref" title={soundRef || undefined}>
-                      {soundRef ? <code>{soundRef}</code> : <span className="tab-ssf-editor__empty">—</span>}
+                      {soundRef ? <code>{soundRef}</code> : <span className="tab-ssf-editor__empty">None</span>}
                     </div>
                     <div className="tab-ssf-editor__tlk-preview" title={tlkText || undefined}>
-                      {tlkText || "—"}
+                      {tlkText}
                     </div>
                     <div className="tab-ssf-editor__actions">
                       {err ? <span className="tab-ssf-editor__preview-error" title={err}>{err}</span> : null}

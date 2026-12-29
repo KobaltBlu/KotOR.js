@@ -30,6 +30,8 @@ export class OdysseyModelAnimation {
   unknown4: Uint8Array;
   length: number;
   transition: number;
+  /** Size of the clip's movements on the body playing it, when borrowed from a body of another size. */
+  positionScale: number = 1;
   /** Aurora `animroot` field (32 chars in MDL); legacy alias `modelName`. */
   animRoot: string = '';
   modelName: string;
@@ -120,6 +122,7 @@ export class OdysseyModelAnimation {
     anim.name = original.name?.toLowerCase().trim() || '';
     anim.length = original.length;
     anim.transition = original.transition;
+    anim.positionScale = original.positionScale ?? 1;
 
     return anim;
   }

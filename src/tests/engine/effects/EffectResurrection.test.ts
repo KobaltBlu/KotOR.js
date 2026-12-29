@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  *
- * OnApplyResurrection (004e13c0): ambient PAUSE, never GET_UP_DEAD;
+ * Being raised: ambient PAUSE, never GET_UP_DEAD;
  * instant apply returns 1 (not kept on EffectList). Scripts like k_ptar_ud_dur
  * apply EffectResurrection to living party before cutscenes.
  */
@@ -25,6 +25,7 @@ function makeCreature(overrides: Record<string, unknown> = {}) {
   const anim = { index: ModuleCreatureAnimState.READY };
   return {
     __creature: true,
+    isRaisable: true,
     effects: [] as unknown[],
     deathStarted: false,
     deathAnimationPlayed: false,
@@ -79,6 +80,30 @@ describe('EffectResurrection', () => {
     expect(creature.setAnimationState).not.toHaveBeenCalledWith(
       ModuleCreatureAnimState.GET_UP_DEAD
     );
+  });
+
+  it('leaves down who may not be raised, unless it is the player character', () => {
+    const raised = (overrides: Record<string, unknown>) => {
+      const creature = makeCreature({ hp: -11, deathStarted: true, isRaisable: false, ...overrides });
+      const effect = new EffectResurrection();
+      effect.setAttachedObject(creature as any);
+      effect.onApply();
+      return [creature.getHP(), creature.deathStarted];
+    };
+    expect(raised({})).toEqual([-11, true]);
+    expect(raised({ isPC: 1 })).toEqual([1, false]);
+  });
+
+  it('gives a share of the health back only to the fallen', () => {
+    const after = (hp: number) => {
+      const creature = makeCreature({ hp });
+      const effect = new EffectResurrection();
+      effect.setInt(0, 50);
+      effect.setAttachedObject(creature as any);
+      effect.onApply();
+      return creature.getHP();
+    };
+    expect([after(-3), after(4), after(16)]).toEqual([10, 4, 16]);
   });
 
   it('addEffect frees Instant Resurrection and Heal (on-apply return 1)', () => {

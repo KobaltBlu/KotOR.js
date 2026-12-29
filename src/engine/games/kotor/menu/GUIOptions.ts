@@ -12,7 +12,7 @@ import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mo
 import { SPACE_MENUS_DEFAULT, getSpaceMenus, setSpaceMenus } from "@engine/gui/spaceMenuOption";
 import { SKIP_INTRO_DEFAULT, getSkipIntro, setSkipIntro } from "@engine/runtime/skipIntroOption";
 import {
-  GUI_SCALE_DEFAULT, applyGUIScale, getGUIScale, guiScaleToSlider, setGUIScale, sliderToGUIScale,
+  GUI_SCALE_DEFAULT, GUI_SCALE_MAX, GUI_SCALE_MIN, GUI_SCALE_STEP, applyGUIScale, getGUIScale, guiScaleToSlider, setGUIScale, sliderToGUIScale,
 } from "@engine/gui/guiScaleOption";
 
 /** Controls kept from the graphics options layout this menu is derived from. */
@@ -208,6 +208,7 @@ export class GUIOptions extends GameMenu {
         this.CB_SKIPINTRO.addEventListener('hover', () => this.setDescription(DESC_SKIP_INTRO));
       }
 
+      this.SLI_GUISCALE.maxValue = Math.round((GUI_SCALE_MAX - GUI_SCALE_MIN) / GUI_SCALE_STEP);
       this.SLI_GUISCALE.onValueChanged = (value: number) => this.onScaleSliderChanged(value);
       this.setScaleValue(getGUIScale());
 

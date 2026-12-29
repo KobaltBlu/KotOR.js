@@ -1,5 +1,6 @@
 import * as path from "path";
 import * as KotOR from "@apps/forge/KotOR";
+import { CacheScope } from "@core/enums/resource/CacheScope";
 
 /**
  * ForgeInitializer class.
@@ -161,7 +162,22 @@ export class ForgeInitializer {
     return ForgeInitializer.LoadGameData();
   }
 
+  /** The game whose files are loaded, once they all are. */
+  static #loadedGame: KotOR.GameEngineType|undefined;
+
+  /**
+   * Have the game's files loaded for a project that opens. They stay as they
+   * are when they already are; only what the last project left in the caches goes.
+   */
+  static async Ensure(game: KotOR.GameEngineType): Promise<boolean> {
+    if(ForgeInitializer.#loadedGame !== game) return ForgeInitializer.Init(game);
+    KotOR.GameFolderLoader.clearKeptListings();
+    [CacheScope.OVERRIDE, CacheScope.MODULE, CacheScope.PROJECT].forEach((scope) => KotOR.ResourceLoader.ClearCache(scope));
+    return true;
+  }
+
   static async LoadGameData(): Promise<boolean> {
+    ForgeInitializer.#loadedGame = undefined;
     KotOR.GameFolderLoader.clearKeptListings();
     ForgeInitializer.#streamAudioStarted = false;
 
@@ -172,6 +188,7 @@ export class ForgeInitializer {
     if(!keysLoaded){
       return false;
     }
+    await ForgeInitializer.tryStep('patch', () => KotOR.GameFolderLoader.loadPatch());
     KotOR.BootTimeline.mark('keys');
 
     await ForgeInitializer.tryStep('globalcache', async () => {
@@ -184,6 +201,13 @@ export class ForgeInitializer {
       await ForgeInitializer.LoadGameResources();
     });
     KotOR.BootTimeline.mark('game resources');
+
+    // The surface materials and colours every walkmesh needs, from the 2DAs just loaded.
+    try{
+      KotOR.OdysseyWalkMesh.Init();
+    }catch(e){
+      console.warn('ForgeInitializer: walkmesh materials init failed', e);
+    }
 
     ForgeInitializer.SetLoadingMessage("Loading TLK File");
     await ForgeInitializer.tryStep('tlk', async () => {
@@ -222,6 +246,7 @@ export class ForgeInitializer {
       console.warn('ForgeInitializer: videoeffects 2DA init failed', e);
     }
 
+    ForgeInitializer.#loadedGame = KotOR.GameState.GameKey;
     return true;
   }
 

@@ -19,7 +19,7 @@ import { decodeShared, SharedEvent } from "@engine/multiplayer/shared/sharedEven
 import type { SharedBody, SharedItem, SharedQueueEntry } from "@engine/multiplayer/shared/sharedEvents";
 import { followStandIn } from "@engine/multiplayer/shared/followStandIn";
 import { followParty, followRoster } from "@engine/multiplayer/shared/followParty";
-import { FadeFollower } from "@engine/multiplayer/shared/scriptFade";
+import { FadeFollower } from "@engine/multiplayer/shared/ScriptFade";
 import { showRestricted, showTokens } from "@engine/multiplayer/shared/scriptState";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
 import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
@@ -158,7 +158,11 @@ export class SharedReceiver {
         showGift(from, item);
         return;
       }
-      case SharedEvent.Credits: GameState.MenuManager.MenuCredits.startSequence(decodeShared(SharedEvent.Credits, data).isTransparent); return;
+      case SharedEvent.Credits: {
+        const { isTransparent, music } = decodeShared(SharedEvent.Credits, data);
+        GameState.MenuManager.MenuCredits.startSequence(isTransparent, music);
+        return;
+      }
       case SharedEvent.OpenPlace: {
         const { isLeaving, taken } = decodeShared(SharedEvent.OpenPlace, data);
         if(isLeaving){

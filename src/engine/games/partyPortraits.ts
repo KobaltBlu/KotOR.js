@@ -12,16 +12,6 @@ export const PARTY_PORTRAITS = 5;
 /** What makes up a portrait, without its number. */
 const PARTS = ['LBL_BACK', 'LBL_CHAR', 'BTN_CHAR', 'PB_VIT', 'PB_FORCE', 'LBL_DEBILATATED', 'LBL_LEVELUP'];
 
-/**
- * The number of the portrait that shows this party member. The first companion
- * has the third one; everyone after the second companion follows in order.
- */
-export function portraitOf(member: number): number {
-  if(member === 1) return 3;
-  if(member === 2) return 2;
-  return member + 1;
-}
-
 /** Carries the row of portraits on for guests' heroes: each looks like number `last` and stands one `step` further. */
 export function addPartyPortraits(gff: GFFObject, last: number, step: { x: number; y: number }): void {
   const controls = getGuiControlsField(gff);
@@ -54,5 +44,12 @@ export function dockPartyPortraits(menu: GameMenu, last: number): void {
       added.anchor = model.anchor;
       added.recalculate();
     }
+  }
+}
+
+/** The added portraits stay out of sight until a guest's hero needs one. */
+export function hidePartyPortraits(menu: GameMenu): void {
+  for(const part of PARTS){
+    for(let n = STOCK_PORTRAITS + 1; n <= PARTY_PORTRAITS; n++) menu.getControlByName(part + n)?.hide();
   }
 }

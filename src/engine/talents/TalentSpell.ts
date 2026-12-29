@@ -6,7 +6,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { ActionCombat } from "@engine/actions/ActionCombat";
-import { CombatRoundAction, ExcitedDurationRow, isWithinSpellCastRange, resolveSpellCastRange, resolveSpellCastTarget } from "@engine/combat";
+import { CombatRoundAction, ExcitedDurationRow, getSpellReach, isWithinSpellCastRange, resolveSpellCastTarget } from "@engine/combat";
 import { canTargetSpellCastByPerception } from "@engine/combat/spellCastGates";
 import { getSpellCastAnimState, getSpellConjureAnimState } from "@engine/combat/spellCastAnims";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
@@ -15,10 +15,9 @@ import { TalentObjectType } from "@engine/enums/engine/TalentObjectType";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { GameState } from "@engine/runtime/GameState";
 
-const underscoreParser = (value: string = ''): number[] => {
-  return value.split('_').map((val) => {
-    return val != '' ? Number(val) : undefined; 
-  }).filter((val) => typeof val !== 'undefined') || [];
+/** Up to five power ids, separated by "_" or ":". */
+const parsePowerList = (value: string = ''): number[] => {
+  return value.split(/[_:]/).filter((id) => id !== '').map(Number).filter(Number.isFinite).slice(0, 5);
 }
 
 export class TalentSpell extends TalentObject {
@@ -43,7 +42,7 @@ export class TalentSpell extends TalentObject {
    */
   userType: number = 0;
   prerequisites: number[] = [];
-  masterspell: number = -1;
+  masterspells: number[] = [];
   guardian: number = 0;
   consular: number = 0;
   sentinel: number = 0;
@@ -214,6 +213,7 @@ export class TalentSpell extends TalentObject {
     if((oCaster as any)?.canAffordSpell && !(oCaster as any).canAffordSpell(this)){
       return;
     }
+    if(oCaster?.getCommadable?.() === false) return;
     // GetSelfForcePowers / range P — never cast personal/friendly HUD
     // powers at the look-at party member.
     if(oCaster){
@@ -243,10 +243,6 @@ export class TalentSpell extends TalentObject {
     oCaster.combatData.lastSpellTarget = oTarget;
     oTarget.combatData.lastSpellAttacker = oCaster;
     if(this.hostilesetting == 1){
-      // hostile cast → ActivityManager(1) + BroadcastCombatStateToParty
-      if(typeof (oCaster as any).activityManager === 'function'){
-        (oCaster as any).activityManager(1);
-      }
       if(typeof (oCaster as any).broadcastCombatStateToParty === 'function'){
         (oCaster as any).broadcastCombatStateToParty(oCaster);
         (oCaster as any).setExcitedState?.(ExcitedDurationRow.SpellCast);
@@ -257,8 +253,6 @@ export class TalentSpell extends TalentObject {
       }else{
         oCaster.resetExcitedDuration();
       }
-    }else if(typeof (oCaster as any).activityManager === 'function'){
-      (oCaster as any).activityManager(2);
     }
 
     const combatAction = new CombatRoundAction();
@@ -271,7 +265,8 @@ export class TalentSpell extends TalentObject {
     combatAction.isUserAction = !!options?.isUserAction;
     // ForceMenuAction / AddCastSpellActions classIndex (Jedi 3/4/5 in first two slots)
     if(typeof (oCaster as any).getForceSpellClassIndex === 'function'){
-      combatAction.spellClassIndex = (oCaster as any).getForceSpellClassIndex();
+      combatAction.spellClassIndex = (oCaster as any).getSpellClassIndex?.(this.id)
+        ?? (oCaster as any).getForceSpellClassIndex();
     }
     // SpellCastInstance is created later by ActionCastSpell.startSpellInstance
     oCaster.combatRound.addAction(combatAction);
@@ -288,11 +283,11 @@ export class TalentSpell extends TalentObject {
       return true;
     }
     const distance = oCaster.position.distanceTo(oTarget.position);
-    return isWithinSpellCastRange(this.range, distance, false);
+    return isWithinSpellCastRange(this.range, distance, false, oCaster, oTarget);
   }
 
-  getCastRange(){
-    return resolveSpellCastRange(this.range);
+  getCastRange(oCaster?: GameObject, oTarget?: GameObject){
+    return getSpellReach(this.range, oCaster, oTarget);
   }
 
   static From2DA( row: any ){
@@ -324,10 +319,10 @@ export class TalentSpell extends TalentObject {
       this.userType = TwoDAObject.normalizeValue(row.usertype, 'number', 0);
 
     if (row.hasOwnProperty('prerequisites'))
-      this.prerequisites = underscoreParser(TwoDAObject.normalizeValue(row.prerequisites, 'string', ''));
+      this.prerequisites = parsePowerList(TwoDAObject.normalizeValue(row.prerequisites, 'string', ''));
 
     if (row.hasOwnProperty('masterspell'))
-      this.masterspell = TwoDAObject.normalizeValue(row.masterspell, 'number', -1);
+      this.masterspells = parsePowerList(TwoDAObject.normalizeValue(row.masterspell, 'string', ''));
 
     if (row.hasOwnProperty('guardian'))
       this.guardian = TwoDAObject.normalizeValue(row.guardian, 'number', 0);
@@ -338,8 +333,8 @@ export class TalentSpell extends TalentObject {
     if (row.hasOwnProperty('sentinel'))
       this.sentinel = TwoDAObject.normalizeValue(row.sentinel, 'number', 0);
 
-    if (row.hasOwnProperty('weaponmaster'))
-      this.weaponmaster = TwoDAObject.normalizeValue(row.weaponmaster, 'number', 0);
+    if (row.hasOwnProperty('weapmstr'))
+      this.weaponmaster = TwoDAObject.normalizeValue(row.weapmstr, 'number', 0);
 
     if (row.hasOwnProperty('jedimaster'))
       this.jedimaster = TwoDAObject.normalizeValue(row.jedimaster, 'number', 0);

@@ -1,5 +1,6 @@
 import { LevelUpManager } from "@engine/managers/LevelUpManager";
 import type { Creature } from "@engine/module/creature/Creature";
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
 import type { LevelChoices } from "@engine/multiplayer/orders/workOrders";
 import { canChooseForcePower } from "@engine/rules/forcePowerChart";
@@ -37,6 +38,7 @@ export function raiseLevel(creature: Creature, choices: LevelChoices): void {
   for(const power of choices.powers){
     const spell = GameState.SWRuleSet.spells[power];
     const allowed = spell && canChooseForcePower(spell, {
+      isPlayer: isGuestHero(creature) || LevelUpManager.isPlayersCharacter(creature),
       classId: draft.classId,
       totalLevel: draft.newTotalLevel,
       picksRemaining: draft.powerPicksRemaining,

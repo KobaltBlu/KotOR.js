@@ -51,12 +51,14 @@ jest.mock('@engine/module/guards/isDoor', () => ({ isDoor: () => false }));
 jest.mock('@engine/module/guards/isPlaceable', () => ({ isPlaceable: () => false }));
 
 jest.mock('@engine/actions/mineSkill', () => ({
+  isFixedMine: (target: any) => !target.trapDisarmable,
   MineSkillResult: { SUCCESS: 0, FAIL: 1, FAIL_TRIGGER: 2, OWNED: 3 },
   resolveMineSkillCheck: () => ({ result: 0 }),
+  reportMineCheck: () => {},
+  awardMineExperience: () => {},
   signalTrapDisarm: () => {},
   signalTrapTriggered: () => {},
   runTriggerOnDisarmScript: () => {},
-  fadeDestroyTrap: () => {},
 }));
 
 import { ActionRecoverMine } from '@engine/actions/ActionRecoverMine';
@@ -74,7 +76,7 @@ describe('ActionRecoverMine', () => {
   function run(inParty: boolean){
     const owner = { addItem: jest.fn(), setFacingObject: () => {} };
     if(inParty) party.push(owner);
-    const trap = { id: 77, type: 2, trapResRef: 'g_i_trapkit004', templateResRef: 'g_t_trap004' };
+    const trap = { id: 77, type: 2, trapResRef: 'g_i_trapkit004', templateResRef: 'g_t_trap004', trapDisarmable: true, shutDown: () => {} };
     objects.set(77, trap);
     const action = new ActionRecoverMine();
     (action as any).owner = owner;

@@ -1,5 +1,5 @@
 /**
- * Back (View) toggles pause on a controller, the same action Space runs.
+ * Start (Menu) toggles pause on a controller, the same action Space runs; Back does what Escape does.
  * @jest-environment node
  */
 import { beforeAll, describe, expect, it } from '@jest/globals';
@@ -22,19 +22,21 @@ import { GamePad } from '@engine/controls/GamePad';
 import { computePrompts } from '@engine/controls/GamepadPrompts';
 
 describe('controller pause', () => {
-  it('binds Back to the pause toggle and leaves Start on Options', () => {
+  it('binds Start to the pause toggle, Back to Escape and the bumpers to targets', () => {
     const actions = KeyMapper.Actions as any;
     actions[KeyMapAction.Pause1] = { gamepadInput: undefined };
-    actions[KeyMapAction.Options] = { gamepadInput: undefined };
+    for(const action of [KeyMapAction.GUI, KeyMapAction.SelectPrev, KeyMapAction.SelectNext]) actions[action] = { gamepadInput: undefined };
     const pad = new GamePad();
     KeyMapper.BindGamepad(pad);
-    expect(actions[KeyMapAction.Pause1].gamepadInput).toBe(pad.button_back);
-    expect(actions[KeyMapAction.Options].gamepadInput).toBe(pad.button_start);
+    expect(actions[KeyMapAction.Pause1].gamepadInput).toBe(pad.button_start);
+    expect(actions[KeyMapAction.GUI].gamepadInput).toBe(pad.button_back);
+    expect(actions[KeyMapAction.SelectPrev].gamepadInput).toBe(pad.button_bumper_l);
+    expect(actions[KeyMapAction.SelectNext].gamepadInput).toBe(pad.button_bumper_r);
   });
 
-  it('the in-game prompt bar shows Back as Pause', () => {
-    const back = computePrompts({ screen: 'ingame' }).find((p) => p.button === 'back');
-    expect(back?.label).toBe('Pause');
+  it('the in-game prompt bar shows Start as Pause and Back as Options', () => {
+    const label = (button: string) => computePrompts({ screen: 'ingame' }).find((p) => p.button === button)?.label;
+    expect([label('start'), label('back')]).toEqual(['Pause', 'Options']);
   });
 });
 

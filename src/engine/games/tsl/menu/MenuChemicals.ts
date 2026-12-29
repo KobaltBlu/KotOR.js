@@ -1,9 +1,11 @@
 import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { TERMINAL_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIListBox, GUIButton, GUIControl } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
 import { GameState } from "@engine/runtime/GameState";
+import { CRAFT_FILTER, CRAFT_FILTER_PICKED, CRAFT_SKILL_TOO_LOW } from "@engine/games/tsl/craftColors";
 import { InventoryManager } from "@engine/managers/InventoryManager";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
@@ -43,8 +45,6 @@ const TLK_BREAKDOWN_CONFIRM = 0x1e4d4;
 /** "Infinite" */
 const TLK_INFINITE = 0xa3df;
 
-const FILTER_COLOR_YELLOW = { r: 1, g: 1, b: 0 };
-const SKILL_COLOR_HIDDEN = { r: 0.5, g: 0.5, b: 0.5 };
 
 interface ChemicalShopChoice {
   recipe: CraftRecipeRow;
@@ -109,7 +109,6 @@ export class MenuChemicals extends GameMenu {
   selectedInv: Item | undefined;
   /** Treat Injury rank / 20, at most 1. */
   skillFactor: number = 0;
-  filterBaseColors = new Map<GUIButton, { r: number; g: number; b: number }>();
   relatedSkillColor: { r: number; g: number; b: number } | undefined;
 
   constructor(){
@@ -128,9 +127,11 @@ export class MenuChemicals extends GameMenu {
 
       if(this.LB_SHOPITEMS){
         this.LB_SHOPITEMS.onSelected = (node: any) => this.onShopEntered(node as ChemicalShopChoice);
+        this.LB_SHOPITEMS.onActivated = () => this.onAccept();
       }
       if(this.LB_INVITEMS){
         this.LB_INVITEMS.onSelected = (node: any) => this.onInvEntered(node as Item);
+        this.LB_INVITEMS.onActivated = () => this.onAccept();
       }
 
       for(const [btn, group] of this.filterButtons()){
@@ -173,7 +174,7 @@ export class MenuChemicals extends GameMenu {
     this.skillCharacter = args?.character
       || GameState.PartyManager?.party?.[0]
       || GameState.PartyManager?.Player;
-    this.skillFactor = treatInjuryDiscountFactor(this.getSkillRank(SKILL_TREAT_INJURY));
+    this.skillFactor = treatInjuryDiscountFactor((this.skillCharacter?.getSkillRank?.(SKILL_TREAT_INJURY) ?? 0) | 0);
     this.createGroup = CHEMICAL_CREATE_GROUPS.HEALTH;
     this.buyView = true;
     super.open();
@@ -186,12 +187,17 @@ export class MenuChemicals extends GameMenu {
     else this.showSellView();
   }
 
+  /** The character being played: recipes and limits go by their skills and level. */
+  private leader(): Creature | undefined {
+    return GameState.PartyManager?.party?.[0] || GameState.PartyManager?.Player;
+  }
+
   getSkillRank(skill: number): number {
-    return (this.skillCharacter?.getSkillRank?.(skill) ?? 0) | 0;
+    return (this.leader()?.getSkillRank?.(skill) ?? 0) | 0;
   }
 
   getCharacterLevel(): number | undefined {
-    const level = this.skillCharacter?.getTotalClassLevel?.();
+    const level = this.leader()?.getTotalClassLevel?.();
     return typeof level === 'number' ? level : undefined;
   }
 
@@ -259,6 +265,21 @@ export class MenuChemicals extends GameMenu {
 
   /* ---------- create view ---------- */
 
+  /** Left and right step through the create filters, wrapping round. */
+  private stepFilter(by: number) {
+    const buttons = this.filterButtons();
+    const at = buttons.findIndex(([, group]) => group === this.createGroup);
+    this.onCreateFilter(buttons[(at + by + buttons.length) % buttons.length][1]);
+  }
+
+  triggerControllerDLeftPress() {
+    this.stepFilter(-1);
+  }
+
+  triggerControllerDRightPress() {
+    this.stepFilter(1);
+  }
+
   /** Filters only answer in the create view. */
   onCreateFilter(group: number) {
     if(!this.buyView) return;
@@ -267,16 +288,12 @@ export class MenuChemicals extends GameMenu {
     this.populateShop();
   }
 
-  /** The picked group's text is yellow; the others keep the layout colour. */
   updateFilterButtons() {
     for(const [btn, group] of this.filterButtons()){
       if(!btn) continue;
       const picked = this.createGroup === group;
       btn.selected = picked;
-      const base = this.filterBaseColors.get(btn) || btn.defaultColor?.clone?.();
-      if(base && !this.filterBaseColors.has(btn)) this.filterBaseColors.set(btn, base);
-      const c = picked ? FILTER_COLOR_YELLOW : base;
-      if(!c) continue;
+      const c = picked ? CRAFT_FILTER_PICKED : CRAFT_FILTER;
       btn.defaultColor?.setRGB?.(c.r, c.g, c.b);
       btn.setTextColor?.(c.r, c.g, c.b);
     }
@@ -348,7 +365,7 @@ export class MenuChemicals extends GameMenu {
         this.relatedSkillColor = c ? { r: c.r, g: c.g, b: c.b } : { r: 1, g: 1, b: 1 };
       }
       this.LBL_RELATEDSKILL.setText?.(`${skillName} (${this.getSkillRank(recipe.baseSkill)})`);
-      const c = choice.usable ? this.relatedSkillColor : SKILL_COLOR_HIDDEN;
+      const c = choice.usable ? this.relatedSkillColor : CRAFT_SKILL_TOO_LOW;
       this.LBL_RELATEDSKILL.setTextColor?.(c.r, c.g, c.b);
     }
 
@@ -448,17 +465,20 @@ export class MenuChemicals extends GameMenu {
     if(!choice) return;
     const confirm = GameState.MenuManager.InGameConfirm;
     if(!choice.usable){
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.fromStringRef?.(TLK_SKILL_TOO_LOW);
       return;
     }
     const cost = this.getSellValue(choice.item);
     if(cost > (GameState.PartyManager.ChemicalCount | 0)){
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.fromStringRef?.(TLK_NOT_ENOUGH_CHEMICALS);
       return;
     }
     const limit = craftCreateConfirmLimit(this.getCharacterLevel());
     if(cost > limit){
       const message = tlk(TLK_CREATE_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      confirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       confirm?.showConfirmString?.(message, () => this.createItem(choice));
       return;
     }
@@ -470,6 +490,7 @@ export class MenuChemicals extends GameMenu {
       sendOrder(makeOrder(OrderKind.Craft, { value: choice.recipe.rowIndex, extra: 0 }));
       return;
     }
+    this.playGuiSound('gui_invadd');
     const cost = this.getSellValue(choice.item);
     GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) - cost;
     let grant: Item | undefined;
@@ -489,6 +510,7 @@ export class MenuChemicals extends GameMenu {
     const limit = craftBreakdownConfirmLimit(this.getCharacterLevel());
     if(this.getSellValue(item) * this.skillFactor > limit){
       const message = tlk(TLK_BREAKDOWN_CONFIRM).replace(/<CUSTOM0>/g, String(limit));
+      GameState.MenuManager.InGameConfirm?.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm?.showConfirmString?.(message, () => this.breakdownItem(item));
       return;
     }
@@ -501,6 +523,7 @@ export class MenuChemicals extends GameMenu {
       sendOrder(makeOrder(OrderKind.Breakdown, { item: item.id, extra: 0 }));
       return;
     }
+    this.playGuiSound('gui_invdrop');
     const refund = craftBreakdownValue(this.getSellValue(item), this.skillFactor);
     GameState.PartyManager.ChemicalCount = (GameState.PartyManager.ChemicalCount | 0) + refund;
     const index = Math.max(0, this.invItems.indexOf(item));

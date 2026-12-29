@@ -1,6 +1,6 @@
 //! The tray icon and the global shortcut that bring the launcher back.
 
-use crate::windows::{show_launcher, toggle_launcher};
+use crate::windows::{request_exit, show_launcher, toggle_launcher};
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Runtime};
@@ -15,7 +15,7 @@ pub fn setup_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| {
             if event.id.as_ref() == "exit" {
-                app.exit(0);
+                request_exit(app);
             }
         })
         .on_tray_icon_event(|tray, event| {

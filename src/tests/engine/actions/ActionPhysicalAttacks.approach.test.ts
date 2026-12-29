@@ -162,6 +162,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
       force: 0,
       speed: 0,
       combatRound: undefined as any,
+      combatData: {},
       actionQueue: {
         addFront: (a: unknown) => { queued.unshift(a); },
       },
@@ -289,6 +290,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     const calculateAttackDamage = jest.fn();
     const pauseRound = jest.fn();
     const owner = makeOwner(new Vector3(0, 0, 0));
+    (owner as any).equipment = { RIGHTHAND: { id: 3 } };
     (owner as any).combatRound = {
       action: { featId: 0 },
       roundPaused: false,
@@ -301,6 +303,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
@@ -313,6 +316,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     expect(queued.length).toBe(0);
     expect(action.getParameter<number>(6)).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
     expect((owner as any).combatRound.action.featId).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
+    expect((owner as any).combatRound.action.feat.id).toBe(CombatFeatType.FORCE_JUMP_MASTERY);
     expect(startCombatRound).toHaveBeenCalled();
     expect(status).toBe(ActionStatus.COMPLETE);
   });
@@ -327,6 +331,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
       }
     );
     const owner = makeOwner(new Vector3(0, 0, 0));
+    (owner as any).equipment = { RIGHTHAND: { id: 3 } };
     (owner as any).getHasFeat = (id: number) => id === CombatFeatType.FORCE_JUMP;
     (owner as any).combatRound = {
       action: { featId: 0 },
@@ -340,6 +345,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     };
     (owner as any).setFacing = jest.fn();
     (owner as any).playSoundSet = jest.fn();
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;
@@ -359,6 +365,7 @@ describe('ActionPhysicalAttacks approach queue', () => {
     );
     const owner = makeOwner(new Vector3(0, 0, 0));
     (owner as any).getHasFeat = () => false;
+    (owner as any).getFeat = (id: number) => ({ id });
     const target = makeTarget(new Vector3(15, 0, 0));
     const action = new ActionPhysicalAttacks();
     (action as any).owner = owner;

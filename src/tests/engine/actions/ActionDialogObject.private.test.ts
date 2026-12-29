@@ -5,12 +5,12 @@
  */
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-const mockGame: any = { Mode: 0, ActionFactory: {}, CutsceneManager: { active: false, startsPrivately: false } };
+const mockGame: any = { Mode: 0, ActionFactory: {}, PartyManager: { party: [] }, CutsceneManager: { active: false, startsPrivately: false } };
 let mockIsHost = true;
 const mockBegin = jest.fn(() => ({ resref: 'dan13_dorak' }));
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: mockGame }));
-jest.mock('@engine/multiplayer/multiplayerRole', () => ({ isMultiplayerHost: () => mockIsHost }));
+jest.mock('@engine/multiplayer/multiplayerRole', () => ({ isMultiplayerHost: () => mockIsHost, isRemotelyPlayed: () => false }));
 jest.mock('@engine/module/guards/isCreature', () => ({ isCreature: () => true }));
 jest.mock('@engine/module/guards/isGameObject', () => ({ isGameObject: () => false }));
 jest.mock('@engine/dialog/DLGObject', () => ({ DLGObject: { FromResRef: (): undefined => undefined } }));
@@ -26,10 +26,10 @@ let queue: any[];
 let onDialog: jest.Mock<() => void>;
 
 function start(isPrivate: boolean): ActionStatus {
-  const position = { x: 0, y: 0, z: 0 };
-  const target: any = { id: 2, position, actionQueue: queue, onDialog, setFacingObject(){}, heardStrings: [] };
+  const position = { x: 0, y: 0, z: 0, distanceTo: () => 0 };
+  const target: any = { id: 2, position, actionQueue: queue, onDialog, setFacingObject(){}, heardStrings: [], isDead: () => false, getCommadable: () => true };
   const action = new ActionDialogObject();
-  action.owner = { id: 1, position, area: { id: 7 }, actionQueue: [], setFacingObject(){}, setAnimationState(){} } as any;
+  action.owner = { id: 1, position, area: { id: 7 }, actionQueue: [], setFacingObject(){}, setAnimationState(){}, isDead: () => false } as any;
   action.getParameter = ((i: number) => (i === 0 ? target : i === 2 ? Number(isPrivate) : undefined)) as any;
   return action.update(0);
 }

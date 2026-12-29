@@ -1,3 +1,6 @@
+import { cloneGffStruct, gffSource, mergeGffStruct, withGffSource, type GffSource } from "@apps/forge/helpers/gffMerge";
+import { fitBlueprintNumber } from "@apps/forge/module-editor/blueprintNumbers";
+import { sanitizeResRef } from "@apps/forge/helpers/resRefName";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import * as KotOR from "@apps/forge/KotOR";
 import { Box3, Color, Euler, LinearSRGBColorSpace, Matrix4, Quaternion, Sphere, Vector3 } from "@math";
@@ -13,7 +16,8 @@ import { cameraFacingMatrix, SPRITE_ALPHA_TEST, type MarkerSprite } from "@apps/
 
 /** TabState.tsx is not type-checkable under Jest (`JSX` types). */
 interface BlueprintEditorTab {
-  updateFile(): void;
+  /** Edits with the same `coalesceKey` in quick succession are one undo step. */
+  updateFile(options?: { coalesceKey?: string }): void;
 }
 
 const _helperMatrix = new Matrix4();
@@ -113,6 +117,23 @@ export class ForgeGameObject extends EventListenerModel {
     this.templateResType = resType;
   }
 
+  private modelRequest?: Promise<KotOR.GpuOdysseyModel>;
+  private modelRequestId = 0;
+
+  /**
+   * Run `load` as the newest model load. An older one still running is told it is outdated,
+   * and gives its caller the newest model.
+   */
+  protected loadLatestModel(
+    load: (outdated: () => boolean) => Promise<KotOR.GpuOdysseyModel | undefined>
+  ): Promise<KotOR.GpuOdysseyModel> {
+    const id = ++this.modelRequestId;
+    const request: Promise<KotOR.GpuOdysseyModel> = load(() => id !== this.modelRequestId)
+      .then((model) => model ?? this.modelRequest!);
+    this.modelRequest = request;
+    return request;
+  }
+
   /**
    * Debounced blueprint reload so typing a resref does not thrash disk/KEY loads.
    */
@@ -152,21 +173,26 @@ export class ForgeGameObject extends EventListenerModel {
     if(!this.templateResRef || this.templateResType === KotOR.ResourceTypes.NA){
       return undefined;
     }
-    const ext = String(KotOR.ResourceTypes.getKeyByValue?.(this.templateResType) || "").toLowerCase();
-    if(ext && ProjectFileSystem.hasRoot()){
-      const fromProject = await ForgeGameObject.readProjectTemplate(this.templateResRef, ext);
-      if(fromProject?.byteLength){
-        return fromProject;
-      }
-    }
     try{
-      return await KotOR.ResourceLoader.loadResource(this.templateResType, this.templateResRef);
+      return await ForgeGameObject.loadTemplate(this.templateResRef, this.templateResType as unknown as number);
     }catch{
       return undefined;
     }
   }
 
-  private static async readProjectTemplate(resRef: string, ext: string): Promise<Uint8Array | undefined> {
+  /** Read a blueprint: the project's own copy when it has one, else the game's. */
+  static async loadTemplate(resRef: string, resType: number): Promise<Uint8Array> {
+    const ext = String(KotOR.ResourceTypes.getKeyByValue?.(resType) || "").toLowerCase();
+    if(ext && ProjectFileSystem.hasRoot()){
+      const fromProject = await ForgeGameObject.readProjectTemplate(resRef, ext);
+      if(fromProject?.byteLength){
+        return fromProject;
+      }
+    }
+    return KotOR.ResourceLoader.loadResource(resType, resRef);
+  }
+
+  private static async readProjectTemplate(resRef: string, ext: string, rescan = true): Promise<Uint8Array | undefined> {
     const key = `${resRef}.${ext}`.toLowerCase();
     let path = ForgeGameObject.projectTemplatePathCache.get(key);
     if(!path){
@@ -190,7 +216,9 @@ export class ForgeGameObject extends EventListenerModel {
     try{
       return await ProjectFileSystem.readFile(path);
     }catch{
-      return undefined;
+      // The file was moved or deleted since it was found.
+      ForgeGameObject.projectTemplatePathCache.delete(key);
+      return rescan ? ForgeGameObject.readProjectTemplate(resRef, ext, false) : undefined;
     }
   }
 
@@ -208,11 +236,11 @@ export class ForgeGameObject extends EventListenerModel {
       const buffer = await this.resolveTemplateBuffer();
       if(buffer?.byteLength){
         const gff = new KotOR.GFFObject(buffer);
-        const instance = this.hasInstanceValues ? this.currentGITInstance() : undefined;
+        const instance = this.hasInstanceValues ? this.instanceForSaving() : undefined;
         this.blueprint = gff;
         this.loadFromBlueprint();
         if(instance){
-          this.setGITInstance(instance);
+          this.readInstance(instance);
         }
         this.hasInstanceValues = true;
       }
@@ -221,15 +249,35 @@ export class ForgeGameObject extends EventListenerModel {
     }
   }
 
+  /** What `buildBlueprint` gave for the blueprint as it stands, to tell edits from the rest. */
+  private written?: KotOR.GFFStruct;
+
   loadFromBlueprint(){
+    this.readBlueprint();
+    const built = this.buildBlueprint();
+    this.written = built && cloneGffStruct(built.RootNode);
+  }
+
+  /** Take this object's properties from its blueprint. */
+  protected readBlueprint(){
     // stub method to be overridden by child classes
   }
 
-  /**
-   * Seed a -style blueprint GFF. Child classes replace this with the
-   * pipeline field list for their UT* FileType.
-   */
+  /** A blueprint made of nothing but this object's properties, with the fields a new UT* file has. */
+  protected buildBlueprint(): KotOR.GFFObject | undefined {
+    return undefined;
+  }
+
+  /** Put the properties that changed into the blueprint. The rest of it stays as it was read. */
   exportToBlueprint(): KotOR.GFFObject {
+    const built = this.buildBlueprint();
+    if(!built) return this.blueprint;
+    const written = cloneGffStruct(built.RootNode);
+    if(this.written && this.blueprint){
+      built.RootNode = mergeGffStruct({ original: this.blueprint.RootNode, written: this.written }, built.RootNode);
+    }
+    this.written = written;
+    this.blueprint = built;
     return this.blueprint;
   }
 
@@ -461,6 +509,23 @@ export class ForgeGameObject extends EventListenerModel {
     return this.templateResRef;
   }
 
+  /** This object's entry in the GIT it came from; none for a new one. */
+  private instanceSource?: GffSource;
+
+  /** Take this object's values from its GIT entry, and keep the entry so saving changes only what was edited. */
+  readInstance(instance: KotOR.GFFStruct): void {
+    this.setGITInstance(instance);
+    this.hasInstanceValues = true;
+    const written = this.currentGITInstance();
+    this.instanceSource = written && gffSource(instance, written);
+  }
+
+  /** The GIT entry to save or copy this object with. */
+  instanceForSaving(): KotOR.GFFStruct | undefined {
+    const built = this.currentGITInstance();
+    return built && cloneGffStruct(withGffSource(built, this.instanceSource));
+  }
+
   /** This object's GIT instance as it stands now, if its type has one. */
   private currentGITInstance(): KotOR.GFFStruct | undefined {
     const getGITInstance = (this as unknown as { getGITInstance?: () => KotOR.GFFStruct }).getGITInstance;
@@ -472,12 +537,7 @@ export class ForgeGameObject extends EventListenerModel {
     console.error(`setGITInstance not implemented for ${this.constructor.name}`);
   }
 
-  /**
-   * Sanitizes a string to be a valid ResRef (max 16 chars, lowercase, alphanumeric + underscore only)
-   */
-  sanitizeResRef = (value: string): string => {
-    return value.substring(0, 16).toLowerCase().replace(/[^a-z0-9_]/g, '');
-  };
+  sanitizeResRef = sanitizeResRef;
   
   /**
    * Clamps a number to valid BYTE range (0-255)
@@ -487,10 +547,10 @@ export class ForgeGameObject extends EventListenerModel {
   };
   
   /**
-   * Clamps a number to valid WORD range (1-65535)
+   * Clamps a number to valid WORD range (0-65535)
    */
   clampWord = (value: number): number => {
-    return Math.max(1, Math.min(0xFFFF, value || 1));
+    return Math.max(0, Math.min(0xFFFF, value));
   };
   
   /**
@@ -505,10 +565,26 @@ export class ForgeGameObject extends EventListenerModel {
   ) => {
     return (e: FieldChangeEvent) => {
       const raw = parseInt(e.target.value) || 0;
-      const value = parser(raw);
+      const value = fitBlueprintNumber(String(property), parser(raw));
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
+    };
+  };
+  
+  /**
+   * Creates a handler for fields that hold decimals (FLOAT), for ForgeNumberField's onCommit
+   */
+  createDecimalFieldHandler = <T extends ForgeGameObject>(
+    setter: (value: number) => void,
+    property: keyof T,
+    instance: T,
+    tab: BlueprintEditorTab,
+  ) => {
+    return (value: number) => {
+      setter(value);
+      instance.setProperty(property as keyof T, value);
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -522,10 +598,10 @@ export class ForgeGameObject extends EventListenerModel {
     return (e: FieldChangeEvent) => {
       const raw = parseInt(e.target.value) || 0;
       const value = instance.getProperty(property) as number[];
-      value[index] = raw;
+      value[index] = fitBlueprintNumber(String(property), raw);
       setter([...value]);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: `${String(property)}:${index}` });
     };
   };
   
@@ -543,7 +619,7 @@ export class ForgeGameObject extends EventListenerModel {
   };
   
   /**
-   * Creates a handler for updating WORD fields (1-65535)
+   * Creates a handler for updating WORD fields (0-65535)
    */
   createWordFieldHandler = <T extends ForgeGameObject>(
     setter: (value: number) => void,
@@ -567,7 +643,7 @@ export class ForgeGameObject extends EventListenerModel {
       const value = !!e.target.checked;
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -583,7 +659,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (value: boolean) => {
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -600,7 +676,7 @@ export class ForgeGameObject extends EventListenerModel {
       const value = this.sanitizeResRef(e.target.value);
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -616,7 +692,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (e: FieldChangeEvent) => {
       setter(e.target.value);
       instance.setProperty(property as keyof T, e.target.value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
   
@@ -632,7 +708,7 @@ export class ForgeGameObject extends EventListenerModel {
     return (value: KotOR.CExoLocString) => {
       setter(value);
       instance.setProperty(property as keyof T, value);
-      tab.updateFile();
+      tab.updateFile({ coalesceKey: String(property) });
     };
   };
 

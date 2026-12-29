@@ -4,6 +4,7 @@ import { TabUTEEditorState } from "@apps/forge/states/tabs/TabUTEEditorState";
 import { EncounterDifficulty } from "@apps/forge/interfaces/EncounterDifficulty";
 import { CreatureListEntry } from "@apps/forge/interfaces/CreatureListEntry";
 import * as KotOR from "@apps/forge/KotOR";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { FormField } from "@apps/forge/components/form-field/FormField";
 import { CExoLocStringEditor } from "@apps/forge/components/cexolocstring-editor/CExoLocStringEditor";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
@@ -173,7 +174,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                 label="Tag"
                 info="A unique identifier for this encounter. Used by scripts to reference this specific object."
               >
-                <input type="text" maxLength={32} value={tag} onChange={onUpdateResRefField(setTag, 'tag')} className="tab-ute-editor__input" />
+                <input type="text" maxLength={32} value={tag} onChange={onUpdateCExoStringField(setTag, 'tag')} className="tab-ute-editor__input" />
               </FormField>
               <FormField
                 label="Difficulty"
@@ -311,7 +312,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                     <strong className="tab-ute-editor__creature-list-label">Creature List</strong>
                     <button 
                       onClick={onAddCreature} 
-                      className="tab-ute-editor__button-add"
+                      className="forge-btn forge-btn--sm forge-btn--primary"
                     >
                       Add Creature
                     </button>
@@ -336,6 +337,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                               <input 
                                 type="text" 
                                 maxLength={16} 
+                                aria-label={`ResRef, row ${index + 1}`}
                                 value={creature.resref} 
                                 onChange={(e) => onUpdateCreature(index, 'resref', e.target.value)}
                                 className="tab-ute-editor__creature-input"
@@ -344,8 +346,9 @@ export const TabUTEEditor = function(props: BaseTabProps){
                             <td>
                               <input 
                                 type="number" 
+                                aria-label={`Appearance, row ${index + 1}`}
                                 value={creature.appearance} 
-                                onChange={(e) => onUpdateCreature(index, 'appearance', parseInt(e.target.value) || 0)}
+                                onChange={(e) => onUpdateCreature(index, 'appearance', fitNumber(KotOR.GFFDataType.INT, parseInt(e.target.value) || 0))}
                                 className="tab-ute-editor__creature-input"
                               />
                             </td>
@@ -353,6 +356,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                               <input 
                                 type="number" 
                                 step="0.1"
+                                aria-label={`CR, row ${index + 1}`}
                                 value={creature.cr} 
                                 onChange={(e) => onUpdateCreature(index, 'cr', parseFloat(e.target.value) || 0)}
                                 className="tab-ute-editor__creature-input"
@@ -361,6 +365,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                             <td className="tab-ute-editor__creature-table-cell--center">
                               <input 
                                 type="checkbox" 
+                                aria-label={`Single Spawn, row ${index + 1}`}
                                 checked={creature.singleSpawn} 
                                 onChange={(e) => onUpdateCreature(index, 'singleSpawn', e.target.checked)}
                                 className="tab-ute-editor__creature-checkbox"
@@ -369,6 +374,7 @@ export const TabUTEEditor = function(props: BaseTabProps){
                             <td>
                               <button 
                                 onClick={() => onRemoveCreature(index)}
+                                aria-label={`Remove row ${index + 1}`}
                                 className="tab-ute-editor__button-remove"
                               >
                                 Remove

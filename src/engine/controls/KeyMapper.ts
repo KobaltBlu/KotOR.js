@@ -4,6 +4,7 @@ import { AnalogInput } from "@engine/controls/AnalogInput";
 import { GamePad } from "@engine/controls/GamePad";
 import { KeyInput } from "@engine/controls/KeyInput";
 import { Keyboard } from "@engine/controls/Keyboard";
+import { keyDisplayName } from "@engine/controls/keyNames";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import type { INIConfig } from "@engine/runtime/INIConfig";
@@ -27,9 +28,8 @@ export class Keymap {
   language0:    number  =  0; //keycode?
   /** Language0 from keymap.2da before INI remap (ResetToDefault source). */
   defaultLanguage0: number = 0;
+  /** The bound key's name, as game texts show it. */
   character:    string  = '';
-  /** Character string from keymap.2da before INI remap. */
-  defaultCharacter: string = '';
   page:         number  =  0;
   sortpos:      number  = -1;
   name:         string  = '';
@@ -48,8 +48,11 @@ export class Keymap {
   icfreelook: boolean = false;
   icmovie:    boolean = false;
 
+  /** Held down, the action happens again after `repeatwait` ms and then every `repeatrate` ms. */
+  repeatable: boolean = false;
   repeatwait: number = -1;
   repeatrate: number = -1;
+  private repeatTimer: number = 0;
   scale:      number =  0;
   scalemag:   number =  0;
   scaleexp:   number =  0;
@@ -64,6 +67,20 @@ export class Keymap {
 
   setProcessor(callback: KeymapProcessorCallback){
     this.processCallback = callback;
+  }
+
+  /** Whether the action happens this frame: on the press and, for a repeating one, while the key stays down. */
+  fires(delta: number = 0): boolean {
+    if(this.gamepadInput?.pressed) return true;
+    if(this.keyboardInput?.pressed){
+      this.repeatTimer = this.repeatwait;
+      return true;
+    }
+    if(!this.repeatable || !(this.repeatrate > 0) || !this.keyboardInput?.down) return false;
+    this.repeatTimer -= delta * 1000;
+    if(this.repeatTimer > 0) return false;
+    this.repeatTimer = this.repeatrate;
+    return true;
   }
 
   /** keymap category_flags from ICPC* columns. */
@@ -81,19 +98,7 @@ export class Keymap {
   /** Begin a key-mapper edit session from the live binding. */
   beginEditSession(){
     this.editLanguage0 = this.language0;
-    if(this.language0 === this.defaultLanguage0){
-      this.editCharacter = this.character || this.defaultCharacter;
-    }else{
-      // Deferred import avoided — display helper lives on the menu; use character / keycode fallback.
-      const code = language0ToKeyCode(this.language0);
-      if(code?.startsWith('Key') && code.length === 4){
-        this.editCharacter = code.slice(3);
-      }else if(code?.startsWith('Digit') && code.length === 6){
-        this.editCharacter = code.slice(5);
-      }else{
-        this.editCharacter = this.character || this.defaultCharacter;
-      }
-    }
+    this.editCharacter = keyDisplayName(this.language0);
     this.editDirty = false;
   }
 
@@ -118,7 +123,6 @@ export class Keymap {
     if(typeof row.forcedisplay !== 'undefined') keymap.forcedisplay = row.forcedisplay  == '****' ? false : parseInt(row.forcedisplay) ? true : false;
 
     keymap.defaultLanguage0 = keymap.language0;
-    keymap.defaultCharacter = keymap.character;
     keymap.editLanguage0 = keymap.language0;
     keymap.editCharacter = keymap.character;
     keymap.editDirty = false;
@@ -130,6 +134,7 @@ export class Keymap {
     if(typeof row.icfreelook !== 'undefined')   keymap.icfreelook   = row.icfreelook    == '****' ? false : parseInt(row.icfreelook) ? true : false;
     if(typeof row.icmovie !== 'undefined')      keymap.icmovie      = row.icmovie       == '****' ? false : parseInt(row.icmovie) ? true : false;
 
+    if(typeof row.repeatable !== 'undefined')   keymap.repeatable   = row.repeatable    == '****' ? false : parseInt(row.repeatable) ? true : false;
     if(typeof row.repeatwait !== 'undefined')   keymap.repeatwait   = row.repeatwait    == '****' ? -1    : parseInt(row.repeatwait);
     if(typeof row.repeatrate !== 'undefined')   keymap.repeatrate   = row.repeatrate    == '****' ? -1    : parseInt(row.repeatrate);
     if(typeof row.scale !== 'undefined')        keymap.scale        = row.scale         == '****' ?  0    : parseInt(row.scale);
@@ -540,19 +545,28 @@ export class KeyMapper {
   }
 
   static BindKeyboard(keyboard: Keyboard, iniConfig: INIConfig){
+    // Earlier saves here used lower-case names; one still there is the player's latest choice.
+    const mapping = iniConfig.getProperty('Keymapping') || {};
+    const isLower = (name: string) => name === name.toLowerCase();
     const remappedKeys = Object.fromEntries(
-      Object.entries( (iniConfig.getProperty('Keymapping') || {})).map(([k, v]) => [k.toLowerCase(), v])
+      Object.keys(mapping).sort((a, b) => Number(isLower(a)) - Number(isLower(b))).map((k) => [k.toLowerCase(), mapping[k]])
     );
+    const unassigned = new Set<Keymap>();
     for(let i = 0; i < KeyMapper.ACTIONS_ALL.length; i++){
       const keyMap = KeyMapper.ACTIONS_ALL[i];
 
       if(typeof remappedKeys[keyMap.label] === 'number'){
         keyMap.language0 = remappedKeys[keyMap.label] as number;
       }
+      keyMap.character = keyDisplayName(keyMap.language0);
 
       const action: KeyInput = (keyboard.action as any)[language0ToKeyCode(keyMap.language0)];
       if(action){
         keyMap.keyboardInput = action;
+      }else if(remappedKeys[keyMap.label] === 0){
+        // The player gave its key to another action: it answers to none until it gets a new one.
+        keyMap.keyboardInput = undefined;
+        unassigned.add(keyMap);
       }
     }
 
@@ -561,7 +575,7 @@ export class KeyMapper {
     const bindMgDefault = (action: KeyMapAction, key: KeyInput | undefined) => {
       if(!key){ return; }
       const map = KeyMapper.Actions[action];
-      if(map && !map.keyboardInput){
+      if(map && !map.keyboardInput && !unassigned.has(map)){
         map.keyboardInput = key;
       }
     };
@@ -653,14 +667,14 @@ export class KeyMapper {
     KeyMapper.Actions[KeyMapAction.ResolutionScaleReset].keyboardInput = keyboard.action.Numpad0;
 
     //Movie
-    KeyMapper.Actions[KeyMapAction.MovieSkip].keyboardInput = keyboard.action.Space;
+    KeyMapper.Actions[KeyMapAction.MovieSkip].keyboardInput = keyboard.action.Escape;
 
   }
 
   /**
    * Aspyr TSL GOG default gamepad layout (shared K1/K2).
    * LS locomotion / RS chase look are handled in IngameControls.Update.
-   * LT/RT → target cycle (Xbox / community; Aspyr left triggers unbound by default).
+   * LB/RB → target cycle in play, menu tabs in menus; LT/RT also cycle targets in play.
    */
   static BindGamepad(gamepad: GamePad){
     const clearPad = (action: KeyMapAction) => {
@@ -683,6 +697,7 @@ export class KeyMapper {
     clearPad(KeyMapAction.MoveBack);
     clearPad(KeyMapAction.StrafeLeft);
     clearPad(KeyMapAction.StrafeRight);
+    clearPad(KeyMapAction.Options);
 
     // Face buttons — OnA/B/X/YButtonPressed
     if(this.Actions[KeyMapAction.DefaultAction]){
@@ -698,12 +713,12 @@ export class KeyMapper {
       this.Actions[KeyMapAction.GamepadQuickMenu].gamepadInput = gamepad.button_y;
     }
 
-    // Triggers — SelectPrev / SelectNext
+    // Shoulders in play — SelectPrev / SelectNext (the triggers do the same, see IngameControls)
     if(this.Actions[KeyMapAction.SelectPrev]){
-      this.Actions[KeyMapAction.SelectPrev].gamepadInput = gamepad.trigger_l;
+      this.Actions[KeyMapAction.SelectPrev].gamepadInput = gamepad.button_bumper_l;
     }
     if(this.Actions[KeyMapAction.SelectNext]){
-      this.Actions[KeyMapAction.SelectNext].gamepadInput = gamepad.trigger_r;
+      this.Actions[KeyMapAction.SelectNext].gamepadInput = gamepad.button_bumper_r;
     }
 
     // D-pad — action-panel slot cycle (L/R) and within-slot cycle (U/D)
@@ -728,14 +743,14 @@ export class KeyMapper {
       this.Actions[KeyMapAction.NextMenu].gamepadInput = gamepad.button_bumper_r;
     }
 
-    // Back → pause toggle, same as Space and the overlay pause button
+    // Start → pause toggle, same as Space and the overlay pause button
     if(this.Actions[KeyMapAction.Pause1]){
-      this.Actions[KeyMapAction.Pause1].gamepadInput = gamepad.button_back;
+      this.Actions[KeyMapAction.Pause1].gamepadInput = gamepad.button_start;
     }
 
-    // Start → Options; L3 Flourish; R3 Freelook
-    if(this.Actions[KeyMapAction.Options]){
-      this.Actions[KeyMapAction.Options].gamepadInput = gamepad.button_start;
+    // Back → what Escape does (Options in play); L3 Flourish; R3 Freelook
+    if(this.Actions[KeyMapAction.GUI]){
+      this.Actions[KeyMapAction.GUI].gamepadInput = gamepad.button_back;
     }
     if(this.Actions[KeyMapAction.Flourish]){
       this.Actions[KeyMapAction.Flourish].gamepadInput = gamepad.stick_l;
@@ -769,13 +784,13 @@ export class KeyMapper {
 export function language0ToKeyCode(language0: number): string {
   switch(language0){
     case 9:
-      return 'UpArrow'; 
+      return 'ArrowUp'; 
     case 7:
-      return 'LeftArrow'; 
+      return 'ArrowLeft'; 
     case 8:
-      return 'RightArrow'; 
+      return 'ArrowRight'; 
     case 10:
-      return 'DownArrow'; 
+      return 'ArrowDown'; 
     case 11:
       return 'Numpad1'; 
     case 12:
@@ -806,6 +821,10 @@ export function language0ToKeyCode(language0: number): string {
       return 'ShiftLeft'; 
     case 25:
       return 'ShiftRight'; 
+    case 26:
+      return 'AltLeft';
+    case 27:
+      return 'AltRight';
     case 28:
       return 'ControlLeft'; 
     case 29:
@@ -826,6 +845,8 @@ export function language0ToKeyCode(language0: number): string {
       return 'Insert'; 
     case 37:
       return 'Delete'; 
+    case 38:
+      return 'PrintScreen';
     case 39:
       return 'F1'; 
     case 40:
@@ -930,16 +951,30 @@ export function language0ToKeyCode(language0: number): string {
       return 'CapsLock'; 
     case 90:
       return 'Pause';
+    case 91:
+      return 'F13';
+    case 92:
+      return 'F14';
+    case 93:
+      return 'F15';
     case 94:
       return 'Minus'; 
+    case 95:
+      return 'Equal';
     case 96:
       return 'Backspace'; 
     case 97:
-      return 'BracketRight'; 
+      return 'BracketLeft';
     case 98:
-      return 'Backslash';
+      return 'BracketRight';
     case 99:
       return 'Semicolon'; 
+    case 100:
+      return 'Quote';
+    case 101:
+      return 'Backquote';
+    case 102:
+      return 'Backslash';
     case 103:
       return 'Comma'; 
     case 104:
@@ -948,6 +983,8 @@ export function language0ToKeyCode(language0: number): string {
       return 'Slash';
     case 106:
       return 'NumpadMultiply';
+    case 107:
+      return 'NumpadComma';
     case 108:
       return 'NumpadDivide';
   }
@@ -955,18 +992,15 @@ export function language0ToKeyCode(language0: number): string {
 }
 
 export enum KeyCodeToLanguage0 {
-  Backquote =       undefined, //UNUSED
-  AltLeft =         undefined, //UNUSED
-  AltRight =        undefined, //UNUSED
+  AltLeft =         26,
+  AltRight =        27,
   NumLock =         undefined, //UNUSED
   MetaLeft =        undefined, //UNUSED
-  BracketLeft =     undefined, 
-  Quote =           undefined, 
-  Equal =           undefined,
-  UpArrow =         9,  //Up
-  LeftArrow =       7, //Left
-  RightArrow =      8, //Right
-  DownArrow =       10,  //Down
+  PrintScreen =     38,
+  ArrowUp =         9,  //Up
+  ArrowLeft =       7, //Left
+  ArrowRight =      8, //Right
+  ArrowDown =       10,  //Down
   Numpad1 =         11, //NUM 1
   Numpad2 =         12, //NUM 2
   Numpad3 =         13, //NUM 3
@@ -1045,14 +1079,22 @@ export enum KeyCodeToLanguage0 {
   // Enter = 88, 
   CapsLock =        89, 
   Pause =           90,
+  F13 =             91,
+  F14 =             92,
+  F15 =             93,
   Minus =           94, 
+  Equal =           95,
   Backspace =       96, 
-  BracketRight =    97, 
-  Backslash =       98, // \ 
+  BracketLeft =     97,
+  BracketRight =    98,
   Semicolon =       99, 
+  Quote =           100,
+  Backquote =       101,
+  Backslash =       102, // \
   Comma =           103, 
   Period =          104, 
   Slash =           105, // /
   NumpadMultiply =  106,  //*
+  NumpadComma =     107,
   NumpadDivide =    108,  //Num /
 }

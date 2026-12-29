@@ -57,12 +57,24 @@ export function availableCatchUp(pool: number, npcPercent: number | undefined, l
 }
 
 /**
+ * K1 gives no experience to an NPC made available. It notes what the NPC's
+ * level is worth beyond its share of the pool, which spawning in then adds on
+ * top of the share.
+ */
+export function joiningExperience(pool: number, npcPercent: number | undefined, level: number): number {
+  const share = npcPercent ? npcPercent / 100 : 1;
+  return Math.max(0, levelLadderExperience(level) - Math.trunc(share * pool));
+}
+
+/**
  * Experience awarded to an NPC as it spawns into the party, so it holds its
  * share of the party pool (0 when it already does). The award is later
- * scaled by the NPC's share, landing it on the pool share.
+ * scaled by the NPC's share, landing it on the pool share. Joining experience
+ * does not count towards the share.
  */
-export function spawnCatchUp(pool: number, npcPercent: number | undefined, experience: number): number {
+export function spawnCatchUp(pool: number, npcPercent: number | undefined, experience: number, joiningXP = 0): number {
   const share = npcPercent ? npcPercent / 100 : 1;
+  experience -= joiningXP;
   if(experience >= Math.trunc(pool * share)) return 0;
   const percent = npcPercent || 100;
   return pool - Math.trunc((experience / percent) * 100);

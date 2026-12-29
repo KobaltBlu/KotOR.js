@@ -1,3 +1,4 @@
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
@@ -7,10 +8,17 @@ import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUILabel, GUIButton, GUIControl } from "@engine/gui";
-import { PazaakTurnState } from "@core/enums/minigames/PazaakTurnState";
+import { Mouse } from "@engine/controls/Mouse";
+import type { IPazaakButtonFlash } from "@engine/managers/PazaakManager";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { isFlippablePazaakCard } from "@engine/minigames/pazaakRules";
 import { guiTextPalette, K1_TEXT_PALETTE, rgbArgs } from "@engine/gui/guiTextPalette";
+
+/** Button flash colours and speed (radians a second). */
+const FLASH_PLAYER = { r: 0.4, g: 1, b: 1 };
+const FLASH_OPPONENT_K1 = { r: 1, g: 0, b: 0 };
+const FLASH_OPPONENT_TSL = { r: 0.74, g: 0.11, b: 0 };
+const FLASH_SPEED = 7.5 * Math.PI;
 
 /** "Forfeit the game?" confirmation. */
 export const TLK_FORFEIT_PAZAAK_CONFIRM = 0xa5b9;
@@ -112,84 +120,48 @@ export class MenuPazaakGame extends GameMenu {
     await super.menuControlInitializer();
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
-      /**
-       * Flip hand cards
-       */
-      this.BTN_FLIP0.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.flipHandCard(0, 0);
-      });
+      for(let i = 0; i < PazaakHandSlots.MAX_SLOTS; i++){
+        this.getHandCardFlipButton(PazaakTurnMode.PLAYER, i)?.addEventListener('click', () => {
+          this.flipHandCard(PazaakTurnMode.PLAYER, i);
+        });
 
-      this.BTN_FLIP1.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.flipHandCard(0, 1);
-      });
+        /**
+         * Play hand cards: a pad press, a click as the game wants it, or
+         * dropping the card on the player's side of the board.
+         */
+        const button = this.getHandCardButton(PazaakTurnMode.PLAYER, i);
+        button.swapBorderAndHighlightOnHover = false;
+        button.pulseHighlightFill = true;
+        button.addEventListener('click', (event: unknown, mouseEvent?: unknown) => {
+          if(!mouseEvent || !this.playsOnDoubleClick || Mouse.doubleClick){
+            this.playHandCard(PazaakTurnMode.PLAYER, i);
+          }
+        });
+        button.drag = {
+          label: this.getHandCardLabel(PazaakTurnMode.PLAYER, i),
+          canDrag: () => GameState.PazaakManager.canPlayHandCard(),
+          onDrop: () => {
+            for(let j = 0; j < PazaakTableSlots.MAX_SLOTS; j++){
+              if(this.isCursorOver(this.getTableCardButton(PazaakTurnMode.PLAYER, j))){
+                this.playHandCard(PazaakTurnMode.PLAYER, i);
+                break;
+              }
+            }
+          },
+        };
 
-      this.BTN_FLIP2.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.flipHandCard(0, 2);
-      });
+        const npcButton = this.getHandCardButton(PazaakTurnMode.OPPONENT, i);
+        npcButton.swapBorderAndHighlightOnHover = false;
+      }
 
-      this.BTN_FLIP3.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.flipHandCard(0, 3);
-      });
-
-      /**
-       * Play hand cards
-       */
-      this.BTN_PLRSIDE0.swapBorderAndHighlightOnHover = false;
-      this.BTN_PLRSIDE0.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.playHandCard(0, 0);
-      });
-
-      this.BTN_PLRSIDE1.swapBorderAndHighlightOnHover = false;
-      this.BTN_PLRSIDE1.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.playHandCard(0, 1);
-      }); 
-
-      this.BTN_PLRSIDE2.swapBorderAndHighlightOnHover = false;
-      this.BTN_PLRSIDE2.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.playHandCard(0, 2);
-      });
-
-      this.BTN_PLRSIDE3.swapBorderAndHighlightOnHover = false;
-      this.BTN_PLRSIDE3.addEventListener('click', () => {
-        if(this.noClicks() || GameState.PazaakManager.Tables[0].handCardPlayed){
-          return;
-        }
-        this.playHandCard(0, 3);
-      });
-
-      this.BTN_NPCSIDE0.swapBorderAndHighlightOnHover = false;
-      this.BTN_NPCSIDE1.swapBorderAndHighlightOnHover = false;
-      this.BTN_NPCSIDE2.swapBorderAndHighlightOnHover = false;
-      this.BTN_NPCSIDE3.swapBorderAndHighlightOnHover = false;
-      
       /**
        * End turn (Continue) and Stand
        */
       this.getEndTurnButton()?.addEventListener('click', () => {
-        if(this.noClicks()){
+        if(!GameState.PazaakManager.canEndTurn()){
           return;
         }
+        GameState.PazaakManager.flashButton('endTurn', true);
         // Tutorial: warn if tutorial + total > 15.
         const total = GameState.PazaakManager.Tables[PazaakTurnMode.PLAYER].points;
         if(PazaakTutorial.enabled && total > 15){
@@ -203,8 +175,11 @@ export class MenuPazaakGame extends GameMenu {
         if(sharedPazaak()?.leave()){
           return;
         }
-        if(this.noClicks()){
+        if(!GameState.PazaakManager.canEndTurn()){
           return;
+        }
+        if(this.flashesOnStand){
+          GameState.PazaakManager.flashButton('stand', true);
         }
         // Tutorial: warn if tutorial + total < 14.
         const total = GameState.PazaakManager.Tables[PazaakTurnMode.PLAYER].points;
@@ -217,6 +192,23 @@ export class MenuPazaakGame extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** A mouse click plays a hand card only when it is a double click. */
+  protected readonly playsOnDoubleClick: boolean = true;
+  /** The Stand button flashes when the player stands. */
+  protected readonly flashesOnStand: boolean = true;
+
+  /** Right clicking a hand card flips it. */
+  onRightClick(){
+    for(let i = 0; i < PazaakHandSlots.MAX_SLOTS; i++){
+      const button = this.getHandCardButton(PazaakTurnMode.PLAYER, i);
+      if(button?.isVisible() && this.isCursorOver(button)){
+        this.flipHandCard(PazaakTurnMode.PLAYER, i);
+        GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+        break;
+      }
+    }
   }
 
   /** Texture for the opponent's face-down hand cards. */
@@ -241,6 +233,7 @@ export class MenuPazaakGame extends GameMenu {
       return;
     }
     GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_click');
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     const forfeit = () => { GameState.PazaakManager.AddForfeitAction(); };
     const question = sharedPazaak()?.quitQuestion();
     if(question){
@@ -263,8 +256,11 @@ export class MenuPazaakGame extends GameMenu {
    * @param cardIndex - The index of the card
    */
   flipHandCard(tableIndex: number, cardIndex: number){
-    const flipped = GameState.PazaakManager.Tables[tableIndex].flipCards.get(cardIndex);
-    GameState.PazaakManager.Tables[tableIndex].flipCards.set(cardIndex, !flipped);
+    const table = GameState.PazaakManager.Tables[tableIndex];
+    if(!this.isFlippableHandCard(table.handCards.get(cardIndex) ?? PazaakCards.INVALID)){
+      return;
+    }
+    table.flipCards.set(cardIndex, !table.flipCards.get(cardIndex));
   }
 
   /**
@@ -273,12 +269,16 @@ export class MenuPazaakGame extends GameMenu {
    * @param cardIndex - The index of the card
    */
   playHandCard(tableIndex: number, cardIndex: number){
+    if(tableIndex === PazaakTurnMode.PLAYER && !GameState.PazaakManager.canPlayHandCard()){
+      return;
+    }
     // A slot whose card was played in an earlier set is empty: nothing to play.
     const handCard = GameState.PazaakManager.Tables[tableIndex].handCards.get(cardIndex);
     if(handCard == undefined || handCard == PazaakCards.INVALID){
       return;
     }
-    const flipped = GameState.PazaakManager.Tables[tableIndex].flipCards.get(cardIndex);
+    const flipped = !!GameState.PazaakManager.Tables[tableIndex].flipCards.get(cardIndex);
+    const swapped = !!GameState.PazaakManager.Tables[tableIndex].swapValueCards.get(cardIndex);
     // Tutorial: warn if tutorial + total < 13.
     if(tableIndex === PazaakTurnMode.PLAYER && PazaakTutorial.enabled){
       const total = GameState.PazaakManager.Tables[tableIndex].points;
@@ -289,7 +289,7 @@ export class MenuPazaakGame extends GameMenu {
         return;
       }
     }
-    GameState.PazaakManager.AddPlayHandCardAction(tableIndex, cardIndex, flipped);
+    GameState.PazaakManager.AddPlayHandCardAction(tableIndex, cardIndex, flipped, swapped);
   }
 
   getTableCardButton(tableIndex: number, cardIndex: number){
@@ -372,18 +372,6 @@ export class MenuPazaakGame extends GameMenu {
     }
   }
 
-  /**
-   * Check if the player can click
-   * @returns True if the player can click, false otherwise
-   */
-  noClicks(){
-    return (
-      !!sharedPazaak()?.isBusy() ||
-      GameState.PazaakManager.Actions.length > 0 || 
-      GameState.PazaakManager.TurnMode != PazaakTurnMode.PLAYER
-    );
-  }
-
   open(){
     super.open();
     if(sharedPazaak()?.isShown()){
@@ -401,6 +389,7 @@ export class MenuPazaakGame extends GameMenu {
    */
   update(delta: number){
     super.update(delta);
+    GameState.PazaakManager.updateButtonFlashes(delta);
     if(!GameState.MenuManager.InGameConfirm.isVisible() && !sharedPazaak()?.isShown()){
       GameState.PazaakManager.ProcessActionQueue(delta);
     }
@@ -423,7 +412,7 @@ export class MenuPazaakGame extends GameMenu {
    * Rebuild the menu
    */
   rebuild(){
-    this.setTurnIndicator(GameState.PazaakManager.TurnMode);
+    this.setTurnIndicator(GameState.PazaakManager.TurnLight);
 
     const names = sharedPazaak()?.names();
     // Keep the layout's own text when the player has no name to show.
@@ -432,10 +421,10 @@ export class MenuPazaakGame extends GameMenu {
       this.LBL_PLRNAME?.setText(playerName);
     }
     const opponent = GameState.PazaakManager.Opponent;
-    this.LBL_NPCNAME?.setText(names?.[1] ?? (opponent ? (opponent.getName() || '') : ''));
+    this.LBL_NPCNAME?.setText(names?.[1] ?? (opponent?.getFullName() || ''));
 
-    this.updateTurnButton(this.getEndTurnButton(), GameState.PazaakManager.TurnState == PazaakTurnState.END_TURN);
-    this.updateTurnButton(this.getStandButton(), GameState.PazaakManager.TurnState == PazaakTurnState.STAND);
+    this.updateTurnButton(this.getEndTurnButton(), GameState.PazaakManager.ButtonFlashes.endTurn);
+    this.updateTurnButton(this.getStandButton(), GameState.PazaakManager.ButtonFlashes.stand);
 
     this.showWatching(!!sharedPazaak()?.isWatching());
 
@@ -471,6 +460,7 @@ export class MenuPazaakGame extends GameMenu {
 
         tableCardButton.show();
         tableCardButton.setFillTextureName(slot.textures[!slot.flipped ? 0 : 1]);
+        this.shadeCard(tableCardButton, table.stand && !GameState.PazaakManager.SetOver);
 
         tableCardLabel.show();
         this.setCardLabelText(tableCardLabel, slot.modifierLabel);
@@ -502,7 +492,9 @@ export class MenuPazaakGame extends GameMenu {
           handCardLabel.show();
           // Plus/minus cards read +N or -N depending on which way they are flipped.
           this.setCardLabelText(handCardLabel, GameState.PazaakManager.getHandCardLabelText(slot, !!flipped, !!swapped));
-          handCardButton.disableSelection = this.noClicks() || table.handCardPlayed;
+          const playable = GameState.PazaakManager.canPlayHandCard();
+          handCardButton.disableSelection = !playable;
+          this.shadeCard(handCardButton, !playable);
         }else{
           handCardButton.setFillTextureName(this.cardBackTexture, false);
           handCardLabel.hide();
@@ -514,7 +506,6 @@ export class MenuPazaakGame extends GameMenu {
         if(handCardFlipButton){
           if(this.isFlippableHandCard(slot)){
             handCardFlipButton.show();
-            handCardFlipButton.disableSelection = this.noClicks() || table.handCardPlayed;
           }else{
             handCardFlipButton.hide();
           }
@@ -539,25 +530,41 @@ export class MenuPazaakGame extends GameMenu {
     this.confirmForfeit();
   }
 
+  /** Darken a card that is out of play. */
+  shadeCard(button: GUIControl, shaded: boolean){
+    const shade = shaded ? 0.667 : 1;
+    button.setFillColor(shade, shade, shade);
+  }
+
   /**
-   * Pulse the button whose action the player just took, red on their own turn.
+   * Flash the button whose action was just taken: cyan for the player, red for
+   * the opponent.
    */
-  updateTurnButton(button: GUIButton | undefined, pulsing: boolean){
+  updateTurnButton(button: GUIButton | undefined, flash: IPazaakButtonFlash | undefined){
     if(!button){ return; }
-    button.pulsing = pulsing;
-    button.disableSelection = this.noClicks();
+    const enabled = GameState.PazaakManager.canEndTurn();
+    button.disableSelection = !enabled && !flash;
     const palette = guiTextPalette();
-    if(pulsing && GameState.PazaakManager.TurnMode == PazaakTurnMode.PLAYER){
-      button.defaultColor.setRGB(1, 0, 0);
-      button.defaultHighlightColor.setRGB(1, 0, 0);
-    }else if(pulsing){
-      button.defaultColor.setRGB(...rgbArgs(palette.standard));
-      button.defaultHighlightColor.setRGB(...rgbArgs(palette.standard));
-    }else{
-      button.defaultColor.setRGB(...rgbArgs(palette.standard));
-      button.defaultHighlightColor.setRGB(...rgbArgs(palette === K1_TEXT_PALETTE ? { r: 1, g: 1, b: 0 } : palette.highlight));
+    const k1 = palette === K1_TEXT_PALETTE;
+    if(flash){
+      const color = flash.player ? FLASH_PLAYER : (k1 ? FLASH_OPPONENT_K1 : FLASH_OPPONENT_TSL);
+      const amount = (Math.sin(flash.time * FLASH_SPEED) + 1) / 2;
+      const mix = (from: number, to: number) => from * 0.5 * (1 - amount) + to * amount;
+      const standard = palette.standard;
+      button.setTextColor(mix(standard.r, color.r), mix(standard.g, color.g), mix(standard.b, color.b));
+      this.flashing.add(button);
+      return;
+    }
+    button.defaultColor.setRGB(...rgbArgs(palette.standard));
+    button.defaultHighlightColor.setRGB(...rgbArgs(k1 ? { r: 1, g: 1, b: 0 } : palette.highlight));
+    if(this.flashing.delete(button)){
+      const color = button.hover && enabled ? button.defaultHighlightColor : button.defaultColor;
+      button.setTextColor(color.r, color.g, color.b);
     }
   }
+
+  /** Buttons whose text colour a flash has changed. */
+  private flashing: Set<GUIButton> = new Set();
 
   /** Swap a fill texture only when it differs, so rebuild() can run every frame. */
   setFillIfChanged(control: GUIControl | undefined, texture: string){

@@ -28,7 +28,8 @@ class FakeCreature {
     featGainPoints: [1], featGainBonuses: [0], getFeatStatus: (feat: any) => LIST_STATUS[feat.id],
   }];
   str = 8; dex = 8; con = 8; int = 8; wis = 8; cha = 8;
-  skills = [skill(true), skill(true), skill(false), skill()];
+  // Companions can't learn the first one, as with Persuade.
+  skills = [{ ...skill(true), npcCanUse: false }, skill(true), skill(false), skill()];
   feats: { id: number }[] = [];
   portraitId = 0;
   skillPoints = 0;

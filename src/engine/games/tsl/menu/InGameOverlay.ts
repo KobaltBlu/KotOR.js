@@ -1,12 +1,13 @@
+import { orderSwitchWeapons } from "@engine/actions/orderSwitchWeapons";
 import { Anchor } from "@core/enums/gui/Anchor";
 import { GameState } from "@engine/runtime/GameState";
 import { LBL_MapView } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox, GUIProgressBar } from "@engine/gui";
-import { InGameOverlay as K1_InGameOverlay } from "@engine/games/kotor/menu/InGameOverlay";
+import { InGameOverlay as K1_InGameOverlay, type SlotTooltips } from "@engine/games/kotor/menu/InGameOverlay";
+import { pulseJournalMark } from "@engine/games/journalMark";
 import { ActionMenuManager } from "@engine/menu/ActionMenuManager";
 import { TalentObject } from "@engine/talents";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
-import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import type { OdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
@@ -14,6 +15,10 @@ import { addPartyPortraits } from "@engine/games/partyPortraits";
 import type { GFFObject } from "@core/resource/GFFObject";
 import { GUINode } from "@engine/gui/GUINode";
 import { KeyMapAction } from "@core/enums/controls/KeyMapAction";
+import { askSoloMode } from "@engine/menu/soloModeQuery";
+
+/** The frames around the action slots. */
+const SLOT_FRAME = { r: 0.4, g: 0.4, b: 0.3 };
 
 const TLK_HELP_EQUIP = 31387;
 const TLK_HELP_INVENTORY = 48621;
@@ -29,8 +34,14 @@ const TLK_HELP_STEALTH = 247;
 const TLK_HELP_CLEAR_ACTION = 48800;
 const TLK_HELP_CANCEL_COMBAT = 109864;
 const TLK_HELP_SWITCH_WEAPONS = 49127;
+const TLK_HELP_SLOTS: SlotTooltips = {
+  up: 48784,
+  down: 48802,
+  self: [48803, 48804, 48805, 48806, 125001, 125002],
+  target: [48792, 48807, 48808],
+};
 
-const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow'];
+const preloadTextures = ['enemy_bar', 'hostilearrow', 'friend_bar', 'friendlyarrow', 'poison_bar'];
 const preloadTexturesMap = new Map<string, OdysseyTexture>();
 
 const ARROW_SCALE = 32;
@@ -174,6 +185,12 @@ export class InGameOverlay extends K1_InGameOverlay {
     addPartyPortraits(gff, 3, { x: 0, y: -39 });
   }
 
+  /** The leader's portrait opens their equipment, or the character sheet when a level is waiting. */
+  onLeaderPortrait() {
+    if(GameState.PartyManager.party[0]?.canLevelUp()) this.manager.MenuCharacter.open();
+    else this.manager.MenuEquipment.open();
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
     if(skipInit) return;
@@ -293,7 +310,7 @@ export class InGameOverlay extends K1_InGameOverlay {
 
       this.TB_SOLO.addEventListener('click', (e) => {
         e.stopPropagation();
-        GameState.PartyManager.setSoloMode(!GameState.SOLOMODE);
+        askSoloMode();
       });
 
       this.TB_STEALTH.addEventListener('click', (e) => {
@@ -305,7 +322,7 @@ export class InGameOverlay extends K1_InGameOverlay {
       this.BTN_SWAPWEAPONS?.addEventListener('click', (e) => {
         e.stopPropagation();
         const pc = GameState.PartyManager.getCurrentPlayer();
-        if(pc) GameState.ActionFactory.AddSwitchWeaponsAction(pc);
+        if(pc) orderSwitchWeapons(pc);
       });
 
       this.BTN_MINIMAP?.addEventListener('click', (e) => {
@@ -336,16 +353,18 @@ export class InGameOverlay extends K1_InGameOverlay {
         control?.setKeymapAction(action).setTooltipText(GameState.TLKManager.GetStringById(strref).Value);
       }
 
+      this.setSlotTooltips(TLK_HELP_SLOTS);
+
       this.BTN_CHAR1.addEventListener('click', (e) => {
-        this.manager.MenuEquipment.open()
+        if(!ActionMenuManager.givePartyItem(0)) this.onLeaderPortrait();
       });
 
       this.BTN_CHAR2.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(2);
+        if(!ActionMenuManager.givePartyItem(2)) this.leadFromPortrait(2);
       });
 
       this.BTN_CHAR3.addEventListener('click', (e) => {
-        GameState.PartyManager.SwitchLeaderAtIndex(1);
+        if(!ActionMenuManager.givePartyItem(1)) this.leadFromPortrait(3);
       });
 
       this.BTN_CLEARALL.addEventListener('click', (e) => {
@@ -363,45 +382,24 @@ export class InGameOverlay extends K1_InGameOverlay {
         this.onClearOneButtonPressed();
       });
 
-      this.LBL_QUEUE0.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatAction();
-      });
-
-      this.LBL_QUEUE1.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(0);
-      });
-
-      this.LBL_QUEUE2.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(1);
-      });
-
-      this.LBL_QUEUE3.addEventListener('click', (e) => {
-        e.stopPropagation();
-        GameState.PartyManager.getCurrentPlayer().clearCombatActionAtIndex(2);
-      });
-
       for(let i = 0; i < ActionMenuManager.TARGET_MENU_COUNT; i++){
 
         this.getControlByName('LBL_TARGET'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           ActionMenuManager.onTargetMenuAction(i);
         });
 
         this.getControlByName('BTN_TARGETUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.targetPanels[i].previousAction();
+          this.stepArrow(true, i, -1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_TARGETDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.targetPanels[i].nextAction();
+          this.stepArrow(true, i, 1);
           this.UpdateTargetUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }
@@ -410,24 +408,26 @@ export class InGameOverlay extends K1_InGameOverlay {
 
         this.getControlByName('LBL_ACTION'+i).addEventListener('click', (e) => {
           e.stopPropagation();
+          this.clearQueueOnShift();
           ActionMenuManager.onSelfMenuAction(i);
         });
 
         this.getControlByName('BTN_ACTIONUP'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.selfPanels[i].previousAction();
+          this.stepArrow(false, i, -1);
           this.UpdateSelfUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
         this.getControlByName('BTN_ACTIONDOWN'+i).addEventListener('click', (e) => {
           e.stopPropagation();
-          ActionMenuManager.ActionPanels.selfPanels[i].nextAction();
+          this.stepArrow(false, i, 1);
           this.UpdateSelfUIIcon(i);
-          GameState.AutoPauseManager.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
         });
 
       }
+
+      for(let i = 0; i < ActionMenuManager.TARGET_MENU_COUNT; i++) this.colourSlotFrame('BTN_TARGET'+i);
+      for(let i = 0; i < ActionMenuManager.SELF_MENU_COUNT; i++) this.colourSlotFrame('BTN_ACTION'+i);
 
       //BTN_ACTION buttons alignment fix
       this.BTN_ACTIONUP5.anchor = Anchor.BottomLeft;
@@ -449,6 +449,8 @@ export class InGameOverlay extends K1_InGameOverlay {
       this.namePlateArrow.visible = true;
       this.tGuiPanel.widget.add(this.namePlateArrow);
 
+      this.captureTargetMenuLayout();
+
       try{
         await this.xboxHud.load();
       }catch(e){
@@ -459,6 +461,10 @@ export class InGameOverlay extends K1_InGameOverlay {
     });
   }
 
+
+  private colourSlotFrame(name: string) {
+    this.getControlByName(name)?.setBorderColor(SLOT_FRAME.r, SLOT_FRAME.g, SLOT_FRAME.b);
+  }
 
   show() {
     super.show();
@@ -472,6 +478,11 @@ export class InGameOverlay extends K1_InGameOverlay {
     this.BTN_TARGETDOWN0.flipY();
     this.BTN_TARGETDOWN1.flipY();
     this.BTN_TARGETDOWN2.flipY();
+  }
+
+  update(delta = 0) {
+    pulseJournalMark(this.BTN_JOU);
+    super.update(delta);
   }
 
   resize() {

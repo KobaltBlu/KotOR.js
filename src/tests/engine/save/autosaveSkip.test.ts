@@ -19,7 +19,7 @@ describe('skipAutoSave', () => {
   });
 
   it('is cleared when a save is loaded', () => {
-    const load = body(read('engine', 'save', 'SaveGame.ts'), '  async load(){', 300);
+    const load = body(read('engine', 'save', 'SaveGame.ts'), '  async load(fromMainMenu = false){', 400);
     expect(load).toMatch(/ModuleLoadCoordinator\.skipAutoSave = false;/);
   });
 

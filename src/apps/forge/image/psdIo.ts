@@ -18,7 +18,7 @@ import {
   isRasterLayer,
   transparentPixels,
 } from "@apps/forge/image/imageDocument";
-import { copyRect } from "@apps/forge/image/imageOps";
+import { moveMask, placePicture, wholePicture } from "@apps/forge/image/imageLayerParts";
 import {
   DEFAULT_ENCODE_POLICY,
   DEFAULT_RGBA_BLACK,
@@ -26,7 +26,7 @@ import {
   type ImageBlendMode,
   type ImageDocument,
   type ImageLayer,
-  type ImagePsdPassthrough,
+  type ImageMask,
 } from "@apps/forge/image/imageTypes";
 
 const PSD_READ_OPTIONS = { useImageData: true, useRawThumbnail: true } as const;
@@ -158,36 +158,94 @@ function pixelArrayToRgba8(data: PixelArray, width: number, height: number): Uin
   return out;
 }
 
-function expandLayerPixels(node: Layer, docW: number, docH: number): Uint8ClampedArray {
-  const out = transparentPixels(docW, docH);
-  const imageData = node.imageData;
+/** Put a PSD layer's picture on the canvas, keeping what sticks out. False when it has none. */
+function placeNodePicture(layer: ImageLayer, node: Layer, docW: number, docH: number): boolean {
+  const { imageData } = node;
   if (!imageData || imageData.width <= 0 || imageData.height <= 0) {
-    return out;
+    return false;
   }
-  const src = pixelArrayToRgba8(imageData.data, imageData.width, imageData.height);
-  copyRect(
-    src,
-    imageData.width,
-    imageData.height,
-    0,
-    0,
-    imageData.width,
-    imageData.height,
-    out,
-    docW,
-    node.left || 0,
-    node.top || 0,
-  );
-  return out;
+  const { width, height } = imageData;
+  placePicture(layer, {
+    x: node.left || 0,
+    y: node.top || 0,
+    width,
+    height,
+    pixels: pixelArrayToRgba8(imageData.data, width, height),
+  }, docW, docH);
+  return true;
+}
+
+/** The mask that shows: with both a painted and a vector one, the PSD holds the two put together as well. */
+function readMask(node: Layer, docW: number, docH: number): ImageMask | undefined {
+  const mask = node.realMask?.imageData ? node.realMask : node.mask;
+  if (!mask || mask.disabled) {
+    return undefined;
+  }
+  const density = mask === node.mask ? mask.userMaskDensity ?? 1 : 1;
+  const shown = (value: number) => Math.round(255 - (255 - value) * density);
+  const outside = shown(mask.defaultColor ?? 0);
+  const data = mask.imageData;
+  if (!data && outside === 255) {
+    return undefined;
+  }
+  const own: ImageMask = { pixels: new Uint8Array(data ? data.width * data.height : 0), outside };
+  if (data) {
+    const rgba = pixelArrayToRgba8(data.data, data.width, data.height);
+    for (let i = 0; i < own.pixels.length; i++) own.pixels[i] = shown(rgba[i * 4]);
+  }
+  return {
+    ...moveMask(own, data?.width ?? 0, data?.height ?? 0, mask.left || 0, mask.top || 0, docW, docH),
+    psd: { mask: node.mask, realMask: node.realMask, vectorMask: node.vectorMask },
+  };
+}
+
+function writeMask(node: Layer, layer: ImageLayer, doc: ImageDocument): void {
+  const { mask } = layer;
+  if (!mask) {
+    return;
+  }
+  if (mask.psd) {
+    Object.assign(node, mask.psd);
+    return;
+  }
+  const data = new Uint8ClampedArray(mask.pixels.length * 4);
+  for (let i = 0; i < mask.pixels.length; i++) {
+    data.fill(mask.pixels[i], i * 4, i * 4 + 3);
+    data[i * 4 + 3] = 255;
+  }
+  node.mask = {
+    left: 0,
+    top: 0,
+    right: doc.width,
+    bottom: doc.height,
+    // The file only has room for these two.
+    defaultColor: mask.outside > 127 ? 255 : 0,
+    imageData: { width: doc.width, height: doc.height, data },
+  };
+  node.realMask = undefined;
+  node.vectorMask = undefined;
+}
+
+function writePicture(node: Layer, layer: ImageLayer, doc: ImageDocument): void {
+  const { x, y, width, height, pixels } = wholePicture(layer, doc.width, doc.height);
+  node.left = x;
+  node.top = y;
+  node.right = x + width;
+  node.bottom = y + height;
+  node.canvas = undefined;
+  node.imageData = { width, height, data: pixels };
 }
 
 function convertNodeImageDataTo8Bit(node: Layer): void {
-  if (node.imageData && node.imageData.data && !(node.imageData.data instanceof Uint8ClampedArray) && !(node.imageData.data instanceof Uint8Array)) {
-    node.imageData = {
-      width: node.imageData.width,
-      height: node.imageData.height,
-      data: pixelArrayToRgba8(node.imageData.data, node.imageData.width, node.imageData.height),
-    };
+  for (const part of [node, node.mask, node.realMask]) {
+    const image = part?.imageData;
+    if (image?.data && !(image.data instanceof Uint8ClampedArray) && !(image.data instanceof Uint8Array)) {
+      part!.imageData = {
+        width: image.width,
+        height: image.height,
+        data: pixelArrayToRgba8(image.data, image.width, image.height),
+      };
+    }
   }
   const children = node.children;
   if (!children) {
@@ -203,7 +261,7 @@ function convertPsdTo8Bit(psd: Psd, warnings: string[]): void {
   if (bits === 8) {
     return;
   }
-  warnings.push(`PSD is ${bits}-bit; converted to 8-bit for editing.`);
+  warnings.push(`This PSD has ${bits} bits per channel. Forge works with 8, so saving it as a PSD loses the finer steps.`);
   psd.bitsPerChannel = 8;
   if (psd.imageData) {
     psd.imageData = {
@@ -240,50 +298,27 @@ function walkPsdChildren(
     const id = allocLayerId();
     map[id] = node;
     const blendInfo = mapBlendFromPsd(node.blendMode);
-    if (kind === "group") {
-      layers.push(createLayer(docW, docH, {
-        id,
-        name: node.name || "Group",
-        visible: !node.hidden,
-        opacity: opacityFromPsd(node),
-        blend: blendInfo.blend,
-        foreignBlend: blendInfo.foreignBlend,
-        kind: "group",
-        groupDepth: depth,
-        editable: false,
-        pixels: new Uint8ClampedArray(0),
-      }));
-      walkPsdChildren(node.children || [], depth + 1, docW, docH, layers, map);
-      continue;
-    }
-    if (kind === "passthrough") {
-      layers.push(createLayer(docW, docH, {
-        id,
-        name: node.name || "Layer",
-        visible: !node.hidden,
-        opacity: opacityFromPsd(node),
-        blend: blendInfo.blend,
-        foreignBlend: blendInfo.foreignBlend,
-        kind: "passthrough",
-        groupDepth: depth,
-        editable: false,
-        pixels: new Uint8ClampedArray(0),
-      }));
-      continue;
-    }
-    layers.push(createLayer(docW, docH, {
+    const layer = createLayer(docW, docH, {
       id,
-      name: node.name || "Layer",
+      name: node.name || (kind === "group" ? "Group" : "Layer"),
       visible: !node.hidden,
       opacity: opacityFromPsd(node),
       blend: blendInfo.blend,
       foreignBlend: blendInfo.foreignBlend,
-      lockTransparent: !!(node.transparencyProtected || node.protected?.transparency),
-      kind: "raster",
+      lockTransparent: kind === "raster" && !!(node.transparencyProtected || node.protected?.transparency),
+      kind,
       groupDepth: depth,
-      editable: true,
-      pixels: expandLayerPixels(node, docW, docH),
-    }));
+      editable: kind === "raster",
+      clipping: !!node.clipping,
+      mask: readMask(node, docW, docH),
+    });
+    layers.push(layer);
+    if (kind === "group") {
+      walkPsdChildren(node.children || [], depth + 1, docW, docH, layers, map);
+      continue;
+    }
+    // Text and smart objects come with a picture of themselves, which shows though it can't be painted on.
+    placeNodePicture(layer, node, docW, docH);
   }
 }
 
@@ -292,23 +327,17 @@ function forgeLayerToPsdNode(layer: ImageLayer, doc: ImageDocument): Layer {
     name: layer.name,
     hidden: !layer.visible,
     opacity: Math.max(0, Math.min(1, layer.opacity)),
-    blendMode: FORGE_TO_PSD[layer.blend],
     transparencyProtected: layer.lockTransparent,
+    clipping: !!layer.clipping,
   };
+  applyBlendToNode(node, layer);
+  writeMask(node, layer, doc);
   if (layer.kind === "group") {
     node.children = [];
     node.opened = true;
     return node;
   }
-  node.left = 0;
-  node.top = 0;
-  node.right = doc.width;
-  node.bottom = doc.height;
-  node.imageData = {
-    width: doc.width,
-    height: doc.height,
-    data: layer.pixels,
-  };
+  writePicture(node, layer, doc);
   return node;
 }
 
@@ -327,21 +356,12 @@ function patchPsdNode(node: Layer, layer: ImageLayer, doc: ImageDocument): void 
   if (node.protected) {
     node.protected.transparency = layer.lockTransparent;
   }
-  node.left = 0;
-  node.top = 0;
-  node.right = doc.width;
-  node.bottom = doc.height;
-  node.canvas = undefined;
-  node.imageData = {
-    width: doc.width,
-    height: doc.height,
-    data: layer.pixels,
-  };
+  writeMask(node, layer, doc);
+  writePicture(node, layer, doc);
 }
 
-function rebuildPsdChildren(doc: ImageDocument, passthrough: ImagePsdPassthrough): Layer[] {
+function rebuildPsdChildren(doc: ImageDocument, nodes: Record<string, Layer>): Layer[] {
   const layers = doc.layers;
-  const nodes = passthrough.nodes;
   let i = 0;
   const take = (parentDepth: number): Layer[] => {
     const out: Layer[] = [];
@@ -370,14 +390,7 @@ function rebuildPsdChildren(doc: ImageDocument, passthrough: ImagePsdPassthrough
 }
 
 function buildSimplePsd(doc: ImageDocument): Psd {
-  const children: Layer[] = [];
-  for (let i = 0; i < doc.layers.length; i++) {
-    const layer = doc.layers[i];
-    if (!isRasterLayer(layer)) {
-      continue;
-    }
-    children.push(forgeLayerToPsdNode(layer, doc));
-  }
+  const children = rebuildPsdChildren(doc, {});
   const composite = flattenDocument(doc);
   return {
     width: doc.width,
@@ -405,13 +418,14 @@ function stripCanvasThumbnail(psd: Psd): void {
 
 /**
  * Open a PSD into a Forge image document, keeping the original layer tree.
+ * `warn` hears of what saving it again would lose.
  */
-export function readForgePsd(buffer: Uint8Array): ImageDocument {
+export function readForgePsd(buffer: Uint8Array, warn?: (message: string) => void): ImageDocument {
   const psd = readPsd(psdBufferLike(buffer), PSD_READ_OPTIONS);
   const warnings: string[] = [];
   convertPsdTo8Bit(psd, warnings);
   for (let i = 0; i < warnings.length; i++) {
-    console.warn(warnings[i]);
+    warn?.(warnings[i]);
   }
   const width = Math.max(1, psd.width | 0);
   const height = Math.max(1, psd.height | 0);
@@ -455,7 +469,7 @@ export function writeForgePsd(doc: ImageDocument): Uint8Array {
     psd.width = doc.width;
     psd.height = doc.height;
     psd.bitsPerChannel = 8;
-    psd.children = rebuildPsdChildren(doc, doc.psd);
+    psd.children = rebuildPsdChildren(doc, doc.psd.nodes);
     psd.canvas = undefined;
     psd.imageData = {
       width: doc.width,

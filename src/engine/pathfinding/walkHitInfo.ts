@@ -36,8 +36,9 @@ export function createWalkHitInfo(): WalkHitInfo {
 }
 
 /**
- * Approximate SetHitInfoForCreature.
- * Fills hit from circle(creature) ∩ segment intersection (nearest to line start).
+ * Contact with a creature's circle: the point where the line first meets it,
+ * with the normal pointing from the centre to that point. A line that lies
+ * wholly inside the circle has no such point and uses its closest approach.
  */
 export function setHitInfoForCreature(
   creaturePos: Vector3,
@@ -77,10 +78,24 @@ export function setHitInfoForCreature(
   const dist = Math.hypot(dx, dy);
   if(dist > radius + 1e-4) return false;
 
-  // Hit on circle toward line start direction along segment
   const inv = dist > 1e-8 ? 1 / dist : 0;
-  const nx = dist > 1e-8 ? dx * inv : -aby / Math.sqrt(abLenSq);
-  const ny = dist > 1e-8 ? dy * inv : abx / Math.sqrt(abLenSq);
+  let nx = dist > 1e-8 ? dx * inv : -aby / Math.sqrt(abLenSq);
+  let ny = dist > 1e-8 ? dy * inv : abx / Math.sqrt(abLenSq);
+
+  const sx = ax - cx;
+  const sy = ay - cy;
+  const b = 2 * (sx * abx + sy * aby);
+  const disc = b * b - 4 * abLenSq * (sx * sx + sy * sy - radius * radius);
+  if(disc >= 0){
+    const root = Math.sqrt(disc);
+    const near = (-b - root) / (2 * abLenSq);
+    const far = (-b + root) / (2 * abLenSq);
+    const meet = near >= 0 && near <= 1 ? near : (far >= 0 && far <= 1 ? far : -1);
+    if(meet >= 0){
+      nx = (sx + abx * meet) / radius;
+      ny = (sy + aby * meet) / radius;
+    }
+  }
 
   hit.kind = WalkHitKind.Edge;
   hit.hitPoint.set(

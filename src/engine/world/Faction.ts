@@ -7,8 +7,8 @@ import { GFFField } from "@core/resource/GFFField";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { ReputationConstant } from "@engine/enums/engine/ReputationConstant";
 
+import { GameState } from "@engine/runtime/GameState";
 import { isCreature } from "@engine/module/guards/isCreature";
-import { isPlayer } from "@engine/module/guards/isPlayer";
 
 /**
  * Faction class.
@@ -86,168 +86,87 @@ export class Faction {
     return undefined;
   }
 
-  getWeakestMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let lowerCR = Infinity;
-      let cLowestCR = 0;
-      let currentCreature = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cLowestCR = creature.challengeRating;
-          if(cLowestCR < lowerCR){
-            lowerCR = cLowestCR;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /**
+   * The member with the highest score, the first of equals. When it must be
+   * visible, only members with a clear line to the given creature count.
+   */
+  private pickMember(score: (creature: Creature) => number, floor: number, visibleTo?: Creature): Creature | undefined {
+    let best = floor;
+    let picked: Creature | undefined;
+    for(const creature of this.creatures){
+      if(creature.faction != this) continue;
+      const value = score(creature);
+      if(!(value > best)) continue;
+      if(visibleTo && !creature.hasLineOfSight(visibleTo, Infinity, { ignorePerceptionRange: true })) continue;
+      best = value;
+      picked = creature;
+    }
+    return picked;
   }
 
-  getStrongestMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let highestCR = -Infinity;
-      let cHighestCR = 0;
-      let currentCreature = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cHighestCR = creature.challengeRating;
-          if(cHighestCR > highestCR){
-            highestCR = cHighestCR;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /** The member with the highest challenge rating. */
+  getLeader(){
+    return this.pickMember((creature) => creature.challengeRating, 0);
   }
 
-  getMostDamagedMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let lowestHP = Infinity;
-      let cLowestHP = 0;
-      let currentCreature: GameObject = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cLowestHP = creature.getMaxHP() - creature.currentHitPoints;
-          if(cLowestHP < lowestHP){
-            lowestHP = cLowestHP;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /** The member with the fewest levels. */
+  getWeakestMember(visibleTo?: Creature){
+    return this.pickMember((creature) => -creature.getTotalClassLevel(), -999, visibleTo);
   }
 
-  getLeastDamagedMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let highestHP = -Infinity;
-      let cHighestHP = 0;
-      let currentCreature = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cHighestHP = creature.getMaxHP() + creature.currentHitPoints;
-          if(cHighestHP > highestHP){
-            highestHP = cHighestHP;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /** The member with the most levels. */
+  getStrongestMember(visibleTo?: Creature){
+    return this.pickMember((creature) => creature.getTotalClassLevel(), 0, visibleTo);
   }
 
-  getWorstACMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let ac = Infinity;
-      let cAC = 0;
-      let currentCreature = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cAC = creature.getAC();
-          if(cAC < ac){
-            ac = cAC;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /** The living member missing the most hit points. */
+  getMostDamagedMember(visibleTo?: Creature){
+    return this.pickMember((creature) => creature.isDead() ? -Infinity : creature.getMaxHP() - creature.getHP(), -1, visibleTo);
   }
 
-  getBestACMember(bMustBeVisible = false){
-    // if(oTarget instanceof Creature){
-      let ac = -Infinity;
-      let cAC = 0;
-      let currentCreature = undefined;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          cAC = creature.getAC();
-          if(cAC > ac){
-            ac = cAC;
-            currentCreature = creature;
-          }
-        }
-      }
-      return currentCreature; 
-    // }
-    return undefined;
+  /** The living member missing the fewest hit points. */
+  getLeastDamagedMember(visibleTo?: Creature){
+    return this.pickMember((creature) => creature.isDead() ? -Infinity : creature.getHP() - creature.getMaxHP(), -999, visibleTo);
   }
 
+  getWorstACMember(visibleTo?: Creature){
+    return this.pickMember((creature) => -creature.getAC(), -999, visibleTo);
+  }
+
+  getBestACMember(visibleTo?: Creature){
+    return this.pickMember((creature) => creature.getAC(), 0, visibleTo);
+  }
+
+  /** Neither game adds a faction's credits up: the answer is always 0. */
   getMemberGold(){
-    let gold = 0;
-    let creature;
-    for(let i = 0, len = this.creatures.length; i < len; i++){
-      creature = this.creatures[i];
-      if(creature.faction == this){
-        gold += creature.getGold();
-      }
-    }
-    return gold;
+    return 0;
   }
 
+  /** How the target feels about the members, on average (0 to 100). */
   getAverageReputation(oTarget: GameObject){
-    if(isCreature(oTarget)){
-      let totalRep = 0;
-      let totalCreatures = 0;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          totalRep += this.getCreatureReputation(oTarget);
-          totalCreatures++;
-        }
-      }
-      return Math.floor(totalRep / totalCreatures); 
-    }
-    return -1;
+    if(!isCreature(oTarget)) return 0;
+    const members = this.creatures.filter((creature) => creature.faction == this);
+    if(!members.length) return 0;
+    let total = 0;
+    for(const member of members) total += GameState.FactionManager.GetReputation(oTarget, member);
+    return Math.min(100, Math.max(0, Math.trunc(total / members.length)));
   }
 
+  /**
+   * The faction's alignment as an ALIGNMENT_* constant. A lone member gives its
+   * own; several give good or evil, whichever their average constant is nearer.
+   */
   getAverageGoodEvilAlignment(){
-    // if(oTarget instanceof Creature){
-      let totalGoodEvil = 0;
-      let totalCreatures = 0;
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          totalGoodEvil += creature.getGoodEvil();
-          totalCreatures++;
-        }
-      }
-      return Math.floor(totalGoodEvil / totalCreatures); 
-    // }
-    return -1;
+    const NEUTRAL = 1, GOOD = 2, EVIL = 3;
+    const alignments = this.creatures.filter((creature) => creature.faction == this).map((creature) => {
+      const goodEvil = creature.getGoodEvil();
+      if(goodEvil < 41) return EVIL;
+      return goodEvil < 60 ? NEUTRAL : GOOD;
+    });
+    if(!alignments.length) return NEUTRAL;
+    if(alignments.length == 1) return alignments[0];
+    const average = Math.trunc(alignments.reduce((sum, value) => sum + value, 0) / alignments.length);
+    return Math.abs(average - GOOD) < Math.abs(average - EVIL) ? GOOD : EVIL;
   }
 
   getAverageLevel(){
@@ -282,47 +201,34 @@ export class Faction {
     return -1;
   }
 
+  /**
+   * Both games keep adding to one count for every class of every member, so
+   * the answer is the last class of the last member rather than the commonest.
+   */
   getMostFrequestClass(){
-    // if(oTarget instanceof Creature){
-      let classCount = new Map();
-      for(let i = 0, len = this.creatures.length; i < len; i++){
-        let creature = this.creatures[i];
-        if(creature.faction == this){
-          let creatureClass = creature.getMainClass();
-          if(creatureClass){
-            classCount.set(creatureClass, (typeof classCount.get(creatureClass) == 'number') ? classCount.get(creatureClass) + 1 : 1);
-          }
-        }
-      }
-      if(classCount.size){
-        let bestClass = undefined;
-        let count = -Infinity;
-        for(let c of classCount.entries()){
-          if(c[1] > count){
-            bestClass = c[0];
-            count = c[1];
-          }
-        }
-        return typeof bestClass == 'number' ? bestClass : -1; 
-      }else{
-        return -1;
-      }
-    // }
-    return -1;
+    const members = this.creatures.filter((creature) => creature.faction == this);
+    return members.flatMap((creature) => creature.classes).pop()?.id ?? 0;
   }
 
-  getFactionMemberByIndex(index = 0, isPCOnly = false){
-    let cIdx = 0;
-    for(let i = 0, len = this.creatures.length; i < len; i++){
-      let creature = this.creatures[i];
-      if(creature.faction == this){
-        if(cIdx == index){
-          if(!isPCOnly || isPlayer(creature))
-            return creature;
-        }
-        cIdx++;
+  /** Where the next search for a member carries on. */
+  private nextMemberIndex = 0;
+
+  /** The first player character of the faction, or the first member who isn't one. */
+  getFirstMember(isPC = true){
+    this.nextMemberIndex = 0;
+    return this.getNextMember(isPC);
+  }
+
+  /** The one after the member found last, whichever script asked for that. */
+  getNextMember(isPC = true): Creature | undefined {
+    for(let i = this.nextMemberIndex; i < this.creatures.length; i++){
+      const creature = this.creatures[i];
+      if(creature.faction == this && !!creature.isPC === isPC){
+        this.nextMemberIndex = i + 1;
+        return creature;
       }
     }
+    return undefined;
   }
 
   toStruct(structIdx: number){

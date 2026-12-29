@@ -35,7 +35,7 @@ export function heroOf(creature: GameObject | undefined): Creature | undefined {
 
 /** Whose name the conversation uses for the player, when it is not the main character's. */
 export function namedInTalk(): Creature | undefined {
-  const { privateOwner } = GameState.CutsceneManager;
+  const privateOwner = GameState.CutsceneManager?.privateOwner;
   return privateOwner && (isMultiplayerGuest() || isGuestHero(privateOwner)) ? privateOwner : ownHero();
 }
 
@@ -95,9 +95,12 @@ export function partySeenBy(script: RunningScript): Creature[] {
 /** The hook of a multiplayer mod's scripts about one guest's hero. */
 export const HERO_HOOK = 'MultiplayerHero';
 
-/** Whoever walked in or out, as a script sees it: a guest's hero counts as the leader. Traps still hit the one who stepped on them. */
-export function walkerSeenBy(script: RunningScript, walker: GameObject | undefined): GameObject | undefined {
-  if(script.scriptKey === HERO_HOOK) return walker;
+/**
+ * Whoever walked in or out, as a script sees it: a guest's hero counts as the leader. Traps still hit the one who stepped on them.
+ * A multiplayer mod's script is about `hero`, though the area last saw someone else.
+ */
+export function walkerSeenBy(script: RunningScript, walker: GameObject | undefined, hero?: GameObject): GameObject | undefined {
+  if(script.scriptKey === HERO_HOOK) return hero;
   if(!isGuestHero(walker) || (script.caller as { type?: number } | undefined)?.type === ModuleTriggerType.TRAP) return walker;
   return storyParty()[0] ?? walker;
 }

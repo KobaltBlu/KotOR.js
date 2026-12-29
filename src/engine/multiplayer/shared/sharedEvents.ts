@@ -154,7 +154,7 @@ export const SHARED_CODECS = {
   }),
   [SharedEvent.CastChange]: struct({ serial: u32, stopped: bool, flightMs: f32 }),
   [SharedEvent.Gift]: struct({ from: text(64), item: text(256) }),
-  [SharedEvent.Credits]: struct({ isTransparent: bool }),
+  [SharedEvent.Credits]: struct({ isTransparent: bool, music: text(16) }),
   [SharedEvent.Pazaak]: PAZAAK_BOARD,
   [SharedEvent.PazaakNews]: PAZAAK_NEWS,
   /** `isLeaving` when the story waits for an answer; `taken` are the companions the host has. */
@@ -177,8 +177,7 @@ export const SHARED_CODECS = {
     isClosed: bool, offersReturn: bool, returnName: i32, returnQuestion: i32,
     notes: list(struct({ id: u32, isOn: bool }), 1024), explored: bytes,
   }),
-  /** `always` when it is shown whatever the player's settings. */
-  [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32, always: bool }),
+  [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32 }),
   [SharedEvent.Influence]: struct({ values: list(struct({ npcId: u8, value: i32 }), 32) }),
   [SharedEvent.InfluenceChange]: struct({ npcId: u8, isGain: bool }),
   [SharedEvent.Tokens]: struct({ tokens: list(struct({ id: i32, words: text() }), 4096) }),

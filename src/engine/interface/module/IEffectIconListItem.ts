@@ -15,5 +15,6 @@ export interface IEffectIconListItem {
   resref: string;
   texture?: OdysseyTexture;
   priority: number;
-  good: boolean;
+  /** Helpful or harmful; undefined when the icon is neither. */
+  good: boolean | undefined;
 }

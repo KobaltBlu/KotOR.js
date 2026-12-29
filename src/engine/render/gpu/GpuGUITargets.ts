@@ -1,5 +1,6 @@
 import { GPUContext, Texture, TextureUsage } from "@gpu";
 import { GUI_MASK_PREFIX, GUI_RENDER_TARGETS, GUI_RENDER_TARGET_PREFIX, type GUIMask, type GUIVoidSource } from "@engine/gui/GUIDrawState";
+import { Color } from "@math";
 import type { GpuGUIRenderer } from "@engine/render/gpu/GpuGUIRenderer";
 import { GUI_VERTEX_FLOATS, type GUIBatch } from "@engine/render/gpu/GpuGUIDrawList";
 import { GpuGUI3DView, type GUI3DViewSource } from "@engine/render/gpu/GpuGUI3DView";
@@ -8,6 +9,12 @@ import { GpuGUIVoid } from "@engine/render/gpu/GpuGUIVoid";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 
 type GUIView = GpuGUI3DView | GpuGUI2DView | GpuGUIVoid;
+
+/**
+ * The ambient light on models in menus: that of the area last drawn, or a
+ * dim grey before any has been.
+ */
+export const guiAmbient = new Color(0.2, 0.2, 0.2);
 
 /** Frames a view stays alive after the GUI last showed it. */
 const UNSEEN_FRAMES = 600;
@@ -52,6 +59,8 @@ export function guiViewRenderScale(
   return scale;
 }
 
+const UNDERSCORE = 95;
+
 /**
  * The textures a GUI draw list samples besides loaded art: the views it shows
  * (the menu void, character and map views, nested 2D menus) rendered each
@@ -81,6 +90,11 @@ export class GpuGUITargets {
     return this.loadTexture(name);
   }
 
+  /** Whether a texture's colour is already multiplied by its alpha: the 3D views. */
+  premultiplied(name: string): boolean {
+    return this.views.get(name)?.view instanceof GpuGUI3DView;
+  }
+
   /**
    * Render what `gui`'s draw list samples this frame and drop views unseen for
    * a while. `width` x `height` is the target the GUI draws into, which sizes
@@ -106,8 +120,10 @@ export class GpuGUITargets {
   /** Views first, so a nested 2D view's own targets are ready before it draws. */
   private renderFor(gui: GpuGUIRenderer, frame: number, delta: number, width: number, height: number): void {
     for (const batch of gui.list.batches) {
-      for (const name of [batch.border, batch.highlight]) {
-        if (!name) continue;
+      for (let side = 0; side < 2; side++) {
+        const name = side === 0 ? batch.border : batch.highlight;
+        // Both kinds of target start with an underscore; loaded art hardly ever does.
+        if (!name || name.charCodeAt(0) !== UNDERSCORE) continue;
         if (name.startsWith(GUI_MASK_PREFIX)) {
           const mask = GUI_RENDER_TARGETS.get(name) as GUIMask | undefined;
           if (mask) this.syncMask(mask);
@@ -131,6 +147,7 @@ export class GpuGUITargets {
           const screen = batchPixelSize(gui.list.vertices, batch, width, height);
           const scale = guiViewRenderScale(screen.width, screen.height, source.width, source.height, this.gpu.capabilities.maxTextureDimension2D);
           this.contentVersion++;
+          entry.view.ambient.copy(guiAmbient);
           entry.view.render(source, delta, scale);
         }
       }
@@ -143,7 +160,9 @@ export class GpuGUITargets {
     const kind = source.guiTargetKind;
     const view: GUIView = kind === 'void' ? new GpuGUIVoid(this.gpu.device)
       : kind === '2d' ? new GpuGUI2DView(this.gpu.device) : new GpuGUI3DView(this.gpu, this.textures, GpuGUI3DView.particlesFor(source, this.gpu.device));
+    if (view instanceof GpuGUI3DView) view.showBehind();
     if (view instanceof GpuGUI2DView) {
+      view.gui.premultipliedFor = (texture) => this.premultiplied(texture);
       view.gui.textureFor = (texture) => this.texture(texture);
       view.gui.additiveFor = (texture) => this.textures.isAdditive(texture);
     }

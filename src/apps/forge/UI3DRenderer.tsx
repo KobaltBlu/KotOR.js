@@ -1475,7 +1475,6 @@ export class UI3DRenderer extends EventListenerModel {
       focus: this.lightFocus(),
       knobs: KotOR.OdysseyLightingDebug.values,
       soft: KotOR.OdysseyLightSettings.softShadows,
-      maxShadowLights: KotOR.OdysseyLightSettings.maxShadowLights,
     };
   }
 
@@ -1687,6 +1686,7 @@ export class UI3DRenderer extends EventListenerModel {
     this.guiCamera.bottom = this.height / -2;
 
     this.guiCamera.updateProjectionMatrix();
+    this.processEventListener<UI3DRendererEventListenerTypes>('onResize', [this.width, this.height]);
   }
 
   triggerResize(){
@@ -1749,7 +1749,9 @@ export class UI3DRenderer extends EventListenerModel {
   }
 
   render(){
-    if(!this.enabled) return;
+    if(!this.enabled || this.destroyed) return;
+    // Called while the loop is already running, this takes over from it.
+    cancelAnimationFrame(this.queuedAnimationFrame);
     this.queuedAnimationFrame = requestAnimationFrame( () => {
       this.render();
     });
@@ -1824,7 +1826,11 @@ export class UI3DRenderer extends EventListenerModel {
     this.previewCamera = null;
   }
 
+  /** Set for good once the tab is closed; something still loading may ask for a frame later. */
+  private destroyed = false;
+
   destroy(){
+    this.destroyed = true;
     //remove old event handlers
     this.removeDOMEventHandlers();
     

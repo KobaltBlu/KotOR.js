@@ -1,3 +1,4 @@
+import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { EffectAbilityIncrease } from "@engine/effects/EffectAbilityIncrease";
@@ -12,7 +13,7 @@ import { GameState } from "@engine/runtime/GameState";
 /**
  * The bonuses a character at the very top (100) or bottom (0) of the alignment
  * scale holds, by Jedi class. Everyone gets the icon; the bonuses only go to
- * the player's own character.
+ * the players' own characters.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -96,7 +97,7 @@ function addIcon(parent: GameEffect, icon: number){
 }
 
 function ownPaths(creature: Creature): JediPath[] {
-  if(!creature.isOwnPlayerCharacter()) return [];
+  if(!creature.isOwnPlayerCharacter() && !isGuestHero(creature)) return [];
   return (creature.classes || [])
     .map((cls) => jediPath(cls?.id ?? -1))
     .filter((path): path is JediPath => !!path);

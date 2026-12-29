@@ -8,6 +8,7 @@
 
 import React, { ChangeEvent } from "react";
 import { ForgeButton, ForgeInput, ForgeInputGroup } from "@apps/forge/components/ui";
+import { SoundButton } from "@apps/forge/components/sound-button/SoundButton";
 import { ResRefKind } from "@apps/forge/states/modal/ModalResRefBrowserState";
 import { openResRefBrowser } from "@apps/forge/helpers/openGameResRefPicker";
 import "@/apps/forge/components/script-resref-input/ScriptResRefInput.scss";
@@ -22,6 +23,8 @@ export interface ResRefInputProps {
   kind?: ResRefKind;
   placeholder?: string;
   className?: string;
+  /** A button to hear the sound it names. */
+  playable?: boolean;
 }
 
 export function ResRefInput({
@@ -30,6 +33,7 @@ export function ResRefInput({
   kind = "wav",
   placeholder = "ResRef",
   className = "",
+  playable = false,
 }: ResRefInputProps) {
   const onBrowse = () => {
     openResRefBrowser(kind, (resref) => {
@@ -50,6 +54,7 @@ export function ResRefInput({
       <ForgeButton type="button" size="sm" title="Browse" onClick={onBrowse}>
         <i className="fa-solid fa-folder-open" aria-hidden />
       </ForgeButton>
+      {playable ? <SoundButton resRef={value || ""} /> : null}
     </ForgeInputGroup>
   );
 }

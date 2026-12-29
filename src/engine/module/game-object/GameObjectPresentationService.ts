@@ -69,11 +69,38 @@ export class GameObjectPresentationService {
     if(this.host.spawned) this.host.updateModelVisibility();
   }
 
+  /**
+   * Whether a room that shows holds the object: its own, or any other whose
+   * box its middle is in (looking down). One in no room's box is in them all.
+   */
+  private inActiveRoom(): boolean {
+    const own = this.host.room;
+    if(own?.model?.userData?.visActive) return true;
+    const rooms = this.host.area?.rooms;
+    if(!rooms?.length) return false;
+    const box = this.host.box;
+    const settled = !!box && !box.isEmpty() && !this.host.collisionBoundsDirty;
+    const x = settled ? (box.min.x + box.max.x) / 2 : this.host.position.x;
+    const y = settled ? (box.min.y + box.max.y) / 2 : this.host.position.y;
+    let held = false;
+    let active = false;
+    for(const room of rooms){
+      const shows = !!room?.model?.userData?.visActive;
+      active ||= shows;
+      const bounds = room?.objectBox;
+      if(!bounds || bounds.isEmpty()) continue;
+      if(x < bounds.min.x || x > bounds.max.x || y < bounds.min.y || y > bounds.max.y) continue;
+      if(shows) return true;
+      held = true;
+    }
+    return !held && active;
+  }
+
   updateModelVisibility(){
     const model = this.host.model;
     if(!model) return;
     model.wasOffscreen = !model.visible;
-    if(isOutOfShot(this.host)){
+    if(this.host.enableRendering === false || isOutOfShot(this.host)){
       model.visible = false;
       return;
     }
@@ -85,10 +112,10 @@ export class GameObjectPresentationService {
         return;
       }
     }
-    if(mode == EngineMode.INGAME){
+    if(mode == EngineMode.INGAME || mode == EngineMode.FREELOOK){
       // A room the VIS pass hid hides its objects outright: no bounds refresh
       // or frustum test (moving creatures would otherwise rebuild bounds every tick).
-      if(this.host.room && !this.host.room.model?.userData?.visActive){
+      if(this.host.room && !this.inActiveRoom()){
         // Unless a reflection draws the room (one the window's room sees).
         if(!ReflectionViews.drawsRoom(this.host.room.roomName)){
           model.visible = false;
@@ -98,8 +125,10 @@ export class GameObjectPresentationService {
         model.visible = this.isReflected();
         return;
       }
-      // On screen, or in a water or glass reflection of the scene.
-      model.visible = this.host.isOnScreen() || this.isReflected();
+      // On screen, or in a water or glass reflection of the scene. Lights and
+      // particles reach past their object, so models that carry them stay live
+      // off screen (the renderer still skips the meshes out of view).
+      model.visible = this.host.isOnScreen() || this.isReflected() || !!(model as { shinesOffScreen?: boolean }).shinesOffScreen;
       return;
     }
     if(mode == EngineMode.DIALOG || mode == EngineMode.MINIGAME){
@@ -109,13 +138,18 @@ export class GameObjectPresentationService {
         isPartyMember: this.host.isPartyMember(),
         objectCutsceneMode: !!this.host.cutsceneMode,
         hasRoom: !!this.host.room,
-        roomModelVisible: this.host.room?.model?.userData?.visActive,
+        roomModelVisible: !!this.host.room && this.inActiveRoom(),
+        posedInWorld: !!this.host.worldSpaceAnimationPose,
       });
     }
   }
 
+  /** Both games ship with real shadows and never fall back to the painted blob. */
+  static blobShadows = false;
+
   async applyShadowBlob(resref: string): Promise<void> {
     this.host.removeShadowBlob();
+    if(!GameObjectPresentationService.blobShadows) return;
     if(!resref || !(this.host.model instanceof GpuOdysseyModel)) return;
     try{
       // TSL names the Fx_Shadow_* blobs but does not ship them: no blob, no error.
@@ -156,6 +190,11 @@ export class GameObjectPresentationService {
 
   updateShadowBlobOrientation(){
     if(!this.host.shadowBlobModel) return;
+    // The model already leans with the ground, and the blob with it.
+    if((this.host as { leaning?: boolean }).leaning){
+      this.host.shadowBlobModel.quaternion.identity();
+      return;
+    }
     const normal = this.host.getGroundNormalForShadowBlob();
     if(normal.lengthSq() < 1e-8) return;
     this.shadowBlobQuaternion.setFromUnitVectors(this.shadowBlobUp, normal);
@@ -208,12 +247,11 @@ export class GameObjectPresentationService {
   getReticleNode(): Node | undefined {
     const model = this.host.model;
     if(!model) return undefined;
-    return model.lookathook || model.talkdummy || model.headhook ||
-      model.rootdummy || model.camerahook || this.getMeshBoxCentreNode(model);
+    return model.lookathook || this.getMeshBoxCentreNode(model);
   }
 
   /**
-   * With no hook to aim at, both games put the reticle at the centre of the
+   * With no lookathook to aim at, both games put the reticle at the centre of the
    * model's mesh bounds (built once at load, hidden meshes included), not at
    * the model's origin. An invisible placeable such as the Ebon Hawk galaxy
    * map has only a hidden box mesh, so its reticle sits in that box.
@@ -232,8 +270,14 @@ export class GameObjectPresentationService {
     return node;
   }
 
+  /** A node of the object's own model; for a creature, its body. */
   getModelNodeByName(name: string){
     return this.host.model?.findNode?.(name);
+  }
+
+  /** A node of the head a creature wears, or of its body when the two are one model. */
+  getFaceNodeByName(name: string){
+    return this.host.model?.faceModel?.findNode(name);
   }
 
   dialogPlayAnimation(anim: SWAnimation = {} as SWAnimation){

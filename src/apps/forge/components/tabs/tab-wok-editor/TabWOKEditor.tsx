@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { TabWOKEditorControlMode, TabWOKEditorState } from "@apps/forge/states/tabs";
@@ -5,7 +6,8 @@ import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { UI3DRendererView } from "@apps/forge/components/UI3DRendererView";
 import { LayoutContainerProvider } from "@apps/forge/context/LayoutContainerContext";
 import { LayoutContainer } from "@apps/forge/components/layout-container/LayoutContainer";
-import { MenuItem } from "@apps/forge/components/common/MenuBar";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { CameraView } from "@apps/forge/UI3DRenderer";
 
 import * as KotOR from "@apps/forge/KotOR";
@@ -21,6 +23,12 @@ export const TabWOKEditor = function(props: BaseTabProps) {
   const [edgeNormalHelpersVisible, setEdgeNormalHelpersVisible] = useState(() => tab.edgeNormalHelpersVisible);
   const [faceNormalHelpersVisible, setFaceNormalHelpersVisible] = useState(() => tab.faceNormalHelpersVisible);
   const [hasSelectedFace, setHasSelectedFace] = useState(false);
+
+  const [waiting, setWaiting] = useState(() => tab.waitingForGameData);
+
+  const onWaitingForGameData = () => {
+    setWaiting(tab.waitingForGameData);
+  };
 
   const onEditorFileLoad = () => {
     setWalkmesh(tab.wok);
@@ -49,6 +57,9 @@ export const TabWOKEditor = function(props: BaseTabProps) {
 
   useEffectOnce( () => { //constructor
     tab.addEventListener('onEditorFileLoad', onEditorFileLoad);
+    tab.addEventListener('onWaitingForGameData', onWaitingForGameData);
+    onEditorFileLoad();
+    onWaitingForGameData();
     tab.addEventListener('onUndoApplied', onUndoRedoApplied);
     tab.addEventListener('onRedoApplied', onUndoRedoApplied);
     tab.addEventListener('onWireframeVisibilityChange', onWireframeVisibilityChange);
@@ -57,6 +68,7 @@ export const TabWOKEditor = function(props: BaseTabProps) {
     tab.addEventListener('onFaceSelected', onFaceSelectedForMenu);
     return () => { //destructor
       tab.removeEventListener('onEditorFileLoad', onEditorFileLoad);
+      tab.removeEventListener('onWaitingForGameData', onWaitingForGameData);
       tab.removeEventListener('onUndoApplied', onUndoRedoApplied);
       tab.removeEventListener('onRedoApplied', onUndoRedoApplied);
       tab.removeEventListener('onWireframeVisibilityChange', onWireframeVisibilityChange);
@@ -110,10 +122,19 @@ export const TabWOKEditor = function(props: BaseTabProps) {
     <WOKSidebarComponent tab={tab} walkmesh={walkmesh} />
   );
 
+  if(waiting){
+    return (
+      <div className="wok-waiting" role="status">
+        Walkmeshes use the game's surface materials. Load the game folder and this one will open.
+      </div>
+    );
+  }
+
   return (
     <LayoutContainerProvider>
       <LayoutContainer eastContent={eastPanel} eastSize={280}>
-        <UI3DRendererView context={tab.ui3DRenderer} showMenuBar={true} menuItems={menuItems} />
+        <EditorMenu tab={tab} items={menuItems} />
+        <UI3DRendererView context={tab.ui3DRenderer} />
         <UI3DToolPalette tab={tab} />
       </LayoutContainer>
     </LayoutContainerProvider>
@@ -136,12 +157,12 @@ const UI3DToolPalette = function(props: any){
   });
 
   return (
-    <div className="UI3DToolPalette" style={{ marginTop: '25px' }}>
-      <ul>
-        <li className={`${controlMode == 0 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(0)}><a title="Face Mode"><i className="fa-solid fa-cube"></i></a></li>
-        <li className={`${controlMode == 1 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(1)}><a title="Vertex Mode"><i className="fa-solid fa-draw-polygon"></i></a></li>
-        <li className={`${controlMode == 2 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(2)}><a title="Edge Mode"><i className="fa-solid fa-circle-nodes"></i></a></li>
-        <li className={`${controlMode == 3 ? 'selected' : ''}`} onClick={(e) => tab.setControlMode(3)}><a title="Paint Walk Type"><i className="fa-solid fa-fill-drip"></i></a></li>
+    <div className="UI3DToolPalette" style={{ marginTop: '8px' }}>
+      <ul role="toolbar" aria-label="Tools">
+        <li className={controlMode == 0 ? 'selected' : ''} title="Face Mode" {...pressable(() => tab.setControlMode(0), { label: 'Face Mode', pressed: controlMode == 0 })}><i className="fa-solid fa-cube" aria-hidden /></li>
+        <li className={controlMode == 1 ? 'selected' : ''} title="Vertex Mode" {...pressable(() => tab.setControlMode(1), { label: 'Vertex Mode', pressed: controlMode == 1 })}><i className="fa-solid fa-draw-polygon" aria-hidden /></li>
+        <li className={controlMode == 2 ? 'selected' : ''} title="Edge Mode" {...pressable(() => tab.setControlMode(2), { label: 'Edge Mode', pressed: controlMode == 2 })}><i className="fa-solid fa-circle-nodes" aria-hidden /></li>
+        <li className={controlMode == 3 ? 'selected' : ''} title="Paint Walk Type" {...pressable(() => tab.setControlMode(3), { label: 'Paint Walk Type', pressed: controlMode == 3 })}><i className="fa-solid fa-fill-drip" aria-hidden /></li>
       </ul>
     </div>
   );

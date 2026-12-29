@@ -4,11 +4,11 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEvent } from "@engine/events/GameEvent";
 import type { Creature } from "@engine/module/creature/Creature";
-import type { Area } from "@engine/module/area/Area";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { Vector3 } from "@math";
 
+import { isArea } from "@engine/module/guards/isArea";
 import { isCreature } from "@engine/module/guards/isCreature";
 
 /**
@@ -29,10 +29,13 @@ export class EventSummonCreature extends GameEvent {
 
   eventDataFromStruct(struct: GFFStruct){
     if(struct instanceof GFFStruct){
-      this.summonId = struct.getFieldByLabel('SummonId')?.getValue() ?? 0;
-      this.position.x = struct.getFieldByLabel('PositionX')?.getValue() ?? 0;
-      this.position.y = struct.getFieldByLabel('PositionY')?.getValue() ?? 0;
-      this.position.z = struct.getFieldByLabel('PositionZ')?.getValue() ?? 0;
+      const values = (list: string): number[] =>
+        (struct.getFieldByLabel(list)?.getChildStructs() ?? []).map((entry) => entry.getFieldByLabel('Parameter')?.getValue());
+      const [x, y, z] = values('FloatList');
+      // Older saves keep the same under names of their own.
+      const older = (label: string): number => struct.getFieldByLabel(label)?.getValue() ?? 0;
+      this.summonId = values('ObjectList')[0] ?? older('SummonId');
+      this.position.set(x ?? older('PositionX'), y ?? older('PositionY'), z ?? older('PositionZ'));
     }
   }
 
@@ -43,7 +46,9 @@ export class EventSummonCreature extends GameEvent {
     }
 
     creature.position.copy(this.position);
-    const area = (this.getObject() as Area)
+    // Queued on the summoner; older saves queued it on the area.
+    const host = this.getObject();
+    const area = (isArea(host) ? host : host?.area)
       || creature.area
       || GameState.module?.area;
     if(!area) return;
@@ -61,26 +66,23 @@ export class EventSummonCreature extends GameEvent {
   }
 
   saveEventData(){
-    const struct = new GFFStruct(0x5555);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'SummonId') ).setValue(this.summonId);
-    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionX') ).setValue(this.position.x);
-    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionY') ).setValue(this.position.y);
-    struct.addField( new GFFField(GFFDataType.FLOAT, 'PositionZ') ).setValue(this.position.z);
+    const struct = new GFFStruct(0xDDDD);
+    struct.addField( new GFFField(GFFDataType.WORD, 'EventType') ).setValue(0);
+    const addList = (label: string, type: GFFDataType, values: number[]) => {
+      const list = struct.addField( new GFFField(GFFDataType.LIST, label) );
+      for(const value of values){
+        const entry = new GFFStruct(0x69);
+        entry.addField( new GFFField(type, 'Parameter') ).setValue(value);
+        list.addChildStruct(entry);
+      }
+    };
+    addList('FloatList', GFFDataType.FLOAT, this.position.toArray());
+    addList('ObjectList', GFFDataType.DWORD, [this.summonId]);
     return struct;
   }
 
   export(){
-    const struct = new GFFStruct( 0xABCD );
-
-    struct.addField( new GFFField(GFFDataType.DWORD, 'CallerId') ).setValue( this.exportCallerId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Day') ).setValue(this.day);
-    const eventData = struct.addField( new GFFField(GFFDataType.STRUCT, 'EventData') );
-    eventData.addChildStruct( this.saveEventData() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'EventId') ).setValue(this.type);
-    struct.addField( new GFFField(GFFDataType.DWORD, 'ObjectId') ).setValue( this.exportObjectId() );
-    struct.addField( new GFFField(GFFDataType.DWORD, 'Time') ).setValue(this.time);
-
-    return struct;
+    return this.exportWith(this.saveEventData());
   }
 
 }

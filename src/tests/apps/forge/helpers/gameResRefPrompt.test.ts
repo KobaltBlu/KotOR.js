@@ -16,7 +16,7 @@ describe("gameResRefPrompt", () => {
 
   test("typed item ResRefs are sanitized like other Forge ResRef fields", () => {
     expect(sanitizeResRef("G_A_Class04")).toBe("g_a_class04");
-    const item = utiFromTypedResRef("G_A_W!LGHTSBR01");
+    const item = utiFromTypedResRef("G_A_W LGHTSBR01");
     expect(item.resref).toBe("g_a_wlghtsbr01");
     expect(item.localizedName).toBe(item.resref);
     expect(item.iconResRef).toBe("");
@@ -29,7 +29,7 @@ describe("gameResRefPrompt", () => {
 
   test("empty or invalid input does not confirm a ResRef", () => {
     expect(confirmTypedResRef("")).toBeUndefined();
-    expect(confirmTypedResRef("!!!")).toBeUndefined();
+    expect(confirmTypedResRef("???")).toBeUndefined();
     expect(confirmTypedResRef("G_I_Trap001")).toBe("g_i_trap001");
   });
 });

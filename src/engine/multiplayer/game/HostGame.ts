@@ -15,7 +15,6 @@ import type { Trigger } from "@engine/module/Trigger";
 import type { Door } from "@engine/module/door/Door";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 import type { Module } from "@engine/module/Module";
-import type { AreaRoom } from "@engine/module/area/AreaRoom";
 import type { Creature } from "@engine/module/creature/Creature";
 import { commitMovement, resolvePlayerControlStep } from "@engine/movement";
 import { carriedBy, creditsOf, mainBag, mainCredits, setBagOwners, withBag } from "@engine/multiplayer/bags/guestBags";
@@ -66,9 +65,9 @@ import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
 import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
-import { HostFade } from "@engine/multiplayer/shared/scriptFade";
+import { HostFade } from "@engine/multiplayer/shared/ScriptFade";
 import { restrictedTopic, tokensTopic } from "@engine/multiplayer/shared/scriptState";
-import { MOST_TIPS, tipsTopic } from "@engine/multiplayer/shared/tutorialTips";
+import { MOST_TIPS, tipsTopic } from "@engine/multiplayer/shared/TutorialTips";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { partyTopics, standInTopic } from "@engine/multiplayer/shared/partyTopics";
 import { SharedView } from "@engine/multiplayer/shared/SharedView";
@@ -236,8 +235,6 @@ export class HostGame {
       act: (from) => this.#pazaak.watch(from),
     },
   ], () => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)].map((player) => ({ player, characters: this.#charactersOf(player).map((c) => c.id) })));
-  /** Rooms guests' characters are in or can see. */
-  #watched = new Set<AreaRoom>();
   #movie = new HostMovie({
     self: HOST_PLAYER_ID,
     players: () => [HOST_PLAYER_ID, ...this.session.guests.filter((g) => g.connection && !this.isMaking(g.id) && !this.#isLoading(g)).map((g) => g.id)],
@@ -322,7 +319,6 @@ export class HostGame {
         const guest = this.#playerOf(creature);
         if(guest) this.#orders.openScreen(guest, request);
       },
-      watches: (room) => this.#watched.has(room),
       bark: (entry, screenX, screenY) => {
         const { dialog } = GameState.CutsceneManager;
         if(!dialog?.resref) return;
@@ -359,15 +355,15 @@ export class HostGame {
       movies: this.#movie,
       pazaak: this.#pazaak,
       storyEnded: () => this.#tellAll(SharedEvent.Away, encodeShared(SharedEvent.Away, { reason: AwayReason.Ended })),
-      credits: (isTransparent) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent })),
+      credits: (isTransparent, music) => this.#tellAll(SharedEvent.Credits, encodeShared(SharedEvent.Credits, { isTransparent, music })),
       others: () => this.session.guests.filter((g) => g.connection && this.#hasOwnThings(g.id)).map(({ id, name }) => ({ id, name })),
       give: (item, player, count) => this.#hand(() => this.#give(HOST_PLAYER_ID, item, player, count)),
       giveCredits: (amount, player) => this.#hand(() => this.#giveCredits(HOST_PLAYER_ID, amount, player)),
       playerActions: (creature) => actionsOn(this.#playerActions.listFor(HOST_PLAYER_ID), creature),
       actOnPlayer: (creature, action) => this.#hand(() => this.#playerActions.take(HOST_PLAYER_ID, creature.id, action)),
       signalled: (from, to, event) => this.#playerActions.signalled(from.id, to.id, event),
-      log: ({ list, words, speaker = '', color = 0, type = 0, always = false }) => this.#tellAll(SharedEvent.Log, encodeShared(SharedEvent.Log, {
-        list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0, always,
+      log: ({ list, words, speaker = '', color = 0, type = 0 }) => this.#tellAll(SharedEvent.Log, encodeShared(SharedEvent.Log, {
+        list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0,
       })),
       influence: (npcId, isGain) => this.#tellAll(SharedEvent.InfluenceChange, encodeShared(SharedEvent.InfluenceChange, { npcId, isGain })),
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
@@ -1039,13 +1035,10 @@ export class HostGame {
     const playing = this.session.playing();
     if(!playing.length) return;
     this.#capture.capture(module.area, GameState.PartyManager.party);
-    this.#watched.clear();
     for(const guest of playing){
       const played = this.creatureOf(guest.id);
       // Everyone explores the one map.
       if(played) module.area.areaMap?.revealPosition(played.position.x, played.position.y, 1);
-      const room = played?.room;
-      if(room) for(const seen of [room, ...room.linkedRoomsArray]) this.#watched.add(seen);
     }
     const shared = this.#topics();
     for(const guest of playing){

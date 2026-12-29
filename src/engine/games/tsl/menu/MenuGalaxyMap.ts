@@ -1,3 +1,4 @@
+import { TERMINAL_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -113,6 +114,7 @@ export class MenuGalaxyMap extends K1_MenuGalaxyMap {
     const selected = Planetary.selectedIndex;
 
     if(selected === this.planetAtOpen){
+      GameState.MenuManager.InGameConfirm.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
       GameState.MenuManager.InGameConfirm.fromStringRef(STR_ALREADY_AT_THAT_LOCATION);
       return;
     }
@@ -120,6 +122,7 @@ export class MenuGalaxyMap extends K1_MenuGalaxyMap {
     const planet = Planetary.GetPlanetByIndex(selected);
     if(!planet?.selectable){
       if(planet && planet.lockedOutReason >= 0){
+        GameState.MenuManager.InGameConfirm.setMessageColors?.(TERMINAL_MESSAGE_COLOR);
         GameState.MenuManager.InGameConfirm.fromStringRef(planet.lockedOutReason);
       }
       return;

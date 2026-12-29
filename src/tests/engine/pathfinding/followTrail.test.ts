@@ -27,7 +27,7 @@ afterEach(() => {
 describe('followTrail', () => {
   it('has everyone on the leader\'s trail when no guest has two characters', () => {
     for(const member of [carth, mission, hero]) expect(trailOf(member)).toBe(partyFollowPath);
-    expect([carth, mission, hero].map(trailSlotOf)).toEqual([1, 2, 1]);
+    expect([carth, mission, hero].map(trailSlotOf)).toEqual([1, 2, 3]);
     walk(hero, 10);
     expect(partyFollowPath.count).toBe(0);
   });

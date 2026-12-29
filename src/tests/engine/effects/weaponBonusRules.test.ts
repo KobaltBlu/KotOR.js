@@ -3,7 +3,7 @@
  * which effects scripts can list.
  * @jest-environment node
  */
-import { describe, expect, it, jest } from '@jest/globals';
+import { afterEach, describe, expect, it, jest } from '@jest/globals';
 
 const mockRows = [
   {}, ...[1, 2, 3, 4, 5].map((n) => ({ label: String(n), rank: String(n), numdice: '****', die: '****' })),
@@ -18,7 +18,9 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import { GameEffectDurationType as D } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectType as T } from '@core/enums/effects/GameEffectType';
-import { getAttackEffectBonus, getDamageIncreaseBonus } from '@engine/effects/effectBonuses';
+import { GameEngineType } from '@core/enums/engine/GameEngineType';
+import { getAttackEffectBonus, getDamageIncreaseBonus, getDamageIncreaseBonusesByChannel } from '@engine/effects/effectBonuses';
+import { GameState } from '@engine/runtime/GameState';
 import { nextListedEffect } from '@engine/nwscript/versusEffect';
 
 const effect = (type: number, ints: number[], spell = -1): any => ({
@@ -49,6 +51,12 @@ describe('getAttackEffectBonus', () => {
     expect(getAttackEffectBonus(c, { versus: { getRace: () => 5, getGoodEvil: () => 50 } as any })).toBe(3);
     expect(getAttackEffectBonus(c, { versus: { getRace: () => 6, getGoodEvil: () => 10 } as any })).toBe(2);
   });
+
+  it('limits bonuses and penalties separately', () => {
+    const penalty = effect(T.EffectAttackDecrease, [5, 0, ANY, 0, 0]);
+    expect(getAttackEffectBonus(holder(attack(15), attack(15)))).toBe(20);
+    expect(getAttackEffectBonus(holder(attack(15), attack(15), penalty))).toBe(15);
+  });
 });
 
 describe('getDamageIncreaseBonus', () => {
@@ -70,6 +78,35 @@ describe('getDamageIncreaseBonus', () => {
     expect(getDamageIncreaseBonus(holder(
       damage(1, 1, -1, T.EffectDamageDecrease), damage(3, 1, -1, T.EffectDamageDecrease)
     ), { weaponAttackType: 1, critMultiplier: 2 })).toBe(-3);
+  });
+
+  describe('on the equipment screen', () => {
+    const state = GameState as any;
+    afterEach(() => { delete state.GameKey; });
+    // Four times 2d6: 8 to 48.
+    const strong = [7, 7, 7, 7].map((code) => damage(code, 1));
+    const penalty = damage(5, 1, -1, T.EffectDamageDecrease);
+
+    it('limits bonuses to 36 in KotOR before penalties come off', () => {
+      state.GameKey = GameEngineType.KOTOR;
+      expect(getDamageIncreaseBonus(holder(...strong), { weaponAttackType: 1, maximize: true })).toBe(36);
+      expect(getDamageIncreaseBonus(holder(...strong, penalty), { weaponAttackType: 1, maximize: true })).toBe(31);
+      // The dice can fall 40 short of the most.
+      expect(getDamageIncreaseBonus(holder(...strong), { weaponAttackType: 1, minimize: true })).toBe(-4);
+    });
+
+    it('limits them to 108 in TSL', () => {
+      state.GameKey = GameEngineType.TSL;
+      expect(getDamageIncreaseBonus(holder(...strong), { weaponAttackType: 1, maximize: true })).toBe(48);
+      expect(getDamageIncreaseBonus(holder(...strong, ...strong, ...strong), { weaponAttackType: 1, maximize: true })).toBe(108);
+      expect(getDamageIncreaseBonus(holder(...strong), { weaponAttackType: 1, minimize: true })).toBe(8);
+    });
+
+    it('leaves the damage of an attack unlimited', () => {
+      state.GameKey = GameEngineType.KOTOR;
+      const dealt = getDamageIncreaseBonusesByChannel(holder(...strong, penalty), { weaponAttackType: 1, maximize: true });
+      expect(dealt.reduce((total, amount) => total + amount, 0)).toBe(43);
+    });
   });
 });
 

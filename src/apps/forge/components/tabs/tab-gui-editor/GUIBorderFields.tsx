@@ -6,28 +6,13 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { FieldRow } from "@apps/forge/components/tabs/tab-gui-editor/GUIFieldRow";
 import React from "react";
 import { InfoBubble } from "@apps/forge/components/info-bubble/InfoBubble";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { ForgeColorField, ForgeInput } from "@apps/forge/components/ui";
 import { TabGUIEditorState } from "@apps/forge/states/tabs/TabGUIEditorState";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
-
-function FieldRow(props: { label: string; info?: string; children: React.ReactNode }) {
-  const label = props.info ? (
-    <InfoBubble content={props.info} position="right" maxWidth={320}>
-      <label className="tab-gui-editor__field-label tab-gui-editor__field-label--help">{props.label}</label>
-    </InfoBubble>
-  ) : (
-    <label className="tab-gui-editor__field-label">{props.label}</label>
-  );
-  return (
-    <div className="tab-gui-editor__field">
-      {label}
-      <div className="tab-gui-editor__field-ctrl">{props.children}</div>
-    </div>
-  );
-}
 
 function NumField(props: { value: number; onChange: (n: number) => void }) {
   return (

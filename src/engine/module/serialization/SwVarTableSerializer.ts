@@ -11,6 +11,11 @@ export function swVarTableSize(gameKey: 'k1' | 'k2' = getDefaultRuntimeContext()
     : { boolWords: 3, numbers: 8 };
 }
 
+/** 96 local booleans in K1, 160 in TSL. A script asking for any other gets nothing. */
+export function isLocalBooleanIndex(index: number): boolean {
+  return index >= 0 && index < swVarTableSize().boolWords * 32;
+}
+
 /** Minimal surface needed to hydrate / emit SWVarTable locals. */
 export interface SwVarTableHost {
   getLocalBoolean: (index: number) => boolean;

@@ -354,6 +354,28 @@ export class TabResourceExplorerState extends TabState {
     return folder;
   }
 
+  /** List the Override folder again, after files were copied into it. */
+  static async RefreshOverride(): Promise<void> {
+    let files: string[] = [];
+    try{
+      files = await KotOR.GameFileSystem.readdir('Override', { recursive: true });
+    }catch(err){
+      if(!TabResourceExplorerState.IsMissingDirectoryError(err)) console.error(err);
+      return;
+    }
+    const folder = new FileBrowserNode({ name: 'Override', type: 'group', nodes: [] });
+    TabResourceExplorerState.AddFolderListing(folder, files);
+    const resources = TabResourceExplorerState.Resources;
+    const at = resources.findIndex((node) => node.name === 'Override');
+    if(at >= 0){
+      folder.open = resources[at].open;
+      resources[at] = folder;
+    }else{
+      resources.push(folder);
+    }
+    ForgeState.resourceExplorerTab?.reload();
+  }
+
   /** Build a folder tree from a recursive listing whose paths start with the folder name. */
   static AddFolderListing(folder: FileBrowserNode, files: string[]){
     (folder.nodes as any)._indexes = {};
@@ -420,10 +442,24 @@ export class TabResourceExplorerState extends TabState {
         const files = await KotOR.GameFileSystem.readdir('Saves', { recursive: true });
         const groups = groupGameSaveFolderFiles(Array.isArray(files) ? files : []);
 
-        for (const group of groups) {
+        const saveNames = await Promise.all(groups.map(async (group) => {
+          const nfo = group.files.find((entry) => entry.fileName.toLowerCase() === 'savenfo.res');
+          if (!nfo) return '';
+          try {
+            const gff = new KotOR.GFFObject(await KotOR.GameFileSystem.readFile(nfo.relPath));
+            return String(gff.RootNode?.getFieldByLabel('SAVEGAMENAME')?.getValue() || '');
+          } catch {
+            return '';
+          }
+        }));
+
+        for (const [index, group] of groups.entries()) {
+          const archive = group.files.find((entry) => isSaveGameSavFileName(entry.fileName));
+          const saveName = saveNames[index];
           const saveFolderNode = new FileBrowserNode({
-            name: group.folderName,
+            name: saveName ? `${group.folderName} (${saveName})` : group.folderName,
             type: 'group',
+            data: archive ? { path: EditorFile.referenceURIForGameRelative(archive.relPath), saveGameFolder: true } : {},
             nodes: [],
             canOrphan: false,
           });
@@ -575,7 +611,10 @@ export class TabResourceExplorerState extends TabState {
         nestedBuffer
       );
 
-      node.nodes = expandedNode.nodes;
+      node.nodes = [];
+      for(const child of expandedNode.nodes){
+        node.addChildNode(child);
+      }
       node.data.lazyLoaded = true;
     } catch (e) {
       console.warn('ExpandLazyArchiveNode: failed to expand nested archive', node.name, e);

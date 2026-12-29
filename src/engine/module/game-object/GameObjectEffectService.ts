@@ -1,9 +1,12 @@
 import { DiceType } from '@core/enums/combat/DiceType';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
+import { TwoDAManager } from '@core/managers/TwoDAManager';
 import { Dice } from '@core/utility/Dice';
+import { logForceResisted } from '@engine/combat/combatLog';
 import type { EffectLink } from '@engine/effects';
 import { getForceResistanceBonus } from '@engine/effects/effectBonuses';
+import { getEffectTypeConstant } from '@engine/effects/effectTypeConstant';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import type { GameObject } from '@engine/module/game-object/GameObject';
 import { isCreature } from '@engine/module/guards/isCreature';
@@ -13,6 +16,9 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** The script name of a beam in removefxondeath.2da. */
+const EFFECT_TYPE_BEAM = 21;
+
 export class GameObjectEffectService {
   constructor(
     private readonly host: GameObject,
@@ -21,15 +27,21 @@ export class GameObjectEffectService {
 
   initEffects(){
     for(let i = this.host.effects.length - 1; i >= 0; i--){
-      if(this.host.effects[i]?.type === GameEffectType.EffectDamage){
+      const type = this.host.effects[i]?.type;
+      if(type === GameEffectType.EffectDamage || type === GameEffectType.EffectDeath){
         this.host.effects.splice(i, 1);
       }
     }
-    for(const effect of this.host.effects){
+    // A copy: applying one effect can put another ahead of it.
+    for(const effect of this.host.effects.slice()){
       if(!effect) continue;
       effect.initialize();
       effect.setAttachedObject(this.host);
       effect.onApply(this.host);
+    }
+    // What the owner no longer takes (it can't be hurt now) goes.
+    if(this.host.effects.some((effect) => effect?.refused)){
+      this.host.effects = this.host.effects.filter((effect) => !effect?.refused);
     }
   }
 
@@ -49,15 +61,11 @@ export class GameObjectEffectService {
       if(!linked.id && this.runtime.getModule()){
         linked.setId(this.runtime.nextEffectId());
       }
+      linked.setDurationType(type);
+      linked.setDuration(duration);
+      linked.updateLinked();
       for(const child of [linked.effect1, linked.effect2]){
-        if(!child) continue;
-        if(linked.id) child.setId(linked.id);
-        child.setDurationType(type);
-        child.setDuration(duration);
-        // Children share the link's expiry; without it a temporary child never counts down.
-        child.setExpireDay(linked.expireDay);
-        child.setExpireTime(linked.expireTime);
-        this.host.addEffect(child, type, duration);
+        if(child) this.host.addEffect(child, type, duration);
       }
       return;
     }
@@ -73,10 +81,19 @@ export class GameObjectEffectService {
     this.stampTemporaryExpiry(effect);
     if(
       effect.type === GameEffectType.EffectDamage ||
+      effect.type === GameEffectType.EffectDeath ||
       effect.type === GameEffectType.EffectResurrection ||
       effect.type === GameEffectType.EffectHeal
     ) return;
-    this.host.effects.push(effect);
+    this.insertInOrder(effect);
+  }
+
+  /** The list is kept in order of effect type, the newest last among its own kind. */
+  private insertInOrder(effect: GameEffect){
+    const effects = this.host.effects;
+    let at = effects.length;
+    while(at > 0 && effects[at - 1]?.type > effect.type) at--;
+    effects.splice(at, 0, effect);
   }
 
   /**
@@ -120,6 +137,7 @@ export class GameObjectEffectService {
   }
 
   clearAllEffects(retainSelfBuffs: boolean = false){
+    if(this.host.effects.length) this.host.setCommadable?.(1);
     for(const effect of this.host.effects.slice()){
       if(!effect) continue;
       const duration = effect.getDurationType?.() ?? (effect.subType & 0x07);
@@ -139,12 +157,16 @@ export class GameObjectEffectService {
     }
   }
 
+  /** Effects a body keeps, as removefxondeath.2da lists them; a beam there covers beam visuals too. */
   isEffectToIgnoreOnDeath(effect: GameEffect): boolean {
     if(!effect) return false;
-    if(effect.type === GameEffectType.EffectDisguise) return true;
-    if(effect.type === GameEffectType.EffectBeam) return true;
-    return effect.type === GameEffectType.EffectVisualEffect &&
-      (effect as any).visualEffect?.type_fd === 'B';
+    const isBeamVisual = effect.type === GameEffectType.EffectVisualEffect && (effect as any).visualEffect?.type_fd === 'B';
+    const constant = getEffectTypeConstant(effect);
+    const rows: any[] = Object.values(TwoDAManager.datatables.get('removefxondeath')?.rows ?? {});
+    return rows.some((row) => {
+      const kept = Number(row.effecttype);
+      return kept > 0 && (kept === constant || (kept === EFFECT_TYPE_BEAM && isBeamVisual));
+    });
   }
 
   removeEffectsByType(type: number = -1){
@@ -183,17 +205,27 @@ export class GameObjectEffectService {
     }
   }
 
+  /** Spell immunity names one spell, or -1 for all of them. */
+  private isImmuneToSpell(spellId: number | undefined): boolean {
+    return this.host.effects.some((effect) => {
+      if(effect?.type !== GameEffectType.EffectSpellImmunity) return false;
+      const immuneTo = effect.getInt(0);
+      return immuneTo === -1 || immuneTo === spellId;
+    });
+  }
+
   /**
    * ResistForce as both games run it. Only a Force power (spells.2da UserType 1)
    * can be resisted, and only by a creature that has Force resistance: it resists
    * when d20 + the caster's level is below that resistance. A creature with none
    * never resists. For any other UserType, K1 returns -1; TSL returns 0 for
    * UserType 2 and -1 for the rest. No spell, or a target that is not a creature,
-   * gives 0.
+   * gives 0. A creature immune to the spell gives 2 whatever its UserType.
    */
-  resistForce(caster: GameObject, spell?: { userType?: number; inate?: number } | null): number {
+  resistForce(caster: GameObject, spell?: { id?: number; userType?: number; inate?: number } | null): number {
     if(!caster || !spell) return 0;
     if(!isCreature(this.host)) return 0;
+    if(this.isImmuneToSpell(spell.id)) return 2;
     const userType = spell.userType | 0;
     if(userType !== 1){
       if(this.runtime.getGameKey() === 'k2' && userType === 2) return 0;
@@ -205,6 +237,8 @@ export class GameObjectEffectService {
       ? ((caster as any).getTotalClassLevel?.() | 0)
       : (spell.inate | 0) * 2 - 1;
     const roll = Dice.roll(1, DiceType.d20);
-    return roll + casterLevel < resistance ? 1 : 0;
+    if(roll + casterLevel >= resistance) return 0;
+    logForceResisted(this.host, caster, { roll, level: casterLevel, resistance });
+    return 1;
   }
 }

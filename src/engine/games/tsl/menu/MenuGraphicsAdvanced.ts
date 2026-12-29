@@ -1,5 +1,7 @@
 import type { GUILabel, GUIListBox, GUIButton, GUICheckBox } from "@engine/gui";
-import { MenuGraphicsAdvanced as K1_MenuGraphicsAdvanced } from "@engine/games/kotor/menu/MenuGraphicsAdvanced";
+import { GameState } from "@engine/runtime/GameState";
+import { INI_FORCE_SPEED } from "@engine/render/gpu/forceSpeedOption";
+import { MenuGraphicsAdvanced as K1_MenuGraphicsAdvanced, type AdvancedGraphicsDefaults } from "@engine/games/kotor/menu/MenuGraphicsAdvanced";
 
 /** graphics advanced options description TLKs (TSL). */
 const TLK_SOFT_SHADOWS = 48711;
@@ -22,6 +24,10 @@ const TLK_ANISO_2X = 49003;
 const TLK_ANISO_4X = 49004;
 const TLK_ANISO_8X = 49005;
 const TLK_ANISO_16X = 49006;
+
+const DEFAULTS: AdvancedGraphicsDefaults = {
+  frameBuffer: 1, anisotropy: 4, textureQuality: 2, vSync: 1, antiAlias: 4, softShadows: 1,
+};
 
 /**
  * MenuGraphicsAdvanced class.
@@ -62,6 +68,20 @@ export class MenuGraphicsAdvanced extends K1_MenuGraphicsAdvanced {
     this.gui_resref = 'optgraphicadv_p';
     this.background = 'blackfill';
     this.voidFill = true;
+  }
+
+  async menuControlInitializer(skipInit: boolean = false) {
+    await super.menuControlInitializer(skipInit);
+    this.BTN_DEFAULT?.growToText(3);
+    if(skipInit) return;
+    // Either way, touching Frame Buffer Effects switches the Force Speed effect off.
+    this.CB_FRAMEBUFF.addEventListener('click', () => {
+      GameState.iniConfig.setProperty(INI_FORCE_SPEED, 0);
+    });
+  }
+
+  protected getDefaults(): AdvancedGraphicsDefaults {
+    return DEFAULTS;
   }
 
   protected getDescAntiAlias(): number { return TLK_ANTI_ALIAS; }

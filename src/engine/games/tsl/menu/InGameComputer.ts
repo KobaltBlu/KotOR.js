@@ -41,5 +41,10 @@ export class InGameComputer extends K1_InGameComputer {
     // Keep K1 wiring (colors, reply click); only layout resref differs.
     await super.menuControlInitializer(skipInit);
   }
-  
+
+  /** Every computer looks the same here. */
+  setType(computerType: number = 0) {
+    this.computerType = computerType & 0xff;
+  }
+
 }

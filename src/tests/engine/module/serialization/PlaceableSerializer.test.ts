@@ -4,12 +4,32 @@
  */
 import { describe, expect, it, jest } from '@jest/globals';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
+import { ModulePlaceableAnimState } from '@core/enums/module/ModulePlaceableAnimState';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
 import { placeableSerializer } from '@engine/module/serialization/PlaceableSerializer';
 
 describe('PlaceableSerializer', () => {
+  it('keeps a saved pose, and shows a saved open one open', () => {
+    const poses = (fields: Record<string, number>) => {
+      const gff = new GFFObject();
+      for(const [name, value] of Object.entries(fields)){
+        gff.RootNode.addField(new GFFField(name === 'Animation' ? GFFDataType.INT : GFFDataType.BYTE, name)).setValue(value);
+      }
+      const target: any = {
+        isOpen: () => false, setOpenState: jest.fn(), position: { set: jest.fn() }, rotation: { z: 0 }, scriptResRefs: {}, effects: [],
+        animState: 10000, setAnimationState: jest.fn((state: number) => { target.animState = state; }),
+      };
+      placeableSerializer.deserialize(target, gff);
+      return target.animState;
+    };
+    const { DEFAULT, OPEN, CLOSE } = ModulePlaceableAnimState;
+    expect(poses({ Animation: DEFAULT })).toBe(DEFAULT);
+    expect(poses({ Animation: CLOSE, Open: 1 })).toBe(OPEN);
+    expect(poses({ AnimationState: 0 })).toBe(CLOSE);
+  });
+
   it('captures ItemList as pending inventory entries', () => {
     const gff = new GFFObject();
     const list = gff.RootNode.addField(new GFFField(GFFDataType.LIST, 'ItemList'));

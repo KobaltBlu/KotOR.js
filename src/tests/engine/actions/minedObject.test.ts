@@ -46,11 +46,13 @@ for(const kind of ['Creature', 'Door', 'Placeable', 'Trigger']){
 jest.doMock('@engine/module/guards/isGameObject', () => ({ isGameObject: (o: any) => !!o?.kind }));
 
 import type * as MinedObject from '@engine/actions/minedObject';
+import type * as LockPicking from '@engine/actions/lockPicking';
 import { GameState } from '@engine/runtime/GameState';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { CombatActionType } from '@core/enums/combat/CombatActionType';
 
 const mines = require('@engine/actions/minedObject') as typeof MinedObject;
+const { getOpenLockDC } = jest.requireActual<typeof LockPicking>('@engine/actions/lockPicking');
 const { EventSignalEvent } = require('@engine/events/EventSignalEvent');
 
 /** Run everything due by `ms`. */
@@ -157,12 +159,12 @@ describe('TSL breaching mine', () => {
   });
 
   it('takes the lock preset and the difficulty setting into account', () => {
-    expect(mines.getLockBlastDC(mined('Door', { openLockDiff: 1 }))).toBe(21);
-    expect(mines.getLockBlastDC(mined('Door', { openLockDiff: 3, openLockDiffMod: -2 }))).toBe(36);
+    expect(getOpenLockDC(mined('Door', { openLockDiff: 1 }))).toBe(21);
+    expect(getOpenLockDC(mined('Door', { openLockDiff: 3, openLockDiffMod: -2, pcLevelAtSpawn: 8 }))).toBe(34);
     (GameState as any).SWRuleSet.currentDifficulty = 2;
-    expect(mines.getLockBlastDC(mined('Door'))).toBe(33);
+    expect(getOpenLockDC(mined('Door'))).toBe(33);
     (GameState as any).SWRuleSet.currentDifficulty = 0;
-    expect(mines.getLockBlastDC(mined('Door', { openLockDC: 3 }))).toBe(0);
+    expect(getOpenLockDC(mined('Door', { openLockDC: 3 }))).toBe(0);
   });
 });
 

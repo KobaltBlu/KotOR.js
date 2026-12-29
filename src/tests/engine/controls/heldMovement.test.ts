@@ -16,7 +16,8 @@ import { ActionType } from '@core/enums/actions/ActionType';
 
 const walk = () => ({ type: ActionType.ActionMoveToPoint, clearable: true });
 const mine = () => ({ type: ActionType.ActionSetMine, clearable: true });
-const talk = () => ({ type: ActionType.ActionDialogObject, clearable: false });
+const medpac = () => ({ type: ActionType.ActionItemCastSpell, clearable: false });
+const wait = () => ({ type: ActionType.ActionWait, clearable: true });
 
 function creature(queue: any[], extra: Record<string, unknown> = {}){
   const c: any = {
@@ -62,10 +63,16 @@ describe('held movement against queued orders', () => {
   });
 
   it('is not held up by actions that cannot be cleared', () => {
-    const c = creature([talk()]);
+    const c = creature([medpac()]);
     expect(hasCancellableOrders(c)).toBe(false);
     expect(tickHeldMovement(c, true, 1)).toBe(false);
     expect(c.actionQueue).toHaveLength(1);
+  });
+
+  it('cancels a wait like any other order', () => {
+    const c = creature([wait()]);
+    expect(tickHeldMovement(c, true, 1)).toBe(true);
+    expect(c.actionQueue).toHaveLength(0);
   });
 
   it('leaves a character that cannot be commanded to its orders', () => {

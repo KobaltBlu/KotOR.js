@@ -1,6 +1,10 @@
+import { placeInOrder, stackOnto } from "@engine/items/itemStacking";
+import { logCreditsChange } from "@engine/items/creditsLog";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
+import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { ResourceLoader } from "@engine/loaders";
 import * as path from "path";
 import { CurrentGame } from "@engine/save/CurrentGame";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -9,6 +13,7 @@ import type { GameObject } from "@engine/module/game-object/GameObject";
 import { notifyModuleItemAcquired } from "@engine/actions/itemTransfer";
 import { GameState } from "@engine/runtime/GameState";
 import { BaseItemType } from "@core/enums/combat/BaseItemType";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { bagHolding, carriedElsewhere, mainBag, openBag } from "@engine/multiplayer/bags/guestBags";
@@ -19,6 +24,10 @@ import { isPrivateItem } from "@engine/multiplayer/private-talks/privateThings";
 const TLK_ACQUIRED_COMPONENTS = 128117;
 const TLK_ACQUIRED_CHEMICALS = 128118;
 const MAX_CRAFTING_MATERIAL = 999999999;
+
+const SIDE_DECK_RESREF = 'g_i_pazsidebd001';
+/** baseitems ItemType of the Pazaak side deck. */
+const ITEM_TYPE_SIDE_DECK = 0x2b;
 
 /**
  * InventoryManager class.
@@ -108,8 +117,14 @@ export class InventoryManager {
     
   }
 
+  /**
+   * TSL's second weapon set takes the same weapons as the first; items only
+   * name the first set's slots.
+   */
   static isItemUsableInSlot( item: Item, slot: any ): boolean {
     let baseItem = item.baseItem;
+    if(slot === ModuleCreatureArmorSlot.RIGHTHAND2) slot |= ModuleCreatureArmorSlot.RIGHTHAND;
+    if(slot === ModuleCreatureArmorSlot.LEFTHAND2) slot |= ModuleCreatureArmorSlot.LEFTHAND;
     return (baseItem.equipableSlots & slot || baseItem.equipableSlots === slot) ? true : false;
   }
 
@@ -160,6 +175,13 @@ export class InventoryManager {
     if(!openBag()) GameState.UINotificationManager.EnableUINotificationIconType(type);
   }
 
+  /** The first card the party picks up comes with the box to keep them in. */
+  static addSideDeck(){
+    if(InventoryManager.inventory.some((item) => item.baseItem?.itemType === ITEM_TYPE_SIDE_DECK)) return;
+    const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, SIDE_DECK_RESREF);
+    if(buffer) InventoryManager.addItem(new GFFObject(buffer));
+  }
+
   static addItem(template: GFFObject|Item = new GFFObject(), limitOne = false): Item {
 
     let item: Item;
@@ -181,38 +203,33 @@ export class InventoryManager {
       return undefined;
     }
     if(item.getBaseItemId() == BaseItemType.CREDITS){
+      const held = GameState.PartyManager.Gold;
       GameState.PartyManager.AddGold(item.getStackSize());
+      logCreditsChange(GameState.PartyManager.getCurrentPlayer?.(), GameState.PartyManager.Gold - held);
       GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
-      GameState.PazaakManager.AddCard(item.getModelVariation(), item.getStackSize());
+      GameState.PazaakManager.AddCard(
+        GameState.PazaakManager.CardFromModelVariation(item.getModelVariation()),
+        item.getStackSize()
+      );
+      InventoryManager.addSideDeck();
       InventoryManager.#showIcon(UIIconTimerType.ITEM_RECEIVED);
     }else{
-      InventoryManager.#showIcon(UIIconTimerType.ITEM_RECEIVED);
-      item.load();
-      let hasItem = InventoryManager.getItemByTag(item.getTag());
-      // stacks only identical items; differently upgraded variants must not merge.
-      const canStack = hasItem && InventoryManager.canStackItems(hasItem as Item, item);
-      if(hasItem && canStack){
-
-        // Sanitize legacy Infinite flags left on party stacks from store buys.
-        (hasItem as Item).setInfinite(0);
-
-        if(!limitOne){
-          (hasItem as Item).setStackSize((hasItem as Item).getStackSize() + item.getStackSize());
-        }else{
-          (hasItem as Item).setStackSize((hasItem as Item).getStackSize() + 1);
-        }
-
-        return hasItem as Item;
-      }else{
-
-        if(limitOne)
-          item.setStackSize(1);
-
-        InventoryManager.inventory.push(item);
-        item.setPossessor(GameState.PartyManager.Player);
-        return item;
+      if(!item.load()){
+        item.destroy();
+        return undefined;
       }
+      InventoryManager.#showIcon(UIIconTimerType.ITEM_RECEIVED);
+      if(limitOne) item.setStackSize(1);
+      const stack = stackOnto(InventoryManager.inventory, item);
+      if(stack){
+        // Older saves can hold party stacks still marked as endless store stock.
+        stack.setInfinite(0);
+        return stack;
+      }
+      placeInOrder(InventoryManager.inventory, item);
+      item.setPossessor(GameState.PartyManager.Player);
+      return item;
     }
 
   }
@@ -232,13 +249,13 @@ export class InventoryManager {
   /**
    * Loot a container: move every item into the party inventory once, whole
    * stack at a time, emptying `items`. Each item fires the module's
-   * OnAcquireItem with `from` as the object it came from (e.g. the rakghoul
-   * serum journal update on the dead Sith in the Taris Undercity).
+   * OnAcquireItem (e.g. the rakghoul serum journal update on the dead Sith in
+   * the Taris Undercity).
    */
-  static acquireItems(items: Item[], from?: GameObject){
+  static acquireItems(items: Item[]){
     while(items.length){
       const item = InventoryManager.acquireItem(items.pop());
-      if(item) notifyModuleItemAcquired(item, from);
+      if(item) notifyModuleItemAcquired(item, GameState.PartyManager.getCurrentPlayer());
     }
   }
 
@@ -256,9 +273,8 @@ export class InventoryManager {
   }
 
   /**
-   * Remove items from the party inventory. Given an Item, returns a single-item
-   * copy of what was taken (the same as a creature's removeItem) so callers
-   * such as a drop can place it in the world.
+   * Remove items from the party inventory. Given an Item, returns what was
+   * taken: the item itself when none is left, else a copy split off its stack.
    */
   static removeItem(item?: string|Item, nCount = 1): Item | undefined {
     if(typeof item === 'string'){
@@ -270,10 +286,9 @@ export class InventoryManager {
         InventoryManager.#showIcon(UIIconTimerType.ITEM_LOST);
         if(nCount >= item.getStackSize()){
           bag.splice(idx, 1);
-        }else{
-          item.setStackSize( (item.getStackSize() - nCount) || 1 );
+          return item;
         }
-        return item.clone();
+        return item.split(nCount);
       }else{
         //Item not in inventory
       }
@@ -304,18 +319,6 @@ export class InventoryManager {
     return false;
   }
 
-  /** Items with different upgrade state must not stack together. */
-  static canStackItems(a: Item, b: Item): boolean {
-    if(!a || !b) return false;
-    if((a.getTag?.() || '').toLowerCase() !== (b.getTag?.() || '').toLowerCase()) return false;
-    if((a.upgrades || 0) !== (b.upgrades || 0)) return false;
-    if((a.upgradeLevel || 0) !== (b.upgradeLevel || 0)) return false;
-    for(let i = 0; i < 6; i++){
-      if((a.getUpgradeSlot?.(i) ?? -1) !== (b.getUpgradeSlot?.(i) ?? -1)) return false;
-    }
-    return true;
-  }
-
   static itemFromJSON(json: any = {}){
     let item: any = {};
     let props = json.fields;
@@ -333,18 +336,15 @@ export class InventoryManager {
     return item;
   }
 
-  static Save(){
-    return new Promise( async (resolve, reject) => {
-      //console.log('InventoryManager.Save', 'Exporting...');
-      let gff = new GFFObject();
-      gff.FileType = 'INV ';
+  static async Save(){
+    const gff = new GFFObject();
+    gff.FileType = 'INV ';
 
-      let itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
-      for(const item of mainBag()) itemList.addChildStruct( item.save() );
+    const itemList = gff.RootNode.addField( new GFFField( GFFDataType.LIST, 'ItemList' ));
+    for(const item of mainBag()) itemList.addChildStruct( item.save() );
 
-      await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
-      resolve(gff);
-    });
+    await gff.export( path.join( CurrentGame.gameinprogress_dir, 'inventory.res') );
+    return gff;
   }
 
 }

@@ -60,6 +60,9 @@ export function cloneLayer(layer: ImageLayer): ImageLayer {
     groupDepth: layer.groupDepth || 0,
     editable: layer.editable !== false && (layer.kind || "raster") === "raster",
     foreignBlend: layer.foreignBlend,
+    clipping: layer.clipping,
+    mask: layer.mask,
+    overflow: layer.overflow,
   };
 }
 
@@ -101,6 +104,9 @@ export function createLayer(
     groupDepth: options.groupDepth ?? 0,
     editable: options.editable !== undefined ? options.editable : kind === "raster",
     foreignBlend: options.foreignBlend,
+    clipping: options.clipping,
+    mask: options.mask,
+    overflow: options.overflow,
   };
 }
 
@@ -306,22 +312,38 @@ export function moveLayer(doc: ImageDocument, direction: 1 | -1): boolean {
   return true;
 }
 
-export function mergeDown(doc: ImageDocument): boolean {
+/** Whether the layer below is one to merge into: an ordinary layer in the same group, clipped no more than this one is. */
+export function canMergeDown(doc: ImageDocument): boolean {
   const index = getActiveLayerIndex(doc);
-  if (index <= 0) {
-    return false;
-  }
   const upper = doc.layers[index];
   const lower = doc.layers[index - 1];
-  if (!isRasterLayer(upper) || !isRasterLayer(lower)) {
+  return !!upper && !!lower && isRasterLayer(upper) && isRasterLayer(lower)
+    && (upper.groupDepth || 0) === (lower.groupDepth || 0)
+    && (!lower.clipping || !!upper.clipping);
+}
+
+export function mergeDown(doc: ImageDocument): boolean {
+  if (!canMergeDown(doc)) {
     return false;
   }
+  const index = getActiveLayerIndex(doc);
+  const upper = doc.layers[index];
+  const lower = doc.layers[index - 1];
+  if (lower.mask) {
+    const { pixels } = lower.mask;
+    for (let i = 0; i < pixels.length; i++) {
+      lower.pixels[i * 4 + 3] = lower.pixels[i * 4 + 3] * pixels[i] / 255;
+    }
+    lower.mask = undefined;
+  }
   if (upper.visible) {
-    compositeLayer(lower.pixels, upper.pixels, upper.opacity, upper.blend);
+    const clipped = !!upper.clipping && !lower.clipping;
+    compositeLayer(lower.pixels, upper.pixels, upper.opacity, upper.blend, 0, lower.pixels.length, upper.mask?.pixels, clipped);
   }
   doc.layers.splice(index, 1);
+  // The rest of the PSD stays; this is a new layer in it.
+  lower.id = allocLayerId();
   doc.activeLayerId = lower.id;
-  clearPsdPassthrough(doc);
   return true;
 }
 
@@ -333,31 +355,55 @@ export function flattenLayers(doc: ImageDocument): void {
   clearPsdPassthrough(doc);
 }
 
-/** Drop the original PSD tree. Geometry rebuilds also drop non-raster rows. */
+/**
+ * Drop the original PSD tree. When the canvas itself changes, what only
+ * Photoshop can draw again goes too: text and smart objects become ordinary
+ * layers, and those there is no picture of are removed.
+ */
 export function clearPsdPassthrough(doc: ImageDocument, options?: { dropNonRaster?: boolean }): void {
-  if (!doc.psd && !options?.dropNonRaster) {
-    return;
-  }
   doc.psd = undefined;
   if (!options?.dropNonRaster) {
     return;
   }
-  const rasters = doc.layers.filter(isRasterLayer);
-  if (rasters.length === doc.layers.length) {
-    return;
-  }
-  if (rasters.length) {
-    doc.layers = rasters;
-    for (let i = 0; i < doc.layers.length; i++) {
-      doc.layers[i].groupDepth = 0;
+  const kept: ImageLayer[] = [];
+  /** Depths at which the layer others were clipped to is gone. */
+  const unclip = new Set<number>();
+  for (const layer of doc.layers) {
+    const depth = layer.groupDepth || 0;
+    const gone = layer.kind === "passthrough" && !layer.pixels.length;
+    if (!layer.clipping) {
+      if (gone) unclip.add(depth);
+      else unclip.delete(depth);
+    } else if (unclip.has(depth)) {
+      layer.clipping = false;
     }
-  } else {
-    const layer = createLayer(doc.width, doc.height, { name: "Background" });
-    doc.layers = [layer];
+    if (gone) continue;
+    if (layer.kind === "passthrough") {
+      layer.kind = "raster";
+      layer.editable = true;
+    }
+    kept.push(layer);
   }
+  doc.layers = kept.some(isRasterLayer) ? kept : [createLayer(doc.width, doc.height, { name: "Background" })];
   if (!doc.layers.some((layer) => layer.id === doc.activeLayerId)) {
     doc.activeLayerId = doc.layers[doc.layers.length - 1].id;
   }
+}
+
+/** What changing the canvas (`clearPsdPassthrough`) would lose, a sentence each. */
+export function canvasChangeLosses(doc: ImageDocument): string[] {
+  const nodes = doc.psd?.nodes;
+  if (!nodes) return [];
+  const names = (layers: ImageLayer[]) => layers.map((layer) => `"${layer.name}"`).join(", ");
+  const locked = doc.layers.filter((layer) => layer.kind === "passthrough");
+  const drawn = locked.filter((layer) => layer.pixels.length);
+  const undrawn = locked.filter((layer) => !layer.pixels.length);
+  const effects = doc.layers.filter((layer) => nodes[layer.id]?.effects);
+  const losses: string[] = [];
+  if (drawn.length) losses.push(`Text and smart objects become ordinary pixels: ${names(drawn)}.`);
+  if (undrawn.length) losses.push(`Adjustment and fill layers are removed: ${names(undrawn)}.`);
+  if (effects.length) losses.push(`Layer effects are removed: ${names(effects)}.`);
+  return losses;
 }
 
 export function selectionSize(doc: ImageDocument): number {

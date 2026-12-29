@@ -17,6 +17,7 @@ import { NWScriptEventType } from '@core/enums/nwscript/NWScriptEventType';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFStruct } from '@core/resource/GFFStruct';
+import { EventFeedbackMessage } from '@engine/events/EventFeedbackMessage';
 import { GameEventFactory } from '@engine/events/GameEventFactory';
 import { NWScriptEventFactory } from '@engine/nwscript/events/NWScriptEventFactory';
 import { NWScript } from '@engine/nwscript/NWScript';
@@ -129,6 +130,58 @@ describe('saved events', () => {
     expect(struct.hasField('EventData')).toBe(false);
   });
 
+  it('writes the values of the simple events, and nothing when there is none', () => {
+    const save = (event: any, value: number) => { event.value = value; return event.export() as GFFStruct; };
+    const rows = [
+      [GameEventFactory.EventRemoveFromArea, 0x9999], [GameEventFactory.EventPlayAnimation, 0x3333],
+      [GameEventFactory.EventBroadcastAOO, 0x3333],
+    ] as const;
+    for(const [Event, id] of rows){
+      const struct = save(new Event(), 7);
+      expect(dataOf(struct).getType()).toBe(id);
+      expect(load(struct).value).toBe(7);
+      expect(save(new Event(), 0).hasField('EventData')).toBe(false);
+    }
+    // The rumble is written even when it is pattern 0.
+    const rumble = save(new GameEventFactory.EventControllerRumble(), 0);
+    expect(dataOf(rumble).getType()).toBe(0xFFFF);
+    expect(load(save(new GameEventFactory.EventControllerRumble(), 3)).value).toBe(3);
+  });
+
+  it('brings a feedback message back with its values', () => {
+    const event = new GameEventFactory.EventFeedbackMessage();
+    Object.assign(event, { messageType: 5, intList: [1, 2], floatList: [0.5], objectList: [99], stringList: ['a'] });
+    const struct = event.export();
+    expect(dataOf(struct).getType()).toBe(0xCCCC);
+    expect(load(struct)).toMatchObject({ messageType: 5, intList: [1, 2], floatList: [0.5], objectList: [99], stringList: ['a'] });
+  });
+
+  it('writes a summoned creature as a script event, and reads the older layout', () => {
+    const event = new GameEventFactory.EventSummonCreature();
+    event.summonId = 1234;
+    event.position.set(4, 5, 6);
+    const data = dataOf(event.export());
+    const values = (list: string) => data.getFieldByLabel(list)!.getChildStructs().map((s) => s.getFieldByLabel('Parameter')!.getValue());
+    expect(data.getType()).toBe(0xDDDD);
+    expect([data.getFieldByLabel('EventType')!.getValue(), values('FloatList'), values('ObjectList')]).toEqual([0, [4, 5, 6], [1234]]);
+    const back = load(event.export());
+    expect([back.summonId, back.position.toArray()]).toEqual([1234, [4, 5, 6]]);
+
+    const old = new GFFStruct(0x5555);
+    old.addField(new GFFField(GFFDataType.DWORD, 'SummonId')).setValue(77);
+    for(const [label, value] of [['PositionX', 1], ['PositionY', 2], ['PositionZ', 3]] as const){
+      old.addField(new GFFField(GFFDataType.FLOAT, label)).setValue(value);
+    }
+    const older = new GameEventFactory.EventSummonCreature();
+    older.eventDataFromStruct(old);
+    expect([older.summonId, older.position.toArray()]).toEqual([77, [1, 2, 3]]);
+  });
+
+  it('drops a forced action on loading', () => {
+    const event = new GameEventFactory.EventForcedAction();
+    expect(load(event.export())).toBeUndefined();
+  });
+
   it('writes a spell impact under the names the original games use, and reads the older ones', () => {
     const event = new GameEventFactory.EventSpellImpact() as any;
     event.impactScript = 'k_sp1_generic';
@@ -145,4 +198,19 @@ describe('saved events', () => {
     back.eventDataFromStruct(old);
     expect([back.impactScript, back.impactPosition.x]).toEqual(['k_old', 7]);
   });
+});
+
+it('a waiting feedback message keeps its type and values', () => {
+  const event = new EventFeedbackMessage();
+  event.messageType = 3;
+  event.intList = [42, 7];
+  event.objectList = [5];
+  event.stringList = ['Bastila'];
+  event.exportCallerId = () => 1;
+  event.exportObjectId = () => 1;
+  const data = event.export().getFieldByLabel('EventData').getChildStructs()[0];
+  expect(data.getFieldByLabel('ObjectIDList').getChildStructs()).toHaveLength(1);
+  const loaded = new EventFeedbackMessage();
+  loaded.eventDataFromStruct(data);
+  expect([loaded.messageType, loaded.intList, loaded.objectList, loaded.stringList]).toEqual([3, [42, 7], [5], ['Bastila']]);
 });

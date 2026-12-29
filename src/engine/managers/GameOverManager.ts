@@ -6,7 +6,6 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { FadeOverlayState } from "@engine/enums/engine/FadeOverlayState";
 import { MenuSaveLoadMode } from "@core/enums/gui/MenuSaveLoadMode";
 import { PerceptionMask } from "@engine/enums/engine/PerceptionMask";
-import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { SaveGame } from "@engine/save/SaveGame";
 import { FactionManager } from "@engine/managers/FactionManager";
@@ -14,9 +13,9 @@ import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
-import { BitWise } from "@core/utility/BitWise";
 import { Vector3 } from "@math";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
 
 /**
  * GameOverManager — party wipe / death sequence.
@@ -40,6 +39,12 @@ export class GameOverManager {
    */
   static suspendTempDeath = false;
 
+  /** K1: seconds left before a script's EndGame returns to the main menu. */
+  static endGameDelay = 0;
+
+  /** K1: how long EndGame leaves its message up. */
+  static readonly END_GAME_DELAY = 5;
+
   /** Seconds since the death sequence began. */
   static deathElapsed = 0;
 
@@ -51,6 +56,9 @@ export class GameOverManager {
 
   /** Milliseconds since the last scan for enemies (scans once a second). */
   static hostileScanMs = 0;
+
+  /** Milliseconds that went by while the check on the fallen could not run. */
+  static heldMs = 0;
 
   /** Milliseconds with at least one dead party member and no visible hostiles. */
   static combatClearMs = 0;
@@ -73,12 +81,14 @@ export class GameOverManager {
   static Reset(){
     this.gameOver = false;
     this.endGamePending = false;
+    this.endGameDelay = 0;
     this.suspendTempDeath = false;
     this.deathElapsed = 0;
     this.deathSpeedBaseline = 0;
     this.deathSpeedDirty = false;
     this.hostileScanMs = 0;
     this.combatClearMs = 0;
+    this.heldMs = 0;
     this.lastPartyMemberKilled = undefined;
     FollowerCamera.endDeathCamera();
     GameState.timeScale = 1;
@@ -101,20 +111,27 @@ export class GameOverManager {
   }
 
   /**
-   * Run each frame in a module. If the whole party is down the game is over;
-   * if only some are, they get up after 5 seconds with no enemy in sight.
+   * Run each frame in a module, on real time: pauses, menus and conversations
+   * count. If the whole party is down the game is over; if only some are, they
+   * get up after 5 seconds with no enemy in sight. A TSL message box holds the
+   * check, and the time it was up counts once it closes.
    */
   static TempDeathUpdate(delta: number = 0){
     // The host raises the fallen and ends the game for everyone.
     if(isMultiplayerGuest()) return;
     // In an area just entered the others are still to come, so a fallen host is not the whole party.
-    if(startNotice()) return;
+    if(startNotice() || (isMultiplayerHost() && !GameState.module?.readyToProcessEvents)) return;
     if(this.gameOver) return;
     if(this.endGamePending) return;
     if(this.suspendTempDeath) return;
-    if(!GameState.module?.area || !GameState.module.readyToProcessEvents) return;
-    if(GameState.Mode == EngineMode.LOADING) return;
-    if(GameState.MenuManager.activeModals.length > 0) return;
+    if(!GameState.module?.area) return;
+    const held = GameState.Mode == EngineMode.LOADING || GameState.Mode == EngineMode.MOVIE ||
+      GameState.Mode == EngineMode.MINIGAME ||
+      (GameState.GameKey == GameEngineType.TSL && GameState.MenuManager.activeModals.length > 0);
+    if(held){
+      this.heldMs += Math.max(0, delta) * 1000;
+      return;
+    }
 
     const party = GameState.PartyManager.party;
     if(!party?.length) return;
@@ -132,11 +149,17 @@ export class GameOverManager {
     }
 
     if(allDead){
+      // The party can fall mid-conversation, which would keep the camera and the world.
+      if(GameState.Mode == EngineMode.DIALOG && GameState.CutsceneManager?.active){
+        GameState.CutsceneManager.endConversation(true, false);
+      }
       this.RunDeathSequence();
+      if(GameState.Mode != EngineMode.INGAME) EngineModeController.SetEngineMode(EngineMode.INGAME);
       return;
     }
 
-    const deltaMs = Math.max(0, delta) * 1000;
+    const deltaMs = Math.max(0, delta) * 1000 + this.heldMs;
+    this.heldMs = 0;
 
     if(anyDead){
       this.combatClearMs += deltaMs;
@@ -181,15 +204,10 @@ export class GameOverManager {
     return false;
   }
 
-  /** Whether this creature has seen a party member. */
+  /** Whether this creature has seen a party member. One nearby that has noticed nobody does not count. */
   static isPartyVisibleTo(creature: Creature): boolean {
     const list = creature.perceptionList;
-    if(!list?.length){
-      // Fallback when perception isn't populated: distance gate (~ combat range)
-      const leader = GameState.PartyManager.party[0];
-      if(!leader) return false;
-      return creature.position.distanceToSquared(leader.position) < 900; // 30^2
-    }
+    if(!list?.length) return false;
 
     for(let i = 0; i < list.length; i++){
       const entry = list[i];
@@ -206,28 +224,23 @@ export class GameOverManager {
   static resurrectDeadPartyMembers(){
     const party = GameState.PartyManager.party;
     const leader = party[0];
-    const leaderPos = leader?.position;
+    const leaderPos = leader?.position?.clone();
 
     for(let i = 0; i < party.length; i++){
       const member = party[i] as Creature;
       if(!member?.isDead()) continue;
 
+      // Everyone gets up where they fell, or at the nearest free spot.
+      const area = member.area || GameState.module?.area;
+      const safe = new Vector3();
+      if(area && findOpenWalkLocation(area, member.position, safe, { radius: 5, owner: member })){
+        member.position.copy(safe);
+      }
+
       const effect = new GameState.GameEffectFactory.EffectResurrection();
       effect.setDurationType(GameEffectDurationType.INSTANT);
+      member.isRaisable = true;
       member.addEffect(effect, GameEffectDurationType.INSTANT);
-
-      // find safe location near corpse — place slightly offset so they don't stack
-      if(leaderPos && member !== leader){
-        const area = member.area || GameState.module?.area;
-        const preferred = member.position.clone();
-        preferred.x += 0.75 + i * 0.35;
-        const safe = new Vector3();
-        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 5, owner: member })){
-          member.position.copy(safe);
-        }else{
-          member.position.copy(preferred);
-        }
-      }
     }
 
     // : if not solo and a member is >40 units from leader (1600 sqr), pull to formation
@@ -252,7 +265,7 @@ export class GameOverManager {
           leaderPos.z
         );
         const safe = new Vector3();
-        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 10, owner: member as Creature })){
+        if(area && findOpenWalkLocation(area, preferred, safe, { radius: 5, owner: member as Creature })){
           member.position.copy(safe);
         }else{
           member.position.copy(preferred);
@@ -326,8 +339,9 @@ export class GameOverManager {
       this.deathSpeedBaseline = -1.25 * Math.log(t * 0.25);
     }
 
-    let speed = 0.2;
-    if(this.deathElapsed < 4){
+    // TSL holds a quarter speed for as long as the box is up; K1 slows down and eases off.
+    let speed = GameState.GameKey == GameEngineType.TSL ? 0.25 : 0.2;
+    if(GameState.GameKey != GameEngineType.TSL && this.deathElapsed < 4){
       const t = Math.max(this.deathElapsed, 0.001);
       const baseline = this.deathSpeedBaseline || 1;
       speed = (-Math.log(t * 0.25) / baseline) + 0.2;
@@ -337,12 +351,14 @@ export class GameOverManager {
     GameState.timeScale = speed;
 
     const fading = GameState.FadeOverlayManager.isFading();
+    if(this.endGameDelay > 0) this.endGameDelay = Math.max(0, this.endGameDelay - Math.max(0, delta));
 
-    // K1: once the fade completes, return to the main menu.
+    // K1: once the fade completes, or the script's delay runs out, return to the main menu.
     if(
       GameState.GameKey == GameEngineType.KOTOR &&
-      !fading &&
-      GameState.FadeOverlayManager.state == FadeOverlayState.FADED_OUT
+      (this.endGamePending
+        ? this.endGameDelay <= 0
+        : !fading && GameState.FadeOverlayManager.state == FadeOverlayState.FADED_OUT)
     ){
       GameState.timeScale = 1;
       this.SetGameOver(false);
@@ -352,10 +368,6 @@ export class GameOverManager {
         GameState.MenuManager.InGameConfirm.close();
       }
       this.endGamePending = true;
-    }
-
-    if(GameState.GameKey == GameEngineType.TSL){
-      GameState.MenuManager.MenuGameOver?.updateDeathButtons(delta);
     }
 
     if(this.endGamePending){
@@ -382,98 +394,24 @@ export class GameOverManager {
   }
 
   /**
-   * The EndGame script command: return to the main menu, after the death
-   * sequence when it is asked for.
+   * The EndGame script command: return to the main menu. When asked to, K1
+   * first shows the death message for five seconds, without a fade.
    */
   static EndGame(showDeathGui: boolean = false){
-    if(showDeathGui){
+    if(showDeathGui && GameState.GameKey == GameEngineType.KOTOR){
+      if(!this.gameOver){
+        this.SetGameOver(true);
+        this.deathElapsed = 0;
+        this.showK1DeathMessage();
+      }
+      this.endGameDelay = this.END_GAME_DELAY;
+      this.endGamePending = true;
+    }else if(showDeathGui){
       this.RunDeathSequence();
       // keeps endGamePending set while gameOver; drain after death UI finishes.
       this.endGamePending = true;
     }else{
       this.endGamePending = true;
-    }
-  }
-
-  /**
-   * The PopUpGUIPanel script command: only the death panel (0) does anything.
-   */
-  static PopUpGUIPanel(oPC: GameObject | undefined, guiPanel: number){
-    GameState.PartyManager.LastGuiPanel = guiPanel | 0;
-    if(guiPanel !== 0) return;
-    this.PopUpDeathGUIPanel(oPC, true, true, 0, '');
-  }
-
-  /**
-   * The PopUpDeathGUIPanel script command. Its respawn flag shows or hides
-   * TSL's Last Save and Load Game;
-   * K1 uses the death confirm modal (optional help text overrides TLK).
-   */
-  static PopUpDeathGUIPanel(
-    oPC: GameObject | undefined,
-    respawnButtonEnabled: boolean = true,
-    waitForHelpButtonEnabled: boolean = true,
-    helpStringRef: number = 0,
-    helpString: string = '',
-  ){
-    void waitForHelpButtonEnabled; // there is no Wait For Help button
-    if(!oPC) return;
-    if(BitWise.InstanceOf(oPC.objectType, GameObjectType.Creature)){
-      if(!(oPC as Creature).getIsPC() && GameState.PartyManager.party.indexOf(oPC as Creature) < 0){
-        return;
-      }
-    }else{
-      return;
-    }
-
-    let message = helpString?.trim() ?? '';
-    if(!message && helpStringRef > 0){
-      message = GameState.TLKManager.GetStringById(helpStringRef)?.Value ?? '';
-    }
-
-    if(GameState.GameKey == GameEngineType.TSL){
-      if(!this.gameOver){
-        this.SetGameOver(true);
-        this.deathElapsed = 0;
-        GameState.MenuManager.ClearMenus();
-        const camTarget =
-          this.lastPartyMemberKilled ||
-          GameState.PartyManager.party.find((p) => p?.isDead()) ||
-          GameState.PartyManager.party[0] ||
-          oPC;
-        FollowerCamera.beginDeathCamera(camTarget);
-        GameState.FadeOverlayManager.FadeOut(
-          GameState.FadeOverlayManager.DEATH_FADE_LENGTH,
-          0, 0, 0,
-          GameState.FadeOverlayManager.DEATH_FADE_WAIT
-        );
-      }
-      GameState.MenuManager.MenuGameOver?.openDeath({
-        respawnEnabled: respawnButtonEnabled,
-        waitForHelpEnabled: waitForHelpButtonEnabled,
-        message,
-      });
-      return;
-    }
-
-    // K1: the death message, or the script's own text.
-    const confirm = GameState.MenuManager.InGameConfirm;
-    if(!confirm) return;
-    if(message){
-      confirm.fromString(message);
-      confirm.onOk = () => { this.QuitToMainMenu(); };
-    }else{
-      this.showK1DeathMessage();
-      confirm.onOk = () => { this.QuitToMainMenu(); };
-    }
-    if(!this.gameOver){
-      this.SetGameOver(true);
-      this.deathElapsed = 0;
-      GameState.FadeOverlayManager.FadeOut(
-        GameState.FadeOverlayManager.DEATH_FADE_LENGTH,
-        0, 0, 0,
-        GameState.FadeOverlayManager.DEATH_FADE_WAIT
-      );
     }
   }
 
@@ -524,10 +462,28 @@ export class GameOverManager {
     return !!SaveGame.GetMostRecentSave();
   }
 
-  /** Load the most recent save; if it fails, say so. */
-  static LoadMostRecentSave(): boolean {
-    const save = SaveGame.GetMostRecentSave();
-    if(!save) return false;
+  static #findingLastSave: boolean = false;
+
+  /**
+   * Load the current character's most recent save. With none, or if it fails,
+   * say so: another character's game is never loaded.
+   */
+  static async LoadMostRecentSave(): Promise<boolean> {
+    if(this.#findingLastSave) return false;
+    this.#findingLastSave = true;
+    try{
+      // Whose save it is, and its time, come from savenfo.res.
+      await SaveGame.loadAllNFO();
+    }finally{
+      this.#findingLastSave = false;
+    }
+    // The player may have chosen something else meanwhile.
+    if(!this.gameOver) return false;
+    const save = SaveGame.GetMostRecentSave(GameState.PartyManager.GetPlayerName());
+    if(!save){
+      GameState.MenuManager.InGameConfirm?.fromStringRef(this.STRREF_NO_SAVE);
+      return false;
+    }
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();
@@ -550,6 +506,7 @@ export class GameOverManager {
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.MenuGameOver?.close();
     GameState.MenuManager.MenuSaveLoad.mode = MenuSaveLoadMode.LOADGAME;
+    GameState.MenuManager.MenuSaveLoad.afterDeath = true;
     GameState.MenuManager.MenuSaveLoad.open();
   }
 

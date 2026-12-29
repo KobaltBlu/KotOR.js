@@ -8,6 +8,7 @@
  */
 
 import * as KotOR from "@apps/forge/KotOR";
+import { twoDARowLabel } from "@apps/forge/helpers/twoDAIndexOptions";
 
 export interface BlueprintDetails {
   fields: Array<{ label: string; value: string }>;
@@ -46,6 +47,32 @@ function fieldText(root: KotOR.GFFStruct, label: string): string {
   }
 }
 
+const YES_NO = new Set(["Locked", "Plot", "Active", "Static", "Useable", "HasInventory", "Looping", "Positional", "HasMapNote", "TrapFlag"]);
+
+/** Tables whose rows a field picks from. */
+const FIELD_TABLES: Record<string, string> = {
+  "utc.Appearance_Type": "appearance",
+  "utc.FactionID": "repute",
+  "utc.Race": "racialtypes",
+  "utc.Gender": "gender",
+  "utd.GenericType": "genericdoors",
+  "ute.Faction": "repute",
+  "ute.Difficulty": "encdifficulty",
+  "uti.BaseItem": "baseitems",
+  "utp.Appearance": "placeables",
+  "utt.Faction": "repute",
+};
+
+/** "Dantooine Commoner (6)" for a row number, and "Yes" for a switch. */
+function namedValue(ext: string, label: string, value: string): string {
+  if (YES_NO.has(label)) return value === "0" ? "No" : "Yes";
+  const name = FIELD_TABLES[`${ext}.${label}`];
+  const row = name ? KotOR.TwoDAManager?.datatables?.get(name)?.rows[Number(value)] : undefined;
+  if (!row) return value;
+  const text = twoDARowLabel(row);
+  return text ? `${text} (${value})` : value;
+}
+
 /** The main values of blueprint `root` of type `ext` (utc, utp…). */
 export function blueprintDetailsOf(root: KotOR.GFFStruct | undefined, ext: string): BlueprintDetails {
   if (!root) return { fields: [], scripts: [] };
@@ -54,7 +81,7 @@ export function blueprintDetailsOf(root: KotOR.GFFStruct | undefined, ext: strin
   for (const [label, title] of DETAIL_FIELDS[ext] || []) {
     if (!root.hasField(label)) continue;
     const value = fieldText(root, label);
-    if (value !== "") fields.push({ label: title, value });
+    if (value !== "") fields.push({ label: title, value: namedValue(ext, label, value) });
   }
   const scripts = root.fields
     .filter((field) => /^(On|Script)/.test(field.label) && field.getType() === KotOR.GFFDataType.RESREF)

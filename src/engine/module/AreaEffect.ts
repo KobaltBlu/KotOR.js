@@ -19,9 +19,13 @@ import { isCreature } from "@engine/module/guards/isCreature";
 import {
   AreaEffectPolicy,
   PersistentZoneOccupancy,
-  containsXYCircle,
+  containsSphere,
   containsXYRect,
+  crossesXYCircle,
+  crossesXYPolygon,
+  type XYPoint,
 } from "@engine/module/occupancy";
+import { directionFromYaw } from "@engine/movement/facing";
 
 /**
  * AreaEffect class.
@@ -122,9 +126,7 @@ export class AreaEffect extends GameObject {
         this.shape = AreaOfEffectShape.RECTANGLE;
         this.length = parseFloat(row.length || row.LENGTH || 0) || 0;
         this.width = parseFloat(row.width || row.WIDTH || 0) || 0;
-        this.radius = Math.sqrt(
-          Math.pow(this.length / 2, 2) + Math.pow(this.width / 2, 2)
-        );
+        this.radius = Math.hypot(this.length / 2, this.width / 2);
       }else{
         this.shape = AreaOfEffectShape.CIRCLE;
         this.radius = parseFloat(row.radius || row.RADIUS || 5) || 5;
@@ -164,16 +166,33 @@ export class AreaEffect extends GameObject {
   }
 
   isInsideBoundingBox(object: GameObject): boolean {
-    if(!object) return false;
-    if(this.shape === AreaOfEffectShape.RECTANGLE){
-      return containsXYRect(
-        object.position,
-        this.position,
-        this.length || 0,
-        this.width || 0
-      );
-    }
-    return containsXYCircle(object.position, this.position, this.radius || 0);
+    // The reach counts height too, so nobody on the floor above or below is inside.
+    if(!object || !containsSphere(object.position, this.position, this.radius || 0)) return false;
+    if(this.shape !== AreaOfEffectShape.RECTANGLE) return true;
+    return containsXYRect(
+      object.position,
+      this.position,
+      this.length || 0,
+      this.width || 0,
+      directionFromYaw(this.rotation.z)
+    );
+  }
+
+  isCrossedBy(from: XYPoint, to: XYPoint): boolean {
+    if(this.shape !== AreaOfEffectShape.RECTANGLE) return crossesXYCircle(from, to, this.position, this.radius || 0);
+    const facing = directionFromYaw(this.rotation.z);
+    const corner = (along: number, across: number) => ({
+      x: this.position.x + facing.x * along * this.length / 2 - facing.y * across * this.width / 2,
+      y: this.position.y + facing.y * along * this.length / 2 + facing.x * across * this.width / 2,
+    });
+    return crossesXYPolygon(from, to, [corner(1, 1), corner(1, -1), corner(-1, -1), corner(-1, 1)]);
+  }
+
+  /** Walked over within one step, ending on the side it came from. */
+  onCrossed(object: GameObject, isInside: boolean){
+    if(isInside) this.occupancyPolicy.onExit(object);
+    this.occupancyPolicy.onEnter(object);
+    if(!isInside) this.occupancyPolicy.onExit(object);
   }
 
   isInside(object: GameObject): boolean {
@@ -282,7 +301,17 @@ export class AreaEffect extends GameObject {
       if(party[i]) this.updateObjectInside(party[i]);
     }
 
-    // Heartbeat ~6s (AIUpdate > 5999ms); skip first tick
+    this.updateAreaHeartbeat(delta);
+
+    // One that has just run out or lost its creature doesn't get this far.
+    if(this.destroyRequested || this.destroyed) return;
+    this.action = this.actionQueue[0];
+    this.actionQueue.process(delta);
+  }
+
+  /** Heartbeat ~6s (AIUpdate > 5999ms); skip first tick */
+  private updateAreaHeartbeat(delta: number){
+    const runtime = getDefaultRuntimeContext();
     if(this.lastHeartBeatDay === 0 && this.lastHeartbeatTime === 0){
       this.lastHeartBeatDay = runtime.getPauseDay();
       this.lastHeartbeatTime = runtime.getPauseTime();

@@ -1,10 +1,15 @@
+import { buildKeepingText } from "@apps/forge/helpers/lostCharacters";
+import { askOverwriteChanged, askSaveChanges, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
+import { writeFileSafely } from "@core/filesystem/writeFileSafely";
+import type { OverwriteAnswer } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { DEFAULT_HISTORY_LABEL } from "@apps/forge/helpers/historyLabels";
-import { EditorFile, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
+import { EditorFile, EditorFileReadResponse, EditorFileEventListenerTypes } from "@apps/forge/EditorFile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { EditorTabManager } from "@apps/forge/managers/EditorTabManager";
 import { ForgeState } from "@apps/forge/states/ForgeState";
-import * as fs from "fs";
+import type { ForgeMenuItem } from "@apps/forge/components/common/forgeMenuItem";
 import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import { supportedFileDialogTypes, supportedFilePickerTypes } from "@apps/forge/ForgeFileSystem";
 
@@ -37,6 +42,16 @@ export interface TabStateEventListeners {
   onHistoryChanged: Function[],
 }
 
+/** How each format's files start. */
+const FILE_SIGNATURES = {
+  '2da': '2DA V2.b',
+  ssf: 'SSF ',
+  tlk: 'TLK ',
+  wok: 'BWM ',
+  lip: 'LIP ',
+  bik: 'BIK',
+} as const;
+
 export interface UpdateFileOptions {
   skipHistory?: boolean;
   coalesceKey?: string;
@@ -50,7 +65,13 @@ export interface UndoHistoryView {
   redo: string[];
 }
 
+/** Older steps are let go, so a long session doesn't hold a copy of the file for each. */
+const MAX_UNDO_STEPS = 200;
+
 export class TabState extends EventListenerModel {
+  /** The open editor's own menus, shown in the main menu (see EditorMenu). */
+  editorMenu: ForgeMenuItem[] = [];
+
 
   id: number;
   type: string = this.constructor.name;
@@ -118,15 +139,12 @@ export class TabState extends EventListenerModel {
    * changes after making them passes the state from before instead.
    */
   captureUndoSnapshot(before?: any, label?: string): void {
-    this.undoCoalesceKey = null;
-    if (this.undoCoalesceTimer !== undefined) {
-      clearTimeout(this.undoCoalesceTimer);
-      this.undoCoalesceTimer = undefined;
-    }
+    this.endCoalescedUndo();
     if (this.suppressUndoCapture) return;
     const state = before !== undefined ? before : this.captureUndoState();
     if (state === undefined) return;
     this.undoStack.push(state);
+    if (this.undoStack.length > MAX_UNDO_STEPS) this.undoStack.shift();
     this.setHistoryLabel(state, label);
     this.redoStack = [];
     this.processEventListener('onHistoryChanged', []);
@@ -149,6 +167,15 @@ export class TabState extends EventListenerModel {
       this.undoCoalesceKey = null;
       this.undoCoalesceTimer = undefined;
     }, delayMs);
+  }
+
+  /** The next edit is a step of its own, even in the field that was just edited. */
+  private endCoalescedUndo(): void {
+    this.undoCoalesceKey = null;
+    if (this.undoCoalesceTimer !== undefined) {
+      clearTimeout(this.undoCoalesceTimer);
+      this.undoCoalesceTimer = undefined;
+    }
   }
 
   /** Return the current state as a snapshot. Override in subclasses. */
@@ -176,6 +203,7 @@ export class TabState extends EventListenerModel {
   undoSteps(count: number): void {
     const steps = Math.min(count, this.undoStack.length);
     if (steps <= 0) return;
+    this.endCoalescedUndo();
     let current = this.captureUndoState();
     let snapshot: any;
     for (let i = 0; i < steps; i++) {
@@ -197,6 +225,7 @@ export class TabState extends EventListenerModel {
   redoSteps(count: number): void {
     const steps = Math.min(count, this.redoStack.length);
     if (steps <= 0) return;
+    this.endCoalescedUndo();
     let current = this.captureUndoState();
     let snapshot: any;
     for (let i = 0; i < steps; i++) {
@@ -245,11 +274,7 @@ export class TabState extends EventListenerModel {
   }
 
   clearUndoHistory(): void {
-    this.undoCoalesceKey = null;
-    if (this.undoCoalesceTimer !== undefined) {
-      clearTimeout(this.undoCoalesceTimer);
-      this.undoCoalesceTimer = undefined;
-    }
+    this.endCoalescedUndo();
     this.undoStack = [];
     this.redoStack = [];
     this.processEventListener('onHistoryChanged', []);
@@ -300,9 +325,7 @@ export class TabState extends EventListenerModel {
 
     this.visible = false;
     
-    if(options.closeable){
-      this.isClosable = options.closeable;
-    }
+    this.isClosable = options.closeable !== false;
 
     this.#_onSaveStateChanged = (file: EditorFile) => {
       this.editorFileUpdated();
@@ -405,17 +428,78 @@ export class TabState extends EventListenerModel {
     return this.file.buffer ? this.file.buffer : new Uint8Array(0);
   }
 
+  /**
+   * Read the file this editor opens and hand it to `show`. If it can't be read,
+   * isn't the format it should be, or `show` fails on it, the user is told and
+   * the tab closes: left loading or shown empty, one save would wipe the file.
+   */
+  protected async loadEditorFile<T>(
+    file: EditorFile,
+    format: 'gff'|keyof typeof FILE_SIGNATURES|undefined,
+    show: (response: EditorFileReadResponse) => T|Promise<T>,
+  ): Promise<T> {
+    try{
+      const response = await file.readFile();
+      if(format && format !== 'gff' && response.buffer?.length){
+        const signature = String.fromCharCode(...response.buffer.subarray(0, 8));
+        if(!signature.startsWith(FILE_SIGNATURES[format])){
+          throw new Error(`It is damaged, or not a file this editor can read (it starts with "${signature.replace(/[^ -~]/g, '.')}").`);
+        }
+      }
+      if(format === 'gff' && response.buffer?.length){
+        const { error } = new KotOR.GFFObject(response.buffer);
+        if(error) throw error;
+      }
+      return await show(response);
+    }catch(e: any){
+      console.error('TabState.loadEditorFile', e);
+      notifyError(`${file.getFilename()} could not be opened. ${e?.message || e}`);
+      if(this.#tabManager) this.remove({ skipUnsavedConfirm: true });
+      // The tab is gone, so whatever was waiting to show the file never runs.
+      return new Promise<T>(() => {});
+    }
+  }
+
+  /** The files saving this tab would write, by extension, without writing them. */
+  async getUnsavedFiles(): Promise<Record<string, Uint8Array>> {
+    const { name, ext } = pathParse(this.file.getFilename());
+    return { [ext]: await this.getExportBuffer(name, ext) };
+  }
+
+  /** What a recovery copy of this tab holds. `state` is for work its file doesn't cover, as plain data. */
+  async getRecoveryFiles(): Promise<{ buffer?: Uint8Array; buffer2?: Uint8Array; state?: unknown }> {
+    const { name, ext } = pathParse(this.file.getFilename());
+    return { buffer: await this.getExportBuffer(name, ext) };
+  }
+
+  /** Put back the `state` of a recovery copy, once the file is open. */
+  applyRecoveryState(_state: unknown): void { /* most tabs are only their file */ }
+
+  /** The tab a recovery copy opens in. */
+  recoveryType(): string {
+    return this.type;
+  }
+
   show(){
-    this.#tabManager.hideAll();
+    this.#tabManager.makeRoomFor(this);
     this.visible = true;
 
     this.#tabManager.currentTab = this;
     this.#tabManager.triggerEventListener('onTabShow', [this]);
     this.processEventListener('onTabShow', [this]);
     
-    // Attach keyboard event listeners
+    this.takeKeys();
+  }
+
+  /** Keys go to one tab, also when two are on screen. */
+  takeKeys(){
     window.addEventListener('keydown', this.#_onKeyDown);
     window.addEventListener('keyup', this.#_onKeyUp);
+  }
+
+  releaseKeys(){
+    window.removeEventListener('keydown', this.#_onKeyDown);
+    window.removeEventListener('keyup', this.#_onKeyUp);
   }
 
   /**
@@ -457,28 +541,42 @@ export class TabState extends EventListenerModel {
     this.#tabManager.triggerEventListener('onTabHide', [this]);
     this.processEventListener('onTabHide', [this]);
     
-    // Remove keyboard event listeners
-    window.removeEventListener('keydown', this.#_onKeyDown);
-    window.removeEventListener('keyup', this.#_onKeyUp);
+    this.releaseKeys();
   }
 
-  remove(options?: { skipUnsavedConfirm?: boolean }){
+  /**
+   * Close the tab, first offering to save what would be lost. Resolves to
+   * false when it stays open. With nothing to ask it is gone on return.
+   */
+  async remove(options?: { skipUnsavedConfirm?: boolean }): Promise<boolean> {
     if(
       !options?.skipUnsavedConfirm
       && this.isClosable
       && this.file?.unsaved_changes
       && getSessionSettings().confirmCloseUnsaved
     ){
-      const ok = typeof window === "undefined"
-        || window.confirm(`Close "${this.tabName}" without saving?`);
-      if(!ok){
-        return;
+      const answer = await askSaveChanges({
+        title: `Save ${this.tabName} before closing?`,
+        message: "Your changes are lost if you don't save them.",
+      });
+      if(answer === "cancel" || (answer === "save" && !(await this.save()))){
+        return false;
       }
+      if(this.isDestroyed) return true;
+      // Edited again while it was being saved: closing now would lose that.
+      if(answer === "save" && this.file?.unsaved_changes) return false;
     }
     this.visible = false;
     this.clearStatusBarItems();
     this.#tabManager.removeTab(this);
     this.processEventListener('onTabRemoved', [this]);
+    this.onRemoved();
+    return true;
+  }
+
+  /** Runs as the tab closes, before `remove` returns. */
+  protected onRemoved(): void {
+    // for subclasses
   }
 
   attach(tabManager: EditorTabManager){
@@ -496,8 +594,7 @@ export class TabState extends EventListenerModel {
     
     // Remove keyboard event listeners if tab is still visible
     if(this.visible){
-      window.removeEventListener('keydown', this.#_onKeyDown);
-      window.removeEventListener('keyup', this.#_onKeyUp);
+      this.releaseKeys();
     }
     
     this.processEventListener('onTabDestroyed', [this]);
@@ -520,27 +617,86 @@ export class TabState extends EventListenerModel {
     //stub method to be overridden by subclasses
   }
 
-  async save() {
-    let currentFile = this.getFile();
-    if(currentFile.archive_path || currentFile.archive_path2){
-      return this.saveAs();
+  #overwriteQuestion?: Promise<OverwriteAnswer>;
+
+  /**
+   * Whether saving may go ahead over `files`: asks when any has changed on
+   * disk since it was opened. Saving again meanwhile waits for the same answer.
+   */
+  protected mayOverwrite(files: EditorFile[], options: { elsewhere?: boolean } = {}): Promise<OverwriteAnswer> {
+    this.#overwriteQuestion ??= (async (): Promise<OverwriteAnswer> => {
+      const changed = [];
+      for(const file of files){
+        if(await file.changedOnDisk()) changed.push(file.getFilename());
+      }
+      return changed.length ? askOverwriteChanged(changed, options) : 'overwrite';
+    })().finally(() => { this.#overwriteQuestion = undefined; });
+    return this.#overwriteQuestion;
+  }
+
+  async save(): Promise<boolean> {
+    const currentFile = this.getFile();
+    if(!currentFile.hasPlace()){
+      return this.saveWithoutPlace();
     }
+    const answer = await this.mayOverwrite([currentFile], { elsewhere: true });
+    if(answer === 'elsewhere') return this.saveAs();
+    if(answer === 'cancel') return false;
+    let reason = '';
     try{
       const pathInfo = pathParse(this.getSaveSuggestedName());
-      const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
+      let saveBuffer: Uint8Array | undefined;
+      try{
+        saveBuffer = await buildKeepingText(currentFile.getFilename(), () => this.getExportBuffer(pathInfo.name, pathInfo.ext));
+      }catch(e: any){
+        // Nothing is wrong with the place, so another one wouldn't help.
+        console.error(e);
+        notifyError(`${currentFile.getFilename()} was not saved. ${e?.message || e}`);
+        return false;
+      }
+      if(!saveBuffer) return false;
       const ok = await currentFile.writeBuffer(saveBuffer);
       if(ok){
         return true;
       }
-    }catch(e){
+    }catch(e: any){
       console.error(e);
+      reason = ` ${e?.message || e}`;
     }
-    return this.saveAs();
+    this.reportNotSaved(reason);
+    return false;
   }
 
-  getSaveTypes(): any {
+  /** Say that the file could not be written where it is, and offer another place. */
+  protected reportNotSaved(reason: string = ''): void {
+    notifyError(
+      `${this.getFile().getFilename()} was not saved: it could not be written where it is.${reason} It may be read-only or open in another program.`,
+      { label: 'Save As...', run: () => this.saveAs() },
+    );
+  }
+
+  /**
+   * Save a file that can't be written back where it came from: a new one, or
+   * one out of an archive. An open project is offered first.
+   */
+  protected async saveWithoutPlace(): Promise<boolean> {
+    const file = this.getFile();
+    const { chooseProjectPlace } = await import("@apps/forge/helpers/projectPlace");
+    const place = await chooseProjectPlace(file);
+    if(!place) return false;
+    if(place === 'elsewhere') return this.saveAs();
+    if(file.getPath()) ForgeState.addRecentFile(file);
+    file.moveToProject(place.path);
+    this.editorFileUpdated();
+    if(!(await this.save())) return false;
+    ForgeState.addRecentFile(file);
+    notifySuccess(`Saved to the project as ${place.path}.`);
+    return true;
+  }
+
+  getSaveTypes(types: FilePickerAcceptType[] = this.saveTypes): any {
     if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-      return this.saveTypes.length ? Object.values(this.saveTypes.map( (type) => {
+      return types.length ? Object.values(types.map( (type) => {
         return {
           name: type.description,
           extensions: Object.values(type.accept).map( (accepted) => {
@@ -551,92 +707,87 @@ export class TabState extends EventListenerModel {
         { name: 'All Files', extensions: ['*'] }
       ]
     }else{
-      return this.saveTypes.length ? this.saveTypes : undefined
+      return types.length ? types : undefined
     }
   }
 
-  async saveAs() {
-    console.log('fileTypes', this.getSaveTypes());
+  /** Save under a new name. False when cancelled or the file could not be written: the tab then stays as it was. */
+  async saveAs(): Promise<boolean> {
+    const saved = await this.writeToChosenPlace({ suggestedName: this.getSaveSuggestedName(), types: this.saveTypes });
+    if(!saved) return false;
+    this.adoptSavedAs(this.getFile(), saved.path, saved.buffer, saved.edits, saved.handle);
+    return true;
+  }
+
+  /** Write a copy, in the format `ext`, and go on editing the file as it is. */
+  async saveCopy(options: { suggestedName: string; types: FilePickerAcceptType[]; ext: string }): Promise<boolean> {
+    const saved = await this.writeToChosenPlace(options);
+    if(!saved) return false;
+    notifySuccess(`Exported ${(saved.handle?.name ?? saved.path).split(/[\\/]/).pop()}.`);
+    return true;
+  }
+
+  /** Ask where to write the file and write it there. Undefined when cancelled or it could not be written. */
+  private async writeToChosenPlace(options: { suggestedName: string; types: FilePickerAcceptType[]; ext?: string }): Promise<
+    { path: string; buffer: Uint8Array; edits: number; handle?: FileSystemFileHandle } | undefined
+  > {
     const currentFile = this.getFile();
-    // currentFile.addEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-    // currentFile.addEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-    return new Promise<boolean>( async (resolve, reject) => {
-      try{
-        if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-          const savePath = await dialog.showSaveDialog({
-            title: 'Save File As',
-            defaultPath: this.getSaveSuggestedName(),
-            filters: this.getSaveTypes()
-          });
-          if(savePath && !savePath.cancelled){
-            console.log('savePath', savePath.filePath);
-            const pathInfo = pathParse(savePath.filePath);
-            try{
-              const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-              fs.writeFile(savePath.filePath, saveBuffer, () => {
-                // this.file.removeEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-                // this.file.removeEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-                this.file = currentFile;
-                // Preserve original in recent files before mutating (Save As replaces the file object's path)
-                const originalPath = currentFile.getPath();
-                if(originalPath){
-                  ForgeState.addRecentFile(EditorFile.From(currentFile));
-                }
-                currentFile.setPath(savePath.filePath);
-                currentFile.archive_path = undefined;
-                currentFile.archive_path2 = undefined;
-                currentFile.buffer = saveBuffer;
-                currentFile.unsaved_changes = false;
-                this.editorFileUpdated();
-                resolve(true);
-              });
-            }catch(e){
-              console.error(e);
-              resolve(false);
-            }
-          }
-        }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
-          const newHandle = await window.showSaveFilePicker({
-            suggestedName: this.getSaveSuggestedName(),
-            types: this.getSaveTypes(),
-          });
-          if(newHandle){
-            // Preserve original in recent files before mutating (Save As replaces the file object's path)
-            const originalPath = currentFile.getPath();
-            if(originalPath){
-              ForgeState.addRecentFile(EditorFile.From(currentFile));
-            }
-            currentFile.handle = newHandle;
-            try{
-              const pathInfo = pathParse(newHandle.name);
-              currentFile.setPath(EditorFile.referenceURIForSystemVirtualName(newHandle.name));
-              const saveBuffer = await this.getExportBuffer(pathInfo.name, pathInfo.ext);
-              const ws: FileSystemWritableFileStream = await newHandle.createWritable();
-              await ws.write(saveBuffer as any || new Uint8Array(0) as any);
-              await ws.close();
-              // this.file.removeEventListener<EditorFileEventListenerTypes>('onSaveStateChanged', this.#_onSaveStateChanged);
-              // this.file.removeEventListener<EditorFileEventListenerTypes>('onNameChanged', this.#_onNameChanged);
-              this.file = currentFile;
-              currentFile.archive_path = undefined;
-              currentFile.archive_path2 = undefined;
-              currentFile.buffer = saveBuffer;
-              currentFile.unsaved_changes = false;
-              this.editorFileUpdated();
-              resolve(true);
-            }catch(e){
-              console.error(e);
-              resolve(false);
-            }
-          }else{
-            console.error('save handle invalid');
-            resolve(false);
-          }
+    const build = async (name: string) => {
+      const pathInfo = pathParse(name);
+      const buffer = await buildKeepingText(pathInfo.base || name, () => this.getExportBuffer(pathInfo.name, options.ext ?? pathInfo.ext));
+      return buffer && { buffer, edits: currentFile.edits };
+    };
+    try{
+      if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
+        const savePath = await dialog.showSaveDialog({
+          title: 'Save File As',
+          defaultPath: options.suggestedName,
+          filters: this.getSaveTypes(options.types)
+        });
+        if(!savePath || savePath.canceled || !savePath.filePath){
+          return undefined;
         }
-      }catch(e: any){
-        console.error(e);
-        resolve(false);
+        const path: string = savePath.filePath;
+        return await whileExporting(async () => {
+          const built = await build(path);
+          if(!built) return undefined;
+          await writeFileSafely(path, built.buffer);
+          return { path, ...built };
+        });
       }
-    });
+
+      const handle = await window.showSaveFilePicker({
+        suggestedName: options.suggestedName,
+        types: this.getSaveTypes(options.types),
+      });
+      if(!handle){
+        return undefined;
+      }
+      return await whileExporting(async () => {
+        const built = await build(handle.name);
+        if(!built) return undefined;
+        const ws: FileSystemWritableFileStream = await handle.createWritable();
+        await ws.write(built.buffer as any || new Uint8Array(0) as any);
+        await ws.close();
+        return { path: EditorFile.referenceURIForSystemVirtualName(handle.name), handle, ...built };
+      });
+    }catch(e: any){
+      // Closing the browser's picker is a cancel, not a failure.
+      if(e?.name !== 'AbortError'){
+        console.error(e);
+        notifyError(`"${this.tabName}" was not saved: ${e?.message || e}`);
+      }
+      return undefined;
+    }
+  }
+
+  /** The tab now edits the file it was just saved as; the original stays in recent files. */
+  private adoptSavedAs(file: EditorFile, path: string, buffer: Uint8Array, edits: number, handle?: FileSystemFileHandle): void {
+    if(file.getPath()){
+      ForgeState.addRecentFile(file);
+    }
+    file.retarget({ path, handle, buffer, edits });
+    this.editorFileUpdated();
   }
 
   async compile() {

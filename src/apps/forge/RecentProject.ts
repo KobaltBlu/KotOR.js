@@ -45,11 +45,10 @@ export class RecentProject {
    */
   getDisplayName(): string {
     let base = 'Unknown Project';
-    if (this.name) {
-      base = this.name;
-    } else if (this.path) {
-      const parts = this.path.replace(/\\/g, '/').split('/');
-      base = parts[parts.length - 1] || this.path;
+    // On desktop the name is the whole path.
+    const named = this.name || this.path;
+    if (named) {
+      base = named.split(/[\\/]/).filter(Boolean).pop() || named;
     } else if (this.handle) {
       base = this.handle.name;
     }

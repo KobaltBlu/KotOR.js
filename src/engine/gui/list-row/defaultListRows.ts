@@ -2,6 +2,7 @@ import type { GUIListBox } from "@engine/gui/GUIListBox";
 import type { GUIControl } from "@engine/gui/GUIControl";
 import { GUICheckBox } from "@engine/gui/GUICheckBox";
 import { GUIControlType } from "@core/enums/gui/GUIControlType";
+import { applyProtoSelectVisuals } from "@engine/gui/proto-item/protoItemVisuals";
 import { applyProtoTemplateSkin } from "@engine/gui/list-row/applyProtoTemplateSkin";
 
 export interface GUIListItemCallbacks {
@@ -33,7 +34,7 @@ function wireDefaultRowClick(
 
   ctrl.addEventListener("click", (e: unknown) => {
     (e as { stopPropagation?: () => void }).stopPropagation?.();
-    list.select(ctrl);
+    list.clickRow(ctrl);
     if (typeof options.onClick === "function") {
       options.onClick(node, ctrl);
     }
@@ -57,6 +58,14 @@ export function createDefaultLabelOrProtoItemRow(
   ctrl.offset = list.offset;
   ctrl.node = node;
   ctrl.setList(list);
+  const borderColor = ctrl.defaultColor.clone();
+  if (list.rowTextColor) {
+    ctrl.defaultColor.copy(list.rowTextColor);
+  }
+  const highlightColor = ctrl.defaultHighlightColor.clone();
+  if (list.rowHighlightColor) {
+    ctrl.defaultHighlightColor.copy(list.rowHighlightColor);
+  }
 
   const widget = ctrl.createControl();
   ctrl.setTextColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
@@ -65,8 +74,8 @@ export function createDefaultLabelOrProtoItemRow(
 
   list.itemGroup.add(widget);
 
-  ctrl.setHighlightColor(ctrl.defaultHighlightColor.r, ctrl.defaultHighlightColor.g, ctrl.defaultHighlightColor.b);
-  ctrl.setBorderColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
+  ctrl.setHighlightColor(highlightColor.r, highlightColor.g, highlightColor.b);
+  ctrl.setBorderColor(borderColor.r, borderColor.g, borderColor.b);
 
   // Scroll-only description rows: hit-test OK, no hover hilight/pulse chrome.
   if (list.bitFlags.noSelectMode) {
@@ -148,6 +157,7 @@ export function createDefaultButtonRow(
     const widget = ctrl.createControl();
     ctrl.setTextColor(ctrl.defaultColor.r, ctrl.defaultColor.g, ctrl.defaultColor.b);
     ctrl.setText(node.getName());
+    ctrl.onSelect = () => applyProtoSelectVisuals(ctrl, ctrl.selected, { pulseText: true });
 
     list.itemGroup.add(widget);
 

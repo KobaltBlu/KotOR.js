@@ -8,10 +8,12 @@ import { describe, expect, it, jest } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
 import { Geometry, Material, Mesh, Skin, createShaderComposer, reflectBindings } from "@gpu";
 import { TXI } from "@core/resource/TXI";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ApplicationProfile } from "@core/utility/ApplicationProfile";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
-import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName } from "@engine/render/gpu/GpuModelBuilder";
-import { GpuTextureCache, UV_OFFSET_PERIOD } from "@engine/render/gpu/GpuTextureCache";
+import { applyBumpMap, applyOdysseyTextures, applyWater, buildForceShieldMesh, createOdysseyMaterial, resolveEnvMapName, resolveObjectEnvMap } from "@engine/render/gpu/GpuModelBuilder";
+import { BLENDED_ALPHA, GpuTextureCache, PUNCHTHROUGH_ALPHA, UV_OFFSET_PERIOD, resolveAlpha } from "@engine/render/gpu/GpuTextureCache";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
 
 function fakeDevice(): GPUDevice {
@@ -55,7 +57,22 @@ describe("environment maps", () => {
     expect(material.params[6]).toBe(0.5);
   });
 
-  it("ignores a 2D texture named as an envmap", async () => {
+  it("stops a texture at the edges its settings clamp and repeats it past the others", async () => {
+    const modes = async (settings: string) => {
+      const textures = { defaultEnvMap: "", load: async (name: string) => entry(name, "2d", new TXI(settings)), animate: (): void => undefined } as unknown as GpuTextureCache;
+      const material = new Material();
+      await applyOdysseyTextures(material, "head", "", textures);
+      const sampler = material.textures.get("map")?.sampler;
+      return sampler && [sampler.addressModeU, sampler.addressModeV];
+    };
+    expect(await modes("clamp 3")).toEqual(["clamp-to-edge", "clamp-to-edge"]);
+    expect(await modes("clamp 1")).toEqual(["clamp-to-edge", "repeat"]);
+    expect(await modes("clamp 2")).toEqual(["repeat", "clamp-to-edge"]);
+    // The renderer's own sampler repeats.
+    expect(await modes("")).toBeUndefined();
+  });
+
+  it("wraps a flat texture named as an envmap round the view", async () => {
     const txi = new TXI("");
     txi.envMapTexture = "flat";
     const textures = {
@@ -65,7 +82,13 @@ describe("environment maps", () => {
     } as unknown as GpuTextureCache;
     const material = new Material();
     await applyOdysseyTextures(material, "metal", "", textures);
-    expect(material.defines.USE_ENVMAP).toBeUndefined();
+    expect(material.defines.USE_ENVMAP).toBe(true);
+    expect(material.defines.USE_ENVMAP_SPHERE).toBe(true);
+    expect(material.textures.get("envMap")?.dimension).toBe("2d");
+    const code = createShaderComposer().compose(odysseyStaticSource, { USE_MAP: true, USE_NORMAL: true, USE_ENVMAP: true, USE_ENVMAP_SPHERE: true, MAP_BINDING: 2, ENVMAP_BINDING: 0 });
+    expect(code).toContain("var envTexture: texture_2d<f32>");
+    expect(code).not.toContain("texture_cube<f32>;\n@group(2) @binding(1)");
+    expect(code).toContain("sphere_map(reflect(viewRay, n))");
   });
 
   it("orders the cube map before the lightmap and diffuse map in group 2", () => {
@@ -181,6 +204,39 @@ describe("additive textures", () => {
   });
 });
 
+describe("texture alpha", () => {
+  const alphaOf = (txi: string, headerAlphaTest: number | undefined, hasAlpha = true) => resolveAlpha({ txi: new TXI(txi), headerAlphaTest, hasAlpha });
+
+  it.each([0.15, 0.53, 0.99, 1, undefined])("cuts punchthrough textures out at 0.35 whatever their average alpha (%s)", (average) => {
+    expect(PUNCHTHROUGH_ALPHA).toBe(0.35);
+    expect(alphaOf("blending punchthrough", average)).toMatchObject({ transparent: false, alphaTest: 0.35, ignoreAlpha: false });
+  });
+
+  it("blends textures with see-through texels and leaves out only the clear ones", () => {
+    expect(alphaOf("", 0.8)).toMatchObject({ transparent: true, alphaTest: BLENDED_ALPHA });
+    expect(BLENDED_ALPHA).toBeLessThan(1 / 255);
+    expect(alphaOf("", 1)).toMatchObject({ transparent: false, alphaTest: 0 });
+    expect(alphaOf("", 0.8, false)).toMatchObject({ transparent: false, alphaTest: 0, ignoreAlpha: true });
+  });
+
+  it("keeps an envmap mask solid", () => {
+    expect(alphaOf("envmaptexture CM_Baremetal", 0.6)).toMatchObject({ transparent: false, alphaTest: 0, ignoreAlpha: true });
+  });
+
+  it("lets blended textures hide what is behind them, decals too, but not glows", async () => {
+    const draw = async (txi: string) => {
+      const found = entry("cloak", "2d");
+      found.alpha = alphaOf(txi, 0.8);
+      const material = new Material();
+      await applyOdysseyTextures(material, "cloak", "", { load: async () => found, animate: (): void => undefined } as unknown as GpuTextureCache);
+      return [material.transparent, material.depthWrite];
+    };
+    expect(await draw("")).toEqual([true, true]);
+    expect(await draw("decal 1")).toEqual([true, true]);
+    expect(await draw("blending additive")).toEqual([true, false]);
+  });
+});
+
 describe("bump and normal maps", () => {
   const bumpTxi = (name: string, scaling?: number) => {
     const txi = new TXI("");
@@ -227,6 +283,12 @@ describe("bump and normal maps", () => {
 });
 
 describe("water and beaming", () => {
+  const bumpTxi = (name: string, scaling?: number) => {
+    const txi = new TXI("");
+    txi.bumpMapTexture = name;
+    if (scaling !== undefined) txi.bumpMapScaling = scaling;
+    return txi;
+  };
   const bumpEntry = (kind: "tga" | "tpc", scaling = 2) => {
     const txi = new TXI("");
     txi.bumpMapScaling = scaling;
@@ -248,24 +310,39 @@ describe("water and beaming", () => {
     expect(material.textures.get("bumpMap")?.sampler?.lodMaxClamp).toBe(0);
   });
 
-  it("drops a normal-map bump on water", () => {
+  it("keeps a normal map on water, and tells Enhanced Water when its alpha holds the heights", () => {
+    const finished = new Material();
+    finished.defines.USE_NORMALMAP = true;
+    applyWater(finished, bumpEntry("tpc"), 0.5);
+    expect(finished.defines.USE_NORMALMAP).toBe(true);
+    expect(finished.defines.USE_BUMPMAP).toBeUndefined();
+    expect(finished.defines.WATER_HEIGHT).toBeUndefined();
+
+    const converted = new Material();
+    converted.defines.USE_NORMALMAP = true;
+    applyWater(converted, { ...bumpEntry("tga"), normalMap: true }, 1);
+    expect(converted.defines).toMatchObject({ USE_NORMALMAP: true, WATER_HEIGHT: true, BUMP_HEIGHT: true, USE_PLAIN_WATER: true });
+    expect(converted.defines.USE_BUMPMAP).toBeUndefined();
+  });
+
+  it("reads a height map that was converted as it loaded as a normal map", async () => {
+    const textures = { load: async (name: string) => ({ ...entry(name, "2d", bumpTxi("", 0.3), "tga"), normalMap: true }), animate: jest.fn() } as unknown as GpuTextureCache;
     const material = new Material();
-    material.defines.USE_NORMALMAP = true;
-    applyWater(material, bumpEntry("tpc"), 1);
-    expect(material.defines.USE_NORMALMAP).toBeUndefined();
+    await applyBumpMap(material, bumpTxi("Water_B"), textures);
+    expect(material.defines.USE_NORMALMAP).toBe(true);
     expect(material.defines.USE_BUMPMAP).toBeUndefined();
   });
 
-  it("composes the water path", () => {
+  it("draws faint water as its reflection alone and solid water as its texture plus the reflection", () => {
     const source = createShaderComposer().compose(odysseyStaticSource, {
-      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_BUMPMAP: true, USE_WATER: true, USE_LIGHTING: true,
+      USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_ENVMAP: true, USE_NORMALMAP: true, USE_WATER: true, USE_PLAIN_WATER: true, USE_LIGHTING: true,
       BUMPMAP_BINDING: 0, ENVMAP_BINDING: 2, MAP_BINDING: 4,
     });
-    expect(source).toContain("rgb = mix(rgb, env, 1.0 - textureAlpha);");
+    expect(source).toContain("rgb = select(rgb + env * (1.0 - textureAlpha), env, material.params3.y < 1.0);");
     expect(source).toContain("color.a = material.params3.y * material.color.a;");
-    expect(source).not.toContain("rgb = rgb + env * (1.0 - textureAlpha);");
-    // Fog first, then the premultiply, so water fades into fog at its own alpha.
-    expect(source.indexOf("rgb = rgb * color.a;")).toBeGreaterThan(source.indexOf("rgb = apply_fog("));
+    // The fog lies over the finished water at full strength.
+    expect(source).toContain("rgb = mix(rgb * color.a, frame.fogColor.rgb, waterFog);");
+    expect(source).toContain("color.a = mix(color.a, 1.0, waterFog);");
   });
 
   it("fades beaming meshes with the area's beaming alpha", () => {
@@ -293,12 +370,32 @@ describe("holograms and object envmaps", () => {
   }) as any;
   const noTextures = { load: async (): Promise<null> => null, animate: (): void => undefined } as unknown as GpuTextureCache;
 
-  it("tints textured meshes with the MDL diffuse only under UseTweakColor", () => {
+  it("a tint is added to the light and leaves the texture's colour alone", () => {
     const node = meshNode({ textureMap1: "plc_crate", diffuse: { r: 0.25, g: 0.5, b: 0.75 } });
     const plain = createOdysseyMaterial(node, noTextures, []);
     expect([plain.color.r, plain.color.g, plain.color.b]).toEqual([1, 1, 1]);
-    const tweaked = createOdysseyMaterial(node, noTextures, [], { useTweakColor: true });
-    expect([tweaked.color.r, tweaked.color.g, tweaked.color.b]).toEqual([0.25, 0.5, 0.75]);
+    expect(plain.defines.USE_TINT).toBeUndefined();
+    const tinted = createOdysseyMaterial(node, noTextures, [], { tint: [-0.5, 0, 0.25] });
+    expect([tinted.color.r, tinted.color.g, tinted.color.b]).toEqual([1, 1, 1]);
+    expect(tinted.defines.USE_TINT).toBe(true);
+    expect(Array.from(tinted.params.slice(43, 46))).toEqual([-0.5, 0, 0.25]);
+  });
+
+  it("leaves Bao-Dur's mechanical arm its own texture under an outfit in TSL", () => {
+    const asked: string[] = [];
+    const textures = { load: async (name: string): Promise<null> => { asked.push(name); return null; }, animate: (): void => undefined } as unknown as GpuTextureCache;
+    const before = ApplicationProfile.GameKey;
+    try {
+      for (const [game, arm] of [[GameEngineType.TSL, "p_baodur_arm"], [GameEngineType.KOTOR, "outfit01"]] as const) {
+        ApplicationProfile.GameKey = game;
+        asked.length = 0;
+        createOdysseyMaterial(meshNode({ textureMap1: "P_BaoDur_Arm" }), textures, [], { textureVar: "outfit01" });
+        createOdysseyMaterial(meshNode({ textureMap1: "P_BaoDur_BC01" }), textures, [], { textureVar: "outfit01" });
+        expect(asked).toEqual([arm, "outfit01"]);
+      }
+    } finally {
+      ApplicationProfile.GameKey = before;
+    }
   });
 
   it("keeps transparency-hinted meshes (head skins, eyes, hair) opaque and depth-writing", async () => {
@@ -313,7 +410,24 @@ describe("holograms and object envmaps", () => {
       controllers: new Map([[OdysseyModelControllerType.Alpha, { data: [{ value: 0.5 }] }]]),
     }), noTextures, []);
     expect(faded.transparent).toBe(true);
-    expect(faded.depthWrite).toBe(false);
+    expect(faded.depthWrite).toBe(true);
+    expect(faded.alphaTest).toBe(BLENDED_ALPHA);
+  });
+
+  it("gives blades and shield shells the blend their texture asks for", async () => {
+    const drawn = async (txi: string) => {
+      const found = entry("skin", "2d");
+      found.alpha = resolveAlpha({ txi: new TXI(txi), hasAlpha: true, headerAlphaTest: 0.8 });
+      const textures = { load: async () => found, animate: (): void => undefined } as unknown as GpuTextureCache;
+      const pending: Promise<void>[] = [];
+      const blade = createOdysseyMaterial(meshNode({ textureMap1: "skin", nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Saber }), textures, pending);
+      const shell = buildForceShieldMesh(new Mesh(new Geometry(), new Material()), "skin", textures).material;
+      await Promise.all(pending);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      return [blade, shell].map((material) => [material.blending, material.depthWrite]);
+    };
+    expect(await drawn("blending additive")).toEqual([["additive", false], ["additive", false]]);
+    expect(await drawn("")).toEqual([["normal", true], ["normal", true]]);
   });
 
   it("marks hologram materials transparent and keeps hide-in-hologram parts hidden", async () => {
@@ -331,8 +445,36 @@ describe("holograms and object envmaps", () => {
   });
 
   it("composes the hologram output", () => {
-    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_HOLOGRAM: true, MAP_BINDING: 0 });
-    expect(source).toContain("hologram(color.rgb, holoUv, frame.time.x)");
+    const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_MAP: true, USE_HOLOGRAM: true, USE_HOLO_TEXTURE: true, HOLOMAP_BINDING: 0, MAP_BINDING: 2 });
+    expect(source).toContain("textureSample(holoTexture, holoSampler, holoRay.xy)");
+    expect(source).toContain("return hologram(color.rgb, holo,");
+  });
+
+  it("shows holograms through the game's animated hologram texture, dimming the scene behind", async () => {
+    const holo = entry("holotex", "2d");
+    const animate = jest.fn();
+    const textures = { load: async (name: string) => name === "holotex" ? holo : null, animate } as unknown as GpuTextureCache;
+    const pending: Promise<void>[] = [];
+    const material = createOdysseyMaterial(meshNode(), textures, pending, { hologram: true });
+    await Promise.all(pending);
+    expect(material.textures.get("holoMap")?.texture).toBe(holo.uploaded.texture);
+    expect(animate).toHaveBeenCalledWith(material, holo, "holoMap");
+    expect(material.blending).toBe("premultiplied");
+    expect(material.depthWrite).toBe(true);
+  });
+
+  it("mixes reflections into skinned bodies in the second game only", () => {
+    const skin = { nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Skin };
+    const previous = ApplicationProfile.GameKey;
+    try {
+      ApplicationProfile.GameKey = GameEngineType.TSL;
+      expect(createOdysseyMaterial(meshNode(skin), noTextures, []).defines.USE_ENVMAP_MIX).toBe(true);
+      expect(createOdysseyMaterial(meshNode(), noTextures, []).defines.USE_ENVMAP_MIX).toBeUndefined();
+      ApplicationProfile.GameKey = GameEngineType.KOTOR;
+      expect(createOdysseyMaterial(meshNode(skin), noTextures, []).defines.USE_ENVMAP_MIX).toBeUndefined();
+    } finally {
+      ApplicationProfile.GameKey = previous;
+    }
   });
 
   it("lets an object envmap win over the TXI and mask with texture alpha", async () => {
@@ -355,6 +497,53 @@ describe("holograms and object envmaps", () => {
     expect(material.transparent).toBe(false);
     expect(material.alphaTest).toBe(0);
     expect(material.params[1]).toBe(1);
+  });
+
+  it("goes by the area's map for DEFAULT and blank object envmaps", () => {
+    expect(resolveObjectEnvMap("DEFAULT", "CM_Area")).toBe("cm_area");
+    expect(resolveObjectEnvMap("", "CM_Area")).toBe("");
+    expect(resolveObjectEnvMap("CM_Own", "CM_Area")).toBe("cm_own");
+    expect(resolveObjectEnvMap(undefined, "CM_Area")).toBeUndefined();
+    expect(resolveObjectEnvMap("DEFAULT", "")).toBeUndefined();
+    expect(resolveObjectEnvMap("", "")).toBeUndefined();
+    expect(resolveObjectEnvMap("CM_Own", "")).toBe("cm_own");
+  });
+
+  const skinned = async (areaMap: string, objectMap: string | undefined) => {
+    const shiny = new TXI("");
+    shiny.envMapTexture = "cm_txi";
+    const fur = entry("fur", "2d");
+    fur.alpha.alphaTest = 0.5;
+    fur.alpha.ignoreAlpha = false;
+    const textures = {
+      defaultEnvMap: areaMap,
+      load: async (name: string) => name === "cm_missing" ? null : name.startsWith("cm_") ? entry(name, "cube") : name === "fur" ? fur : entry(name, "2d", shiny),
+      animate: (): void => undefined,
+    } as unknown as GpuTextureCache;
+    const draw = async (map: string) => {
+      const material = new Material();
+      await applyOdysseyTextures(material, map, "", textures, "", objectMap);
+      return { env: (material.textures.get("envMap")?.texture as unknown as { name: string } | undefined)?.name, cut: material.alphaTest, solid: material.params[1] };
+    };
+    return { metal: await draw("metal"), fur: await draw("fur") };
+  };
+
+  it.each(["DEFAULT", ""])("keeps the texture's own map and cut-outs where the area has no map (object envmap '%s')", async (objectMap) => {
+    const { metal, fur } = await skinned("", objectMap);
+    expect(metal.env).toBe("cm_txi");
+    expect(fur).toEqual({ env: undefined, cut: 0.5, solid: 0 });
+  });
+
+  it("takes the texture's map away for a blank object envmap where the area has one", async () => {
+    const { metal, fur } = await skinned("CM_Area", "");
+    expect(metal.env).toBeUndefined();
+    expect(fur).toEqual({ env: undefined, cut: 0, solid: 1 });
+  });
+
+  it("changes nothing when the object's map isn't in the game files", async () => {
+    const { metal, fur } = await skinned("", "CM_Missing");
+    expect(metal.env).toBe("cm_txi");
+    expect(fur.cut).toBe(0.5);
   });
 });
 
@@ -442,7 +631,9 @@ describe("dirt", () => {
     const source = createShaderComposer().compose(odysseyStaticSource, { USE_NORMAL: true, USE_UV: true, USE_LIGHTING: true, USE_DIRT: true, DIRTMAP_BINDING: 0 });
     const dirt = source.indexOf("rgb = max(rgb + dirt.rgb * material.params3.w, vec3<f32>(0.0));");
     expect(dirt).toBeGreaterThan(source.indexOf("var rgb = color.rgb;"));
-    expect(dirt).toBeLessThan(source.indexOf("rgb = rgb * max(light + material.params1.rgb"));
+    const lit = source.indexOf("rgb = rgb * clamp(light * material.params8.rgb");
+    expect(lit).toBeGreaterThan(-1);
+    expect(dirt).toBeLessThan(lit);
     expect(source).toContain("texture_3d<f32>");
     expect(source).toContain("out.dirtCoord = dirt_coord(position, world.xyz, out.uv,");
     expect(reflectBindings(source).some((b) => b.group === 2 && b.binding === 0)).toBe(true);

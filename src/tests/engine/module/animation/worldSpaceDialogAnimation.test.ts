@@ -41,7 +41,7 @@ function stuntman() {
   const model: any = {
     position: new Vector3(),
     quaternion: new Quaternion(),
-    animationManager: { currentAnimation: undefined as unknown, resetNodesKeyedBy: jest.fn() },
+    animationManager: { currentAnimation: undefined as unknown, resetNodesKeyedBy: jest.fn(), completeBaseBlend: jest.fn() },
     playAnimation: jest.fn((anim: unknown) => { model.animationManager.currentAnimation = anim; }),
   };
   return { container, model };

@@ -16,7 +16,7 @@ beforeEach(() => {
   activeMenus.splice(0, activeMenus.length, mainMenu);
   G.module = undefined;
   G.GlobalVariableManager = { Init: () => {} };
-  G.PartyManager = { ResetForNewGame: jest.fn(), AddPortraitToOrder: () => {} };
+  G.PartyManager = { ResetForNewGame: jest.fn(), AddPortraitToOrder: () => {}, GetPlayedSeconds: () => 0, SetPlayedSeconds: () => {} };
   G.MenuManager = {
     MainMenu: mainMenu, activeMenus, LoadCharGenGameMenus: async () => {},
     LoadScreen: { setLoadBackground: async () => {}, open: () => {}, close: () => {}, setHintMessage: () => {} },

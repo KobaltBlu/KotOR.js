@@ -21,8 +21,9 @@ import { GameState } from '@engine/runtime/GameState';
 
 const row = (priority: string, good: string, namestrref: string, iconresref = 'icon') => ({ iconresref, priority, good, namestrref });
 
-function apply(Effect: any, classIds: number[], own = true): any {
+function apply(Effect: any, classIds: number[], own = true, npcId = -1): any {
   const creature: any = {
+    npcId,
     objectType: GameObjectType.GameObject,
     classes: classIds.map((id) => ({ id })), isOwnPlayerCharacter: () => own,
     effectIconList: [], added: [],
@@ -52,6 +53,11 @@ describe('light side mastery', () => {
     expect(tidy(gains(apply(EffectPureGoodPowers, [2, 3])))).toEqual([ability(0), icon(60)]);
     expect(tidy(gains(apply(EffectPureGoodPowers, [4])))).toEqual([ability(5), icon(60)]);
     expect(tidy(gains(apply(EffectPureGoodPowers, [5])))).toEqual([ability(2), icon(60)]);
+  });
+
+  it('goes to another player\'s hero, not to a companion', () => {
+    expect(tidy(gains(apply(EffectPureGoodPowers, [4], false, 1000)))).toEqual([ability(5), icon(60)]);
+    expect(tidy(gains(apply(EffectPureGoodPowers, [4], false, 2)))).toEqual([icon(60)]);
   });
 
   it('raises Wisdom for a TSL Consular and counts prestige classes too', () => {

@@ -8,7 +8,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { Matrix4, Vector3, Vector4 } from "@math";
 import { GPUCamera } from "@gpu";
-import { TAA_JITTER, isCameraCut, taaReconstructionWeight } from "@engine/render/gpu/GpuTemporalAA";
+import { GpuTemporalAA, TAA_JITTER, isCameraCut, taaReconstructionWeight } from "@engine/render/gpu/GpuTemporalAA";
 import temporalSource from "@engine/render/gpu/shaders/odysseyTemporalAA.wgsl";
 
 function cameraAt(position: Vector3, target: Vector3): GPUCamera {
@@ -98,5 +98,39 @@ describe("temporal anti-aliasing", () => {
     expect(source).toContain("fn fs_main");
     expect(source).toContain("@location(1) history");
     expect(source).toContain("texture_depth_2d");
+  });
+
+  it("binds each history texture once, and again after a resize", () => {
+    (globalThis as any).GPUBufferUsage ??= { UNIFORM: 64, COPY_DST: 8 };
+    let made = 0;
+    const bound: any[] = [];
+    const written: { label: string }[] = [];
+    const color = { label: "color" };
+    const device: any = {
+      createBindGroupLayout: () => ({}), createPipelineLayout: () => ({}), createShaderModule: () => ({}), createSampler: () => ({}), createRenderPipeline: () => ({}),
+      createBuffer: () => ({ destroy() {} }),
+      createTexture: (d: any) => { const label = `${d.label} ${d.size[0]}`; return { format: d.format, width: d.size[0], height: d.size[1], createView: () => ({ label }), destroy() {} }; },
+      createBindGroup: (d: any) => { made++; return d; },
+      queue: { writeBuffer() {} },
+    };
+    const taa = new GpuTemporalAA(device);
+    const encoder: any = {
+      beginRenderPass: (d: any) => { written.push(d.colorAttachments[1].view); return { setPipeline() {}, setBindGroup: (_i: number, g: any) => bound.push(g), draw() {}, end() {} }; },
+    };
+    // The scene as the renderer hands it over: read from one texture, drawn into the other.
+    const scenes = new Map<number, any>();
+    const sceneOf = (width: number) => {
+      if (!scenes.has(width)) scenes.set(width, { width, height: 64, handle: {}, createView: () => ({ label: `scene ${width}` }) });
+      return scenes.get(width);
+    };
+    const frame = (width: number, depth: any) => taa.encode(encoder, { color: { width, height: 64, handle: {}, createView: () => color }, replace: () => sceneOf(width), depth, format: "rgba16float", generation: 0 } as any);
+    const depth = { createView: () => ({ label: "depth" }) };
+    for (let i = 0; i < 6; i++) frame(100, depth);
+    expect(made).toBe(2);
+    // What one frame writes, the next reads.
+    for (let i = 1; i < 6; i++) expect(bound[i].entries[1].resource).toBe(written[i - 1]);
+    frame(200, { createView: () => ({ label: "depth 200" }) });
+    expect(made).toBe(3);
+    for (let i = 0; i < 3; i++) expect(bound[6].entries[i].resource.label).toMatch(/200$/);
   });
 });

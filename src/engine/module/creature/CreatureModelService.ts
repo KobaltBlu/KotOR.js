@@ -18,11 +18,36 @@ import {
   type GameObjectRuntimeContext,
 } from '@engine/runtime/context';
 
+/** The saved head number that means a creature wears its own head. */
+const NO_COPIED_HEAD = 0xFF;
+
 export class CreatureModelService {
   constructor(
     private readonly host: Creature,
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
+
+  /** Effect models taken off the old body, to hang on the new one. */
+  private effectModels: GpuOdysseyModel[] = [];
+
+  private takeEffectModels(){
+    const body = this.host.model;
+    if(!(body instanceof GpuOdysseyModel)) return;
+    for(const model of [...body.riders, ...body.attachments]){
+      if(!model.userData?.remount) continue;
+      model.unmount();
+      model.removeFromParent();
+      this.effectModels.push(model);
+    }
+  }
+
+  private returnEffectModels(){
+    for(const model of this.effectModels.splice(0)){
+      // Its effect may have ended while the body was loading.
+      const remount = model.userData.remount;
+      if(remount && !remount()) model.dispose();
+    }
+  }
 
   async loadModel (): Promise<GpuOdysseyModel> {
     const generation = ++this.host.modelLoadGeneration;
@@ -47,13 +72,14 @@ export class CreatureModelService {
     if(generation !== this.host.modelLoadGeneration){
       return this.host.model;
     }
+    this.returnEffectModels();
     this.host.isReady = true;
     this.host.settleWalkableAttachment();
     this.host.primeAnimationPose();
     this.host.update(0.0000000000000000000001);
     // updateModelVisibility is Mode-gated (INGAME); force visible after prime so a
     // stale room from the prior module cannot leave the mesh hidden under LOADING.
-    if(this.host.model instanceof GpuOdysseyModel){
+    if(this.host.model instanceof GpuOdysseyModel && this.host.enableRendering){
       this.host.model.visible = true;
     }
     return this.host.model;
@@ -104,6 +130,7 @@ export class CreatureModelService {
       }
       this.detachEquippedModelsFromBody();
       if(this.host.model){
+        this.takeEffectModels();
         this.host.model.removeFromParent();
         try{ this.host.model.dispose(); }catch(e){}
       }
@@ -113,14 +140,11 @@ export class CreatureModelService {
     
     try{
       const mdl = await MDLLoader.loader.load(this.host.bodyModel);
-      // CreateSimple / CreateBTypeBody — appearance.2da ENVMAP
-      // is applied to all body parts via envmap assign, falling back to "DEFAULT" when blank.
-      const envMapOverride = appearance.envmap?.length ? appearance.envmap : 'DEFAULT';
       const model = await GameModels.create(mdl, {
         castShadow: true,
         textureVar: this.host.bodyTexture,
         hologram: !!this.host.isHologram,
-        envMapOverride: envMapOverride,
+        envMapOverride: appearance.envmap,
         context: this.host.context,
       });
 
@@ -131,6 +155,7 @@ export class CreatureModelService {
 
       this.detachEquippedModelsFromBody();
       if(this.host.model){
+        this.takeEffectModels();
         this.host.model.removeFromParent();
         try{ this.host.model.dispose(); }catch(e){}
       }
@@ -146,7 +171,7 @@ export class CreatureModelService {
       for(const [hook, item] of [['lhand', this.host.equipment.LEFTHAND], ['rhand', this.host.equipment.RIGHTHAND]] as const){
         try{
           if(item?.model instanceof GpuOdysseyModel){
-            this.host.model.attachToHook(hook, item.model);
+            this.host.equipmentService.attachWeapon(hook, item.model);
           }
         }catch(e){
           console.error('Creature.LoadBody', e);
@@ -170,10 +195,21 @@ export class CreatureModelService {
   resolveAppearanceHeadId(): number {
     const appearance = this.host.creatureAppearance;
     if(!appearance) return -1;
-    if(this.host.useBackupHead){
-      return appearance.backuphead;
+    if(this.host.duplicatingHead >= 0 && this.host.duplicatingHead < NO_COPIED_HEAD){
+      return this.host.duplicatingHead;
     }
-    return appearance.normalhead;
+    return this.host.useBackupHead ? appearance.backuphead : appearance.normalhead;
+  }
+
+  /** Wear another creature's head on this body. The body and everything else stay as they are. */
+  copyHeadFrom(source: Creature): void {
+    const appearance = source.creatureAppearance;
+    if(!appearance) return;
+    const head = source.useBackupHead ? appearance.backuphead : appearance.normalhead;
+    const copied = head & 0xFF;
+    if(copied === this.host.duplicatingHead) return;
+    this.host.duplicatingHead = copied;
+    if(this.host.model) void this.host.loadModel();
   }
 
   playAppearanceDeathVFX(){
@@ -216,6 +252,7 @@ export class CreatureModelService {
       castShadow: true,
       hologram: !!this.host.isHologram,
       textureVar: headTexture,
+      envMapOverride: appearance.envmap,
     });
 
     try
@@ -240,7 +277,7 @@ export class CreatureModelService {
       this.host.model.attachHead(head);
 
       try{
-        if(this.host.equipment.HEAD && this.host.equipment.HEAD.model instanceof GpuOdysseyModel){
+        if(this.host.equipment.HEAD?.model instanceof GpuOdysseyModel && !this.host.equipmentService.hidesHeadgear()){
           this.host.model.attachToHook('gogglehook', this.host.equipment.HEAD.model, head);
         }
         if(this.host.dialogHiddenItems?.head){

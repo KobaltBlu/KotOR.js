@@ -1,5 +1,7 @@
+import type { AnimatedChannel } from "@engine/odyssey/BoundAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 
@@ -103,6 +105,8 @@ export interface IAnimatedLight {
  * controllers read. Renderer-neutral: the WebGPU model's nodes satisfy it.
  */
 export interface IAnimatedNode {
+  /** The pose batch that last moved it (the animation manager's own mark). */
+  touchedInBatch?: number;
   uuid: string;
   name: string;
   position: AnimVector3;
@@ -123,14 +127,16 @@ export interface IAnimatedNode {
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
   emitter?: IAnimatedEmitter;
   light?: IAnimatedLight;
+  /** Last animated values other than transforms, by controller type. */
+  animatedChannels?: Map<number, AnimatedChannel>;
 }
 
 /** A posable model instance driven by OdysseyModelAnimationManager. */
 export interface IAnimatedModel extends IAnimatedNode {
   /** Nodes by MDL name. */
   nodes: Map<string, IAnimatedNode>;
-  /** Nodes by MDL node number, when known. */
-  nodesById?: IAnimatedNode[];
+  /** Which nodes a clip's bones move; by name when the model doesn't say. */
+  forEachClipTarget?(animation: OdysseyModelAnimation, visit: (bone: OdysseyModelAnimationNode, node: IAnimatedNode) => void): void;
   /** Always-on loops (e.g. ambient idle loops on placeables). */
   animLoops: OdysseyModelAnimation[];
   bonesInitialized: boolean;
@@ -152,4 +158,6 @@ export interface IAnimatedModel extends IAnimatedNode {
    * without lights skips light controllers). Everything applies when absent.
    */
   appliesControllerKind?(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean;
+  /** This model's version of a clip that `leader`, the body it is the head of, plays. */
+  counterpartOf?(animation: OdysseyModelAnimation, leader: IAnimatedModel): OdysseyModelAnimation | undefined;
 }

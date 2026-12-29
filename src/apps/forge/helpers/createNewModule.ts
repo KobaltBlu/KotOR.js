@@ -53,7 +53,7 @@ function emptyLytBuffer(rooms: NewModuleRoomSpec[]): Uint8Array {
   lines.push("   obstaclecount 0");
   lines.push("   doorhookcount 0");
   lines.push("donelayout");
-  return new TextEncoder().encode(lines.join("\n") + "\n");
+  return new TextEncoder().encode(lines.join("\r\n") + "\r\n");
 }
 
 function emptyVisBuffer(rooms: NewModuleRoomSpec[]): Uint8Array {
@@ -79,8 +79,13 @@ export async function writeNewModuleFiles(options: WriteNewModuleOptions): Promi
 
   const written: string[] = [];
   if (options.exists && !options.overwriteExisting) {
-    if (await options.exists("module.ifo")) {
-      return { ok: false, needsOverwrite: true, reason: "module.ifo already exists", areaResRef, written };
+    const found: string[] = [];
+    for (const path of ["module.ifo", ...["are", "git", "lyt", "vis"].map((ext) => `${areaResRef}.${ext}`)]) {
+      if (await options.exists(path)) found.push(path);
+    }
+    if (found.length) {
+      const reason = `The project already has ${found.join(", ")}. A new module would replace ${found.length === 1 ? "it" : "them"}.`;
+      return { ok: false, needsOverwrite: true, reason, areaResRef, written };
     }
   }
 

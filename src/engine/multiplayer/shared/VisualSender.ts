@@ -5,6 +5,7 @@ import type { EffectVisualEffect } from "@engine/effects/EffectVisualEffect";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isCreature } from "@engine/module/guards/isCreature";
 import type { VisualHooks } from "@engine/multiplayer/multiplayerRole";
 import { encodeShared, FlashPlace, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody } from "@engine/multiplayer/shared/sharedEvents";
@@ -35,7 +36,7 @@ export function looksTopic(object: GameObject): SharedTopic {
     hook: effect.getString(0) || '',
     caster: casterOf(effect),
   }));
-  const speed = object.movementSpeed || 1;
+  const speed = isCreature(object) ? object.movementRate : 1;
   return {
     key: `looks:${object.id}`,
     kind: SharedEvent.Looks,

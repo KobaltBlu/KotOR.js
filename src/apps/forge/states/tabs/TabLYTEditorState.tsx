@@ -1,8 +1,11 @@
+import type { ModalExtractionProgressState } from "@apps/forge/states/modal/ModalExtractionProgressState";
 import React from "react";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { CameraFocusMode, UI3DRenderer, UI3DRendererEventListenerTypes } from "@apps/forge/UI3DRenderer";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
+import { hasLytErrors } from "@apps/forge/helpers/lytProblems";
+import { LYTLanguageService } from "@apps/forge/states/LYTLanguageService";
 import * as KotOR from "@apps/forge/KotOR";
 import * as monacoEditor from "monaco-editor/esm/vs/editor/editor.api";
 import { TabLYTEditor } from "@apps/forge/components/tabs/tab-lyt-editor/TabLYTEditor";
@@ -12,6 +15,7 @@ import {
   ModelViewerLayerVisibility,
   TabModelViewerState,
 } from "@apps/forge/states/tabs/TabModelViewerState";
+import { moveRoomInLayout } from "@apps/forge/helpers/lytRoomLine";
 import { utxShouldShow3DPreview } from "@apps/forge/helpers/utxPreview3D";
 import { forgeViewportSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import {
@@ -24,6 +28,7 @@ import {
   showExtractionResults,
   createProgressModal,
 } from "@apps/forge/helpers/AssetExtraction";
+import { whileExporting } from "@apps/forge/helpers/runningExports";
 
 export interface LYTRoomEntry {
   lytRoom: ILayoutRoom;
@@ -102,7 +107,8 @@ export class TabLYTEditorState extends TabState {
   }
 
   private attachTransformControlListeners(tc: any): void {
-    tc.addEventListener('change', this.onTransformControlsChange.bind(this));
+    // 'change' also fires for selecting a room and pointing at the handles.
+    tc.addEventListener('objectChange', this.onTransformControlsChange.bind(this));
     tc.addEventListener('dragging-changed', this.onDraggingChanged.bind(this));
   }
 
@@ -155,13 +161,17 @@ export class TabLYTEditorState extends TabState {
         if (this.file !== file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        file.readFile().then(async (response) => {
+        this.loadEditorFile(file, undefined, async (response) => {
           const decoder = new TextDecoder('utf8');
           this.code = decoder.decode(response.buffer);
           this.lyt = new KotOR.LYTObject(response.buffer);
           this.clearUndoHistory();
 
-          await this.loadRoomModels();
+          try {
+            await this.loadRoomModels();
+          } catch (e) {
+            console.warn('TabLYTEditorState: room models not shown', e);
+          }
 
           this.processEventListener('onEditorFileLoad', [this]);
           resolve();
@@ -170,7 +180,11 @@ export class TabLYTEditorState extends TabState {
     });
   }
 
+  /** Goes up with each load, so one that was overtaken adds nothing more. */
+  private _roomLoad: number = 0;
+
   private async loadRoomModels(): Promise<void> {
+    const load = ++this._roomLoad;
     this.disposeRooms();
 
     if (!this.lyt || !this.lyt.rooms.length) return;
@@ -190,8 +204,13 @@ export class TabLYTEditorState extends TabState {
 
       try {
         const mdl = await KotOR.MDLLoader.loader.load(room.name);
+        if (load !== this._roomLoad) return;
         if (mdl) {
           const model = await this.ui3DRenderer.createModel(mdl, { static: true, receiveShadow: true });
+          if (load !== this._roomLoad) {
+            model?.dispose();
+            return;
+          }
           if (model) {
             model.position.copy(room.position);
             model.userData.roomIndex = i;
@@ -201,6 +220,7 @@ export class TabLYTEditorState extends TabState {
         }
       } catch (e) {
         console.warn(`TabLYTEditorState: could not load room model '${room.name}'`, e);
+        if (load !== this._roomLoad) return;
       }
 
       this.roomEntries.push(entry);
@@ -211,8 +231,10 @@ export class TabLYTEditorState extends TabState {
     } catch (e) {
       console.warn('TabLYTEditorState: texture queue failed', e);
     }
+    if (load !== this._roomLoad) return;
 
     this.refreshModelViewerLayers();
+    this.ui3DRenderer.fitCameraToScene();
     this.processEventListener('onRoomsLoaded', [this.roomEntries]);
   }
 
@@ -302,7 +324,7 @@ export class TabLYTEditorState extends TabState {
 
     setLytPosition(entry.lytRoom.position, entry.model.position);
 
-    this.rebuildCodeFromLYT();
+    this.rebuildCodeFromLYT(this.selectedRoomIndex);
 
     if (this.file) {
       this.file.unsaved_changes = true;
@@ -312,24 +334,32 @@ export class TabLYTEditorState extends TabState {
     this.processEventListener('onRoomPositionChanged', [this.selectedRoomIndex]);
   }
 
-  private rebuildCodeFromLYT(): void {
+  private rebuildCodeFromLYT(movedRoom: number): void {
     if (!this.lyt) return;
-    const buffer = this.lyt.export();
-    const decoder = new TextDecoder('utf8');
-    this.code = decoder.decode(buffer);
+    this.code = moveRoomInLayout(this.code, movedRoom, this.lyt.rooms[movedRoom])
+      ?? new TextDecoder('utf8').decode(this.lyt.export());
     this._suppressTextSync = true;
     this.processEventListener('onCodeChanged', [this.code]);
     this._suppressTextSync = false;
   }
 
   setCode(code: string): void {
-    this.code = code;
-
-    if (this._suppressTextSync) return;
+    const changed = code !== this.code;
+    if (this._suppressTextSync) {
+      this.code = code;
+      return;
+    }
+    if (!changed) return;
 
     if (!this._textChangeOccurred && !this.suppressUndoCapture) {
       this.captureUndoSnapshot();
       this._textChangeOccurred = true;
+    }
+
+    this.code = code;
+    if (this.file) {
+      this.file.unsaved_changes = true;
+      this.editorFileUpdated();
     }
 
     clearTimeout(this._textUndoTimeout);
@@ -343,7 +373,17 @@ export class TabLYTEditorState extends TabState {
     }, 300);
   }
 
+  /** Mark what is wrong in the text, and say it in the editor. */
+  private markProblems(): void {
+    const model = this.editor?.getModel();
+    if (!model || !this.monaco) return;
+    this.monaco.editor.setModelMarkers(model, 'lyt', LYTLanguageService.validateLYT(this.code));
+  }
+
   private syncLYTFromText(): void {
+    this.markProblems();
+    // A half-typed number would put the room somewhere else.
+    if (hasLytErrors(this.code)) return;
     try {
       const encoder = new TextEncoder();
       const newLyt = new KotOR.LYTObject(encoder.encode(this.code));
@@ -351,7 +391,7 @@ export class TabLYTEditorState extends TabState {
       for (let i = 0; i < newLyt.rooms.length && i < this.roomEntries.length; i++) {
         const entry = this.roomEntries[i];
         const newRoom = newLyt.rooms[i];
-        setLytPosition(entry.lytRoom.position, newRoom.position);
+        entry.lytRoom = newRoom;
         if (entry.model) {
           entry.model.position.copy(newRoom.position);
         }
@@ -381,6 +421,7 @@ export class TabLYTEditorState extends TabState {
   setMonaco(monaco: typeof monacoEditor): void {
     this.monaco = monaco;
     this.setupEditorKeybindings();
+    this.markProblems();
   }
 
   private setupEditorKeybindings(): void {
@@ -406,7 +447,7 @@ export class TabLYTEditorState extends TabState {
       entry.model.position.set(x, y, z);
     }
 
-    this.rebuildCodeFromLYT();
+    this.rebuildCodeFromLYT(index);
 
     clearTimeout(this._sidebarUndoTimeout);
     this._sidebarUndoTimeout = setTimeout(() => {
@@ -445,16 +486,16 @@ export class TabLYTEditorState extends TabState {
   }
 
   destroy(): void {
+    this._roomLoad++;
+    clearTimeout(this._syncTimeout);
     this.disposeRooms();
     this.ui3DRenderer.destroy();
     super.destroy();
   }
 
   async getExportBuffer(resref?: string, ext?: string): Promise<Uint8Array> {
-    if (this.lyt) {
-      return this.lyt.export();
-    }
-    return new TextEncoder().encode(this.code);
+    // The text as written, comments and all; both games need CR LF line ends.
+    return new TextEncoder().encode(this.code.replace(/\r?\n/g, "\r\n"));
   }
 
   async extractLayoutAssets(): Promise<void> {
@@ -482,33 +523,40 @@ export class TabLYTEditorState extends TabState {
     progress.setProgress(0, 0, 'Resolving TXI texture references...');
     await collectTxiReferencedTextures(allTextures);
 
-    const { exportedFiles, skippedFiles, failedFiles } = await exportCollectedAssets(
-      allModels, allTextures, target, undefined,
-      (cur, tot, msg) => progress.setProgress(cur, tot, msg),
-    );
-
-    progress.setProgress(0, 0, 'Writing LYT file...');
     const lytBuffer = this.lyt.export();
-    if (await fileExists(lytName, target)) {
-      skippedFiles.push(lytName);
-    } else {
-      try {
-        await writeFile(lytName, lytBuffer, target);
-        exportedFiles.unshift(lytName);
-      } catch (e) {
-        failedFiles.push(lytName);
-        console.error('extractLayoutAssets: error exporting LYT', e);
-      }
-    }
+    const run = async (shown: ModalExtractionProgressState, replace?: ReadonlySet<string>): Promise<void> => {
+      const results = await whileExporting(async () => {
+        const written = await exportCollectedAssets(
+          allModels, allTextures, target, undefined,
+          (cur, tot, msg) => shown.setProgress(cur, tot, msg),
+          replace,
+        );
+        const { exportedFiles, skippedFiles, failedFiles } = written;
+        if (replace && !replace.has(lytName)) return written;
 
-    showExtractionResults({
-      modelName: lytName,
-      modelCount: allModels.size,
-      textureCount: allTextures.size,
-      exportedFiles,
-      skippedFiles,
-      failedFiles,
-    }, progress);
+        shown.setProgress(0, 0, 'Writing LYT file...');
+        if (!replace && await fileExists(lytName, target)) {
+          skippedFiles.push(lytName);
+        } else {
+          try {
+            await writeFile(lytName, lytBuffer, target);
+            exportedFiles.unshift(lytName);
+          } catch (e) {
+            failedFiles.push(lytName);
+            console.error('extractLayoutAssets: error exporting LYT', e);
+          }
+        }
+        return written;
+      });
+      showExtractionResults({
+        modelName: lytName,
+        modelCount: allModels.size,
+        textureCount: allTextures.size,
+        ...results,
+        replaceSkipped: () => run(createProgressModal(), new Set(results.skippedFiles)),
+      }, shown);
+    };
+    await run(progress);
   }
 }
 

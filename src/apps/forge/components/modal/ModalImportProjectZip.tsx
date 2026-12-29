@@ -7,13 +7,13 @@
  */
 
 import React, { useEffect, useState } from "react";
+import { CreateProgress, type CreateStep } from "@apps/forge/components/modal/CreateProgress";
 import { BaseModalProps } from "@apps/forge/interfaces/modal/BaseModalProps";
 import {
   ForgeButton,
   ForgeDialog,
   ForgeInput,
   ForgeInputGroup,
-  ForgeProgress,
   ForgeSelect,
 } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
@@ -33,6 +33,8 @@ interface ProjectDirectory {
   name?: string;
   handle?: FileSystemDirectoryHandle;
 }
+
+const hasFolders = KotOR.ApplicationProfile.ENV != KotOR.ApplicationEnvironment.BROWSER || typeof window.showDirectoryPicker === "function";
 
 function defaultStorageMode(): ProjectStorageMode {
   return KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER ? "virtual" : "local";
@@ -54,7 +56,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
   const [preview, setPreview] = useState<InspectProjectZipResult>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ current: number; total: number; filename: string }>();
+  const [progress, setProgress] = useState<CreateStep>();
 
   useEffect(() => {
     const onHide = () => setShow(false);
@@ -87,7 +89,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
       setZipName(picked.name);
       setZipBuffer(picked.buffer);
       setPreview(next);
-      setProjectName(next.settings.name);
+      setProjectName(next.settings.name || picked.name.replace(/\.zip$/i, ""));
       setProjectGame(resolveProjectGame(next.settings.game));
     } catch (e) {
       console.error(e);
@@ -154,7 +156,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
         storage: storageMode,
         directory: projectDirectory,
         buffer: zipBuffer,
-        onProgress: (current, total, filename) => setProgress({ current, total, filename }),
+        onProgress: setProgress,
       });
       if (!result.ok) {
         setError(result.reason || "Failed to import project ZIP.");
@@ -195,7 +197,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
 
         {preview?.ok && preview.settings && (
           <p className="text-muted" style={{ marginTop: 8 }}>
-            Archive: <strong>{preview.settings.name}</strong> ({fileCount} files)
+            Archive: <strong>{preview.settings.name || "Unnamed project"}</strong> ({fileCount} files)
           </p>
         )}
 
@@ -210,7 +212,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
           <ForgeInputGroup.Text>Storage</ForgeInputGroup.Text>
           <ForgeSelect value={storageMode} onChange={(e) => setStorageMode(e.target.value as ProjectStorageMode)}>
             <option value="virtual">Virtual folder</option>
-            <option value="local">Local folder</option>
+            <option value="local" disabled={!hasFolders}>{hasFolders ? "Local folder" : "Local folder (not in this browser)"}</option>
           </ForgeSelect>
         </ForgeInputGroup>
 
@@ -236,16 +238,7 @@ export const ModalImportProjectZip = (props: BaseModalProps) => {
           </ForgeSelect>
         </ForgeInputGroup>
 
-        {progress && (
-          <div style={{ marginTop: 12 }}>
-            <ForgeProgress
-              value={(progress.current / Math.max(1, progress.total)) * 100}
-              label={`${progress.current}/${progress.total}: ${progress.filename}`}
-              animated
-              striped
-            />
-          </div>
-        )}
+        <CreateProgress progress={progress} />
 
         {error ? <p className="text-danger" style={{ marginTop: 12 }}>{error}</p> : null}
       </ForgeDialog.Body>

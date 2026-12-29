@@ -9,7 +9,7 @@ import { costToIncreaseAbility } from "@engine/rules/abilityPoints";
 import { buildCharGenPortraitList } from "@engine/rules/chargenAppearance";
 import { featPicksFit, featPickSlots, featRequirementsMet } from "@engine/rules/featChoice";
 import { getBonusFeatPicksForLevel, getFeatPicksForLevel } from "@engine/rules/levelUp";
-import { getMaxSkillRank, getSkillPointCost, getSkillPointsForLevel, isSkillBlockedForCreature } from "@engine/rules/skillPoints";
+import { getMaxSkillRank, getSkillPointCost, getSkillPointsForLevel } from "@engine/rules/skillPoints";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentFeat } from "@engine/talents";
 
@@ -50,7 +50,7 @@ function takeSkills(hero: Creature, ranks: number[]): void {
   ranks.forEach((rank, skill) => {
     if(!rank) return;
     const cost = getSkillPointCost(hero, skill, true);
-    if(cost <= 0 || isSkillBlockedForCreature(hero, skill) || rank > getMaxSkillRank(hero, skill, 1)) refuse('That skill can\'t be raised so far');
+    if(cost <= 0 || rank > getMaxSkillRank(hero, skill, 1)) refuse('That skill can\'t be raised so far');
     hero.skills[skill].rank = rank;
     points -= cost * rank;
   });
@@ -88,7 +88,6 @@ export function makeHero(choices: HeroChoices, experience = 0): GFFObject {
     CharGenManager.applyPortraitAppearance(hero, look.appearanceId, look.portraitId);
     CharGenManager.nameCreature(hero, name);
     takeAbilities(hero, choices.abilities);
-    CharGenManager.applyClassSavingThrows(hero, hero.classes[0]);
     CharGenManager.applyGrantedFeats(hero, hero.classes[0]);
     takeSkills(hero, choices.skills);
     takeFeats(hero, choices.feats);

@@ -49,7 +49,7 @@ const EquipSlotCell: React.FC<{
   const texture = slotTexture(def, resref, race);
   const title = equipped
     ? `${def.label}: ${slotCaption(resref)} (${resref})`
-    : `${def.label}: empty — click to equip`;
+    : `${def.label}: empty, click to equip`;
 
   return (
     <div className={`utc-equip-slot${equipped ? "" : " utc-equip-slot--empty"}`}>
@@ -61,13 +61,15 @@ const EquipSlotCell: React.FC<{
           if (equipped) onUnequip();
         }}
       >
-        {texture ? (
-          <TextureCanvas texture={texture} width={64} height={64} onClick={onSelect} />
-        ) : (
-          <div className="utc-equip-slot__placeholder" onClick={onSelect}>
-            <i className="fa-solid fa-paw" />
-          </div>
-        )}
+        <button type="button" className="utc-equip-slot__pick" aria-label={title} onClick={onSelect}>
+          {texture ? (
+            <TextureCanvas texture={texture} width={64} height={64} />
+          ) : (
+            <span className="utc-equip-slot__placeholder">
+              <i className="fa-solid fa-paw" aria-hidden />
+            </span>
+          )}
+        </button>
         {equipped && (
           <ForgeButton
             variant="danger"

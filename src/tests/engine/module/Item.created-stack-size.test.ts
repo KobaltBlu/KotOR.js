@@ -23,6 +23,7 @@ import "@engine/module/Trigger";
 import { Item } from "@engine/module/Item";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFField } from "@core/resource/GFFField";
+import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
 
 function brokenItemTemplate(){
@@ -50,7 +51,7 @@ describe("CreateItemOnObject", () => {
     jest.spyOn(ResourceLoader, "loadCachedResource").mockReturnValue(brokenItemTemplate().getExportBuffer());
     Object.assign(GameState, { Module: { Area: { Item } }, PartyManager: { party: [] } });
     const bag: Item[] = [];
-    const created = NWScriptDefK1.Actions[31].action.call({} as never, ["brokenitem", { addItem: (item: Item) => bag.push(item) }, 1]);
+    const created = NWScriptDefK1.Actions[31].action.call({} as never, ["brokenitem", { objectType: GameObjectType.Creature, addItem: (item: Item) => bag.push(item) }, 1]);
     expect(created).toBeInstanceOf(Item);
     expect(bag).toEqual([created]);
   });
@@ -59,7 +60,7 @@ describe("CreateItemOnObject", () => {
     const fs = jest.requireActual<typeof import("fs")>("fs");
     const path = jest.requireActual<typeof import("path")>("path");
     const src = fs.readFileSync(path.join(__dirname, "../../../engine/nwscript/NWScriptDefK1.ts"), "utf8");
-    const action = src.match(/name: "CreateItemOnObject"[\s\S]*?setStackSize\(args\[2\]\)/)?.[0] ?? "";
-    expect(action).toMatch(/item\.load\(\);\s*(\/\/.*\s*)*item\.setStackSize\(args\[2\]\)$/);
+    const action = src.match(/name: "CreateItemOnObject"[\s\S]*?setStackSize\(Math\.min\(args\[2\]/)?.[0] ?? "";
+    expect(action).toMatch(/item\.load\(\);\s*(\/\/.*\s*)*item\.setStackSize\(Math\.min\(args\[2\]$/);
   });
 });

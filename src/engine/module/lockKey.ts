@@ -2,6 +2,12 @@ import { GameState } from "@engine/runtime/GameState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Item } from "@engine/module/Item";
 import { bagHolding, carriedElsewhere } from "@engine/multiplayer/bags/guestBags";
+import { notifyModuleItemLost } from "@engine/actions/itemTransfer";
+
+/** "This object cannot be opened through conventional means." */
+export const FEEDBACK_KEY_REQUIRED = 0xf;
+/** "You used a key." */
+export const FEEDBACK_KEY_USED = 0x10;
 
 function isPartyMember(obj: any): boolean {
   return !!obj && (GameState.PartyManager?.party?.indexOf(obj) ?? -1) >= 0;
@@ -38,7 +44,8 @@ export function findKeyForLock(opener: GameObject | undefined, keyName: string):
 export function removeUsedKey(opener: GameObject, key: Item): void {
   if(isPartyMember(opener) && GameState.InventoryManager && bagHolding(key)){
     GameState.InventoryManager.removeItem(key);
-    return;
+  }else{
+    opener.removeItem?.(key);
   }
-  opener.removeItem?.(key);
+  if((key.getStackSize?.() ?? 1) < 2) notifyModuleItemLost(key, opener);
 }

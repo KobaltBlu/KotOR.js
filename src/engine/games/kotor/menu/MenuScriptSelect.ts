@@ -1,9 +1,14 @@
 import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine";
 import { GameMenu } from "@engine/gui";
-import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
+import type { GUIListBox, GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
+import { GUIControlType } from "@core/enums/gui/GUIControlType";
 import type { Creature } from "@engine/module/creature/Creature";
+
+/** KotOR's tutorial about combat scripts. */
+const TUTORIAL_SCRIPTS = 10;
 
 export interface AIScriptOption {
   nameStrRef: number;
@@ -68,6 +73,13 @@ export class MenuScriptSelect extends GameMenu {
           this.selected = opt;
           this.UpdateSelected();
         };
+        // K1 picks a script by click and applies it on a double click; TSL picks by pointing.
+        if(GameState.GameKey != GameEngineType.TSL){
+          this.LST_AIState.setSelectOnLeftClick(true);
+          this.LST_AIState.onActivated = () => this.acceptAndClose();
+          // A click only picks the row; the mark stays on the script in use.
+          this.LST_AIState.onClicked = () => this.markCurrentScript();
+        }
       }
 
       resolve();
@@ -122,12 +134,23 @@ export class MenuScriptSelect extends GameMenu {
       selectIndex: this.options.length ? selectIndex : -1,
     });
 
+    this.markCurrentScript();
+
     if(!this.options.length){
       this.selected = undefined;
       this.LB_DESC?.setItem('');
     }else{
       this.selected = this.options[selectIndex];
       this.UpdateSelected();
+    }
+  }
+
+  /** KotOR's rows are check boxes: only the creature's own script is ticked. */
+  private markCurrentScript(){
+    const current = this.creature ? (this.creature.aiState | 0) : -1;
+    for(const row of this.LST_AIState?.children ?? []){
+      if(row.type !== GUIControlType.CheckBox) continue;
+      (row as GUICheckBox).setValue((row.node as AIScriptOption).aiState === current);
     }
   }
 
@@ -159,5 +182,6 @@ export class MenuScriptSelect extends GameMenu {
     if(this.creature){
       this.setCreature(this.creature);
     }
+    if(GameState.GameKey != GameEngineType.TSL) GameState.TutorialManager?.showWindow?.(TUTORIAL_SCRIPTS);
   }
 }

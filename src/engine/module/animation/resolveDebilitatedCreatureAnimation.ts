@@ -32,7 +32,7 @@ export function resolveDebilitatedCreatureAnimation(
 
   switch(debilitatedState){
     case 1: // Confused
-      return animations[15];
+      return animations[context.simple ? 256 : 15];
     case 2: // Frightened
       return animations[73];
     case 3: // Droid Stun
@@ -40,25 +40,25 @@ export function resolveDebilitatedCreatureAnimation(
     case 4: // Stunned
       return animations[78];
     case 5: // Paralyzed
-      return animations[78];
+      return animations[context.simple ? 269 : 78];
     case 6: // Sleep
-      return animations[76];
+      return animations[context.simple ? 267 : 76];
     case 7: // Choke
       return context.simple ? animations[264] : animations[72];
     case 8: // Horrified
       return animations[74];
     case 9: // Force Pushed
       if(!context.fp_push_played)
-        return animations[84];
+        return animations[context.simple ? 271 : 84];
       if(!context.fp_land_played)
-        return animations[85];
+        return animations[context.simple ? 272 : 85];
       if(!context.fp_getup_played)
-        return animations[86];
+        return animations[context.simple ? 273 : 86];
       return undefined;
     case 10: // Whirlwind
-      return animations[75];
+      return animations[context.simple ? 266 : 75];
     case 14: // Knockdown hold (K2 SetState 0x0E)
-      return animations[85];
+      return animations[context.simple ? 272 : 85];
     case 15: // Crush (K2) — choke-like victim pose; ambient 16 set separately
       return context.simple ? animations[264] : animations[72];
     case 16: // Droid Confused — confused pose; not IsDebilitated in 

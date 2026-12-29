@@ -2,6 +2,7 @@ import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
 import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -220,6 +221,7 @@ export class HostPazaak implements PazaakHooks {
         continue;
       }
       const { InGameConfirm } = GameState.MenuManager;
+      InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
       if(own) InGameConfirm.fromStringRef(own);
       else InGameConfirm.fromString(words);
       InGameConfirm.onOk = () => { this.#match?.readers.delete(self); };
@@ -404,8 +406,10 @@ export class HostPazaak implements PazaakHooks {
     const { PazaakManager } = GameState;
     if(move === PazaakMove.Quit){
       match.quitter = table;
-      if(!match.isPlaying) this.#finish(false);
-      else{
+      if(!match.isPlaying){
+        PazaakManager.payForQuitting();
+        this.#finish(false);
+      }else{
         match.readers.clear();
         PazaakManager.AddForfeitAction(table);
       }
@@ -424,11 +428,11 @@ export class HostPazaak implements PazaakHooks {
       return;
     }
     const own = PazaakManager.Tables[table];
-    if(!match.isPlaying || match.words || match.readers.size || PazaakManager.Actions.length || (PazaakManager.TurnMode as number) !== table) throw new OrderRefused('Wait for your turn');
+    if(!match.isPlaying || match.words || match.readers.size || PazaakManager.Actions.length || !PazaakManager.mayEndTurn(table)) throw new OrderRefused('Wait for your turn');
     if(move === PazaakMove.EndTurn) PazaakManager.AddEndTurnAction(table);
     else if(move === PazaakMove.Stand) PazaakManager.AddStandAction(table);
     else if(move === PazaakMove.PlayCard){
-      if(own.handCardPlayed || (own.handCards.get(order.extra) ?? PazaakCards.INVALID) === PazaakCards.INVALID) throw new OrderRefused('You can\'t play that card');
+      if(!PazaakManager.mayPlayHandCard(table) || (own.handCards.get(order.extra) ?? PazaakCards.INVALID) === PazaakCards.INVALID) throw new OrderRefused('You can\'t play that card');
       PazaakManager.AddPlayHandCardAction(table, order.extra, (order.item & 1) !== 0, (order.item & 2) !== 0);
     }
   }
@@ -443,12 +447,10 @@ export class HostPazaak implements PazaakHooks {
     this.#finish(!isStarter && this.#match.isPlaying, isStarter);
   }
 
-  /** All the party's cards, with those in the host's side deck, which others may use as well. */
+  /** All the party's cards. Those in the host's side deck count too, so others may use them as well. */
   #collection(): number[] {
-    const { Cards, PlayerSideDeck } = GameState.PazaakManager;
-    const counts = Array.from({ length: PazaakCards.MAX_CARDS }, (_, id) => Math.max(0, Cards.get(id)?.count ?? 0));
-    for(const id of PlayerSideDeck.values()) if(id >= 0 && id < counts.length) counts[id]++;
-    return counts;
+    const { Cards } = GameState.PazaakManager;
+    return Array.from({ length: PazaakCards.MAX_CARDS }, (_, id) => Math.max(0, Cards.get(id)?.count ?? 0));
   }
 
   /** What was picked last time, less any cards the party no longer has. */
@@ -463,7 +465,7 @@ export class HostPazaak implements PazaakHooks {
     const match = this.#match;
     const board: PazaakBoard = {
       stage: PazaakStage.None, role: PazaakRole.None, game: this.#games, names: [], players: [], maxWager: 0, notice: '', wager: match?.wager ?? 0,
-      collection: [], deck: [], turn: 0, state: 0, busy: true, tables: [],
+      collection: [], deck: [], turn: 0, light: 0, isSetOver: false, state: 0, busy: true, tables: [],
     };
     if(!match?.isOpen && !this.#isOwn) return board;
     const sides: [Side, Side] = match?.sides ?? [
@@ -487,6 +489,8 @@ export class HostPazaak implements PazaakHooks {
       return board;
     }
     board.turn = isTurned ? 1 - PazaakManager.TurnMode : PazaakManager.TurnMode;
+    board.light = isTurned ? 1 - PazaakManager.TurnLight : PazaakManager.TurnLight;
+    board.isSetOver = PazaakManager.SetOver;
     board.state = PazaakManager.TurnState;
     board.busy = PazaakManager.Actions.length > 0 || !!match?.words || !!match?.readers.size;
     // Whoever looks on in a game between two people sees neither hand.

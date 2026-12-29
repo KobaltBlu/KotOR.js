@@ -1,13 +1,22 @@
 import { actOnPlayer, isMultiplayerGuest, playerActionsOn, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
+import { checkForfeitOnForcePower } from "@engine/combat/battleCircle";
+import { startCombatMessage } from "@engine/combat/combatMessages";
+import { setClientCombatMode } from "@engine/combat/combatEngagement";
+import { isDoor } from "@engine/module/guards/isDoor";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 import { GameState } from "@engine/runtime/GameState";
 import { ActionMenuPanel } from "@engine/menu/ActionMenuPanel";
+import { AutoPauseState } from "@engine/enums/engine/AutoPauseState";
 import { ActionMenuItem, ActionMenuDisabledReason, ACTION_MENU_DISABLED_REASON_STRREF } from "@engine/menu/ActionMenuItem";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import { IActionPanelLists } from "@engine/interface/gui/IActionPanelLists";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { ModuleItemProperty } from "@core/enums/module/ModuleItemProperty";
+import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
+import { isUnlimitedCastSpellCostValue } from "@engine/combat/itemPropertyUses";
 import { ActionType } from "@core/enums/actions/ActionType";
 import { SkillType } from "@core/enums/nwscript/SkillType";
 import { ActionParameterType, GameObjectConstant, ModuleTriggerType } from "@core/enums";
@@ -15,7 +24,9 @@ import { TalentFeat } from "@engine/talents/TalentFeat";
 import { TalentObject } from "@engine/talents/TalentObject";
 import { TalentSpell } from "@engine/talents/TalentSpell";
 import {
+  ItemTypeCategory,
   UsableItemMask,
+  canUseItemForMenu,
   getMineStrengthLevel,
   getUsableItemDisabledReason,
   getUsableItemMenuName,
@@ -27,19 +38,17 @@ import {
   isUsableItemActive,
 } from "@engine/menu/actionMenuUsable";
 import { shouldShowCounterSpellAction } from "@engine/combat/spellCastGates";
+import { confusionFitsTarget, droidConfusionFor } from "@engine/menu/confusionPowers";
 import { isCreature } from "@engine/module/guards/isCreature";
 
-/** Appearance racialtype 5 (droid) — global. */
-const APPEARANCE_RACIALTYPE_DROID = 5;
-/** Appearance racialtype 6 — global. */
-const APPEARANCE_RACIALTYPE_ALT = 6;
+const STRREF_TOO_MANY_MINES = 47861;
+const RACE_DROID = 5;
+const RACE_HUMAN = 6;
 
 /** Spell exclusion flags passed into GetMenuInfo (GetHostileForcePowers). */
 const ForceMenuExclusion = {
   NONE: 0,
-  /** Target appearance racialtype == 6 */
-  RACIALTYPE_ALT: 1,
-  /** Target appearance racialtype == 5 (droid) */
+  HUMAN: 1,
   DROID: 2,
   /** Target is not a creature */
   NON_CREATURE: 4,
@@ -86,13 +95,62 @@ const EQUIP_FORCE_SLOTS: (keyof Creature['equipment'])[] = [
   'RIGHTHAND2', 'LEFTHAND2', 'CLAW1', 'CLAW2', 'CLAW3',
 ];
 
+/** tutorial.2da rows shown the first time an action is used. */
+const TUTORIAL_COMBAT_FEAT = 0;
+const TUTORIAL_GRENADE = 1;
+const TUTORIAL_SET_MINE = 2;
+const TUTORIAL_FRIENDLY_POWER = 3;
+const TUTORIAL_HOSTILE_POWER = 4;
+const TUTORIAL_BASH = 33;
+/** Classes that use the Force. */
+const FORCE_CLASS_IDS = new Set([3, 4, 5, 11, 12, 13, 14, 15, 16]);
+/** TSL abilities listed among the powers that have no tutorial (Wookiee Rage, droid confusion). */
+const TUTORIAL_EXEMPT_POWERS = new Set([0xc9, 0x10d, 0x10f, 0x110, 0x111]);
+
+/** TSL: Crush Opposition needs alignment 40 or lower, Inspire Followers 60 or higher. */
+const CRUSH_OPPOSITION = [144, 149];
+const INSPIRE_FOLLOWERS = [167, 172];
+/** TSL menu places whose power takes over from the one in an earlier place (levels IV-VI of the powers above). */
+const REPLACES_PLACE: Readonly<Record<number, number>> = { 17: 16, 21: 20 };
+
+/** TSL: lines shown on choosing a behavior, and their tutorials. */
+const BEHAVIOR_FEEDBACK: Readonly<Record<number, { strRef: number; tutorial: number }>> = {
+  9: { strRef: 123708, tutorial: 61 },
+  11: { strRef: 123710, tutorial: 63 },
+  12: { strRef: 123711, tutorial: 64 },
+  13: { strRef: 126014, tutorial: 65 },
+};
+/** Support, for someone who is no Jedi. */
+const GRENADIER_FEEDBACK = { strRef: 126054, tutorial: 66 };
+/** "Determination Initiated": the first form's line, the others follow in order. */
+const TLK_FIRST_FORM = 124098;
+const MODE_FEEDBACK_SECONDS = 4;
+
 /** TSL GetStances / GetMenuInfo form spell id range (0x102–0x10C). */
 const STANCE_FORM_SPELL_MIN = 0x102;
 const STANCE_FORM_SPELL_MAX = 0x10c;
 
-/** Personal-slot entry id tags (keep item, power and fixed ids apart). */
+/** Entry id tags (keep feat, power, item and fixed ids apart). */
+const ENTRY_ID_FEAT = 0x10000000;
 const ENTRY_ID_SPELL = 0x20000000;
 const ENTRY_ID_ITEM = 0x40000000;
+/** Fixed ids of the target slots' own actions. */
+const ENTRY_ID_ATTACK = 0x3eb;
+const ENTRY_ID_SECURITY = 0x3f3;
+const ENTRY_ID_DISABLE_MINE = 0x3f4;
+const ENTRY_ID_BASH = 0x3f5;
+const ENTRY_ID_RECOVER_MINE = 0x402;
+const ENTRY_ID_DOOR_SABER = 0x407;
+const ENTRY_ID_COUNTER_SPELL = 0x4ff;
+
+/** Each target slot remembers one choice for each of these. */
+enum TargetKind {
+  LOCKABLE = 0,
+  MINE = 1,
+  OTHER = 2,
+  HOSTILE = 3,
+}
+
 /** Behavior ids: base + (AISTATE - 9) for AISTATE 9–13. */
 const ENTRY_ID_BEHAVIOR_BASE = 0x410;
 /** Swappable implant ids: base + implant number (1–4). */
@@ -121,6 +179,12 @@ const WOOKIEE_RAGE = [
 /** How long a greyed-entry message stays up. */
 const DISABLED_FEEDBACK_SECONDS = 5;
 
+/** A used slot's icon takes this long to fade out, and as long again to come back. */
+const SLOT_BLINK_SECONDS = 0.1;
+
+/** The feedback line stays solid until this many seconds are left, then fades away. */
+const FEEDBACK_FADE_SECONDS = 2.5;
+
 /** TSL trap Force counters: Destroy Droid / Disable Droid / Shock (by mine strength). */
 const MINE_FORCE_SPELL_DESTROY = 0xd;
 const MINE_FORCE_SPELL_DISABLE = 0xc;
@@ -128,6 +192,10 @@ const MINE_FORCE_SPELL_SHOCK = 0x2f;
 
 /** "Security": the unlock entry's name. */
 const TLK_SECURITY = 0x149;
+const TLK_BASH = 368;
+const TLK_DISABLE_MINE = 370;
+const TLK_ATTACK = 375;
+const TLK_RECOVER_MINE = 1531;
 
 /**
  * ActionMenuManager class.
@@ -150,12 +218,6 @@ export class ActionMenuManager {
 
   static oPC: Creature;
   static oTarget: GameObject;
-  /**
-   * When the look-at / selected target changes, slot 0 defaults to Attack
-   * (appends Attack after combat feats). Per-frame rebuilds must not
-   * reset the player's cycled selection (Power Attack, Flurry, …).
-   */
-  static #preferDefaultAttack = false;
   static #lastPC: Creature | undefined = undefined;
 
   /** Personal slot the player last used; its entry is described on hover. */
@@ -163,6 +225,14 @@ export class ActionMenuManager {
   /** Feedback line (TLK id) shown in the action description, and seconds left. */
   static feedbackStrRef: number = -1;
   static feedbackTimer: number = 0;
+  /** Line (TLK id) shown over the target instead of its name, and seconds left. */
+  static targetFeedbackStrRef: number = -1;
+  static targetFeedbackTimer: number = 0;
+  /** TSL: a healing item waiting for the player to click who gets it. */
+  static partyItem: Item | undefined = undefined;
+
+  /** Slots whose action was just used, and the icon and seconds each has been blinking. */
+  static slotBlinks = new Map<string, { icon: string; elapsed: number }>();
 
   static ActionPanels: IActionPanelLists = {
     targetPanels: [],
@@ -174,9 +244,6 @@ export class ActionMenuManager {
   }
 
   static SetTarget(oTarget: GameObject){
-    if(ActionMenuManager.oTarget !== oTarget){
-      ActionMenuManager.#preferDefaultAttack = true;
-    }
     ActionMenuManager.oTarget = oTarget;
   }
 
@@ -201,10 +268,10 @@ export class ActionMenuManager {
     return !!ActionMenuManager.oPC?.area?.restrictMode;
   }
 
-  /** TSL DoorSaber gate: main-hand (RIGHTHAND / inventory slot 0x10) lightsaber only. */
-  static oPCHasMainHandLightsaber(): boolean {
-    const pc = ActionMenuManager.oPC;
-    return !!pc?.equipment?.RIGHTHAND?.isLightsaber?.();
+  /** TSL: the main-hand weapon cuts doors open, being a lightsaber or made for it. */
+  static oPCCanCutDoors(): boolean {
+    const weapon = ActionMenuManager.oPC?.equipment?.RIGHTHAND;
+    return !!weapon && (weapon.isLightsaber() || weapon.hasProperty(ModuleItemProperty.DoorSabering));
   }
 
   static tlkName(strRef: number, fallback: string = ''): string {
@@ -227,7 +294,9 @@ export class ActionMenuManager {
     hasFeat: (id: number) => boolean,
     ranged: boolean
   ): number[] {
-    const chains = ranged ? RANGED_FEAT_CHAINS : MELEE_FEAT_CHAINS;
+    const chains = ranged ? RANGED_FEAT_CHAINS
+      : GameState.GameKey === GameEngineType.TSL ? [...MELEE_FEAT_CHAINS, [CombatFeatType.SHIELD_BREAKER]]
+      : MELEE_FEAT_CHAINS;
     const result: number[] = [];
     for(let i = 0; i < chains.length; i++){
       const chain = chains[i];
@@ -250,13 +319,8 @@ export class ActionMenuManager {
     if(!ActionMenuManager.#isCreatureLike(target)){
       return ForceMenuExclusion.NON_CREATURE;
     }
-    const racialtype = target.getAppearance()?.racialtype ?? -1;
-    if(racialtype === APPEARANCE_RACIALTYPE_DROID){
-      return ForceMenuExclusion.DROID;
-    }
-    if(racialtype === APPEARANCE_RACIALTYPE_ALT){
-      return ForceMenuExclusion.RACIALTYPE_ALT;
-    }
+    if(target.getRace() === RACE_DROID) return ForceMenuExclusion.DROID;
+    if(target.getRace() === RACE_HUMAN) return ForceMenuExclusion.HUMAN;
     return ForceMenuExclusion.NONE;
   }
 
@@ -300,6 +364,8 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      /** False when Force Body's share is more than the character can lose. */
+      vitality?: boolean;
     }
   ): boolean {
     return ActionMenuManager.getForceMenuDisabledReason(spell, opts) === ActionMenuDisabledReason.NONE;
@@ -317,6 +383,7 @@ export class ActionMenuManager {
       cost: number;
       distanceSq: number;
       forceItemMask: number;
+      vitality?: boolean;
     }
   ): number {
     if(((spell.forbiditemmask | 0) & (opts.forceItemMask | 0)) !== 0){
@@ -327,6 +394,9 @@ export class ActionMenuManager {
     }
     if(opts.cost > opts.resource){
       return ActionMenuDisabledReason.FORCE_POINTS;
+    }
+    if(opts.vitality === false){
+      return ActionMenuDisabledReason.VITALITY;
     }
     const require = spell.requireitemmask | 0;
     if((require & ~(opts.forceItemMask | 0)) !== 0){
@@ -354,8 +424,12 @@ export class ActionMenuManager {
   static buildForceMenuSpellList(
     spells: TalentSpell[],
     mode: ForceMenuMode,
-    exclusionFlags: number = ForceMenuExclusion.NONE
+    exclusionFlags: number = ForceMenuExclusion.NONE,
+    options: { goodEvil?: number; forms?: boolean } = {}
   ): ForceMenuSpellEntry[] {
+    const isTSL = GameState.GameKey === GameEngineType.TSL;
+    const goodEvil = options.goodEvil ?? 50;
+    const between = (id: number, [first, last]: number[]) => id >= first && id <= last;
     const bySort = new Map<number, ForceMenuSpellEntry>();
 
     for(let i = 0; i < spells.length; i++){
@@ -364,6 +438,12 @@ export class ActionMenuManager {
       const sortIndex = ActionMenuManager.#sortKeyForMode(spell, mode);
       if(sortIndex < 0) continue;
       if(!ActionMenuManager.spellPassesForceMenuExclusion(spell, exclusionFlags)) continue;
+      if(isTSL){
+        if(between(spell.id, CRUSH_OPPOSITION) && goodEvil > 40) continue;
+        if(between(spell.id, INSPIRE_FOLLOWERS) && goodEvil < 60) continue;
+        if(between(spell.id, [STANCE_FORM_SPELL_MIN, STANCE_FORM_SPELL_MAX]) !== !!options.forms) continue;
+        bySort.delete(REPLACES_PLACE[sortIndex]);
+      }
 
       const priority = ActionMenuManager.#priorityOf(spell);
       const existing = bySort.get(sortIndex);
@@ -375,10 +455,10 @@ export class ActionMenuManager {
     return Array.from(bySort.values()).sort((a, b) => a.sortIndex - b.sortIndex);
   }
 
-  /** caster appearance.racialtype == 5 → GetEquipmentForcePowers for hostile menu. */
+  /** Droids have no Force: their hostile powers come from what they wear. */
   static isDroidForceMenuCaster(creature: Creature | undefined): boolean {
     if(!creature) return false;
-    return creature.getAppearance()?.racialtype === APPEARANCE_RACIALTYPE_DROID;
+    return creature.getRace() === RACE_DROID;
   }
 
   /**
@@ -400,7 +480,8 @@ export class ActionMenuManager {
         if(!spell || ActionMenuManager.#sortKeyForMode(spell, 'hostile') < 0) continue;
         if(!ActionMenuManager.spellPassesForceMenuExclusion(spell, exclusionFlags)) continue;
         collected.push(spell);
-        itemBySpellId.set(spell.id, item);
+        // The same power on two items comes from the first of them.
+        if(!itemBySpellId.has(spell.id)) itemBySpellId.set(spell.id, item);
       }
     }
 
@@ -421,21 +502,25 @@ export class ActionMenuManager {
     // Known powers are hidden while area restrict_mode != 0.
     if(ActionMenuManager.areaIsRestricted()) return;
 
-    const resource = ActionMenuManager.oPC.getForceMenuResource();
-    const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
     // Self uses known class spells only (not armband CastSpell props).
     const entries = ActionMenuManager.buildForceMenuSpellList(
       ActionMenuManager.oPC.getClassSpells(),
-      'friendly'
+      'friendly',
+      ForceMenuExclusion.NONE,
+      { goodEvil: ActionMenuManager.oPC.getGoodEvil() }
     );
+    if(!entries.length) return;
+    const resource = ActionMenuManager.oPC.getForceMenuResource();
+    const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
 
     for(let i = 0; i < entries.length; i++){
       const { spell } = entries[i];
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       // Self powers are checked at a near-zero distance.
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
@@ -491,6 +576,21 @@ export class ActionMenuManager {
     }));
   }
 
+  /** TSL: a droid can be confused through a feat, listed before the powers and never greyed. */
+  static populateDroidConfusion(){
+    const pc = ActionMenuManager.oPC;
+    const choice = droidConfusionFor(pc);
+    if(!choice) return;
+    const feat = pc.getFeat(choice.feat) || new GameState.TalentFeat(choice.feat);
+    ActionMenuManager.ActionPanels.targetPanels[1].addAction(new GameState.ActionMenuManager.ActionMenuItem({
+      talent: new GameState.TalentSpell(choice.spell),
+      target: ActionMenuManager.oTarget,
+      icon: feat.icon || '',
+      name: ActionMenuManager.talentName(feat),
+      id: choice.spell | ENTRY_ID_SPELL,
+    }));
+  }
+
   /** GetHostileForcePowers → target slot 1. */
   static populateHostileForcePowers(){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget) return;
@@ -504,32 +604,33 @@ export class ActionMenuManager {
     const dz = ActionMenuManager.oTarget.position.z - ActionMenuManager.oPC.position.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
 
+    if(exclusionFlags === ForceMenuExclusion.DROID){
+      ActionMenuManager.populateDroidConfusion();
+    }
+
+    const targetCreature = isCreature(ActionMenuManager.oTarget) ? ActionMenuManager.oTarget : undefined;
     const entries = ActionMenuManager.isDroidForceMenuCaster(ActionMenuManager.oPC)
       ? ActionMenuManager.buildEquipmentForceMenuSpellList(ActionMenuManager.oPC, exclusionFlags)
       : ActionMenuManager.buildForceMenuSpellList(
-          ActionMenuManager.oPC.getClassSpells(),
+          ActionMenuManager.oPC.getClassSpells()
+            .filter((spell) => confusionFitsTarget(spell.id, targetCreature)),
           'hostile',
-          exclusionFlags
+          exclusionFlags,
+          { goodEvil: ActionMenuManager.oPC.getGoodEvil() }
         );
 
     for(let i = 0; i < entries.length; i++){
       const entry = entries[i];
       const spell = entry.spell;
-      let enabled: boolean;
+      let disabledReason: number;
       if(entry.item){
-        // GetEquipmentForcePowers: charges + item masks (no FP gate).
-        enabled = isUsableItemActive(ActionMenuManager.oPC, entry.item)
-          && ActionMenuManager.isForceMenuSpellEnabled(spell, {
-            resource: Number.POSITIVE_INFINITY,
-            cost: 0,
-            distanceSq,
-            forceItemMask,
-          });
+        disabledReason = ActionMenuManager.getDeviceDisabledReason(spell, entry.item, forceItemMask);
       }else{
-        const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
-        enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
+        const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
+        disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
           resource,
           cost,
+          vitality,
           distanceSq,
           forceItemMask,
         });
@@ -539,10 +640,27 @@ export class ActionMenuManager {
         item: entry.item,
         target: ActionMenuManager.oTarget,
         icon: spell.iconresref || entry.item?.getIcon?.() || '',
-        enabled,
+        enabled: disabledReason === ActionMenuDisabledReason.NONE,
+        disabledReason,
+        id: ((entry.item ? entry.item.id : spell.id) | 0) | ENTRY_ID_SPELL,
         name: ActionMenuManager.talentName(spell),
       }));
     }
+  }
+
+  /**
+   * Why a droid's worn device is greyed out, or NONE: a missing required item
+   * wins, then a forbidden one, then having no uses left. Distance doesn't matter.
+   */
+  static getDeviceDisabledReason(spell: TalentSpell, item: Item, forceItemMask: number): number {
+    const require = spell.requireitemmask | 0;
+    if((require & forceItemMask) !== require) return ActionMenuDisabledReason.REQUIRED_ITEM;
+    if((spell.forbiditemmask | 0) & forceItemMask) return ActionMenuDisabledReason.FORBIDDEN_ITEM;
+    const property = item.getActiveCastSpellProperty(0);
+    if(property && !isUnlimitedCastSpellCostValue(property.costValue) && item.getUsedActivePropertyUsesLeft(0) === 0){
+      return ActionMenuDisabledReason.FORCE_POINTS;
+    }
+    return ActionMenuDisabledReason.NONE;
   }
 
   /** GetUsableItems(mask) for a personal slot. */
@@ -559,7 +677,7 @@ export class ActionMenuManager {
         const item = ActionMenuManager.oPC.equipment[equipSlots[i]] as Item;
         if(!item) continue;
         if(!isLeaderUsableItem(ActionMenuManager.oPC, item, true, mask)) continue;
-        panel.addAction(ActionMenuManager.createUsableItemEntry(item, true));
+        panel.addAction(ActionMenuManager.createUsableItemEntry(item, true, mask));
       }
     }
 
@@ -568,11 +686,11 @@ export class ActionMenuManager {
       const item = inventory[i];
       if(!item) continue;
       if(!isLeaderUsableItem(ActionMenuManager.oPC, item, false, mask)) continue;
-      panel.addAction(ActionMenuManager.createUsableItemEntry(item, false));
+      panel.addAction(ActionMenuManager.createUsableItemEntry(item, false, mask));
     }
   }
 
-  static createUsableItemEntry(item: Item, fromEquipment: boolean): ActionMenuItem {
+  static createUsableItemEntry(item: Item, fromEquipment: boolean, mask: number): ActionMenuItem {
     const pc = ActionMenuManager.oPC;
     const reason = getUsableItemDisabledReason(pc, item, fromEquipment);
     return new GameState.ActionMenuManager.ActionMenuItem({
@@ -583,22 +701,25 @@ export class ActionMenuManager {
       disabledReason: Math.max(0, reason),
       id: (item.id | 0) | ENTRY_ID_ITEM,
       stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
-      name: getUsableItemMenuName(item),
+      name: getUsableItemMenuName(item, fromEquipment),
+      partyUse: mask === UsableItemMask.MEDICAL && GameState.GameKey === GameEngineType.TSL,
     });
   }
 
-  /** GetHostileItems — grenades on hostile creature/placeable target slot 2. */
+  /** GetHostileItems — grenades and rockets on hostile creature/placeable target slot 2. */
   static populateHostileItems(){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget || ActionMenuManager.areaIsRestricted()) return;
     const inventory = ActionMenuManager.oPC.getInventory() || [];
     for(let i = 0; i < inventory.length; i++){
       const item = inventory[i];
-      if(!isGrenadeHostileItem(item)) continue;
+      if(!isGrenadeHostileItem(item, ActionMenuManager.oPC)) continue;
       ActionMenuManager.ActionPanels.targetPanels[2].addAction(new GameState.ActionMenuManager.ActionMenuItem({
         item,
         target: ActionMenuManager.oTarget,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
+        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
     }
@@ -630,6 +751,7 @@ export class ActionMenuManager {
       },
       target,
       icon: 'ir_counter',
+      id: ENTRY_ID_COUNTER_SPELL,
       name: 'Counter Spell',
       enabled: true,
     }));
@@ -650,6 +772,8 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
+        stackSize: Math.max(item.getStackSize?.() ?? item.stackSize ?? 1, item.charges | 0),
         name: item.getName(),
       }));
     }
@@ -669,6 +793,8 @@ export class ActionMenuManager {
         target,
         icon: item.getIcon(),
         enabled: isUsableItemActive(ActionMenuManager.oPC, item),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
+        stackSize: item.getStackSize?.() ?? item.stackSize ?? 1,
         name: item.getName(),
       }));
     }
@@ -705,6 +831,7 @@ export class ActionMenuManager {
         item,
         target,
         icon: item.getIcon(),
+        id: (item.id | 0) | ENTRY_ID_ITEM,
         name: `${item.getName()} (${plantLabel})${stackSuffix}`,
       }));
     }
@@ -715,7 +842,6 @@ export class ActionMenuManager {
    */
   static populateTrapMineForcePowers(trapType: number){
     if(!ActionMenuManager.oPC || !ActionMenuManager.oTarget) return;
-    if(ActionMenuManager.areaIsRestricted()) return;
 
     const strength = getMineStrengthLevel(trapType);
     if(strength < 0) return;
@@ -739,10 +865,11 @@ export class ActionMenuManager {
     const dy = ActionMenuManager.oTarget.position.y - ActionMenuManager.oPC.position.y;
     const dz = ActionMenuManager.oTarget.position.z - ActionMenuManager.oPC.position.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
-    const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+    const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
     const enabled = ActionMenuManager.isForceMenuSpellEnabled(spell, {
       resource,
       cost,
+      vitality,
       distanceSq,
       forceItemMask,
     });
@@ -752,6 +879,7 @@ export class ActionMenuManager {
       target: ActionMenuManager.oTarget,
       icon: spell.iconresref,
       enabled,
+      id: (spell.id | 0) | ENTRY_ID_SPELL,
       name: ActionMenuManager.talentName(spell),
     }));
   }
@@ -814,20 +942,23 @@ export class ActionMenuManager {
     const panel = ActionMenuManager.ActionPanels.selfPanels[5];
     if(!panel) return;
 
-    const spells = ActionMenuManager.oPC.getClassSpells() || [];
+    const entries = ActionMenuManager.buildForceMenuSpellList(
+      ActionMenuManager.oPC.getClassSpells() || [],
+      'friendly',
+      ForceMenuExclusion.NONE,
+      { forms: true }
+    );
     const resource = ActionMenuManager.oPC.getForceMenuResource();
     const forceItemMask = ActionMenuManager.oPC.getForceItemMask();
 
-    for(let i = 0; i < spells.length; i++){
-      const spell = spells[i];
-      if(!spell) continue;
+    for(const { spell } of entries){
       const id = spell.id | 0;
-      if(id < STANCE_FORM_SPELL_MIN || id > STANCE_FORM_SPELL_MAX) continue;
 
-      const cost = ActionMenuManager.oPC.getAdjustedForcePointCost(spell);
+      const { fp: cost, vitality } = ActionMenuManager.oPC.getForcePowerNeeds(spell);
       const disabledReason = ActionMenuManager.getForceMenuDisabledReason(spell, {
         resource,
         cost,
+        vitality,
         distanceSq: 0.0001,
         forceItemMask,
       });
@@ -874,6 +1005,14 @@ export class ActionMenuManager {
     }
   }
 
+  /** Which of the remembered choices goes with a target. */
+  static targetKind(target: GameObject): TargetKind {
+    if(isDoor(target)) return TargetKind.LOCKABLE;
+    if(isPlaceable(target)) return target.isLocked() ? TargetKind.LOCKABLE : TargetKind.OTHER;
+    if(isCreature(target)) return target.isHostile(ActionMenuManager.oPC as GameObject) ? TargetKind.HOSTILE : TargetKind.OTHER;
+    return target instanceof GameState.Module.Area.Trigger ? TargetKind.MINE : TargetKind.OTHER;
+  }
+
   static UpdateMenuActions(){
     // A new controlled character starts on its active modes.
     const pcChanged = ActionMenuManager.oPC !== ActionMenuManager.#lastPC;
@@ -888,8 +1027,12 @@ export class ActionMenuManager {
     }
 
     if(!ActionMenuManager.oPC){
-      ActionMenuManager.#preferDefaultAttack = false;
       return ActionMenuManager.ActionPanels;
+    }
+
+    if(ActionMenuManager.oTarget){
+      const kind = ActionMenuManager.targetKind(ActionMenuManager.oTarget);
+      for(const panel of ActionMenuManager.ActionPanels.targetPanels) panel.useChoiceFor(kind);
     }
 
     const securityTalent = ActionMenuManager.oPC.skills[SkillType.SECURITY];
@@ -911,6 +1054,10 @@ export class ActionMenuManager {
       if(ActionMenuManager.oTarget instanceof GameState.Module.Area.Placeable){
         const placeable = ActionMenuManager.oTarget;
         // Object-update 0x10 client bits: Locked + Plot (not Useable/NotBlastable).
+        // Without an inventory a hostile one takes powers (and items in TSL) in place of lock work.
+        const hostile = !placeable.hasInventory &&
+          !!placeable.getAppearance()?.hostile &&
+          placeable.isHostile(ActionMenuManager.oPC as GameObject);
         if(placeable.isLocked()){
           // Slot 0 Bash: Locked && !Plot && !restrict. Grey only companion/PartyInteract.
           if(!restricted && !placeable.plot){
@@ -930,13 +1077,14 @@ export class ActionMenuManager {
               },
               target: placeable,
               icon: 'i_attack',
-              name: 'Bash',
+              name: ActionMenuManager.tlkName(TLK_BASH, 'Bash'),
+              id: ENTRY_ID_BASH,
               enabled: bashEnabled,
             }));
           }
 
           // Slot 1 Security (+ TSL spikes / ItemTargeting==2 use-items).
-          if(bCanUseSecurity){
+          if(bCanUseSecurity && placeable.hasInventory){
             const action = new GameState.ActionFactory.ActionUnlockObject();
             action.setOwner(ActionMenuManager.oPC as GameObject);
             action.setParameter(0, ActionParameterType.DWORD, placeable);
@@ -945,6 +1093,7 @@ export class ActionMenuManager {
               action: action,
               icon: securityTalent.getIcon(),
               name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
+              id: ENTRY_ID_SECURITY,
             }));
             if(isTSL){
               ActionMenuManager.populateSecuritySpikes(placeable);
@@ -953,15 +1102,12 @@ export class ActionMenuManager {
           }
 
           // Slot 2 TSL plant mines.
-          if(isTSL){
+          if(isTSL && !hostile){
             ActionMenuManager.populateDoorOrPlaceableMines(placeable, 0xbc34);
           }
-        }else if(
-          !placeable.hasInventory &&
-          !!placeable.getAppearance()?.hostile &&
-          placeable.isHostile(ActionMenuManager.oPC as GameObject)
-        ){
-          // Unlocked hostile placeable (placeables.2da Hostile): slot 1 Force; TSL slot 2 hostile items.
+        }
+        if(hostile){
+          // Hostile placeable (placeables.2da Hostile): slot 1 Force; TSL slot 2 hostile items.
           ActionMenuManager.populateHostileForcePowers();
           if(isTSL){
             ActionMenuManager.populateHostileItems();
@@ -978,7 +1124,7 @@ export class ActionMenuManager {
           if(
             isTSL &&
             !door.plot &&
-            ActionMenuManager.oPCHasMainHandLightsaber()
+            ActionMenuManager.oPCCanCutDoors()
           ){
             const saber = new GameState.ActionFactory.ActionDoorSaber();
             saber.setOwner(ActionMenuManager.oPC as GameObject);
@@ -987,6 +1133,7 @@ export class ActionMenuManager {
               action: saber,
               icon: 'i_doorsaber',
               name: ActionMenuManager.tlkName(0xbc50, 'Cut Open'),
+              id: ENTRY_ID_DOOR_SABER,
             }));
             doorSaberAdded = true;
           }
@@ -1000,7 +1147,8 @@ export class ActionMenuManager {
               },
               target: door,
               icon: 'i_attack',
-              name: 'Bash',
+              name: ActionMenuManager.tlkName(TLK_BASH, 'Bash'),
+              id: ENTRY_ID_BASH,
             }));
           }
         }
@@ -1014,6 +1162,7 @@ export class ActionMenuManager {
             action: action,
             icon: securityTalent.getIcon(),
             name: ActionMenuManager.tlkName(TLK_SECURITY, 'Security'),
+            id: ENTRY_ID_SECURITY,
           }));
           if(isTSL){
             ActionMenuManager.populateSecuritySpikes(door);
@@ -1040,6 +1189,7 @@ export class ActionMenuManager {
               talent: feat,
               target: ActionMenuManager.oTarget,
               icon: feat.icon,
+              id: (feat.id | 0) | ENTRY_ID_FEAT,
               name: ActionMenuManager.talentName(feat),
             }));
           }
@@ -1051,11 +1201,9 @@ export class ActionMenuManager {
               talent: undefined
             },
             icon: 'i_attack',
-            name: 'Attack',
+            name: ActionMenuManager.tlkName(TLK_ATTACK, 'Attack'),
+            id: ENTRY_ID_ATTACK,
           }));
-          // Default to Attack only on target change — keep cycled feat selection
-          // across per-frame UpdateMenuActions rebuilds.
-          ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
 
           ActionMenuManager.populateHostileForcePowers();
           ActionMenuManager.populateCounterSpell();
@@ -1064,7 +1212,8 @@ export class ActionMenuManager {
 
       }else if(ActionMenuManager.oTarget instanceof GameState.Module.Area.Trigger){
         if(ActionMenuManager.oTarget.type == ModuleTriggerType.TRAP){
-          if(bCanUseDemolitions && ActionMenuManager.oTarget.trapDisarmable){
+          // Offered for any hostile mine; one that can't be disarmed says so when tried.
+          if(bCanUseDemolitions && ActionMenuManager.oTarget.isHostile(ActionMenuManager.oPC as GameObject)){
             const action = new GameState.ActionFactory.ActionDisarmMine();
             action.setOwner(ActionMenuManager.oPC as GameObject);
             action.setParameter(0, ActionParameterType.DWORD, this.oTarget);
@@ -1072,7 +1221,8 @@ export class ActionMenuManager {
               action: action,
               target: ActionMenuManager.oTarget,
               icon: 'i_disablemine',
-              name: 'Disable Mine',
+              name: ActionMenuManager.tlkName(TLK_DISABLE_MINE, 'Disable Mine'),
+              id: ENTRY_ID_DISABLE_MINE,
             }));
           }
 
@@ -1084,7 +1234,8 @@ export class ActionMenuManager {
               action: action,
               target: ActionMenuManager.oTarget,
               icon: 'i_recovermine',
-              name: 'Recover Mine',
+              name: ActionMenuManager.tlkName(TLK_RECOVER_MINE, 'Recover Mine'),
+              id: ENTRY_ID_RECOVER_MINE,
             }));
           }
 
@@ -1111,12 +1262,6 @@ export class ActionMenuManager {
       ActionMenuManager.revertActionBarStates();
     }
 
-    // Clear target-change default if the hostile combat path did not run
-    // (empty / non-hostile target) so the flag cannot stick across frames.
-    if(ActionMenuManager.#preferDefaultAttack){
-      ActionMenuManager.applyDefaultAttackSelectionIfNeeded();
-    }
-
     return ActionMenuManager.ActionPanels;
   }
 
@@ -1136,23 +1281,46 @@ export class ActionMenuManager {
     );
   }
 
+  /** Setting a sixteenth mine in an area is refused. Only TSL says why, and only for containers. */
+  static tooManyMines(menuItem: ActionMenuItem, target: GameObject | undefined, pc: Creature): boolean {
+    const settingMine = menuItem.action?.type === ActionType.ActionSetMine
+      || (!menuItem.action && !menuItem.talent && !!menuItem.item?.properties?.some((property) => property.is(ModuleItemProperty.Trap)));
+    if(!settingMine || pc.area?.canPartySetMines() !== false) return false;
+    if(GameState.GameKey === GameEngineType.TSL && isPlaceable(target)){
+      GameState.MenuManager.InGameConfirm.fromStringRef(STRREF_TOO_MANY_MINES);
+    }
+    return true;
+  }
+
   /**
-   * After slot-0 combat feats + Attack are built: default to Attack when the
-   * selected target just changed. Otherwise preserve selectedIndex so cycling
-   * to Power Attack / Flurry / etc. survives the next UpdateMenuActions.
+   * The first use of a kind of action brings up its tutorial instead; the action
+   * goes ahead when the box closes.
    */
-  static applyDefaultAttackSelectionIfNeeded(){
-    const panel = ActionMenuManager.ActionPanels.targetPanels[0];
-    if(!panel){
-      ActionMenuManager.#preferDefaultAttack = false;
-      return;
+  static tutorialInterrupts(menuItem: ActionMenuItem, target: GameObject | undefined, pc: Creature): boolean {
+    const tutorials = GameState.TutorialManager;
+    if(!tutorials) return false;
+    const perform = () => ActionMenuManager.activateMenuItem(menuItem, target);
+
+    if(menuItem.talent instanceof TalentFeat) return tutorials.showWindow(TUTORIAL_COMBAT_FEAT, perform);
+
+    if(menuItem.action?.type === ActionType.ActionPhysicalAttacks){
+      return isCreature(target) ? tutorials.interruptAttack(perform) : tutorials.showWindow(TUTORIAL_BASH, perform);
     }
-    if(ActionMenuManager.#preferDefaultAttack){
-      if(panel.actions.length){
-        panel.selectedIndex = panel.actions.length - 1;
-      }
-      ActionMenuManager.#preferDefaultAttack = false;
+
+    if(menuItem.action){
+      // KotOR has no such tutorial. TSL's box does not go on to set the mine; it has to be chosen again.
+      return menuItem.action.type === ActionType.ActionSetMine && GameState.GameKey === GameEngineType.TSL
+        && tutorials.showWindow(TUTORIAL_SET_MINE);
     }
+
+    if(menuItem.talent instanceof TalentSpell){
+      if(menuItem.item || TUTORIAL_EXEMPT_POWERS.has(menuItem.talent.id)) return false;
+      if(!pc.classes?.some((c) => FORCE_CLASS_IDS.has(c.id))) return false;
+      const hostile = menuItem.talent.forcehostile >= 0;
+      return tutorials.showWindow(hostile ? TUTORIAL_HOSTILE_POWER : TUTORIAL_FRIENDLY_POWER, perform);
+    }
+
+    return !!menuItem.item && isGrenadeHostileItem(menuItem.item) && tutorials.showWindow(TUTORIAL_GRENADE, perform);
   }
 
   /**
@@ -1176,6 +1344,12 @@ export class ActionMenuManager {
     // TSL GetBehaviors / ActionMenuSelectBehavior — set AIState, no action queue.
     if(typeof menuItem.aiState === 'number'){
       pc.aiState = menuItem.aiState | 0;
+      const support = pc.aiState === 13 && !pc.classes?.[pc.classes.length - 1]?.isJedi?.();
+      const feedback = support ? GRENADIER_FEEDBACK : BEHAVIOR_FEEDBACK[pc.aiState];
+      if(feedback){
+        GameState.TutorialManager?.showWindow(feedback.tutorial);
+        ActionMenuManager.showFeedback(feedback.strRef, MODE_FEEDBACK_SECONDS);
+      }
       return;
     }
 
@@ -1189,6 +1363,12 @@ export class ActionMenuManager {
     if(typeof menuItem.formId === 'number'){
       if(isMultiplayerGuest()) sendOrder(makeOrder(OrderKind.Form, { value: menuItem.formId | 0 }));
       else pc.setCurrentForm(menuItem.formId | 0);
+      ActionMenuManager.showFeedback(TLK_FIRST_FORM + menuItem.formId - STANCE_FORM_SPELL_MIN, MODE_FEEDBACK_SECONDS);
+      return;
+    }
+
+    // A leader that can't be commanded only keeps orders to attack.
+    if(pc.getCommadable?.() === false && menuItem.action?.type !== ActionType.ActionPhysicalAttacks && !(menuItem.talent instanceof TalentFeat)){
       return;
     }
 
@@ -1201,8 +1381,15 @@ export class ActionMenuManager {
       return;
     }
 
-    // : ActionManager(1) only when combat state is off.
-    if(!pc.combatData?.combatState){
+    if(ActionMenuManager.tooManyMines(menuItem, target, pc)) return;
+    if(ActionMenuManager.tutorialInterrupts(menuItem, target, pc)) return;
+
+    if(isDoor(target) && (menuItem.action?.type === ActionType.ActionUnlockObject || menuItem.action?.type === ActionType.ActionPhysicalAttacks)){
+      GameState.AutoPauseManager?.NoteDoorUsed?.();
+    }
+
+    // Picking a door's lock interrupts a fight; a container's lock, attacks, powers and items join the running round.
+    if(!pc.combatData?.combatState || (menuItem.action?.type === ActionType.ActionUnlockObject && isDoor(target))){
       pc.clearAllActions(true);
     }
 
@@ -1232,9 +1419,13 @@ export class ActionMenuManager {
       const castTarget = (defaultTarget === pc || menuItem.target === pc)
         ? pc
         : (target || pc);
+      const payable = pc.canAffordSpell(menuItem.talent);
       menuItem.talent.useTalentOnObject(castTarget, pc, { isUserAction: true });
+      if(payable) checkForfeitOnForcePower(pc);
       return;
     }
+
+    if(menuItem.item && menuItem.partyUse && !ActionMenuManager.usePartyItemAtOnce(menuItem.item, pc)) return;
 
     if(menuItem.item){
       // Self-panel / inventory personal use — PartyMenuUseItem stamps caster;
@@ -1250,13 +1441,133 @@ export class ActionMenuManager {
     }
   }
 
+  /**
+   * TSL's healing items: with company along the click only readies the item, and
+   * the portrait clicked next says who gets it. Squad kits and armbands work at once.
+   * @returns whether the controlled character uses the item now
+   */
+  private static usePartyItemAtOnce(item: Item, pc: Creature): boolean {
+    const itemType = item.baseItem?.itemType;
+    // A controller has no cursor to click a portrait with.
+    const canChoose = !GameState.controls?.controllerHidesCursor && !GameState.MenuManager?.InGameOverlay?.xboxHud?.active;
+    if(canChoose && GameState.PartyManager.party.length !== 1 && itemType !== ItemTypeCategory.MEDICAL_B){
+      if(itemType === ItemTypeCategory.FOREARM_BANDS) return true;
+      ActionMenuManager.partyItem = item;
+      return false;
+    }
+    return canUseItemForMenu(pc, item);
+  }
+
+  /**
+   * A party portrait was clicked while an item was ready to be given.
+   * @returns whether the click was for the item
+   */
+  static givePartyItem(index: number): boolean {
+    const item = ActionMenuManager.partyItem;
+    if(!item) return false;
+    ActionMenuManager.partyItem = undefined;
+    const party = GameState.PartyManager.party;
+    const member = party[index === 2 && party.length !== 3 ? 1 : index];
+    const pc = party[0];
+    if(!member || !pc.getInventory().includes(item) || !canUseItemForMenu(member, item)) return true;
+    if(!pc.combatData?.combatState) pc.clearAllActions(true);
+    item.useItemOnObject(pc, member, { isUserAction: true });
+    return true;
+  }
+
+  /** Forget an item that was ready to be given to someone in the party. */
+  static cancelPartyItem(){
+    ActionMenuManager.partyItem = undefined;
+  }
+
+  /** Any action on an enemy, or bashing a door or container, opens the combat status line. */
+  private static startsCombatMessage(index: number): boolean {
+    const target = ActionMenuManager.oTarget;
+    if(isCreature(target)) return target.isHostile(ActionMenuManager.oPC as GameObject);
+    return index === 0 && (isDoor(target) || isPlaceable(target));
+  }
+
   static onTargetMenuAction(index: number = 0){
     if(!ActionMenuManager.oPC){ return; }
+    ActionMenuManager.cancelPartyItem();
 
     const action = ActionMenuManager.ActionPanels.targetPanels[index].getSelectedAction();
-    if(action){
-      ActionMenuManager.activateMenuItem(action, ActionMenuManager.oTarget);
+    if(!action){ return; }
+    if(action.enabled === false){
+      const strRef = ACTION_MENU_DISABLED_REASON_STRREF[action.disabledReason | 0];
+      if(strRef !== undefined){
+        ActionMenuManager.targetFeedbackStrRef = strRef;
+        ActionMenuManager.targetFeedbackTimer = DISABLED_FEEDBACK_SECONDS;
+      }
+      ActionMenuManager.playSound('gui_error');
+      return;
     }
+    ActionMenuManager.playSound('gui_actuse');
+    ActionMenuManager.blinkSlot(true, index, action.icon);
+    const pc = ActionMenuManager.oPC;
+    const target = ActionMenuManager.oTarget;
+    const wasFighting = pc.clientCombatMode;
+    if(!wasFighting && ActionMenuManager.startsCombatMessage(index)){
+      startCombatMessage();
+    }
+    ActionMenuManager.activateMenuItem(action, target);
+    // Any action on an enemy, a power or an item too, is the start of a fight.
+    if(!wasFighting && isCreature(target) && target.isHostile(pc as GameObject)){
+      setClientCombatMode(pc, true);
+    }
+    ActionMenuManager.notePausedOrder();
+  }
+
+  private static playSound(name: string){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.(name);
+  }
+
+  /**
+   * Step a slot's action, as its arrows and the mouse wheel do. It counts as
+   * using the action menu even when there is nothing else to pick.
+   */
+  static stepSlot(isTarget: boolean, index: number, direction: number): boolean {
+    const panels = isTarget ? ActionMenuManager.ActionPanels.targetPanels : ActionMenuManager.ActionPanels.selfPanels;
+    const panel = panels[index];
+    ActionMenuManager.cancelPartyItem();
+    if(!panel?.actions.length){ return false; }
+    GameState.AutoPauseManager?.SignalAutoPauseEvent(AutoPauseState.ActionMenuUsed);
+    const moved = direction < 0 ? panel.previousAction() : panel.nextAction();
+    if(moved){ ActionMenuManager.playSound('gui_actscroll'); }
+    return moved;
+  }
+
+  private static blinkSlot(isTarget: boolean, index: number, icon: string){
+    ActionMenuManager.slotBlinks.set((isTarget ? 'target' : 'self') + index, { icon, elapsed: 0 });
+  }
+
+  /** How visible a blinking slot's icon is, or undefined when it isn't blinking. */
+  static getSlotBlinkOpacity(isTarget: boolean, index: number, icon: string): number | undefined {
+    const key = (isTarget ? 'target' : 'self') + index;
+    const blink = ActionMenuManager.slotBlinks.get(key);
+    if(!blink){ return undefined; }
+    if(blink.icon !== icon){
+      ActionMenuManager.slotBlinks.delete(key);
+      return undefined;
+    }
+    const t = blink.elapsed / SLOT_BLINK_SECONDS;
+    return t < 1 ? 1 - t : Math.min(1, t - 1);
+  }
+
+  static updateSlotBlinks(delta: number){
+    for(const [key, blink] of ActionMenuManager.slotBlinks){
+      blink.elapsed += delta;
+      if(blink.elapsed >= SLOT_BLINK_SECONDS * 2){ ActionMenuManager.slotBlinks.delete(key); }
+    }
+  }
+
+  static getFeedbackOpacity(): number {
+    return Math.min(1, ActionMenuManager.feedbackTimer / FEEDBACK_FADE_SECONDS);
+  }
+
+  static clearFeedback(){
+    ActionMenuManager.feedbackStrRef = -1;
+    ActionMenuManager.feedbackTimer = 0;
   }
 
   static showFeedback(strRef: number, seconds: number){
@@ -1267,6 +1578,9 @@ export class ActionMenuManager {
   static updateFeedback(delta: number){
     if(ActionMenuManager.feedbackTimer > 0){
       ActionMenuManager.feedbackTimer = Math.max(0, ActionMenuManager.feedbackTimer - delta);
+    }
+    if(ActionMenuManager.targetFeedbackTimer > 0){
+      ActionMenuManager.targetFeedbackTimer = Math.max(0, ActionMenuManager.targetFeedbackTimer - delta);
     }
   }
 
@@ -1284,12 +1598,14 @@ export class ActionMenuManager {
   static onSelfMenuAction(index: number = 0){
     if(!ActionMenuManager.oPC){ return; }
     ActionMenuManager.lastPersonalSlot = index;
+    ActionMenuManager.cancelPartyItem();
 
     const action = ActionMenuManager.ActionPanels.selfPanels[index].getSelectedAction();
     if(!action){ return; }
 
     // Greyed entry: say why instead of acting.
     if(action.enabled === false){
+      ActionMenuManager.playSound('gui_error');
       const strRef = ACTION_MENU_DISABLED_REASON_STRREF[action.disabledReason | 0];
       if(strRef !== undefined){
         ActionMenuManager.showFeedback(strRef, DISABLED_FEEDBACK_SECONDS);
@@ -1297,10 +1613,23 @@ export class ActionMenuManager {
       return;
     }
 
+    // In combat the order just joins the queue, without a sound.
+    if(!ActionMenuManager.oPC.clientCombatMode){ ActionMenuManager.playSound('gui_actuse'); }
+    ActionMenuManager.blinkSlot(false, index, action.icon);
+
     // GetSelfForcePowers stamps the controlled creature's object id onto
     // every entry; ForceMenuAction casts at that id — never the look-at target.
     action.target = ActionMenuManager.oPC;
     ActionMenuManager.activateMenuItem(action, ActionMenuManager.oPC);
+    ActionMenuManager.notePausedOrder();
+  }
+
+  /** An order given in combat while the game has paused itself changes the banner to say it joined the queue. */
+  private static notePausedOrder(){
+    const autoPause = GameState.AutoPauseManager;
+    if(autoPause?.AutoPaused && ActionMenuManager.oPC?.clientCombatMode){
+      autoPause.CurrentReason = AutoPauseState.ActionAddedToQueue;
+    }
   }
 
   /**

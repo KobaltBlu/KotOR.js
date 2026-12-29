@@ -1,5 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
+import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { EffectVisualEffect } from '@engine/effects/EffectVisualEffect';
 import type { SpellCastInstance } from '@engine/combat/SpellCastInstance';
 import type { GameObject } from '@engine/module/game-object/GameObject';
@@ -16,7 +17,7 @@ function visual(row: number, kind: string, duration: GameEffectDurationType): Ef
   return effect;
 }
 
-const thing = (effects: EffectVisualEffect[]) => ({ id: 7, effects, movementSpeed: 1.5 }) as unknown as GameObject;
+const thing = (effects: EffectVisualEffect[]) => ({ id: 7, objectType: GameObjectType.Creature, effects, movementRate: 1.5 }) as unknown as GameObject;
 
 describe('looksTopic', () => {
   it('holds visuals that last and leaves out ones that play once', () => {

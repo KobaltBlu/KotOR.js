@@ -7,6 +7,7 @@
  */
 
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { fitNumber } from "@apps/forge/helpers/gffForm";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
@@ -265,7 +266,7 @@ export function readNfoFields(gff: GFFObject): SaveNfoFields {
   fields.saveGameName = fieldString(root, "SAVEGAMENAME");
   fields.pcName = fieldString(root, "PCNAME");
   fields.timePlayed = fieldNumber(root, "TIMEPLAYED");
-  fields.cheatUsed = !!fieldNumber(root, "CHEATUSED");
+  fields.cheatUsed = !!(fieldNumber(root, "CHEATUSED") & 1);
   fields.portrait0 = fieldString(root, "PORTRAIT0");
   fields.portrait1 = fieldString(root, "PORTRAIT1");
   fields.portrait2 = fieldString(root, "PORTRAIT2");
@@ -293,13 +294,13 @@ export function applyNfoFields(gff: GFFObject, fields: SaveNfoFields): void {
   setOrCreate(root, GFFDataType.CEXOSTRING, "LASTMODULE", fields.lastModule);
   setOrCreate(root, GFFDataType.CEXOSTRING, "SAVEGAMENAME", fields.saveGameName);
   setOrCreate(root, GFFDataType.CEXOSTRING, "PCNAME", fields.pcName);
-  setOrCreate(root, GFFDataType.DWORD, "TIMEPLAYED", fields.timePlayed | 0);
-  setOrCreate(root, GFFDataType.BYTE, "CHEATUSED", fields.cheatUsed ? 1 : 0);
+  setOrCreate(root, GFFDataType.DWORD, "TIMEPLAYED", fitNumber(GFFDataType.DWORD, fields.timePlayed));
+  setOrCreate(root, GFFDataType.BYTE, "CHEATUSED", (fieldNumber(root, "CHEATUSED") & 2) | (fields.cheatUsed ? 1 : 0));
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT0", fields.portrait0);
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT1", fields.portrait1);
   setOrCreate(root, GFFDataType.RESREF, "PORTRAIT2", fields.portrait2);
-  setOrCreate(root, GFFDataType.BYTE, "GAMEPLAYHINT", fields.gameplayHint | 0);
-  setOrCreate(root, GFFDataType.BYTE, "STORYHINT", fields.storyHint | 0);
+  setOrCreate(root, GFFDataType.BYTE, "GAMEPLAYHINT", fitNumber(GFFDataType.BYTE, fields.gameplayHint));
+  setOrCreate(root, GFFDataType.BYTE, "STORYHINT", fitNumber(GFFDataType.BYTE, fields.storyHint));
   if (fields.timestampMs != null && Number.isFinite(fields.timestampMs)) {
     const fileTime = unixMsToFileTime(fields.timestampMs);
     if (root.hasField("TIMESTAMP")) {
@@ -448,7 +449,7 @@ export function encodeGlobalVars(gff: GFFObject, globals: SaveGlobals): void {
 
   const numberBuffer = new Uint8Array(globals.numbers.length);
   for (let i = 0; i < globals.numbers.length; i++) {
-    numberBuffer[i] = globals.numbers[i].value & 0xff;
+    numberBuffer[i] = fitNumber(GFFDataType.BYTE, globals.numbers[i].value);
   }
   setVoid(gff, "ValNumber", numberBuffer);
 
@@ -480,6 +481,11 @@ export function encodeGlobalVars(gff: GFFObject, globals: SaveGlobals): void {
     row.addField(new GFFField(GFFDataType.CEXOSTRING, "String")).setValue(globals.strings[i].value);
     valString.addChildStruct(row);
   }
+}
+
+/** Make one companion the leader. Without one, the player's character leads. */
+export function setPartyLeader(party: SavePartyTable, leader?: SavePartyMember): void {
+  for (const member of party.members) member.isLeader = member === leader;
 }
 
 export function parsePartyTable(gff: GFFObject): SavePartyTable {
@@ -538,7 +544,7 @@ export function applyPartyTable(gff: GFFObject, party: SavePartyTable): void {
     gff.FileType = "PT  ";
   }
   const root = gff.RootNode;
-  setOrCreate(root, GFFDataType.DWORD, "PT_GOLD", party.gold | 0);
+  setOrCreate(root, GFFDataType.DWORD, "PT_GOLD", fitNumber(GFFDataType.DWORD, party.gold));
   setOrCreate(root, GFFDataType.BYTE, "PT_NUM_MEMBERS", party.members.length);
 
   const memberStructs: GFFStruct[] = [];
@@ -573,19 +579,19 @@ export function applyPartyTable(gff: GFFObject, party: SavePartyTable): void {
   for (let i = 0; i < party.journal.length; i++) {
     const entry = party.journal[i];
     const row = new GFFStruct();
-    row.addField(new GFFField(GFFDataType.DWORD, "JNL_Date")).setValue(entry.date | 0);
-    row.addField(new GFFField(GFFDataType.DWORD, "JNL_Time")).setValue(entry.time | 0);
+    row.addField(new GFFField(GFFDataType.DWORD, "JNL_Date")).setValue(fitNumber(GFFDataType.DWORD, entry.date));
+    row.addField(new GFFField(GFFDataType.DWORD, "JNL_Time")).setValue(fitNumber(GFFDataType.DWORD, entry.time));
     row.addField(new GFFField(GFFDataType.CEXOSTRING, "JNL_PlotID")).setValue(entry.plotId);
-    row.addField(new GFFField(GFFDataType.INT, "JNL_State")).setValue(entry.state | 0);
+    row.addField(new GFFField(GFFDataType.INT, "JNL_State")).setValue(fitNumber(GFFDataType.INT, entry.state));
     journalStructs.push(row);
   }
   replaceList(root, "JNL_Entries", journalStructs);
 
   if (party.chemicalCount != null) {
-    setOrCreate(root, GFFDataType.DWORD, "PT_ITEM_CHEMICAL", party.chemicalCount | 0);
+    setOrCreate(root, GFFDataType.DWORD, "PT_ITEM_CHEMICAL", fitNumber(GFFDataType.DWORD, party.chemicalCount));
   }
   if (party.componentCount != null) {
-    setOrCreate(root, GFFDataType.DWORD, "PT_ITEM_COMPONEN", party.componentCount | 0);
+    setOrCreate(root, GFFDataType.DWORD, "PT_ITEM_COMPONEN", fitNumber(GFFDataType.DWORD, party.componentCount));
   }
 }
 

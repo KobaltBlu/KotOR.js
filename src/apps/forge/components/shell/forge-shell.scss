@@ -1,5 +1,7 @@
 .forge-titlebar {
   position: relative;
+  // Its open menus cover whatever is below, sticky headings and toolbars included.
+  z-index: var(--forge-z-dropdown);
   display: flex;
   align-items: stretch;
   height: var(--forge-titlebar-height);
@@ -54,12 +56,12 @@
     -webkit-app-region: no-drag;
 
     i {
-      font-size: 10px;
+      font-size: var(--forge-font-size-sm);
     }
 
     &:hover:not(:disabled) {
       background: var(--forge-accent, #4a9eff);
-      color: #fff;
+      color: var(--forge-on-accent);
     }
 
     &:disabled {
@@ -74,7 +76,7 @@
 
     &.is-active:hover:not(:disabled) {
       background: var(--forge-danger, #c42b1c);
-      color: #fff;
+      color: var(--forge-on-danger);
     }
   }
 
@@ -154,6 +156,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+
+    // The menus and Preview Module reach the middle of a narrower window.
+    @media (max-width: 900px) {
+      display: none;
+    }
   }
 }
 
@@ -171,7 +178,7 @@
   -webkit-app-region: no-drag;
 
   &__game {
-    color: var(--forge-accent);
+    color: var(--forge-accent-text);
     font-weight: 600;
     letter-spacing: 0.04em;
   }
@@ -218,6 +225,7 @@
       color: inherit;
       font: inherit;
       cursor: pointer;
+      justify-content: flex-start;
       text-align: left;
       &:hover { color: var(--forge-text); }
       &:focus-visible { outline: 1px solid var(--forge-accent); outline-offset: 1px; }

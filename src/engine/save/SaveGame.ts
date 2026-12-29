@@ -2,6 +2,7 @@ import { askHostToSave, isLeftToHost, shareSave } from "@engine/multiplayer/mult
 import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 import { loadGuestHeroes, saveGuestHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { storyParty } from "@engine/multiplayer/hero/storyParty";
+import { rememberTitleScreen } from "@engine/games/tsl/titleScreen";
 import * as path from "path";
 import { findLastLoadedSave, lastLoadedSaveKey } from "@engine/save/lastLoadedSave";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -24,8 +25,34 @@ import { SoundMode } from "@core/enums/audio/SoundMode";
 import { SaveLoadAudit } from "@engine/save/SaveLoadAudit";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
+import { SaveSpace } from "@engine/save/SaveSpace";
+import { isSaving, saveAlone, whenSaved } from "@engine/save/saveInProgress";
+import { isDialogGameModded } from "@engine/managers/cutscene/dialogCamera";
+import { ConfigClient } from "@core/filesystem/ConfigClient";
+import { saveTimeAt, saveTimeFromTicks, saveTimeToTicks } from "@engine/save/saveTime";
+import { formatTlkWithCustoms, tlkText } from "@engine/world/tlkTokens";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
+
+const TLK_AUTO_SAVE = 1593;
+const TLK_QUICK_SAVE = 47991;
+/** " - <CUSTOM0>H <CUSTOM1>M" */
+const TLK_SAVE_TIME_PLAYED = 48205;
+/** "Game <CUSTOM0> - <CUSTOM1>h <CUSTOM2>m", then the name on its own line. */
+const TLK_SAVE_ROW = 48519;
+/** A save that never recorded a name. */
+const OLD_SAVE_NAME = 'Old Save Game';
+
+/** The title music starts a slow fade, and is cut off part of the way through it. */
+const MENU_MUSIC_FADE_SECONDS = 2.5;
+const MENU_MUSIC_WAIT_MS = 750;
+
+async function fadeMenuMusic(): Promise<void> {
+  const music = AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter;
+  void music.fadeOutAndStop(MENU_MUSIC_FADE_SECONDS);
+  await new Promise((resolve) => setTimeout(resolve, MENU_MUSIC_WAIT_MS));
+  music.stop(false);
+}
 
 /** What the module-enter PC autosave records about the transition it interrupts. */
 export interface PCAutoSaveTransition {
@@ -39,9 +66,9 @@ export interface PCAutoSaveParams {
   movies: string[];
   pauseDay: number;
   pauseTime: number;
+  /** What the Status Summary was still waiting to show. */
+  statusSummary?: GFFStruct;
 }
-
-const winEpoch = new Date("01-01-1601 UTC").getTime();
 
 /**
  * SaveGame class.
@@ -63,10 +90,15 @@ export class SaveGame {
   LASTMODULE: string;
   /** The custom name assigned to the save game */
   SAVEGAMENAME: string;
+  /** TSL: the number the save list shows; 0 when the save has none */
+  SAVENUMBER = 0;
   /** The total time played in seconds */
   TIMEPLAYED: number;
-  /** The timestamp when the save was created */
-  TIMESTAMP: Date;
+  /**
+   * TSL: the player's clock when the save was made, read with the getUTC
+   * methods (see saveTime.ts); undefined when none was recorded.
+   */
+  TIMESTAMP: Date | undefined;
   /** Gameplay hint value (unused in most cases) */
   GAMEPLAYHINT: number;
   /** Story hint value (K1 NFO STORYHINT) */
@@ -83,6 +115,8 @@ export class SaveGame {
   pc: GFFObject;
   /** Whether cheats were used in this save game */
   CHEATUSED: boolean;
+  /** TSL: whether the save was made with override files in use */
+  MODDED = false;
   /** Live content string 1 (unused in most cases) */
   LIVE1: string;
   /** Live content string 2 (unused in most cases) */
@@ -171,7 +205,7 @@ export class SaveGame {
     this.GAMEPLAYHINT = 0;
     this.STORYHINT = 0;
     this.STORYHINTS = [0,0,0,0,0,0,0,0,0,0];
-    this.TIMESTAMP = new Date();
+    this.TIMESTAMP = saveTimeAt();
     this.CHEATUSED = false;
 
     if(options.loadNFO !== false){
@@ -181,6 +215,7 @@ export class SaveGame {
   }
 
   #nfoLoading?: Promise<void>;
+  #nfoRead: boolean = false;
 
   /** Read savenfo.res once; later calls wait on the same read. */
   ensureNFO(): Promise<void> {
@@ -195,9 +230,9 @@ export class SaveGame {
     await Promise.all(SaveGame.saves.map((save) => save.ensureNFO()));
   }
 
-  /** True once every listed save's savenfo.res has been asked for. */
-  static allNFORequested(): boolean {
-    return SaveGame.saves.every((save) => !!save.#nfoLoading);
+  /** True once every listed save's savenfo.res has been read. */
+  static allNFORead(): boolean {
+    return SaveGame.saves.every((save) => save.#nfoRead);
   }
 
   /**
@@ -218,6 +253,9 @@ export class SaveGame {
    * console.log(saveGame.getAreaName); // "Endar Spire"
    */
   async loadNFO(){
+    // What a save shows when its savenfo.res is missing or lacks these.
+    this.SAVEGAMENAME = OLD_SAVE_NAME;
+    if(GameState.GameKey == GameEngineType.TSL) this.TIMESTAMP = undefined;
     try{
       const buffer = await GameFileSystem.readFile(path.join(this.directory, 'savenfo.res'));
       this.savenfo = new GFFObject(buffer);
@@ -226,7 +264,9 @@ export class SaveGame {
       }
 
       if(this.savenfo.RootNode.hasField('CHEATUSED')){
-        this.CHEATUSED = this.savenfo.getFieldByLabel('CHEATUSED').getValue()
+        const flags = this.savenfo.getFieldByLabel('CHEATUSED').getValue() | 0;
+        this.CHEATUSED = !!(flags & 1);
+        this.MODDED = !!(flags & 2);
       }
 
       if(this.savenfo.RootNode.hasField('GAMEPLAYHINT')){
@@ -281,6 +321,10 @@ export class SaveGame {
         this.SAVEGAMENAME = this.savenfo.getFieldByLabel('SAVEGAMENAME').getValue()
       }
 
+      if(this.savenfo.RootNode.hasField('SAVENUMBER')){
+        this.SAVENUMBER = this.savenfo.getFieldByLabel('SAVENUMBER').getValue() | 0;
+      }
+
       if(this.savenfo.RootNode.hasField('STORYHINT')){
         this.STORYHINT = this.savenfo.getFieldByLabel('STORYHINT').getValue()
       }
@@ -298,8 +342,7 @@ export class SaveGame {
       }
 
       if(this.savenfo.RootNode.hasField('TIMESTAMP')){
-        let timestamp: bigint = this.savenfo.getFieldByLabel('TIMESTAMP').getValue();
-        this.TIMESTAMP = new Date(parseInt((timestamp/10000n) as any) + winEpoch);
+        this.TIMESTAMP = saveTimeFromTicks(this.savenfo.getFieldByLabel('TIMESTAMP').getValue());
       }
 
       if(this.savenfo.RootNode.hasField('PCNAME')){
@@ -312,6 +355,8 @@ export class SaveGame {
       this.SCREENSHOT = this.savenfo.RootNode.hasField('SCREENSHOT') ? String(this.savenfo.getFieldByLabel('SCREENSHOT').getValue() || '') : '';
     }catch(e){
       console.error(e);
+    }finally{
+      this.#nfoRead = true;
     }
   }
 
@@ -401,7 +446,7 @@ export class SaveGame {
    * await saveGame.load;
    * // Game state is now restored and ready to play
    */
-  async load(){
+  async load(fromMainMenu = false){
     await this.ensureNFO();
     if(!isMultiplayerGuest()) localStorage.setItem(lastLoadedSaveKey(GameState.GameKey), this.folderName);
     GameState.isLoadingSave = true;
@@ -414,6 +459,7 @@ export class SaveGame {
 
     try{
       GameState.time = this.TIMEPLAYED;
+      GameState.PartyManager.SetPlayedSeconds(this.TIMEPLAYED);
     }catch(e){}
 
     GameState.SaveGame = this;
@@ -436,9 +482,10 @@ export class SaveGame {
     // load screen. The fade is wall-clock driven, so it runs alongside the save
     // reads below instead of adding its full length to the load.
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
-    const muteFade = AudioEngine.BusyWaitMuteSound();
+    const muteFade = fromMainMenu ? fadeMenuMusic() : AudioEngine.BusyWaitMuteSound();
 
-    // A save still being made is finished first.
+    // A save being written still reads the game in progress.
+    await whenSaved();
     await CurrentGame.alone(async () => {});
     //Init SAVEGAME.sav
     await this.initSaveGameResourceLoader();
@@ -515,8 +562,11 @@ export class SaveGame {
     await this.loadInventory();
     if(params){
       GameState.Module.pendingTransitionTime = { pauseDay: params.pauseDay, pauseTime: params.pauseTime };
+      // Saves from before this was kept have an empty struct.
+      if(params.statusSummary?.hasField('DISPLAYSPENDING')) GameState.StatusSummaryManager?.state.load(params.statusSummary);
     }
     GameState.isLoadingSave = false;
+    ModuleLoadCoordinator.enteringAutoSave = true;
     const movies = params?.movies ?? [];
     console.log('SaveGame', this.getLastModule(), 'Entering from PC autosave...');
     ModuleLoadCoordinator.LoadModule(
@@ -545,7 +595,9 @@ export class SaveGame {
     struct.addField(new GFFField(GFFDataType.WORD, 'TIME_MILLISECOND')).setValue(time?.milisecond | 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSEDAY')).setValue(time?.pauseDay >>> 0);
     struct.addField(new GFFField(GFFDataType.DWORD, 'TIME_PAUSETIME')).setValue(time?.pauseTime >>> 0);
-    struct.addField(new GFFField(GFFDataType.STRUCT, 'STATUSSUMMARY')).addChildStruct(new GFFStruct(0));
+    const summary = new GFFStruct(0);
+    GameState.StatusSummaryManager?.state.save(summary, GameState.GameKey == GameEngineType.TSL);
+    struct.addField(new GFFField(GFFDataType.STRUCT, 'STATUSSUMMARY')).addChildStruct(summary);
     return struct;
   }
 
@@ -561,6 +613,7 @@ export class SaveGame {
       movies: [1, 2, 3, 4, 5, 6].map(i => String(get('MOVIE'+i) ?? '')),
       pauseDay: (get('TIME_PAUSEDAY') ?? 0) >>> 0,
       pauseTime: (get('TIME_PAUSETIME') ?? 0) >>> 0,
+      statusSummary: struct.hasField('STATUSSUMMARY') ? struct.getFieldByLabel('STATUSSUMMARY').getChildStructs()[0] : undefined,
     };
   }
 
@@ -639,6 +692,9 @@ export class SaveGame {
     console.log('SaveGame', 'Loading GlobalVARS...');
     const data = await GameFileSystem.readFile(path.join(this.directory, 'GLOBALVARS.res'));
     this.globalVars = new GFFObject(data);
+
+    // A variable the save does not have starts from nothing, not from the last game's value.
+    GameState.GlobalVariableManager.ClearValues();
 
     let numBytes = new BinaryReader(this.globalVars.RootNode.getFieldByLabel('ValNumber').getVoid());
     let catNumbers = this.globalVars.getFieldByLabel('CatNumber').getChildStructs();
@@ -719,22 +775,18 @@ export class SaveGame {
       }
     }
 
-    // Rebuild Catalog from Cat* list order so load→save preserves identifier order
+    // The catalogue stays globalcat.2da's; variables only the save has go after it.
     const GVM = GameState.GlobalVariableManager;
-    const catalog: { name: string; type: 'Boolean' | 'Number' | 'String' | 'Location' }[] = [];
     const pushCat = (structs: any[], type: 'Boolean' | 'Number' | 'String' | 'Location') => {
       for(let i = 0; i < structs.length; i++){
         const name = structs[i]?.getFieldByLabel?.('Name')?.getValue?.();
-        if(name) catalog.push({ name, type });
+        if(name) GVM.addToCatalog(name, type);
       }
     };
     pushCat(catBooleans || [], 'Boolean');
     pushCat(catNumbers || [], 'Number');
     pushCat(catLocations || [], 'Location');
     pushCat(catStrings || [], 'String');
-    if(catalog.length){
-      GVM.Catalog = catalog;
-    }
   }
 
   /**
@@ -847,33 +899,36 @@ export class SaveGame {
     return this.SAVEGAMENAME;
   }
 
+  /** TSL: the time the list shows. A save with none shows the time now during play and nothing on the title screen. */
+  getShownTime(): Date | undefined {
+    return this.TIMESTAMP ?? (GameState.module ? saveTimeAt() : undefined);
+  }
+
   /**
    * Gets the full display name of the save game.
    *
-   * This combines the save type (Game, AUTOSAVE, QUICKSAVE) with the custom
-   * save name if one was provided. If no custom name was set, only the
-   * save type is returned.
+   * KotOR's save list row: "Quick Save" or "Auto Save" and the time played, or
+   * the game number, the time played and the save's name on a second line.
    *
    * @returns {string} The full display name of the save game.
    *
    * @example
    * const saveGame = new SaveGame('000001 - AUTOSAVE');
-   * console.log(saveGame.getFullName); // "AUTOSAVE"
+   * saveGame.TIMEPLAYED = 7320;
+   * console.log(saveGame.getFullName()); // "Auto Save - 2H 2M"
    *
    * const customSave = new SaveGame('000002 - Game1');
    * customSave.SAVEGAMENAME = 'My Adventure';
-   * console.log(customSave.getFullName); // "Game1 - My Adventure"
+   * customSave.TIMEPLAYED = 7320;
+   * console.log(customSave.getFullName()); // "Game 1 - 2h 2m\nMy Adventure"
    */
   getFullName(){
-    if(this.getIsQuickSave()) {
-      return GameState.TLKManager.GetStringById(47991).Value + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M`;
-    } else if(this.getIsAutoSave()) {
-      return GameState.TLKManager.GetStringById(1593).Value + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M`;
-    } else if(this.getSaveName() != '') {
-      return this.folderName.split(' - ')[1] + ' - ' + `${this.getHoursPlayed()}H ${this.getMinutesPlayed()}M\n` + this.getSaveName();
-    } else {
-      return this.folderName.split(' - ')[1];
+    const hours = String(this.getHoursPlayed());
+    const minutes = String(this.getMinutesPlayed());
+    if(this.getIsQuickSave() || this.getIsAutoSave()){
+      return tlkText(this.getIsQuickSave() ? TLK_QUICK_SAVE : TLK_AUTO_SAVE) + formatTlkWithCustoms(TLK_SAVE_TIME_PLAYED, [hours, minutes]);
     }
+    return formatTlkWithCustoms(TLK_SAVE_ROW, [String(this.getSaveNumber() - 1), hours, minutes, this.getSaveName()]);
   }
 
   /**
@@ -949,7 +1004,7 @@ export class SaveGame {
    * console.log(saveGame.getMinutesPlayed); // 2
    */
   getMinutesPlayed(){
-    return Math.floor(60 * ((this.TIMEPLAYED / 3600) % 1));
+    return Math.floor((this.TIMEPLAYED % 3600) / 60);
   }
 
   /**
@@ -1067,24 +1122,44 @@ export class SaveGame {
     nfoModuleName?: string,
     pcAutoSave: false | PCAutoSaveTransition = false,
   ){
-    await CurrentGame.alone(() => SaveGame.#writeFiles(save_dir, save_dir_name, name, save_id, showUI, nfoModuleName, pcAutoSave));
+    // A guest joining may be reading the same files.
+    const write = () => CurrentGame.alone(() =>
+      SaveGame.#writeSlot(save_dir, save_dir_name, name, save_id, showUI, nfoModuleName, pcAutoSave)
+    );
+    // On entering a module nothing else is going on already.
+    if(pcAutoSave) return write();
+    await saveAlone(async () => {
+      if(!GameState.module || GameState.loadingModule) return;
+      try{
+        await write();
+      }finally{
+        if(showUI) GameState.MenuManager.LoadScreen.close();
+      }
+    });
   }
 
-  static async #writeFiles(
-    save_dir: string, save_dir_name: string, name: string, save_id: number, showUI: boolean,
-    nfoModuleName: string | undefined, pcAutoSave: false | PCAutoSaveTransition,
+  static async #writeSlot(
+    save_dir: string,
+    save_dir_name: string,
+    name: string,
+    save_id: number,
+    showUI: boolean,
+    nfoModuleName: string | undefined,
+    pcAutoSave: false | PCAutoSaveTransition,
   ){
     if(!GameState.module){ return; }
 
     if(showUI){
       GameState.MenuManager.LoadScreen.open();
-      GameState.MenuManager.LoadScreen.showSavingMessage();
+      await GameState.MenuManager.LoadScreen.showSavingMessage(GameState.module.filename);
       GameState.MenuManager.LoadScreen.setProgress(25);
     }
 
+    // On entering a module the one being left is already stored, and dropped
+    // again if it isn't to be kept; storing it here would bring it back.
+    if(!pcAutoSave) await GameState.module.save(true);
+    // The old save goes only once there is something to put in its place.
     await SaveGame.cleanSaveFolder(save_dir);
-
-    await GameState.module.save(true);
     if(showUI) GameState.MenuManager.LoadScreen.setProgress(50);
 
     await CurrentGame.ExportToSaveFolder( save_dir );
@@ -1115,7 +1190,11 @@ export class SaveGame {
 
     if(showUI){
       GameState.MenuManager.LoadScreen.setProgress(100);
-      GameState.MenuManager.LoadScreen.close();
+      // The game comes back from black, unless a conversation has the screen.
+      if(!GameState.CutsceneManager?.active && !GameState.holdWorldFadeInForDialog){
+        const fade = GameState.FadeOverlayManager;
+        fade?.FadeIn(fade.WORLD_FADE_IN_LENGTH, 0, 0, 0, fade.WORLD_FADE_IN_WAIT);
+      }
     }
   }
 
@@ -1172,13 +1251,15 @@ export class SaveGame {
     if(!GameState.module){ return; }
 
     let save_id = replace_id >= 2 ? replace_id : Math.max(SaveGame.NEXT_SAVE_ID, 2);
+    const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     if(replace_id < 2){
       SaveGame.NEXT_SAVE_ID = save_id + 1;
     }
 
-    const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, name, save_id, true);
+    rememberTitleScreen();
   }
 
   /**
@@ -1194,6 +1275,9 @@ export class SaveGame {
   static async WriteAutoSave(){
     if(!GameState.module || ModuleLoadCoordinator.skipAutoSave){ return; }
     const save_dir_name = '000001 - AUTOSAVE';
+    // Without room the last autosave is kept.
+    if(!(await SaveSpace.hasRoomForAutoSave())) return;
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, true);
   }
@@ -1204,6 +1288,8 @@ export class SaveGame {
    */
   static async AutoSaveOnModuleEnter(destinationModule: string, transition: PCAutoSaveTransition = {}){
     if(!GameState.module){ return; }
+    // The save screen brings its own hint, before the counters are written.
+    await GameState.MenuManager.LoadScreen.showNextHint(destinationModule);
     const save_dir_name = '000001 - AUTOSAVE';
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 1, false, destinationModule, transition);
@@ -1214,8 +1300,9 @@ export class SaveGame {
    */
   static async QuickSave(){
     if(askHostToSave()) return;
-    if(!GameState.module){ return; }
+    if(!GameState.module || isSaving()){ return; }
     const save_dir_name = '000000 - QUICKSAVE';
+    if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
     await SaveGame.writeSaveFolder(save_dir, save_dir_name, '', 0, true);
   }
@@ -1225,7 +1312,19 @@ export class SaveGame {
    */
   static async QuickLoad(){
     if(isLeftToHost()) return;
-    const save = SaveGame.saves.find(s => s.getIsQuickSave());
+    await whenSaved();
+    await SaveGame.leaveGameFor(SaveGame.saves.find(s => s.getIsQuickSave()));
+  }
+
+  /** Load the save this game was started from again. */
+  static async ReloadLast(){
+    if(isLeftToHost()) return;
+    await whenSaved();
+    await SaveGame.leaveGameFor(SaveGame.lastLoaded());
+  }
+
+  /** Close the running area, then load the save, if there is one. */
+  private static async leaveGameFor(save: SaveGame | undefined){
     if(!save) return;
     GameState.GameOverManager?.Reset?.();
     GameState.MenuManager.ClearMenus();
@@ -1279,22 +1378,17 @@ export class SaveGame {
     nfo.FileType = 'NFO ';
 
     const moduleResRef = (nfoModuleName || GameState.module.filename || '').toLowerCase();
-    let areaName = '';
-    if(nfoModuleName){
-      areaName = ModuleSaveTable.getAreaNameForModule(nfoModuleName);
-    }
-    if(!areaName){
-      areaName = ModuleSaveTable.getAreaNameForModule(GameState.module.filename);
-    }
-    if(!areaName){
-      try{
-        areaName = GameState.module.area.areaName.getValue();
-      }catch(e){
-        areaName = '';
-      }
-    }
+    // A PC autosave is listed under the module being entered, by its name in
+    // modulesave.2da; every other save under the name of the area it was made in.
+    const areaName = isPCAutoSave
+      ? ModuleSaveTable.getSavedAreaName(moduleResRef)
+      : GameState.module.area?.areaName?.getValue() || '';
 
-    const cheatUsed = GameState.PartyManager.CheatUsed ? 1 : 0;
+    let cheatUsed = GameState.PartyManager.CheatUsed ? 1 : 0;
+    // TSL also marks a save made with override files in use.
+    if(GameState.GameKey == GameEngineType.TSL && isDialogGameModded(GameState.Flags?.EnableOverride, !!ConfigClient.get('look_in_override'))){
+      cheatUsed |= 2;
+    }
     nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'AREANAME')).value = areaName;
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'CHEATUSED')).value = cheatUsed;
     nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'GAMEPLAYHINT')).value = GameState.PartyManager.GameplayHint | 0;
@@ -1326,18 +1420,15 @@ export class SaveGame {
     if(!isPCAutoSave){
       nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'SAVEGAMENAME')).value = savename;
     }
-    nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).value = GameState.time | 0;
+    nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'TIMEPLAYED')).value = GameState.PartyManager.GetPlayedSeconds();
 
     if(GameState.GameKey == GameEngineType.TSL){
       // TSL: TIMESTAMP, PCNAME, SAVENUMBER, STORYHINT0..9
-      const fileTime = BigInt(Date.now() - winEpoch) * 10000n;
       const timestampBuf = new Uint8Array(8);
-      new DataView(timestampBuf.buffer).setBigUint64(0, fileTime, true);
+      new DataView(timestampBuf.buffer).setBigUint64(0, saveTimeToTicks(saveTimeAt()), true);
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD64, 'TIMESTAMP')).setData(timestampBuf);
 
-      const pc = GameState.PartyManager.Player || GameState.PartyManager.getCurrentPlayer();
-      const pcName = (pc && typeof pc.getName === 'function') ? (pc.getName() || '') : '';
-      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(pcName);
+      nfo.RootNode.addField(new GFFField(GFFDataType.CEXOSTRING, 'PCNAME')).setValue(GameState.PartyManager.GetPlayerName());
       nfo.RootNode.addField(new GFFField(GFFDataType.DWORD, 'SAVENUMBER')).setValue(saveNumber | 0);
       for(let i = 0; i < 10; i++){
         nfo.RootNode.addField(new GFFField(GFFDataType.BYTE, 'STORYHINT'+i)).setValue(GameState.PartyManager.StoryHints[i] | 0);
@@ -1490,11 +1581,13 @@ export class SaveGame {
   static async GetSaveGames(deferNFO: boolean = false){
     try{
       const savegamesRAW = await GameFileSystem.readdir('Saves', {list_dirs: false, recursive: true});
-      const savegames = savegamesRAW.filter((path) => path.includes('SAVEGAME.sav'));
+      // Only the folders directly in Saves are saves; one copied inside another save is not.
+      const saveFolders = savegamesRAW.map((file) => file.split(/[\\/]/))
+        .filter((parts) => parts.length === 3 && parts[2] === 'SAVEGAME.sav')
+        .map((parts) => parts[1]);
 
       const added: SaveGame[] = [];
-      for(let i = 0; i < savegames.length; i++){
-        const saveFolder = savegames[i].replace(path.sep+'SAVEGAME.sav', '');
+      for(const saveFolder of saveFolders){
         const save = new SaveGame(saveFolder, { loadNFO: !deferNFO });
         SaveGame.AddSaveGame( save );
         added.push(save);
@@ -1526,6 +1619,8 @@ export class SaveGame {
     // A save that is still there (read-only install, permission error) stays in the list.
     if (!removed && await GameFileSystem.exists(save.directory)) return false;
     SaveGame.saves = SaveGame.saves.filter(s => s !== save);
+    // The next save goes one past the highest left, so the last number is used again.
+    SaveGame.NEXT_SAVE_ID = Math.max(0, ...SaveGame.saves.map((s) => s.getSaveNumber() || 0)) + 1;
     return true;
   }
 
@@ -1578,17 +1673,24 @@ export class SaveGame {
   }
 
   /**
-   * Most recent save for game-over "Load Last Save" (TSL LaunchMostRecentSave).
-   * Prefers newest TIMESTAMP; falls back to highest folder id.
+   * Most recent save, or with a name the most recent one of that character
+   * (TSL saves carry the player's name). The save this game was loaded from is
+   * always that character's: one made while playing a companion may carry the
+   * companion's name. Prefers newest TIMESTAMP; falls back to highest folder
+   * id. The savenfo.res files must have been read.
    */
-  static GetMostRecentSave(): SaveGame | undefined {
-    if(!SaveGame.saves?.length) return undefined;
+  static GetMostRecentSave(pcName?: string): SaveGame | undefined {
+    const wanted = pcName?.toLowerCase();
+    const saves = (SaveGame.saves ?? []).filter((save) => {
+      if(!save) return false;
+      return wanted === undefined || save === GameState.SaveGame || (save.PCNAME || '').toLowerCase() === wanted;
+    });
+    if(!saves.length) return undefined;
 
     let best: SaveGame | undefined;
     let bestTime = -1;
-    for(let i = 0; i < SaveGame.saves.length; i++){
-      const save = SaveGame.saves[i];
-      if(!save) continue;
+    for(let i = 0; i < saves.length; i++){
+      const save = saves[i];
       const t = save.TIMESTAMP instanceof Date ? save.TIMESTAMP.getTime() : 0;
       if(t > bestTime){
         bestTime = t;
@@ -1599,7 +1701,7 @@ export class SaveGame {
     if(best) return best;
 
     // Fallback: highest numeric folder prefix
-    return [...SaveGame.saves].sort((a, b) => {
+    return saves.sort((a, b) => {
       const na = parseInt(a.folderName?.split(' - ')[0] || '0', 10) || 0;
       const nb = parseInt(b.folderName?.split(' - ')[0] || '0', 10) || 0;
       return nb - na;

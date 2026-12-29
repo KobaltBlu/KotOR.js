@@ -19,6 +19,8 @@ export class KeyInput {
   buttonIndex: number;
   /** When false, a held button fires `pressed` once only (no auto-repeat). */
   repeatEnabled: boolean = true;
+  /** Held, but no longer repeating until it is let go. */
+  private repeatStopped: boolean = false;
   repeating: boolean;
   repeatTimer: number;
   repeatPulseTimer: number;
@@ -71,7 +73,9 @@ export class KeyInput {
       this.pressed = true;
     }
 
-    if( this.down && this.repeatEnabled ){
+    if( !this.down ) this.repeatStopped = false;
+
+    if( this.down && this.repeatEnabled && !this.repeatStopped ){
       this.repeatTimer += delta;
       this.reapeatSpeed = Math.floor(this.repeatTimer / AnalogInput.RepeatThreshold) < 5 ? 1 : 2;
       if( this.repeatTimer >= KeyInput.RepeatThreshold ){
@@ -92,9 +96,15 @@ export class KeyInput {
     }
   }
 
+  /** Stop repeating until the input is let go and pressed again. */
+  stopRepeat(){
+    if(this.down) this.repeatStopped = true;
+  }
+
   /** Release the input (pad disconnected or missing for a frame). */
   reset(){
     this.down = false;
+    this.repeatStopped = false;
     this.pDown = false;
     this.pressed = false;
     this.repeating = false;

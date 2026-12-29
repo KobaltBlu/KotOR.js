@@ -1,4 +1,4 @@
-import { BufferUsage, ShaderStage, Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
+import { BufferUsage, ShaderStage, type Texture, TextureUsage, type PostEffect, type PostEffectTarget } from "@gpu";
 import { aspectMaskSafeHalf } from "@engine/render/gpu/GpuAspectMask";
 import { toHalf } from "@engine/render/gpu/GpuPlaceableLightmaps";
 import type { VideoEffectState } from "@engine/render/gpu/GpuVideoEffects";
@@ -7,7 +7,9 @@ import pictureFilterSource from "@engine/render/gpu/shaders/odysseyPictureFilter
 /** The sliders of a picture filter as drawn. Zero leaves the picture alone. */
 export interface PictureFilterValues {
   exposure: number; contrast: number; saturation: number; temperature: number; tint: number; colorize: number; fade: number;
-  vignette: number; grain: number; blur: number; sharpen: number; scanlines: number; fringe: number;
+  vignette: number; grain: number; blur: number; sharpen: number; scanlines: number;
+  /** Drawn on the scene before tone mapping, not here (see GpuChromaticAberration.ts and GpuFilmGlow.ts). */
+  fringe: number; halation: number; diffusion: number;
 }
 
 /** A colour for every colour: `size` points a side over 0 to 1, as red, green and blue, with red changing fastest. */
@@ -42,7 +44,7 @@ export interface PictureFilterStages { blur: boolean; grade: boolean }
 
 export function pictureFilterStages(state: PictureFilterState | null): PictureFilterStages {
   if (!state) return { blur: false, grade: false };
-  const { blur, ...rest } = state.values;
+  const { blur, fringe: _fringe, halation: _halation, diffusion: _diffusion, ...rest } = state.values;
   return { blur: blur > 1e-3, grade: state.luts.some(({ amount }) => amount > 1e-4) || Object.values(rest).some((v) => Math.abs(v) > 1e-4) };
 }
 
@@ -54,7 +56,7 @@ export function writePictureFilterParams(out: Float32Array, state: PictureFilter
     v.exposure, v.contrast, v.saturation, v.temperature,
     v.tint, v.fade, v.vignette, v.grain,
     state.color[0], state.color[1], state.color[2], v.colorize,
-    v.sharpen, v.scanlines, v.fringe, state.time,
+    v.sharpen, v.scanlines, 0, state.time,
     width, height, safe.x, safe.y,
     v.blur * PICTURE_BLUR_SIGMA * height, state.luts[0]?.amount ?? 0, state.luts[1]?.amount ?? 0, 0,
   ]);
@@ -92,9 +94,8 @@ export class GpuPictureFilter implements PostEffect {
   private readonly params: GPUBuffer;
   private readonly data = new Float32Array(24);
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private copy: Texture | null = null;
-  private group: GPUBindGroup | null = null;
-  /** What the bind group was made with. */
+  /** By the texture the scene is read from, for the tables below. */
+  private groups = new WeakMap<Texture, GPUBindGroup>();
   private bound: GPUTexture[] = [];
   /** The tables sent to the GPU, the one used last at the end. */
   private readonly tables = new Map<ColorLut, GPUTexture>();
@@ -134,58 +135,56 @@ export class GpuPictureFilter implements PostEffect {
     const stages = pictureFilterStages(this.current);
     writePictureFilterParams(this.data, this.current, width, height, this.letterbox);
     this.device.queue.writeBuffer(this.params, 0, this.data);
-    const copy = this.ensureCopy(target);
-    this.bind(copy, this.current.luts);
+    this.useTables(this.current.luts);
     if (stages.blur) {
-      this.draw(encoder, target, copy, 'blur_x');
-      this.draw(encoder, target, copy, 'blur_y');
+      this.draw(encoder, target, 'blur_x');
+      this.draw(encoder, target, 'blur_y');
     }
-    if (stages.grade) this.draw(encoder, target, copy, 'grade');
+    if (stages.grade) this.draw(encoder, target, 'grade');
   }
 
   dispose(): void {
-    this.copy?.dispose();
     this.params.destroy();
     this.noTable.destroy();
     for (const table of this.tables.values()) table.destroy();
     this.tables.clear();
   }
 
-  private draw(encoder: GPUCommandEncoder, target: PostEffectTarget, copy: Texture, stage: Stage): void {
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: copy.handle }, [copy.width, copy.height]);
+  private draw(encoder: GPUCommandEncoder, target: PostEffectTarget, stage: Stage): void {
+    const group = this.group(target.replace());
     const pass = encoder.beginRenderPass({
       label: `picture-filter-${stage}`,
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+      colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', storeOp: 'store' }],
     });
     pass.setPipeline(this.pipeline(stage, target.format));
-    pass.setBindGroup(0, this.group!);
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
   }
 
-  private ensureCopy(target: PostEffectTarget): Texture {
-    const { width, height } = target.color;
-    if (this.copy && this.copy.width === width && this.copy.height === height && this.copy.handle.format === target.format) return this.copy;
-    this.copy?.dispose();
-    this.copy = new Texture(this.device, { label: 'picture-filter-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    return this.copy;
+  private useTables(luts: PictureFilterState['luts']): void {
+    const tables = Array.from({ length: MAX_LUTS }, (_, i) => (luts[i] ? this.table(luts[i].lut) : this.noTable));
+    if (tables.every((table, i) => table === this.bound[i])) return;
+    this.bound = tables;
+    this.groups = new WeakMap();
   }
 
-  private bind(copy: Texture, luts: PictureFilterState['luts']): void {
-    const textures = [copy.handle, ...Array.from({ length: MAX_LUTS }, (_, i) => (luts[i] ? this.table(luts[i].lut) : this.noTable))];
-    if (this.group && textures.every((texture, i) => texture === this.bound[i])) return;
-    this.bound = textures;
-    this.group = this.device.createBindGroup({
+  private group(scene: Texture): GPUBindGroup {
+    let group = this.groups.get(scene);
+    if (group) return group;
+    group = this.device.createBindGroup({
       label: 'picture-filter',
       layout: this.layout,
       entries: [
-        { binding: 0, resource: copy.createView() },
+        { binding: 0, resource: scene.createView() },
         { binding: 1, resource: this.sampler },
         { binding: 2, resource: { buffer: this.params } },
-        { binding: 3, resource: textures[1].createView() },
-        { binding: 4, resource: textures[2].createView() },
+        { binding: 3, resource: this.bound[0].createView() },
+        { binding: 4, resource: this.bound[1].createView() },
       ],
     });
+    this.groups.set(scene, group);
+    return group;
   }
 
   private createTable(size: number): GPUTexture {

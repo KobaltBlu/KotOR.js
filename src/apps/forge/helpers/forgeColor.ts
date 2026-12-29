@@ -104,6 +104,15 @@ export function rgb01ToHsv(rgb: ForgeRgb01): ForgeHsv {
   return { h, s, v: max };
 }
 
+/**
+ * A colour as the wheel shows it. Greys have no hue of their own and black no
+ * saturation either, so while the colour is still the one last picked there,
+ * the pick is what it shows: the hue isn't lost on the way through grey.
+ */
+export function hsvForWheel(rgb: ForgeRgb01, picked?: ForgeHsv): ForgeHsv {
+  return picked && rgb01ToHex(hsvToRgb01(picked)) === rgb01ToHex(rgb) ? picked : rgb01ToHsv(rgb);
+}
+
 export function hsvToRgb01(hsv: ForgeHsv): ForgeRgb01 {
   const h = ((hsv.h % 360) + 360) % 360;
   const s = clamp01(hsv.s);

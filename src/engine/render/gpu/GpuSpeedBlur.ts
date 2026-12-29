@@ -25,11 +25,10 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
   private readonly paramData = new Float32Array(4);
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private history: Texture | null = null;
-  private copy: Texture | null = null;
-  private mixGroup: GPUBindGroup | null = null;
-  private historyGroup: GPUBindGroup | null = null;
-  private generation = -1;
-  readonly views = new ViewHistory(this, () => ({ history: null, copy: null, mixGroup: null, historyGroup: null, generation: -1, hasHistory: false }));
+  /** Bound beside this camera's history, by the texture the scene is read from. */
+  private mixGroups = new WeakMap<Texture, GPUBindGroup>();
+  private readonly historyGroups = new WeakMap<Texture, GPUBindGroup>();
+  readonly views = new ViewHistory(this, () => ({ history: null, mixGroups: new WeakMap(), hasHistory: false }));
 
   constructor(private readonly device: GPUDevice) {
     const texture = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } });
@@ -62,16 +61,15 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
     if (this.hasHistory) {
       this.paramData[0] = this.ratio;
       this.device.queue.writeBuffer(this.params, 0, this.paramData);
-      encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.copy!.handle }, [target.color.width, target.color.height]);
-      this.draw(encoder, target.color, target.format, 'mix_frames', this.mixGroup!);
+      const scene = target.replace();
+      this.draw(encoder, target.color, target.format, 'mix_frames', this.group(this.mixGroups, scene, this.history!));
     }
-    this.draw(encoder, this.history!, target.format, 'copy_frame', this.historyGroup!);
+    this.draw(encoder, this.history!, target.format, 'copy_frame', this.group(this.historyGroups, target.color, target.color));
     this.hasHistory = true;
   }
 
   dispose(): void {
     this.history?.dispose();
-    this.copy?.dispose();
     this.views.release();
     this.params.destroy();
   }
@@ -79,7 +77,7 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
   private draw(encoder: GPUCommandEncoder, dst: Texture, format: GPUTextureFormat, entryPoint: string, group: GPUBindGroup): void {
     const pass = encoder.beginRenderPass({
       label: `speed-blur-${entryPoint}`,
-      colorAttachments: [{ view: dst.createView(), loadOp: 'load', storeOp: 'store' }],
+      colorAttachments: [{ view: dst.createView(), loadOp: 'clear', storeOp: 'store' }],
     });
     pass.setPipeline(this.pipeline(entryPoint, format));
     pass.setBindGroup(0, group);
@@ -87,9 +85,8 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
     pass.end();
   }
 
-  /** History and scene copy in the scene's format; bind groups follow the scene target. */
+  /** The history in the scene's format. */
   private ensureTargets(target: PostEffectTarget): void {
-    const { width, height } = target.color;
     if (!this.history || this.history.handle.format !== target.format) {
       this.history?.dispose();
       this.history = new Texture(this.device, {
@@ -99,16 +96,15 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
         usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING,
       });
       this.hasHistory = false;
-      this.generation = -1;
+      this.mixGroups = new WeakMap();
     }
-    if (!this.copy || this.copy.width !== width || this.copy.height !== height || this.copy.handle.format !== target.format) {
-      this.copy?.dispose();
-      this.copy = new Texture(this.device, { label: 'speed-blur-scene', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-      this.generation = -1;
-    }
-    if (this.generation === target.generation) return;
-    this.generation = target.generation;
-    const group = (current: Texture, previous: Texture) => this.device.createBindGroup({
+  }
+
+  /** `previous` only counts where frames mix; elsewhere it must just not be the one drawn into. */
+  private group(groups: WeakMap<Texture, GPUBindGroup>, current: Texture, previous: Texture): GPUBindGroup {
+    let group = groups.get(current);
+    if (group) return group;
+    group = this.device.createBindGroup({
       label: 'speed-blur',
       layout: this.layout,
       entries: [
@@ -118,9 +114,8 @@ export class GpuSpeedBlur implements PostEffect, TwoViews {
         { binding: 3, resource: { buffer: this.params } },
       ],
     });
-    this.mixGroup = group(this.copy, this.history);
-    // The history pass samples only binding 0; binding 1 just has to be something other than the history.
-    this.historyGroup = group(target.color, this.copy);
+    groups.set(current, group);
+    return group;
   }
 
   private pipeline(entryPoint: string, format: GPUTextureFormat): GPURenderPipeline {

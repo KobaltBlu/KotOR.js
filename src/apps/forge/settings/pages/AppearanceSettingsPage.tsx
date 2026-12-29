@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { askConfirm, askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import React, { useEffect, useMemo, useState } from "react";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
@@ -93,12 +94,10 @@ export function AppearanceSettingsPage() {
     previewTheme(themeId);
   };
 
-  const onDuplicate = () => {
+  const onDuplicate = async () => {
     const suggested = `${resolved.name} copy`;
-    const name = typeof window !== "undefined"
-      ? window.prompt("Duplicate theme as", suggested)
-      : suggested;
-    if (name === null) {
+    const name = await askText({ title: "Duplicate Theme", label: "Name", value: suggested, confirmLabel: "Duplicate" });
+    if (name === undefined) {
       return;
     }
     const copy = duplicateForgeTheme(resolved.id, name);
@@ -110,7 +109,7 @@ export function AppearanceSettingsPage() {
       await exportForgeThemeToFile(resolved.id);
     } catch (error) {
       console.error(error);
-      window.alert("Could not export this color theme.");
+      notifyError("Could not export this color theme.");
     }
   };
 
@@ -123,16 +122,17 @@ export function AppearanceSettingsPage() {
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : "Could not install this color theme.";
-      window.alert(message);
+      notifyError(message);
     }
   };
 
-  const onUninstall = () => {
+  const onUninstall = async () => {
     if (!canUninstallForgeTheme(resolved.id)) {
       return;
     }
-    const confirmed = typeof window === "undefined"
-      || window.confirm(`Uninstall "${resolved.name}"? This cannot be undone.`);
+    const confirmed = await askConfirm({
+      title: `Uninstall "${resolved.name}"?`, message: "This cannot be undone.", confirmLabel: "Uninstall", danger: true,
+    });
     if (!confirmed) {
       return;
     }
@@ -142,7 +142,7 @@ export function AppearanceSettingsPage() {
     } catch (error) {
       console.error(error);
       const message = error instanceof Error ? error.message : "Could not uninstall this color theme.";
-      window.alert(message);
+      notifyError(message);
     }
   };
 
@@ -208,8 +208,8 @@ export function AppearanceSettingsPage() {
             <h4 className="forge-theme-designer__title">Color Theme Designer</h4>
             <p className="forge-theme-designer__lead">
               Previewing {resolved.name}
-              {definition.builtIn ? " — changes are saved as customizations" : ""}
-              {previewingOtherTheme ? ` — ${currentSlot === "TSL" ? "TSL" : "KotOR"} still loads ${getForgeThemeDefinition(assignedId).name} until you assign this theme.` : ""}.
+              {definition.builtIn ? ". Changes are saved as customizations" : ""}
+              {previewingOtherTheme ? `. ${currentSlot === "TSL" ? "TSL" : "KotOR"} still loads ${getForgeThemeDefinition(assignedId).name} until you assign this theme` : ""}.
               Export a .forge-theme.json to share it, or install one from a file. Custom themes can be uninstalled; included themes cannot.
             </p>
           </div>

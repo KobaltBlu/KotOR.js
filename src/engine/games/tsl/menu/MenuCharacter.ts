@@ -21,6 +21,14 @@ import { forceMasteryStrRef } from "@engine/games/characterMenu";
  */
 export class MenuCharacter extends K1_MenuCharacter {
 
+  protected portraitCameraHooks(): Record<string, string> {
+    return { ...super.portraitCameraHooks(), '3cfd': 'camerahookt' };
+  }
+
+  protected portraitDroidTags(): string[] {
+    return [...super.portraitDroidTags(), '3cfd'];
+  }
+
   declare LBL_BAR6: GUILabel;
   declare LBL_STATSBORDER: GUILabel;
   declare LBL_MORE_BACK: GUILabel;
@@ -100,10 +108,7 @@ export class MenuCharacter extends K1_MenuCharacter {
 
       this.BTN_AUTO.addEventListener('click', (e) => {
         e.stopPropagation();
-        if(GameState.PartyManager.getCurrentPlayer().canLevelUp()){
-          GameState.LevelUpManager.autoLevelUp(GameState.PartyManager.getCurrentPlayer());
-          this.updateCharacterStats(GameState.PartyManager.getCurrentPlayer());
-        }
+        this.askAutoLevelUp();
       });
       this._button_x = this.BTN_AUTO;
 
@@ -141,11 +146,7 @@ export class MenuCharacter extends K1_MenuCharacter {
         }
       });
 
-      // Clicking the model turns it, as in the first game.
-      this.BTN_3DCHAR?.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.rotatePortrait(10);
-      });
+      this.bindPortraitTurning();
 
       GameState.PartyManager.AddEventListener('change', () => {
         if (!this.bVisible) return;
@@ -154,7 +155,7 @@ export class MenuCharacter extends K1_MenuCharacter {
         this.updatePartyMemberPortraitButtons();
       });
 
-      MDLLoader.loader.load('charmain_light').then((mdl: OdysseyModel) => {
+      MDLLoader.loader.load('charrec_light').then((mdl: OdysseyModel) => {
         this._3dView = new LBL_3DView(this.LBL_3DCHAR.extent.width, this.LBL_3DCHAR.extent.height);
         this._3dView.setControl(this.LBL_3DCHAR);
         this._3dView.setViewAngle();
@@ -167,7 +168,7 @@ export class MenuCharacter extends K1_MenuCharacter {
           try{
             this._3dViewModel = model;
             this._3dView.addModel(this._3dViewModel);
-            this.attachPortraitCamera();
+            this.attachPortraitCamera(this.portraitOf);
           }catch(e){
             console.error(e);
             resolve();

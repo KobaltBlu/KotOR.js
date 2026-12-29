@@ -1,15 +1,18 @@
 import { isMultiplayerGuest, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { buyFromStore, sellToStore, StoreBuySellFlag, storeBuyPrice, storeSellPrice } from "@engine/items/storeTrade";
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
 import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUILabel, GUIButton } from "@engine/gui";
 import { GUIInventoryItem } from "@engine/gui/proto-item/GUIInventoryItem";
+import { GUIItemEquipped } from "@engine/gui/proto-item/GUIItemEquipped";
 import type { Creature, } from "@engine/module/creature/Creature";
 import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
+import { isSameItem } from "@engine/items/itemStacking";
 
 import { isItem } from "@engine/module/guards/isItem";
 import { isStore } from "@engine/module/guards/isStore";
@@ -22,7 +25,11 @@ export enum StoreFilter {
   MISC = 3,
 }
 
+/** Worn slots that hold a creature's own claws and hide. */
+const NATURAL_SLOTS = ['CLAW1', 'CLAW2', 'CLAW3', 'HIDE'];
+
 const TLK_CANT_AFFORD = 41950;
+const TLK_CLOSE = 1582;
 const TLK_INFINITE = 41951;
 const TLK_CONFIRM_SELL = 41985;
 const TLK_CONFIRM_BUY = 42020;
@@ -199,18 +206,23 @@ export class MenuStore extends GameMenu {
     }
   }
 
+  protected hasMenuSounds(): boolean {
+    return true;
+  }
+
   open(){
     this.initializeStoreType();
+    GameState.MenuManager.InGameBark?.close();
     super.open();
   }
 
-  /** expensive threshold: GetSkillRank(0)*50; sell capped at 250. */
+  /** A trade above 50 credits a level of the leader asks first; selling never needs more than 250. */
   getExpensiveThreshold(forSell: boolean): number {
-    const pc = this.creature || GameState.PartyManager.party[0];
+    const pc = GameState.PartyManager.party[0];
     if(!pc){
       return forSell ? 250 : 50;
     }
-    const threshold = ((pc.getSkillLevel(0) | 0) & 0xff) * 50;
+    const threshold = (pc.getTotalClassLevel() & 0xff) * 50;
     if(forSell){
       return threshold > 250 ? 250 : threshold;
     }
@@ -218,47 +230,31 @@ export class MenuStore extends GameMenu {
   }
 
   countPartyOnHand(item: Item): number {
-    const tag = (item.getTag?.() || '').toLowerCase();
-    if(!tag) return 0;
     let count = 0;
-    const inv = GameState.InventoryManager.getInventory();
-    for(let i = 0; i < inv.length; i++){
-      const invItem = inv[i];
-      if((invItem.getTag?.() || '').toLowerCase() === tag){
-        count += invItem.getStackSize?.() || 1;
-      }
+    for(const held of GameState.InventoryManager.getInventory()){
+      if(isSameItem(held, item)) count += held.getStackSize?.() || 1;
     }
     const party = GameState.PartyManager.party || [];
     for(let p = 0; p < Math.min(3, party.length); p++){
       const member = party[p];
       if(!member?.equipment) continue;
-      const eq = member.equipment as Record<string, Item | undefined>;
-      for(const key of Object.keys(eq)){
-        const equipped = eq[key];
-        if(equipped && (equipped.getTag?.() || '').toLowerCase() === tag){
-          count += equipped.getStackSize?.() || 1;
-        }
+      // Each worn slot counts once, and natural weapons and hides not at all.
+      for(const [slot, equipped] of Object.entries(member.equipment as Record<string, Item | undefined>)){
+        if(equipped && !NATURAL_SLOTS.includes(slot) && isSameItem(equipped, item)) count++;
       }
     }
     return count;
   }
 
   countStoreStock(item: Item): number {
-    const tag = (item.getTag?.() || '').toLowerCase();
-    if(!tag || !this.storeObject) return 0;
+    if(!this.storeObject) return 0;
     let count = 0;
     const inv = this.storeObject.getInventory();
     for(let i = 0; i < inv.length; i++){
       const storeItem = inv[i];
-      if(storeItem.isInfinite?.()){
-        if((storeItem.getTag?.() || '').toLowerCase() === tag){
-          return -1;
-        }
-        continue;
-      }
-      if((storeItem.getTag?.() || '').toLowerCase() === tag){
-        count += storeItem.getStackSize?.() || 1;
-      }
+      if(!isSameItem(storeItem, item)) continue;
+      if(storeItem.isInfinite?.()) return -1;
+      count += storeItem.getStackSize?.() || 1;
     }
     return count;
   }
@@ -316,14 +312,18 @@ export class MenuStore extends GameMenu {
    * description and price, not only a click.
    */
   bindListSelection(){
-    const onListSelected = (item: Item) => {
+    const onListSelected = (item: Item | GUIItemEquipped) => {
       if(item) this.onItemSelected(item);
     };
     if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onSelected = onListSelected;
     if(this.LB_INVITEMS) this.LB_INVITEMS.onSelected = onListSelected;
+    // A double click buys or sells the item, as Accept does.
+    if(this.LB_SHOPITEMS) this.LB_SHOPITEMS.onActivated = () => this.onAccept();
+    if(this.LB_INVITEMS) this.LB_INVITEMS.onActivated = () => this.onAccept();
   }
 
-  onItemSelected(item: Item){
+  onItemSelected(node: Item | GUIItemEquipped){
+    const item = node instanceof GUIItemEquipped ? node.node : node;
     this.updateSelectedItemLabels(item);
     this.LB_DESCRIPTION.setItem(item.getPropertyDescription());
     this.LB_DESCRIPTION.show();
@@ -340,6 +340,7 @@ export class MenuStore extends GameMenu {
       return;
     }
     if(!buyFromStore(this.storeObject, item, this.bonusMarkUp)) return;
+    this.playGuiSound('gui_invadd');
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     this.show();
   }
@@ -350,9 +351,28 @@ export class MenuStore extends GameMenu {
       sendOrder(makeOrder(OrderKind.Sell, { item: item.id }));
       return;
     }
+    this.playGuiSound('gui_invdrop');
     sellToStore(this.storeObject, item, this.bonusMarkDown);
     this.LBL_CREDITS_VALUE?.setText(String(GameState.PartyManager.Gold || 0));
     this.show();
+  }
+
+  /**
+   * Trade, then put the list back where it was, on the same row or the last
+   * one. Buying in TSL goes to the first row instead.
+   */
+  protected tradeKeepingPlace(list: GUIListBox, trade: () => void, keepRow = true){
+    const top = list.topVisibleIndex;
+    const row = list.selectionIndex;
+    trade();
+    list.setTopVisible(top);
+    if(keepRow) list.setSelectedIndex(Math.min(row, list.children.length - 1));
+  }
+
+  protected askExpensive(strRef: number, threshold: number, onOk: () => void){
+    const text = GameState.TLKManager.GetStringById(strRef).Value.replace(/<CUSTOM0>/g, String(threshold));
+    GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
+    GameState.MenuManager.InGameConfirm.showConfirmString(text, onOk);
   }
 
   onAccept(){
@@ -366,17 +386,18 @@ export class MenuStore extends GameMenu {
       const item = selected as Item;
       const price = this.getItemBuyPrice(item);
       if(GameState.PartyManager.Gold < price){
-        GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_AFFORD);
+        GameState.MenuManager.InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
+        GameState.MenuManager.InGameConfirm.fromStringRef(TLK_CANT_AFFORD, GameState.GameKey == GameEngineType.TSL ? undefined : TLK_CLOSE);
         return;
       }
       const threshold = this.getExpensiveThreshold(false);
+      const keepRow = GameState.GameKey != GameEngineType.TSL;
+      const buy = () => this.tradeKeepingPlace(this.LB_SHOPITEMS, () => this.buyItem(item), keepRow);
       if(price > threshold){
-        GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_BUY, () => {
-          this.buyItem(item);
-        });
+        this.askExpensive(TLK_CONFIRM_BUY, threshold, buy);
         return;
       }
-      this.buyItem(item);
+      buy();
       return;
     }
 
@@ -387,13 +408,12 @@ export class MenuStore extends GameMenu {
     const item = selected as Item;
     const price = this.getItemSellPrice(item);
     const threshold = this.getExpensiveThreshold(true);
+    const sell = () => this.tradeKeepingPlace(this.LB_INVITEMS, () => this.sellItem(item));
     if(price > threshold){
-      GameState.MenuManager.InGameConfirm.showConfirmDialog(TLK_CONFIRM_SELL, () => {
-        this.sellItem(item);
-      });
+      this.askExpensive(TLK_CONFIRM_SELL, threshold, sell);
       return;
     }
-    this.sellItem(item);
+    sell();
   }
 
   getFilteredShopInventory(): Item[] {
@@ -401,7 +421,7 @@ export class MenuStore extends GameMenu {
     return this.sortStoreItems(inv);
   }
 
-  getFilteredSellInventory(): Item[] {
+  getFilteredSellInventory(): (Item | GUIItemEquipped)[] {
     const inv = GameState.InventoryManager.getSellableInventory().filter((item) => this.checkFilter(item));
     // Infinite is store-stock only; clear any leaked flags on party items before display.
     for(let i = 0; i < inv.length; i++){

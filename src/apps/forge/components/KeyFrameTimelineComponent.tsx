@@ -10,6 +10,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -543,13 +544,14 @@ export const KeyFrameTimelineComponent = function (props: { tab: TabModelViewerS
         <div key={`n:${row.nodeName}`} className={`mvt-row mvt-row--node${isSelectedNode ? ' is-node-selected' : ''}`} style={{ top, width: LABEL_W + laneWidth }}>
           <div
             className="mvt-label"
-            onClick={() => tab.selectNodeByName(row.nodeName)}
+            {...pressable(() => tab.selectNodeByName(row.nodeName))}
             onContextMenu={(e) => nodeMenu(e, row.nodeName, row.nodeType, row.tracks)}
             title={row.nodeName}
           >
             <i
               className={`mvt-caret fa-solid ${isOpen ? 'fa-caret-down' : 'fa-caret-right'}`}
-              onClick={(e) => { e.stopPropagation(); setCollapsed((c) => ({ ...c, [row.nodeName]: isOpen })); }}
+              aria-expanded={isOpen}
+              {...pressable((e) => { e.stopPropagation(); setCollapsed((c) => ({ ...c, [row.nodeName]: isOpen })); }, { label: `Tracks of ${row.nodeName}` })}
             />
             <i className={`fa-solid ${row.tracks[0]?.isCameraHook ? 'fa-video' : 'fa-cube'} mvt-node-icon`} />
             <span className="mvt-name">{row.nodeName}</span>
@@ -567,7 +569,7 @@ export const KeyFrameTimelineComponent = function (props: { tab: TabModelViewerS
       <div key={`t:${track.id}`} className={`mvt-row mvt-row--track${isSelectedTrack ? ' is-track-selected' : ''}`} style={{ top, width: LABEL_W + laneWidth }}>
         <div
           className="mvt-label"
-          onClick={() => tab.selectTrack(track.id)}
+          {...pressable(() => tab.selectTrack(track.id))}
           onContextMenu={(e) => trackMenu(e, track)}
         >
           <span className={`mvt-swatch mvt-swatch--${trackKind(track.controllerType)}`} />
@@ -795,7 +797,7 @@ function AnimationPicker(props: {
                   <div
                     key={a.name}
                     className={`mvt-picker__item${a === current ? ' is-current' : ''}${group ? ' is-locked' : ''}`}
-                    onClick={() => onPick(a)}
+                    {...pressable(() => onPick(a))}
                   >
                     <i className={`fa-solid ${group ? 'fa-lock' : 'fa-person-running'}`} />
                     <span>{a.name}</span>

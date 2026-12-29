@@ -19,7 +19,7 @@ const door: any = Object.assign(Object.create(Door.prototype), {
 let load: jest.SpiedFunction<typeof ModuleLoadCoordinator.LoadModuleWithAreaTransitionFade>;
 
 beforeEach(() => {
-  Object.assign(GameState as any, { Mode: EngineMode.INGAME, PartyManager: { party: [own, guests], getCurrentPlayer: () => own } });
+  Object.assign(GameState as any, { Mode: EngineMode.INGAME, PartyManager: { party: [own, guests], getCurrentPlayer: () => own, CanPartyTravel: () => true } });
   load = jest.spyOn(ModuleLoadCoordinator, 'LoadModuleWithAreaTransitionFade').mockImplementation((() => {}) as any);
 });
 afterEach(() => { setMultiplayerRole('single'); jest.restoreAllMocks(); });
@@ -31,7 +31,7 @@ it('is up to the host when a guest walks out, and not when they do so themselves
   door.transitNPC(guests);
   expect(load).not.toHaveBeenCalled();
   exit.mock.calls[0][2]();
-  expect(load).toHaveBeenCalledWith('tar_m02ac', 'tar02_sw02aca');
+  expect(load).toHaveBeenCalledWith('tar_m02ac', 'tar02_sw02aca', guests);
   door.transitNPC(own);
   expect(exit).toHaveBeenCalledTimes(1);
   expect(load).toHaveBeenCalledTimes(2);

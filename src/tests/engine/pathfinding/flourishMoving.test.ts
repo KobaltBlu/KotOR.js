@@ -11,13 +11,14 @@ import {
 
 describe("flourish-wield-dispatch", () => {
   it("maps MELEE_WIELD weapon types to G*F1 overlay rows", () => {
-    expect(meleeWieldAnimationRow(1)).toBe(378);
+    expect(meleeWieldAnimationRow(1)).toBeUndefined();
     expect(meleeWieldAnimationRow(2)).toBe(377);
+    expect(meleeWieldAnimationRow(3)).toBe(378);
     expect(meleeWieldAnimationRow(4)).toBe(376);
   });
 
   it("maps MELEE_COMBAT_WIELD / FLOURISH to the same g*w1 fireforget rows", () => {
-    expect(meleeCombatWieldAnimationRow(1)).toBe(91);
+    expect(meleeCombatWieldAnimationRow(1)).toBeUndefined();
     expect(meleeCombatWieldAnimationRow(2)).toBe(132);
     expect(meleeCombatWieldAnimationRow(3)).toBe(173);
     expect(meleeCombatWieldAnimationRow(4)).toBe(214);
@@ -114,7 +115,7 @@ describe("flourish moving overlay routing", () => {
       playerControl: { axisForward: 1, axisRight: 0 },
     };
     expect(isFlourishMoving(host)).toBe(true);
-    const route = routeFlourish(true, 1);
+    const route = routeFlourish(true, 3);
     expect(route.path).toBe("overlay");
     expect(route.serverId).toBe(ModuleCreatureAnimState.MELEE_WIELD);
     expect(route.name).toBe("g3f1");

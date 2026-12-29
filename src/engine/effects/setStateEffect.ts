@@ -103,6 +103,13 @@ export function ambientForSetState(state: number): ModuleCreatureAmbientState {
   }
 }
 
+/** States in which a creature still walks: its state script moves it about. */
+export function isMobileSetState(state: number): boolean {
+  return state === GameEffectSetStateType.CONFUSED
+    || state === GameEffectSetStateType.FRIGHTENED
+    || state === GameEffectSetStateType.DROID_CONFUSED;
+}
+
 export function getActiveSetStateType(creature: Creature): number {
   let highest = 0;
   const effects = creature.effects || [];
@@ -216,8 +223,13 @@ export function applySetAIStateChild(
   const Ctor = GameState.GameEffectFactory?.EffectSetAIState;
   if(!Ctor) return undefined;
   const child: GameEffect = new Ctor();
-  copyMeta(parent, child);
   child.setInt(0, mask & 0xffff);
+  return applyChild(creature, parent, child);
+}
+
+/** Put a part of an effect on the creature, with the same maker and lifetime. */
+export function applyChild(creature: Creature, parent: GameEffect, child: GameEffect): GameEffect {
+  copyMeta(parent, child);
   creature.addEffect(child, child.getDurationType(), child.duration);
   return child;
 }
@@ -287,6 +299,14 @@ export function rebalanceSetState(creature: Creature, trigger?: GameEffect){
   else {
     internal.setDurationType(GameEffectDurationType.TEMPORARY);
     internal.setSkipOnLoad(true);
+  }
+  // It lasts as long as any effect calls for the state, which may be well
+  // after the first of them runs out.
+  if(highestEffect?.getDurationType() === GameEffectDurationType.TEMPORARY){
+    internal.setDurationType(GameEffectDurationType.INNATE);
+    internal.setDuration(0);
+    internal.setExpireDay(0);
+    internal.setExpireTime(0);
   }
   internal.setInt(0, highest);
   creature.addEffect(internal, internal.getDurationType(), internal.duration);

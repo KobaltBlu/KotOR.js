@@ -44,7 +44,9 @@ export const PAZAAK_BOARD = struct({
   wager: u32,
   /** How many of each card there are to pick from, and the side deck picked last time. */
   collection: list(u32, PazaakCards.MAX_CARDS), deck: list(i32, PazaakSideDeckSlots.MAX_SLOTS),
-  turn: u8, state: i32, busy: bool, tables: list(table, 2),
+  turn: u8,
+  /** Whose light is on, which stays when a side that stands is passed over. */
+  light: u8, isSetOver: bool, state: i32, busy: bool, tables: list(table, 2),
 });
 export type PazaakBoard = CodecValue<typeof PAZAAK_BOARD>;
 export type PazaakBoardTable = CodecValue<typeof table>;

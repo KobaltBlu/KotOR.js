@@ -225,7 +225,7 @@ function copyMaterialData(source: Material, target: Material): void {
 function copyMaterialTextures(source: Material, target: Material): void {
   for (const slot of [...target.textures.keys()]) if (slot !== 'reflectionMap' && !source.textures.has(slot)) target.textures.delete(slot);
   for (const [slot, texture] of source.textures) if (slot !== 'reflectionMap') target.textures.set(slot, texture);
-  target.textureVersion++;
+  target.markTexturesChanged();
 }
 
 /** A window mesh split into one mesh per pane, each with its own copy of the material. */
@@ -462,7 +462,7 @@ export class GpuPlanarReflections {
     group.traverse((node) => { if (node instanceof Mesh) meshes.push(node); });
     meshes.forEach((node) => {
       const material = node.material;
-      if (!material.defines.USE_ENVMAP) return;
+      if (!material.defines.USE_ENVMAP || material.defines.USE_ENVMAP_SPHERE) return;
       if (!material.defines.USE_WATER) {
         if (material.transparent) this.addGlass(name, node);
         return;
@@ -546,6 +546,7 @@ export class GpuPlanarReflections {
         target.bundleGroup = mesh.bundleGroup;
         target.pickable = mesh.pickable;
         target.renderOrder = mesh.renderOrder;
+        target.order = mesh.order;
         target.layers.mask = mesh.layers.mask;
         target.lights = mesh.lights;
         mesh.add(target);

@@ -46,10 +46,12 @@ export class SWFootStep {
     return this.rolling;
   }
 
+  /** One of the three sounds the surface underfoot has; surfaces nobody should walk on have none. */
   getSurfaceSoundResRef(surfaceId: number = 0){
     let sound = '';
-    let sndIdx = Math.round(Math.random()*2);
+    let sndIdx = Math.floor(Math.random()*3);
     switch(surfaceId){
+      case 0:
       case 1:
         sound = sndIdx == 0 ? this.dirt0 : sndIdx == 1 ? this.dirt1 : this.dirt2;
       break;
@@ -78,12 +80,6 @@ export class SWFootStep {
       case 14:
         sound = sndIdx == 0 ? this.leaves0 : sndIdx == 1 ? this.leaves1 : this.leaves2;
       break;
-      default:
-        sound = sndIdx == 0 ? this.dirt0 : sndIdx == 1 ? this.dirt1 : this.dirt2;
-      break;
-    }
-    if(!sound){
-      sound = this.rolling;
     }
     return !!sound ? sound : '';
   }

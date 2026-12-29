@@ -102,7 +102,7 @@ describe('ActionStartConversation wiring', () => {
   };
 
   it('TSL keeps the caller only for bDontClearAllActions and stops during a conversation', () => {
-    expect(action('NWScriptDefK2.ts')).toMatch(/if\(!prepareStartConversation\(this\.caller, GameState\.PartyManager\.party\[0\], !args\[14\]\)\)\{\s*return;/);
+    expect(action('NWScriptDefK2.ts')).toMatch(/if\(!prepareStartConversation\(this\.caller, GameState\.PartyManager\.party\[0\], !args\[14\], true\)\)\{\s*return;/);
   });
 
   it('K1 never clears the caller and stops during a conversation', () => {

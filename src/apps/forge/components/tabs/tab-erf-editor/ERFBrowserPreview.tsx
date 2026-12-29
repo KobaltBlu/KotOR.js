@@ -8,6 +8,7 @@
 
 import React from "react";
 import * as KotOR from "@apps/forge/KotOR";
+import type { BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
 import {
   formatERFOffset,
@@ -21,7 +22,7 @@ export interface ERFBrowserPreviewProps {
   folderFallback?: {
     name: string;
     nodes?: FileBrowserNode[];
-    archive?: KotOR.ERFObject;
+    archive?: BrowsableArchive;
   };
 }
 
@@ -49,12 +50,14 @@ function FolderPreviewFields(props: {
               {(header.fileType || "").trim()} {(header.fileVersion || "").trim()}
             </dd>
           </div>
-          <div>
-            <dt>Build</dt>
-            <dd>
-              Year {header.buildYear ?? "—"}, Day {header.buildDay ?? "—"}
-            </dd>
-          </div>
+          {header.buildYear !== undefined && (
+            <div>
+              <dt>Build</dt>
+              <dd>
+                Year {header.buildYear}, Day {header.buildDay ?? "—"}
+              </dd>
+            </div>
+          )}
         </>
       )}
     </>
@@ -97,8 +100,8 @@ export function ERFBrowserPreview(props: ERFBrowserPreviewProps) {
   const size = node.data?.size ?? 0;
   const offset = node.data?.offset ?? 0;
   const resId = node.data?.resId;
-  const nested = node.data?.nestedArchive as KotOR.ERFObject | undefined;
-  const folderArchive = (nested || node.data?.archive) as KotOR.ERFObject | undefined;
+  const nested = node.data?.nestedArchive as BrowsableArchive | undefined;
+  const folderArchive = (nested || node.data?.archive) as BrowsableArchive | undefined;
 
   return (
     <div className="erf-preview">

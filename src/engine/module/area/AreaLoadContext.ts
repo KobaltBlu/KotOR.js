@@ -33,6 +33,8 @@ export interface AreaLoadContext {
   setAreaAudioProperties(audio: any): void;
   setCameraStyle(style: any): void;
   setCameraFOV(fov: number): void;
+  /** Drop the drawn distance a minigame left behind. */
+  resetCameraClip(): void;
   getDefaultCameraFOV(): number;
   getAudioEngine(): AudioEngine;
   loadNWScript(resRef: string): any | undefined;
@@ -62,6 +64,8 @@ export interface AreaLoadContext {
   };
   isGrassEnabled(): boolean;
   getObjectById(id: number): any;
+  /** Row of appearance.2da. */
+  getCreatureAppearance(id: number): { normalhead: number } | undefined;
 }
 
 /**
@@ -91,6 +95,9 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
     setCameraFOV(fov: number): void {
       FollowerCamera.setCameraFOV(fov);
     },
+    resetCameraClip(): void {
+      FollowerCamera.resetClipDistances();
+    },
     getDefaultCameraFOV(): number {
       return FollowerCamera.DEFAULT_FOV;
     },
@@ -114,6 +121,9 @@ export function getDefaultAreaLoadContext(): AreaLoadContext {
       return GameState.staticCameras;
     },
 
+    getCreatureAppearance(id: number) {
+      return GameState.AppearanceManager.GetCreatureAppearanceById(id);
+    },
     getPartyManager(): typeof GameState.PartyManager {
       return GameState.PartyManager;
     },

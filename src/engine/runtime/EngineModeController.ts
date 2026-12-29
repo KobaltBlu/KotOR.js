@@ -46,6 +46,8 @@ export class EngineModeController {
     const prev = GameState.Mode;
     console.log('SetEngineMode: ', mode);
     GameState.Mode = mode;
+    // A key held or pressed in one mode means nothing in the next until it is pressed again.
+    GameState.controls?.keyboard?.releaseAll();
 
     // Force dialog PVS recompute on enter (camera room may differ from player).
     if(mode == EngineMode.DIALOG && prev != EngineMode.DIALOG){
@@ -57,8 +59,12 @@ export class EngineModeController {
     // Freelook camera enter/exit
     if(mode == EngineMode.FREELOOK && prev != EngineMode.FREELOOK){
       FollowerCamera.beginFreeLook();
+      // Free look has the leader's own view (a droid's, HK-47's, Visas') until it ends.
+      const freeLookEffect = Number(GameState.PartyManager.getCurrentPlayer()?.getAppearance()?.freelookeffect);
+      GameState.VideoEffectManager.SetVideoEffect(freeLookEffect >= 0 ? freeLookEffect : -1);
     }else if(prev == EngineMode.FREELOOK && mode != EngineMode.FREELOOK){
       FollowerCamera.endFreeLook();
+      GameState.VideoEffectManager.SetVideoEffect(-1);
     }
 
     if(mode == EngineMode.LOADING){
@@ -68,9 +74,15 @@ export class EngineModeController {
       }
     }
 
-    if(mode != EngineMode.INGAME){
-      if(GameState.MenuManager.InGameBark)
-        GameState.MenuManager.InGameBark.close();
+    if(mode == EngineMode.INGAME){
+      GameState.MenuManager.InGameBark?.resume();
+    }else{
+      // A menu only holds a bark back; anything else ends it.
+      if(mode == EngineMode.GUI){
+        GameState.MenuManager.InGameBark?.pause();
+      }else{
+        GameState.MenuManager.InGameBark?.close();
+      }
   
       if(GameState.MenuManager.InGameAreaTransition)
         GameState.MenuManager.InGameAreaTransition.hideAreaTransition();
@@ -106,10 +118,6 @@ export class EngineModeController {
 
     if(mode == EngineMode.INGAME || mode == EngineMode.DIALOG || mode == EngineMode.FREELOOK || mode == EngineMode.MINIGAME){
       AudioEngine.Unmute(AudioEngineChannel.SFX);
-    }
-
-    if(mode == EngineMode.GUI && GameState.FadeOverlayManager.material.visible){
-      GameState.FadeOverlayManager.material.visible = false;
     }
   }
 }

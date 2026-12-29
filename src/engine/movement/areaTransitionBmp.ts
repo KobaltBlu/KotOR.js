@@ -1,11 +1,12 @@
 import { GameState } from "@engine/runtime/GameState";
+import { ModuleSaveTable } from "@engine/save/ModuleSaveTable";
 
 /**
  * SetAreaTransitionBMP +
  * SendServerToPlayerArea_ClientArea consumption.
  *
  * Pending id is one-shot for the next module/area load, then reset to -1.
- * -1 / unset → area LoadScreenID or `load_<module>`
+ * -1 / unset → area LoadScreenID, the module's own loadscreens.2da row or `load_<module>`
  * 0 → random loadscreens.2da row (≥2)
  * 1 (USER_DEFINED) → ClientArea remaps to area LoadScreenID
  * >1 → loadscreens.2da row id
@@ -64,7 +65,7 @@ export function consumeAreaTransitionLoadBackground(
 }
 
 function defaultModuleLoadBackground(moduleName: string): string {
-  return 'load_' + (moduleName || '').toLowerCase();
+  return ModuleSaveTable.getLoadScreenForModule(moduleName).toLowerCase();
 }
 
 function pickRandomLoadscreenRowId(): number {

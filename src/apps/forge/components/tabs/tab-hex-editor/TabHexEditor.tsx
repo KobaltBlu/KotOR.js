@@ -2,17 +2,25 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabHexEditorState } from "@apps/forge/states/tabs/tab-hex-editor/TabHexEditorState";
-import { MenuBar, MenuItem } from "@apps/forge/components/common/MenuBar";
-import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";
+import { EditorMenu } from "@apps/forge/components/common/EditorMenu";
+import type { ForgeMenuItem as MenuItem } from "@apps/forge/components/common/forgeMenuItem";
+import { ForgeButton, ForgeDialog, ForgeFindDialog, ForgeInput } from "@apps/forge/components/ui";
+import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
+import { copyTextToClipboard } from "@apps/forge/helpers/projectExplorerActions";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { formatKeybinding } from "@apps/forge/commands/forgeKeybindings";
 import {
   asciiChar,
+  bytesToText,
   byteToHex2,
+  findBytes,
   formatOffsetForDisplay,
+  moveHexCursor,
   offsetForRow,
   parseByteHex2,
   parseGoToOffset,
   parseHexNibble,
+  parseSearchBytes,
   rowCount,
   rowIndexForOffset,
 } from "@apps/forge/components/tabs/tab-hex-editor/hexEditorFormat";
@@ -54,12 +62,18 @@ export const TabHexEditor = function (props: BaseTabProps) {
   const [editCell, setEditCell] = useState<{ offset: number; draft: string } | null>(null);
   const [showGoTo, setShowGoTo] = useState(false);
   const [goToInput, setGoToInput] = useState("");
+  const [showFind, setShowFind] = useState(false);
+  const [findInput, setFindInput] = useState("");
+  const [findHex, setFindHex] = useState(false);
+  const [findCase, setFindCase] = useState(false);
+  const [findLabel, setFindLabel] = useState("");
   const [hexSettings, setHexSettings] = useState(() => forgeHexSettings.get());
   const offsetDisplay = hexSettings.offsetDisplay;
   const bytesPerRow = hexSettings.bytesPerRow;
   const showAscii = hexSettings.showAscii;
   const uppercase = hexSettings.uppercase;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const cancelEditRef = useRef(false);
   const dragAnchorRef = useRef<number | null>(null);
   const lastPaintedFocusRef = useRef<number | null>(null);
 
@@ -156,14 +170,33 @@ export const TabHexEditor = function (props: BaseTabProps) {
     (offset: number, hex2: string) => {
       const v = parseByteHex2(hex2);
       if (v === null) return;
-      if (bytes[offset] === v) return;
+      if (tab.bytes[offset] === v) return;
       tab.captureUndoSnapshot();
-      bytes[offset] = v;
+      tab.bytes[offset] = v;
       if (tab.file) tab.file.unsaved_changes = true;
       tab.editorFileUpdated();
       setDataVersion((x) => x + 1);
     },
-    [bytes, tab],
+    [tab],
+  );
+
+  const focusGrid = useCallback(() => scrollRef.current?.focus({ preventScroll: true }), []);
+
+  /** Put the cursor on a byte and bring its row into view. */
+  const moveCursor = useCallback(
+    (offset: number, extend = false) => {
+      setByteSelection((sel) => ({ anchor: extend && sel ? sel.anchor : offset, focus: offset }));
+      const el = scrollRef.current;
+      if (!el) return;
+      const top = rowIndexForOffset(offset, bytesPerRow) * ROW_HEIGHT;
+      if (top < el.scrollTop) {
+        el.scrollTop = top;
+      } else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) {
+        el.scrollTop = top + ROW_HEIGHT - el.clientHeight;
+      }
+      syncVisibleRows();
+    },
+    [bytesPerRow, syncVisibleRows],
   );
 
   const onHexEditChange = useCallback(
@@ -172,20 +205,28 @@ export const TabHexEditor = function (props: BaseTabProps) {
       setEditCell({ offset, draft: filtered });
       if (filtered.length === 2) {
         commitByte(offset, filtered);
+        // On to the next byte, ready for its first digit.
+        moveCursor(Math.min(offset + 1, tab.bytes.length - 1));
+        focusGrid();
         setEditCell(null);
       }
     },
-    [commitByte],
+    [commitByte, focusGrid, moveCursor, tab],
   );
 
   const onHexEditBlur = useCallback(
     (offset: number, rawFromInput: string) => {
+      if (cancelEditRef.current) {
+        cancelEditRef.current = false;
+        setEditCell(null);
+        return;
+      }
       const draft = rawFromInput.replace(/[^0-9a-fA-F]/g, "").toUpperCase();
       if (draft.length === 2) {
         commitByte(offset, draft);
       } else if (draft.length === 1) {
         const n = parseHexNibble(draft);
-        if (n !== null) commitByte(offset, `${draft}0`);
+        if (n !== null) commitByte(offset, `0${draft}`);
       }
       setEditCell(null);
     },
@@ -193,7 +234,9 @@ export const TabHexEditor = function (props: BaseTabProps) {
   );
 
   const onVirtualMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || e.target instanceof HTMLInputElement) return;
+    // Takes the keyboard, and with it closes a byte that was being edited.
+    focusGrid();
     const o = byteOffsetFromClientPoint(e.clientX, e.clientY);
     if (o === null) {
       setByteSelection(null);
@@ -204,7 +247,107 @@ export const TabHexEditor = function (props: BaseTabProps) {
     dragAnchorRef.current = o;
     lastPaintedFocusRef.current = o;
     setByteSelection({ anchor: o, focus: o });
+  }, [focusGrid]);
+
+  const copySelection = useCallback(
+    async (as: "hex" | "text") => {
+      if (!byteSelection) return;
+      const { lo, hi } = normalizeByteRange(byteSelection.anchor, byteSelection.focus);
+      try {
+        await copyTextToClipboard(bytesToText(tab.bytes.subarray(lo, hi + 1), as, uppercase));
+      } catch (error) {
+        notifyError(`Couldn't copy: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    },
+    [byteSelection, tab, uppercase],
+  );
+
+  const findNext = useCallback(
+    (back = false) => {
+      const needle = parseSearchBytes(findInput, findHex ? "hex" : "text");
+      if (!needle) {
+        setFindLabel(!findInput ? "" : findHex ? "Type hex pairs, such as 4D 44 4C" : "The file holds only one-byte characters");
+        return;
+      }
+      const start = byteSelection ? Math.min(byteSelection.anchor, byteSelection.focus) : undefined;
+      const from = start === undefined ? (back ? -1 : 0) : start + (back ? -1 : 1);
+      const at = findBytes(tab.bytes, needle, from, { back, anyCase: !findHex && !findCase });
+      if (at < 0) {
+        setFindLabel("Not found");
+        return;
+      }
+      setFindLabel(`Found at ${formatOffsetForDisplay(at, offsetDisplay).trim()}`);
+      moveCursor(at);
+      setByteSelection({ anchor: at + needle.length - 1, focus: at });
+    },
+    [byteSelection, findCase, findHex, findInput, moveCursor, offsetDisplay, tab],
+  );
+
+  const openFind = useCallback(() => {
+    setFindLabel("");
+    setShowFind(true);
   }, []);
+
+  // Keys for the open tab, wherever the focus is.
+  useEffect(() => {
+    const onTabKeyDown = (e: KeyboardEvent) => {
+      const command = (e.ctrlKey || e.metaKey) && !e.altKey;
+      if (command && !e.shiftKey && e.key.toLowerCase() === "f" && byteLength) {
+        e.preventDefault();
+        openFind();
+      } else if (e.key === "F3" && findInput) {
+        e.preventDefault();
+        findNext(e.shiftKey);
+      }
+    };
+    tab.addEventListener("onKeyDown", onTabKeyDown);
+    return () => tab.removeEventListener("onKeyDown", onTabKeyDown);
+  }, [byteLength, findInput, findNext, openFind, tab]);
+
+  const onGridKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.target !== e.currentTarget || e.altKey) return;
+      const el = e.currentTarget;
+      const command = e.ctrlKey || e.metaKey;
+      const cursor = byteSelection?.focus;
+      if (!command && cursor !== undefined && (e.key === "Enter" || parseHexNibble(e.key) !== null)) {
+        e.preventDefault();
+        setByteSelection({ anchor: cursor, focus: cursor });
+        moveCursor(cursor);
+        setEditCell({
+          offset: cursor,
+          draft: e.key === "Enter" ? byteToHex2(tab.bytes[cursor], uppercase) : e.key.toUpperCase(),
+        });
+        return;
+      }
+      if (command && !e.shiftKey && e.key.toLowerCase() === "c" && byteSelection) {
+        e.preventDefault();
+        void copySelection("hex");
+        return;
+      }
+      if (command && !e.shiftKey && e.key.toLowerCase() === "a" && tab.bytes.length) {
+        e.preventDefault();
+        setByteSelection({ anchor: 0, focus: tab.bytes.length - 1 });
+        return;
+      }
+      if (command && e.key !== "Home" && e.key !== "End") return;
+      const firstVisible = Math.min(
+        offsetForRow(Math.ceil(el.scrollTop / ROW_HEIGHT), bytesPerRow),
+        Math.max(0, tab.bytes.length - 1),
+      );
+      const to = moveHexCursor(e.key, cursor ?? firstVisible, {
+        byteLength: tab.bytes.length,
+        bytesPerRow,
+        pageRows: Math.max(1, Math.floor(el.clientHeight / ROW_HEIGHT) - 1),
+        toFileEnds: command,
+      });
+      if (to === null) return;
+      e.preventDefault();
+      // With nothing selected, an arrow starts at the first byte on screen.
+      moveCursor(cursor === undefined && e.key.startsWith("Arrow") ? firstVisible : to, e.shiftKey);
+    },
+    [byteSelection, bytesPerRow, copySelection, moveCursor, tab, uppercase],
+  );
 
   const scrollToOffset = useCallback(
     (offset: number) => {
@@ -223,9 +366,12 @@ export const TabHexEditor = function (props: BaseTabProps) {
     if (off === null || byteLength === 0) return;
     const clamped = Math.min(off, Math.max(0, byteLength - 1));
     scrollToOffset(clamped);
+    setByteSelection({ anchor: clamped, focus: clamped });
     setShowGoTo(false);
     setGoToInput("");
-  }, [goToInput, byteLength, scrollToOffset]);
+    // Once the dialog has closed and given the keyboard back.
+    requestAnimationFrame(focusGrid);
+  }, [goToInput, byteLength, scrollToOffset, focusGrid]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -282,6 +428,24 @@ export const TabHexEditor = function (props: BaseTabProps) {
           },
           { separator: true },
           {
+            label: "Copy as Hex",
+            shortcut: formatKeybinding("Mod+C"),
+            onClick: () => { void copySelection("hex"); },
+            disabled: !byteSelection,
+          },
+          {
+            label: "Copy as Text",
+            onClick: () => { void copySelection("text"); },
+            disabled: !byteSelection,
+          },
+          { separator: true },
+          {
+            label: "Find�",
+            shortcut: formatKeybinding("Mod+F"),
+            onClick: openFind,
+            disabled: !byteLength,
+          },
+          {
             label: "Go to offset…",
             onClick: () => {
               setGoToInput("");
@@ -307,7 +471,7 @@ export const TabHexEditor = function (props: BaseTabProps) {
         ],
       },
     ],
-    [tab, byteLength, offsetDisplay, dataVersion],
+    [tab, byteLength, byteSelection, copySelection, openFind, offsetDisplay, dataVersion],
   );
 
   const virtualHeight = rowsTotal * ROW_HEIGHT;
@@ -333,7 +497,11 @@ export const TabHexEditor = function (props: BaseTabProps) {
         if (offset >= byteLength) break;
         const b = bytes[offset] ?? 0;
         const selected = isOffsetInSelection(byteSelection, offset);
-        const cellClass = selected ? "tab-hex-editor__hex-pair tab-hex-editor__hex-pair--selected" : "tab-hex-editor__hex-pair";
+        const cellClass = [
+          "tab-hex-editor__hex-pair",
+          selected ? "tab-hex-editor__hex-pair--selected" : "",
+          byteSelection?.focus === offset ? "tab-hex-editor__hex-pair--cursor" : "",
+        ].filter(Boolean).join(" ");
         const asciiClass = selected
           ? "tab-hex-editor__ascii-char tab-hex-editor__ascii-char--selected"
           : "tab-hex-editor__ascii-char";
@@ -351,12 +519,24 @@ export const TabHexEditor = function (props: BaseTabProps) {
               aria-label={`Edit byte ${offset}`}
               value={editCell.draft}
               autoFocus
+              onFocus={(e) => {
+                cancelEditRef.current = false;
+                // A whole byte is replaced by typing; a first digit waits for its second.
+                const { value } = e.currentTarget;
+                e.currentTarget.setSelectionRange(value.length === 2 ? 0 : value.length, value.length);
+              }}
               onChange={(e) => onHexEditChange(offset, e.target.value)}
               onBlur={(e) => onHexEditBlur(offset, e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
+                  // Leaves the byte as it was: closing on blur would keep the digit.
                   e.stopPropagation();
+                  cancelEditRef.current = true;
+                  focusGrid();
                   setEditCell(null);
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  focusGrid();
                 }
               }}
             />,
@@ -405,10 +585,10 @@ export const TabHexEditor = function (props: BaseTabProps) {
 
   return (
     <div className="tab-hex-editor" style={{height: '100%', overflow: 'hidden'}}>
-      <MenuBar items={menuItems} />
+      <EditorMenu tab={tab} items={menuItems} />
 
       <div className="tab-hex-editor__toolbar">
-        <span className="tab-hex-editor__status">{statusText}</span>
+        <span className="tab-hex-editor__status" aria-live="polite">{statusText}</span>
         <ForgeButton size="sm" variant="outline-secondary" disabled={!byteLength} onClick={() => setShowGoTo(true)}>
           Go to offset…
         </ForgeButton>
@@ -418,6 +598,10 @@ export const TabHexEditor = function (props: BaseTabProps) {
         ref={scrollRef}
         className="tab-hex-editor__scroll tab-hex-editor__scroll--with-toolbar"
         onScroll={onScroll}
+        tabIndex={0}
+        role="group"
+        aria-label="Bytes. Arrow keys move, two hex digits replace a byte. Ctrl+C copies, Ctrl+F finds."
+        onKeyDown={onGridKeyDown}
       >
         {byteLength === 0 ? (
           <p className="text-muted p-2">Empty file.</p>
@@ -427,6 +611,37 @@ export const TabHexEditor = function (props: BaseTabProps) {
           </div>
         )}
       </div>
+
+      <ForgeFindDialog
+        show={showFind}
+        onHide={() => {
+          setShowFind(false);
+          // Once the dialog has given the focus back: what was found can be copied right away.
+          window.setTimeout(() => scrollRef.current?.focus(), 0);
+        }}
+        findValue={findInput}
+        onFindValueChange={(value) => {
+          setFindInput(value);
+          setFindLabel("");
+        }}
+        matchLabel={findLabel}
+        caseSensitive={findCase}
+        onCaseSensitiveChange={findHex ? undefined : setFindCase}
+        extras={
+          <ForgeCheckbox
+            label="Hex bytes"
+            value={findHex}
+            onChange={(value) => {
+              setFindHex(value);
+              setFindLabel("");
+            }}
+          />
+        }
+        onFindNext={() => findNext()}
+        onFindPrev={() => findNext(true)}
+        findNextDisabled={!findInput}
+        findPrevDisabled={!findInput}
+      />
 
       <ForgeDialog show={showGoTo} onHide={() => setShowGoTo(false)} size="sm">
         <ForgeDialog.Header closeButton>

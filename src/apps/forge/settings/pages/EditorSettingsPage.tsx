@@ -7,9 +7,10 @@
  */
 
 import React, { useState } from "react";
-import { ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
+import { ForgeSelect } from "@apps/forge/components/ui";
 import { ForgeCheckbox } from "@apps/forge/components/forge-checkbox/ForgeCheckbox";
 import { SettingRow } from "@apps/forge/settings/SettingRow";
+import { SettingNumberField, SettingTextField } from "@apps/forge/settings/SettingFields";
 import { registerSettingsPage } from "@apps/forge/settings/settingsRegistry";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import {
@@ -50,11 +51,9 @@ export function EditorSettingsPage() {
         description="CSS font stack used by Monaco. Leave blank to restore the default."
         keywords={["font", "family", "typeface", "monospace", "cascadia", "consolas"]}
       >
-        <ForgeInput
+        <SettingTextField
           value={settings.fontFamily}
-          onChange={(e) => {
-            setEditorSettings({ fontFamily: e.target.value });
-          }}
+          onCommit={(fontFamily) => setEditorSettings({ fontFamily })}
           aria-label="Font family"
         />
       </SettingRow>
@@ -63,14 +62,11 @@ export function EditorSettingsPage() {
         description={`Editor font size in pixels (${FORGE_EDITOR_FONT_SIZE_MIN}–${FORGE_EDITOR_FONT_SIZE_MAX}).`}
         keywords={["font", "size", "zoom", "scale"]}
       >
-        <ForgeInput
-          type="number"
+        <SettingNumberField
           min={FORGE_EDITOR_FONT_SIZE_MIN}
           max={FORGE_EDITOR_FONT_SIZE_MAX}
           value={settings.fontSize}
-          onChange={(e) => {
-            setEditorSettings({ fontSize: Number(e.target.value) });
-          }}
+          onCommit={(fontSize) => setEditorSettings({ fontSize })}
           aria-label="Font size"
         />
       </SettingRow>

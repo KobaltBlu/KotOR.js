@@ -48,8 +48,7 @@ export function chargenPauseCycle(
     const pause = pickPause(rng);
     cycle.nextMs = fidgetInterval(rng);
     const phase = randInt(rng, 100);
-    const clip = model.playAnimation(pause, true);
-    if(clip) model.animationManager.currentAnimationState.elapsed = phase * clip.length * 0.01;
+    model.playAnimation(pause, true, 1, phase * 0.01);
     return;
   }
 
@@ -72,4 +71,48 @@ export function chargenPauseCycle(
   }
   cycle.elapsedMs = 0;
   cycle.nextMs = fidgetInterval(rng);
+}
+
+const portraits = new WeakMap<object, { model: GpuOdysseyModel; waitSeconds: number }>();
+
+/** One to four seconds. */
+const portraitWait = (rng: () => number) => randInt(rng, 300) / 100 + 1;
+
+/**
+ * The character on the portrait screen stands on pause1 and every few seconds
+ * looks about once. `start` begins the wait afresh when the screen opens.
+ */
+export function portraitPauseCycle(
+  creature: { model?: GpuOdysseyModel | null; animationDrivenByMenu?: boolean },
+  delta: number,
+  start = false,
+  rng: () => number = Math.random,
+): void {
+  const model = creature?.model;
+  if(!model?.animationManager) return;
+  creature.animationDrivenByMenu = true;
+
+  let state = portraits.get(creature);
+  // Another head is another model, with nothing playing yet.
+  if(start || !state || state.model !== model){
+    if(state && state.model !== model) model.playAnimation('pause1', true);
+    state = { model, waitSeconds: portraitWait(rng) };
+    portraits.set(creature, state);
+    return;
+  }
+
+  state.waitSeconds -= delta;
+  if(state.waitSeconds > 0) return;
+  state.waitSeconds = portraitWait(rng);
+
+  const manager = model.animationManager;
+  const fidget = model.resolveAnimation(randInt(rng, 2) === 1 ? 'pause2' : 'listen');
+  if(!fidget) return;
+  manager.addAnimationFlag(AuroraAnimationFlag.FIRE_FORGET);
+  manager.playAnimation(fidget, AuroraAnimationFlag.QUEUE | AuroraAnimationFlag.FIRE_FORGET, manager.createAnimationState());
+  const pause = model.resolveAnimation('pause1');
+  if(!pause) return;
+  const loop = manager.createAnimationState();
+  loop.loop = true;
+  manager.playAnimation(pause, AuroraAnimationFlag.QUEUE | AuroraAnimationFlag.REUSE | AuroraAnimationFlag.LOOPING, loop);
 }

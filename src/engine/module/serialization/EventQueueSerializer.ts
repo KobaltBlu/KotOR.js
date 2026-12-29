@@ -2,6 +2,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import type { GFFStruct } from '@core/resource/GFFStruct';
 import type { GameEvent } from '@engine/events/GameEvent';
+import { queueEvent } from '@engine/events/queueEvent';
 import type { GFFRoot } from '@engine/module/serialization/types';
 
 export interface EventQueueHost {
@@ -37,7 +38,7 @@ export class EventQueueSerializer {
     for (const struct of structs) {
       const event = eventFromStruct(struct);
       if (event) {
-        eventQueue.push(event);
+        queueEvent(eventQueue, event);
       }
     }
   }

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
 import { TabERFEditorState } from "@apps/forge/states/tabs";
@@ -6,6 +6,7 @@ import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
+import type { BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { useContextMenu } from "@apps/forge/components/common/ContextMenu";
 import { createERFContextMenuItems } from "@apps/forge/components/tabs/tab-erf-editor/ERFContextMenu";
 import { ERFBrowserToolbar } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserToolbar";
@@ -37,6 +38,16 @@ export const TabERFEditor = function (props: BaseTabProps) {
     setGeneration(tab.browserGeneration);
   }, [tab, tab.browserGeneration]);
 
+  const input = useRef<HTMLInputElement>(null);
+  const onPicked = useRef<(files: File[]) => void>(undefined);
+  const pickFiles = useCallback((then: (files: File[]) => void, multiple: boolean) => {
+    if (!input.current) return;
+    onPicked.current = then;
+    input.current.multiple = multiple;
+    input.current.click();
+  }, []);
+  const [dropping, setDropping] = useState(false);
+
   const onContextMenu = useCallback(
     (event: React.MouseEvent, node: FileBrowserNode) => {
       event.preventDefault();
@@ -49,12 +60,18 @@ export const TabERFEditor = function (props: BaseTabProps) {
         archive: node.data.archive,
         resource: node.data.resource,
       });
+      contextMenuItems.push(
+        { id: "sep-edit", separator: true },
+        { id: "replace", label: "Replace Contents...", onClick: () => pickFiles((files) => void tab.replaceEntry(node, files[0]), false) },
+        { id: "rename", label: "Rename...", onClick: () => void tab.renameEntry(node) },
+        { id: "remove", label: "Remove", onClick: () => void tab.removeEntry(node) },
+      );
       showContextMenu(event.clientX, event.clientY, contextMenuItems);
     },
-    [tab, showContextMenu],
+    [tab, showContextMenu, pickFiles],
   );
 
-  const openERFResource = useCallback(async (archive: KotOR.ERFObject, key: KotOR.IERFKeyEntry) => {
+  const openERFResource = useCallback(async (archive: BrowsableArchive, key: KotOR.IERFKeyEntry) => {
     let buffer: Uint8Array;
     let buffer2: Uint8Array;
     if (key.resType == KotOR.ResourceTypes["mdl"] || key.resType == KotOR.ResourceTypes["mdx"]) {
@@ -87,10 +104,35 @@ export const TabERFEditor = function (props: BaseTabProps) {
   return (
     <>
       <div className="tab-erf-editor">
-        <ERFBrowserToolbar tab={tab} />
+        <ERFBrowserToolbar tab={tab} onAddFiles={() => pickFiles((files) => void tab.addFiles(files), true)} />
+        <input
+          ref={input}
+          type="file"
+          hidden
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            if (files.length) onPicked.current?.(files);
+          }}
+        />
         <ERFBrowserBreadcrumbs tab={tab} />
         <div className="erf-body">
-          <div className="erf-listing-pane">
+          <div
+            className={`erf-listing-pane ${dropping ? "is-drop-target" : ""}`}
+            onDragOver={(e) => {
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setDropping(true);
+            }}
+            onDragLeave={() => setDropping(false)}
+            onDrop={(e) => {
+              setDropping(false);
+              if (!e.dataTransfer.types.includes("Files")) return;
+              e.preventDefault();
+              void tab.addFiles(Array.from(e.dataTransfer.files));
+            }}
+          >
             <ERFBrowserListing
               tab={tab}
               nodes={visibleNodes}

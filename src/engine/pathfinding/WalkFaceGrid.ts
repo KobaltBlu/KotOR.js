@@ -37,6 +37,8 @@ export class WalkFaceGrid {
   /** CSR layout: faces of cell i are cellFaces[cellStart[i] .. cellStart[i + 1]). */
   private readonly cellStart: Uint32Array;
   private readonly cellFaces: Uint32Array;
+  /** Each face's 2D bounds: min x, min y, max x, max y (NaN: none). */
+  private readonly bounds: Float64Array;
   /** Indices of faces with non-finite bounds, ascending. */
   private readonly anywhereFaces: number[];
 
@@ -44,7 +46,7 @@ export class WalkFaceGrid {
     this.source = faces;
     this.sourceLength = faces.length;
     const n = faces.length;
-    const bounds = new Float64Array(n * 4);
+    const bounds = this.bounds = new Float64Array(n * 4);
     const anywhere: number[] = [];
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
     const seenMeshes = new Set<object>();
@@ -178,6 +180,28 @@ export class WalkFaceGrid {
     return -1;
   }
 
+  /** Whether any face's 2D bounds touch the box (true for a box that isn't finite). */
+  anyFaceTouches(minX: number, minY: number, maxX: number, maxY: number): boolean {
+    if(this.anywhereFaces.length) return true;
+    if(!Number.isFinite(minX + minY + maxX + maxY)) return true;
+    const size = this.cellSize;
+    const cx0 = Math.max(0, Math.floor((minX - this.minX) / size));
+    const cy0 = Math.max(0, Math.floor((minY - this.minY) / size));
+    const cx1 = Math.min(this.cols - 1, Math.floor((maxX - this.minX) / size));
+    const cy1 = Math.min(this.rows - 1, Math.floor((maxY - this.minY) / size));
+    const { bounds, cellStart, cellFaces } = this;
+    for(let cy = cy0; cy <= cy1; cy++){
+      for(let cx = cx0; cx <= cx1; cx++){
+        const cell = cy * this.cols + cx;
+        for(let k = cellStart[cell], end = cellStart[cell + 1]; k < end; k++){
+          const o = cellFaces[k] * 4;
+          if(bounds[o] <= maxX && bounds[o + 2] >= minX && bounds[o + 1] <= maxY && bounds[o + 3] >= minY) return true;
+        }
+      }
+    }
+    return false;
+  }
+
   /** True when any indexed walkmesh has moved its vertices since the build. */
   walkmeshesChanged(): boolean {
     for(let i = 0; i < this.meshes.length; i++){
@@ -196,8 +220,12 @@ export class WalkFaceGrid {
 
 const _grids = new WeakMap<object, WalkFaceGrid>();
 
-/** Global counter bumped whenever any walkmesh moves its vertices. */
+/** Global counter bumped whenever any walkmesh moves its vertices, changes a face's surface or is swapped. */
 let walkmeshGeometryEpoch = 0;
+
+export function getWalkmeshGeometryEpoch(): number {
+  return walkmeshGeometryEpoch;
+}
 
 export function noteWalkmeshGeometryChanged(): void {
   walkmeshGeometryEpoch++;

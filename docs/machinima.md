@@ -228,17 +228,17 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - `tag`: an object to keep sharp, measured again every frame. Or `distance`: metres straight ahead of the camera.
   - `range`: metres of depth that stay sharp around it (default 1.5, enough for a whole person).
   - `amount`: how soft the rest goes, 0 to 1 (default 0.5).
-- It works on the depth of the solid scene, so glass and particles go as soft as what is behind them.
+- It works on the depth of the solid scene, so glass and particles go as soft as what is behind them. Clothes and hair stay as sharp as who wears them.
 - It is part of the shot, so `options.recordClean` keeps it.
 - An object that is not in the area leaves everything sharp.
 
 **Filters**
 - `filter` on the sequence is the look of the whole take, and a `filter` clip's replaces it while the clip lasts. All of its fields are optional:
-  - `preset`: `blackAndWhite`, `sepia`, `warm`, `cool`, `fadedFilm`, `noir`, `vivid`, `bleached`, `hologram`, `nightVision` or `dream`.
+  - `preset`: `blackAndWhite`, `sepia`, `warm`, `cool`, `fadedFilm`, `film1977`, `noir`, `vivid`, `bleached`, `hologram`, `nightVision` or `dream`.
   - `effect`: one of the game's own screen effects (below).
   - `amount`: the strength of all of it, 0 to 1 (default 1).
   - `lut`: the file name of a colour file added to the studio, for example `"Teal.cube"`. `lutAmount` is how much of it shows, 0 to 1 (default 1). It comes after the sliders, and before scan lines, vignette and grain. One this browser does not have is left out, with a warning in the console.
-  - `adjust`: sliders in place of the preset's values. `exposure` is in stops, -2 to 2. `contrast`, `saturation`, `temperature` and `tint` go from -1 to 1. `colorize`, `fade`, `vignette`, `grain`, `blur`, `sharpen`, `scanlines` and `fringe` go from 0 to 1. 0 leaves the picture alone. `color` is the `[r, g, b]` that `colorize` paints with.
+  - `adjust`: sliders in place of the preset's values. `exposure` is in stops, -2 to 2. `contrast`, `saturation`, `temperature` and `tint` go from -1 to 1. `colorize`, `fade`, `vignette`, `grain`, `blur`, `sharpen`, `scanlines`, `fringe`, `halation` and `diffusion` go from 0 to 1. `halation` and `diffusion` are the film glow around bright things, and `fringe` is chromatic aberration, which grows toward the corners. These three are drawn before tone mapping and the other sliders; where the player has Film Glow or Chromatic Aberration on too, the stronger shows. 0 leaves the picture alone. `color` is the `[r, g, b]` that `colorize` paints with.
 - The game's effects are the rows of its `videoeffects.2da`, named by their label without `VIDEO_EFFECT_`, so rows a mod adds work too:
   - Both games: `security_camera`, `freelook_hk47`.
   - TSL only: `clairvoyance`, `clairvoyancefull`, `forcesight`, `fury_1` to `fury_3`, `freelook_b4d4`, `freelook_senball`.

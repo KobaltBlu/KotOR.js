@@ -4,11 +4,29 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { AudioEngine } from "@engine/audio/AudioEngine";
 import { YUVFrame, computeBinkFrameLayout, binkChromaVisibleWidth } from "@engine/video/BinkVideoDecoder";
 import { MainMovies } from "@engine/games/kotor/menu/MainMovies";
+import { noteQueuedMovie } from "@engine/games/tsl/titleScreen";
 import { SoundMode } from "@core/enums/audio/SoundMode";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import type { MovieFrame } from "@engine/video/MovieFrame";
 import { sharedMovies } from "@engine/multiplayer/multiplayerRole";
 import { BootTimeline } from "@core/utility/BootTimeline";
+import { isEvilEndingMusicWanted } from "@engine/audio/coverMusic";
+import { AudioEngineChannel } from "@core/enums/audio/AudioEngineChannel";
+
+interface QueuedMovie {
+  name: string;
+  skippable: boolean;
+}
+
+interface MovieBatch {
+  movies: QueuedMovie[];
+  /** Music picked to play through movies carries on. */
+  keepMusic?: boolean;
+  /** Skipping goes on to the next movie, rather than past all of them. */
+  separateSkips: boolean;
+  onComplete?: Function;
+}
 
 /**
  * VideoManager class.
@@ -26,16 +44,23 @@ export class VideoManager {
 
   static bikObject: BIKObject | null = null;
 
-  static movieQueue: { name: string; skippable: boolean }[] = [];
-  static currentMovie: { name: string; skippable: boolean } | null = null;
+  static movieQueue: QueuedMovie[] = [];
+  static currentMovie: QueuedMovie | null = null;
   static isPlaying: boolean = false;
   static lastEngineMode: EngineMode = EngineMode.GUI;
+  /** The movie stands still because the window is not the active one. */
+  private static held: boolean = false;
+  /** What to do when the current movie ends. */
+  private static currentOnComplete?: Function;
 
   /** Video dimensions from the BIK header. */
   private static videoWidth: number = 640;
   private static videoHeight: number = 480;
 
-  private static onQueueComplete?: Function;
+  /** Movies started together, by one script command or one module change. */
+  private static batches: MovieBatch[] = [];
+  private static batch?: MovieBatch;
+  private static idleWaiters: (() => void)[] = [];
 
   /** The frame being shown: YUV planes the renderer uploads, fitted to the screen at the video's aspect. */
   static readonly movieFrame: MovieFrame = {
@@ -81,6 +106,11 @@ export class VideoManager {
     frame.revision++;
   }
 
+  /** The INI's Disable Movies: none are played, queued or marked as seen. */
+  private static moviesDisabled(): boolean {
+    return !!parseInt(GameState.iniConfig?.getProperty('Game Options.Disable Movies'));
+  }
+
   /**
    * Play a BIK video
    * @param movieName - The name of the BIK file to play (without extension)
@@ -88,6 +118,10 @@ export class VideoManager {
    * @returns Promise that resolves when video starts playing
    */
   static async playMovie(movieName: string, skipable: boolean = false, onComplete?: Function): Promise<void> {
+    if (this.moviesDisabled()) {
+      onComplete?.();
+      return;
+    }
     console.log('VideoManager.playMovie: Playing movie:', movieName);
     if (this.isPlaying) {
       console.warn('VideoManager.playMovie: A video is already playing');
@@ -96,6 +130,7 @@ export class VideoManager {
 
     try {
       this.bikObject = new BIKObject();
+      this.bikObject.silent = isEvilEndingMusicWanted();
 
       const onReady = (width: number, height: number) => {
         VideoManager.initVideoTextures(width, height);
@@ -108,9 +143,10 @@ export class VideoManager {
 
 
       this.currentMovie = { name: movieName, skippable: skipable };
+      this.currentOnComplete = onComplete;
       this.isPlaying = true;
       // PlayMovie: SetSoundMode(3) when not skippable
-      AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
+      AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, this.batch?.keepMusic ? 1 : 0);
       // AddMovieToExoArrayList → SetMovieShown
       MainMovies.setMovieShown(movieName, true);
       sharedMovies()?.started(movieName, skipable);
@@ -151,6 +187,42 @@ export class VideoManager {
   }
 
   /**
+   * The window stopped being the active one, or became it again. The movie
+   * stops meanwhile; afterwards TSL goes on from the same frame, and K1 plays
+   * the interrupted movie again from its beginning.
+   */
+  static holdForFocus(hold: boolean): void {
+    if (hold) {
+      if (this.held || !this.isPlaying) return;
+      this.held = true;
+      AudioEngine.HoldAllSounds(true);
+      return;
+    }
+    if (!this.held) return;
+    this.releaseHold();
+    if (GameState.GameKey !== GameEngineType.TSL && this.bikObject?.isPlaying) this.restartMovie();
+  }
+
+  private static releaseHold(): void {
+    if (!this.held) return;
+    this.held = false;
+    AudioEngine.HoldAllSounds(false);
+  }
+
+  private static restartMovie(): void {
+    const movie = this.currentMovie;
+    const onComplete = this.currentOnComplete;
+    if (!movie || !this.bikObject) return;
+    this.bikObject.stop();
+    this.bikObject.dispose();
+    this.bikObject = null;
+    this.isPlaying = false;
+    this.movieFrame.visible = false;
+    AudioEngine.SetSoundMode(SoundMode.POP, 0);
+    void this.playMovie(movie.name, movie.skippable, onComplete).catch(() => onComplete?.());
+  }
+
+  /**
    * Skip the currently playing video (if skippable)
    */
   static skipMovie(): void {
@@ -158,6 +230,7 @@ export class VideoManager {
       return;
     }
     if (sharedMovies()?.skip()) return;
+    if (this.batch && !this.batch.separateSkips) this.batch.movies = [];
     this.endMovie();
   }
 
@@ -171,46 +244,75 @@ export class VideoManager {
    * Queue a movie to be played
    */
   static queueMovie(movieName: string, skippable: boolean = false): void {
-    if (!movieName) return;
+    if (!movieName || this.moviesDisabled()) return;
+    noteQueuedMovie(movieName);
     this.movieQueue.push({ name: movieName, skippable });
   }
 
   static async playNextMovie(): Promise<boolean> {
-    if (this.movieQueue.length === 0){
-      this.isPlaying = false;
-      if(typeof this.onQueueComplete === 'function'){
-        console.log('VideoManager.playNextMovie: Queue complete');
-        const onComplete = this.onQueueComplete;
-        this.onQueueComplete = undefined;
-        onComplete();
+    for (;;) {
+      if (!this.batch) this.batch = this.batches.shift();
+      const batch = this.batch;
+      if (!batch) {
+        this.isPlaying = false;
+        this.settleIdle();
+        return false;
       }
-      return false;
-    };
-    const movie = this.movieQueue.shift()!;
-    console.log('VideoManager.playNextMovie: Playing movie:', movie);
-    try {
-      await this.playMovie(movie.name, movie.skippable, () => {
-        console.log('VideoManager.playNextMovie: Movie completed:', movie);
-        this.playNextMovie();
-      });
-    } catch (error) {
-      console.error('VideoManager.playNextMovie: Failed to play movie:', error);
-      return await this.playNextMovie();
+      const movie = batch.movies.shift();
+      if (!movie) {
+        this.batch = undefined;
+        batch.onComplete?.();
+        continue;
+      }
+      console.log('VideoManager.playNextMovie: Playing movie:', movie);
+      try {
+        await this.playMovie(movie.name, movie.skippable, () => {
+          console.log('VideoManager.playNextMovie: Movie completed:', movie);
+          this.playNextMovie();
+        });
+        return true;
+      } catch (error) {
+        console.error('VideoManager.playNextMovie: Failed to play movie:', error);
+      }
     }
-    return true;
   }
 
-  static async playMovieQueue( onComplete?: Function ): Promise<void> {
-    this.onQueueComplete = onComplete;
-    if (this.movieQueue.length === 0){
-      if(typeof this.onQueueComplete === 'function'){
-        console.log('VideoManager.playNextMovie: Queue complete');
-        this.onQueueComplete();
-        this.onQueueComplete = undefined;
-      }
-      return;
-    }
-    await this.playNextMovie();
+  /** Play the queued movies, after any that are already under way. */
+  static async playMovieQueue( onComplete?: Function, separateSkips: boolean = true ): Promise<void> {
+    await this.startBatch({ movies: this.movieQueue.splice(0), separateSkips, onComplete });
+  }
+
+  /**
+   * A script's PlayMovie. The games hold the script until the movie ends, so
+   * several in a row play one after the other.
+   */
+  static async playScriptMovie(movieName: string, keepMusic: boolean = false): Promise<void> {
+    if (!movieName || this.moviesDisabled()) return;
+    await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true, keepMusic });
+  }
+
+  private static async startBatch(batch: MovieBatch): Promise<void> {
+    this.batches.push(batch);
+    if (!this.batch && !this.isPlaying) await this.playNextMovie();
+  }
+
+  private static hasMoviesLeft(): boolean {
+    return !!this.batch?.movies.length || this.batches.some((batch) => batch.movies.length > 0);
+  }
+
+  /** Is a movie playing or about to. */
+  static isBusy(): boolean {
+    return this.isPlaying || !!this.batch || this.batches.length > 0;
+  }
+
+  /** Resolves once no movie is playing or about to. */
+  static whenIdle(): Promise<void> {
+    if (!this.isBusy()) return Promise.resolve();
+    return new Promise((resolve) => this.idleWaiters.push(resolve));
+  }
+
+  private static settleIdle(): void {
+    for (const resolve of this.idleWaiters.splice(0)) resolve();
   }
 
   static isMoviePlaying(): boolean {
@@ -222,7 +324,7 @@ export class VideoManager {
    * @param delta - Time delta in seconds (unused; BIK uses wall clock / audio clock)
    */
   static update(delta: number): void {
-    if (!this.bikObject || !this.isPlaying) return;
+    if (!this.bikObject || !this.isPlaying || this.held) return;
     const bik = this.bikObject;
     bik.update(delta);
     if (!this.isPlaying) return;
@@ -241,6 +343,7 @@ export class VideoManager {
 
   private static cleanup(): void {
     VideoManager.movieFrame.visible = false;
+    this.releaseHold();
 
     if (this.bikObject) {
       this.bikObject.dispose();
@@ -248,16 +351,21 @@ export class VideoManager {
     }
 
     this.currentMovie = null;
+    this.currentOnComplete = undefined;
     this.isPlaying = false;
     // after PlayMovie: SetSoundMode(0) → ResumeAllSounds
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
+    if (isEvilEndingMusicWanted()) AudioEngine.Unmute(AudioEngineChannel.MOVIE);
 
     // Between queued movies stay in movie mode: the gap while the next one
     // loads is black, not a GUI frame with the cursor on it. Likewise when the
     // intro ends (or is skipped) before the menus and cursor have loaded.
-    if (GameState.Mode === EngineMode.MOVIE && !this.movieQueue.length && !GameState.loadingBehindIntro) {
-      EngineModeController.RestoreEnginePlayMode();
+    if (GameState.Mode === EngineMode.MOVIE && !this.hasMoviesLeft() && !GameState.loadingBehindIntro) {
+      // A module change goes on loading behind its movies.
+      if (GameState.loadingModule) EngineModeController.SetEngineMode(EngineMode.LOADING);
+      else EngineModeController.RestoreEnginePlayMode();
     }
+    if (!this.batch && !this.batches.length) this.settleIdle();
   }
 
 }

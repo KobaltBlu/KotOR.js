@@ -9,31 +9,36 @@ import { SamplerCache } from '../core/SamplerCache';
 import { Shader } from '../core/Shader';
 import type { Texture } from '../core/Texture';
 import type { Geometry } from '../scene/Geometry';
-import type { Material, MaterialBlending } from '../scene/Material';
+import type { Material, MaterialBlending, MaterialTexture } from '../scene/Material';
 import type { Mesh } from '../scene/Mesh';
-import type { Instances } from '../scene/Instances';
+import type { InstanceRange, Instances } from '../scene/Instances';
 import { Node } from '../scene/Node';
 import { shaderSources } from '../shaders';
 import type { ShaderDefineValue } from '../shaders/ShaderComposer';
 import { BoundState } from './BoundState';
-import { clearScreenBounds, expandScreenBounds, fillScreenBounds, worldBoundingSphere, type ScreenBounds } from './Culling';
-import { GeometryPool, type GeometryRecord } from './GeometryPool';
+import { RestingObjects, type PreviousModel } from './RestingObjects';
+import { FrustumPlanes, clearScreenBounds, expandScreenBounds, fillScreenBounds, meshBoundingSphere, type ScreenBounds } from './Culling';
+import { GeometryPool, type GeometryRecord, type PooledBuffer } from './GeometryPool';
 import type { GPUCamera } from './GPUCamera';
 import { GpuCuller, INDIRECT_ARGS_BYTES } from './GpuCuller';
 import { MaterialRegistry } from './MaterialRegistry';
 import { ObjectDataBuffer } from './ObjectDataBuffer';
+import { PassCache } from './PassCache';
 import { RenderGraph, type RenderPassNode } from './RenderGraph';
-import { boundsSortDepth, compareOpaque, compareTransparent, hashString } from './RenderList';
+import { boundsSortDepth, compareOpaque, compareTransparent, hashString, sortTransparent, type DrawOrder } from './RenderList';
 import { RenderTargets } from './RenderTargets';
+import { SceneColor } from './SceneColor';
+import { SceneCollector } from './SceneCollector';
 import { ShaderLibrary } from './ShaderLibrary';
 import { StaticBundles, type BundleRecorder } from './StaticBundles';
 import { createFrameUniformsLayout } from './standardLayouts';
 import { resolveVertexLayout, type VertexAttributeSource } from './VertexLayout';
-import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable } from './GpuSkinner';
+import { GpuSkinner, SKINNED_VERTEX_STRIDE, isSkinnable, skinnedRecordOf } from './GpuSkinner';
 import { ViewHistory } from './ViewHistory';
 import { VOLUMETRIC_GRID, VolumetricFog, createVolumetricFogSettings, volumetricRange } from './VolumetricFog';
 import { LightBuffer } from './LightBuffer';
 import { OutlineEffect } from './OutlineEffect';
+import { ShadowCasters } from './ShadowCasters';
 import { MAX_SHADOW_MAPS, SHADOW_MAP_FORMAT, ShadowMaps } from './ShadowMaps';
 
 /** Targets that exist only while MSAA is on. */
@@ -68,7 +73,7 @@ export interface RendererOptions {
    * scenes whose hidden content nobody reads world matrices from.
    */
   visibleMatricesOnly?: boolean;
-  /** Shadow map resolution per layer (default 2048). */
+  /** Shadow map resolution per layer (default 4096). */
   shadowMapSize?: number;
 }
 
@@ -87,7 +92,8 @@ export class RenderEnvironment {
   readonly clearColor = new Color(0, 0, 0);
   clearAlpha = 1;
   readonly ambientColor = new Color(0.2, 0.2, 0.2);
-  readonly sun = { enabled: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
+  /** `bump`: the sun is also staged as the scene's bump light, which bumped surfaces shade with instead. */
+  readonly sun = { enabled: false, bump: false, direction: new Vector3(0, 0, 1), color: new Color(1, 1, 1) };
   readonly fog = { enabled: false, color: new Color(0, 0, 0), near: 0, far: 1000 };
   /**
    * Volumetric fog in place of the linear fog while `fog` is on: the same
@@ -166,6 +172,20 @@ export interface FrameContext {
 }
 
 interface DrawState {
+  owner: Renderer;
+  /** The compiled pipeline, once it is ready. */
+  pipeline: GPURenderPipeline | null;
+  /** The stream behind each slot in `streamsOf` (null: the skinned output). */
+  streams: (PooledBuffer | null)[];
+  streamsOf: GeometryRecord | null;
+  /** Its material's textures, as bound under `textureGroupSamplers`. */
+  textureGroup: GPUBindGroup | null;
+  textureGroupSamplers: number;
+  /** The material's textureVersion then. */
+  textureGroupVersion: number;
+  /** How its shadow and its motion vectors draw, once either has. */
+  shadow: ShadowDrawState | null;
+  motion: MotionDrawState | null;
   pipelineKey: string;
   pipelineId: number;
   descriptor: () => GPURenderPipelineDescriptor;
@@ -174,6 +194,7 @@ interface DrawState {
   material: Material;
   materialState: number;
   textureVersion: number;
+  textureSlotsVersion: number;
   geometry: Geometry;
   geometryRevision: number;
   topology: Mesh['topology'];
@@ -185,6 +206,9 @@ interface DrawState {
   /** The glow layer pipeline (materials with reflectedGlow), else null. */
   glowKey: string | null;
   glowDescriptor: (() => GPURenderPipelineDescriptor) | null;
+  /** The solid depth pipeline (see {@link drawsSolidDepth}), else null. */
+  solidKey: string | null;
+  solidDescriptor: (() => GPURenderPipelineDescriptor) | null;
 }
 
 /**
@@ -323,12 +347,21 @@ export interface ComputeJob {
   encode(encoder: GPUCommandEncoder, timestampWrites?: (label: string) => GPUComputePassTimestampWrites | undefined): void;
 }
 
-/** Where post effects work: the scene colour (rgba16float by default), read and drawn into in place. */
+/** Where post effects work: the scene colour (rgba16float by default), drawn into in place or redrawn whole. */
 export interface PostEffectTarget {
-  color: Texture;
+  /** Where the scene is. It moves with `replace`, so ask again each frame and key bind groups by it. */
+  readonly color: Texture;
+  /**
+   * For an effect that redraws every pixel from the scene: returns the texture
+   * to read it from, and makes `color` another one, which must be drawn over
+   * in full (what it held is undefined).
+   */
+  replace(): Texture;
   format: GPUTextureFormat;
   /** The opaque scene depth, when it was copied out this frame (see Renderer.keepSceneDepth). */
   depth?: Texture;
+  /** That depth with the solid parts of blended surfaces added (see Renderer.keepSolidDepth). */
+  solidDepth?: Texture;
   /** Motion vectors (MOTION_FORMAT), when they were drawn this frame (see Renderer.motionVectors). */
   motion?: Texture;
   /** Changes when the targets are reallocated (resize): rebuild bind groups. */
@@ -351,8 +384,9 @@ export interface PostEffect {
 interface InstanceResources {
   /** Our upload of `data`; null when the Instances brings its own GPU buffer. */
   storage: Buffer | null;
-  /** The GPU buffer the group binds. */
+  /** The GPU buffer the group binds, and the part of it (null: all). */
   bound: GPUBuffer;
+  range: InstanceRange | null;
   /** Bound at binding 2: the GPU-written draw arguments, or the no-limit fallback. */
   countSource: GPUBuffer;
   uniform: Buffer;
@@ -366,10 +400,18 @@ interface InstanceResources {
 /** Depth-only pipeline for a shadow caster. */
 interface ShadowDrawState {
   pipelineKey: string;
+  /** Its pipeline's place in the order shadows are drawn in. */
+  group: number;
   descriptor: () => GPURenderPipelineDescriptor;
+  pipeline: GPURenderPipeline | null;
   slots: readonly string[];
-  geometryRevision: number;
-  skinned: boolean;
+  streams: (PooledBuffer | null)[];
+  streamsOf: GeometryRecord | null;
+}
+
+interface MotionDrawState {
+  pipeline: GPURenderPipeline;
+  slots: readonly string[];
 }
 
 const SHADOW_SAMPLER: GPUSamplerDescriptor = {
@@ -380,6 +422,76 @@ const SHADOW_SAMPLER: GPUSamplerDescriptor = {
   addressModeV: 'clamp-to-edge',
 };
 
+/** Word offsets of the frame uniforms' fields. */
+function frameUniformOffsets(layout: ReturnType<typeof createFrameUniformsLayout>) {
+  const at = (name: string) => layout.get(name).offset / 4;
+  return {
+    viewProjection: at('viewProjection'), view: at('view'), projection: at('projection'),
+    cameraPosition: at('cameraPosition'), time: at('time'), sunDirection: at('sunDirection'), sunColor: at('sunColor'), ambientColor: at('ambientColor'),
+    fogColor: at('fogColor'), fogParams: at('fogParams'), viewport: at('viewport'), sceneLights: at('sceneLights'), bumpLights: at('bumpLights'),
+    frustumPlanes: at('frustumPlanes'), volumetric: at('volumetric'),
+  };
+}
+
+function put4(out: Float32Array | Uint32Array, o: number, a: number, b: number, c: number, d: number): void {
+  out[o] = a; out[o + 1] = b; out[o + 2] = c; out[o + 3] = d;
+}
+
+/** Let go of the scene a pooled item last drew. */
+function releaseItem(item: DrawItem): void {
+  item.mesh = item.record = item.state = item.pipeline = null as never;
+  item.order = item.shadow = null;
+}
+
+/** Opaque overlay first, then transparent back to front. */
+function compareOverlay(a: DrawItem, b: DrawItem): number {
+  const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;
+  return at !== bt ? at - bt : at ? compareTransparent(a, b) : compareOpaque(a, b);
+}
+
+/** Bring the stream behind each slot up to date with where the geometry lives now. */
+function resolveStreams(state: { slots: readonly string[]; streams: (PooledBuffer | null)[]; streamsOf: GeometryRecord | null }, record: GeometryRecord, skinned: boolean): (PooledBuffer | null)[] {
+  if (state.streamsOf !== record) {
+    state.streamsOf = record;
+    state.streams = state.slots.map((name) => skinned && name in SKINNED_ATTRIBUTES ? null : record.attributeBuffers.get(name)!);
+  }
+  return state.streams;
+}
+
+const isMeshNode = (node: Node): boolean => (node as Mesh).isMesh === true;
+
+/** A dynamic object as its staged data was last written: the mesh, its world matrix's version and its local bounds. */
+interface PlacedObject {
+  mesh: Mesh | null;
+  worldVersion: number;
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
+  /** Those bounds in world space. */
+  world: Sphere;
+  /** The world version whose matrix stands staged as last frame's at this place too (-1: none). */
+  settled: number;
+  /** The mesh's entry in `motionOf`, the map of the camera it was looked up for. */
+  motion: PreviousModel | null;
+  motionOf: WeakMap<Mesh, PreviousModel> | null;
+  /** Its object data is staged as it stands; false while it moves about undrawn. */
+  staged: boolean;
+  /** The frustum plane it was last found outside of. */
+  outside: number;
+  /** This frame's findings: the camera may see it, and it moved since the last. */
+  inView: boolean;
+  moved: boolean;
+  /**
+   * Its mesh had no instances to draw but a pipeline ready for them, for the
+   * material's stateVersion and textureSlotsVersion here and the target
+   * formats of `idleRound` (-1: none).
+   */
+  idle: number;
+  idleSlots: number;
+  idleRound: number;
+}
+
 interface DrawItem {
   mesh: Mesh;
   state: DrawState;
@@ -387,6 +499,9 @@ interface DrawItem {
   record: GeometryRecord;
   objectIndex: number;
   renderOrder: number;
+  order: DrawOrder | null;
+  /** How it draws into the shadow maps; null for one that casts none. */
+  shadow: ShadowDrawState | null;
   pipelineId: number;
   materialId: number;
   /** The material's textureVersion when the pipeline was chosen. */
@@ -398,11 +513,28 @@ interface DrawItem {
   skinBase: number;
   /** The model matrix changed since the last frame (only while motionVectors is on). */
   moved: boolean;
+  /**
+   * The frame's camera may see it. Opaque objects out of view stay listed for
+   * shadows and mirrored views, but the frame's own passes skip them.
+   */
+  inView: boolean;
+  /** Where its mesh's skinned shape lay when last drawn (only while motionVectors is on). */
+  history: SkinHistory | null;
+}
+
+/** Where a mesh's skinned shape lay in the skinned output of `frame`. */
+interface SkinHistory {
+  frame: number;
+  base: number;
+  count: number;
 }
 
 const SKINNED_ATTRIBUTES: Record<string, VertexAttributeSource> = {
   position: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
   normal: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpX: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
+  bumpY: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 12 },
+  bumpZ: { itemSize: 3, format: 'float32x3', stride: SKINNED_VERTEX_STRIDE, offset: 0 },
 };
 
 /** A skinned mesh's motion draw: this frame's and last frame's skinned positions. */
@@ -411,7 +543,20 @@ const SKINNED_MOTION_ATTRIBUTES: ReadonlyMap<string, VertexAttributeSource> = ne
   ['previousPosition', SKINNED_ATTRIBUTES.position],
 ]);
 
-interface TextureGroup { version: number; samplerRevision: number; group: GPUBindGroup }
+/**
+ * A material's texture bind groups: the current one, and those of textures it
+ * had before (an animation comes back to each of its frames).
+ */
+interface TextureGroups {
+  version: number;
+  slotsVersion: number;
+  samplerRevision: number;
+  group: GPUBindGroup;
+  slots: readonly string[];
+  made: { bound: readonly Pick<MaterialTexture, 'texture' | 'sampler'>[]; group: GPUBindGroup }[];
+}
+/** Bind groups kept per material; an animation with more frames makes its oldest again. */
+const TEXTURE_GROUPS_KEPT = 64;
 
 /** A shader that writes an ID per draw (picking, outline masks), drawn like the scene. */
 interface IdDrawVariant { shader: string; layouts: readonly string[]; format: GPUTextureFormat }
@@ -452,6 +597,8 @@ export class Renderer {
   /** The frame's shadow-casting lights; refill each frame (begin / add). */
   readonly shadows: ShadowMaps;
   readonly targets: RenderTargets;
+  /** The picture being drawn, wherever the effects have moved it. */
+  private readonly sceneColor: SceneColor;
   readonly bundles = new StaticBundles();
   readonly culler: GpuCuller | null;
   /** Indirect draws are issued (RendererOptions.indirectDraws). */
@@ -493,6 +640,17 @@ export class Renderer {
   keepSceneDepth = false;
   private sceneDepthWritten = false;
   /**
+   * Also hand the post effects PostEffectTarget.solidDepth: the opaque depth
+   * plus the blended surfaces whose shader is in {@link solidDepthShaders},
+   * wherever they are more solid than see-through. Clothes and hair cut out by
+   * a blended texture are in it; glass and smoke are not. Splits the forward
+   * pass like keepSceneDepth.
+   */
+  keepSolidDepth = false;
+  /** Shaders with a SOLID_DEPTH variant. */
+  readonly solidDepthShaders = new Set<string>();
+  private solidDepthWritten = false;
+  /**
    * Write motion vectors for what moved on its own and hand them to the post
    * effects as PostEffectTarget.motion. Opaque draws whose shader is in
    * {@link motionShaders} write theirs in the forward pass (the motion target
@@ -518,11 +676,34 @@ export class Renderer {
   }
   private motionWritten = false;
   /** Each dynamic mesh's model matrix at the frame it was last prepared. */
-  private previousModels = new WeakMap<Mesh, { frame: number; matrix: Float32Array }>();
+  private previousModels = new WeakMap<Mesh, PreviousModel>();
   /** Where each skinned mesh's shape sat in the skinned output, by frame. */
-  private skinHistory = new WeakMap<Mesh, { frame: number; base: number; count: number }>();
+  private skinHistory = new WeakMap<Mesh, SkinHistory>();
+  /** This frame's motion draws and skinned opaques, refilled by encodeMotion. */
+  private readonly motionItems: DrawItem[] = [];
+  private readonly skinnedItems: DrawItem[] = [];
+  /** The motion pass, over what the forward pass left and alone. */
+  private readonly motionPasses = [true, false].map((forward) => new PassCache((view, depth) => ({
+    label: 'motion',
+    colorAttachments: [{ view, loadOp: forward ? 'load' : 'clear', storeOp: 'store' }],
+    depthStencilAttachment: { view: depth!, depthReadOnly: true },
+  })));
+  private readonly depthResolvePass = new PassCache((view) => ({
+    label: 'depth-resolve',
+    colorAttachments: [],
+    depthStencilAttachment: { view, depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  }));
+  private readonly shadowPass = new PassCache((view) => ({
+    label: 'shadow',
+    colorAttachments: [],
+    depthStencilAttachment: { view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
+  }));
   private motionModels: Buffer | null = null;
   private motionModelData = new Float32Array(0);
+  /** The staged matrices written since the last upload, by object index; `motionWhole` when the buffer is new. */
+  private motionFirst = Infinity;
+  private motionLast = -1;
+  private motionWhole = true;
   private motionUniforms: Buffer | null = null;
   private readonly motionData = new Float32Array(MOTION_UNIFORM_FLOATS);
   private motionGroup: GPUBindGroup | null = null;
@@ -563,12 +744,16 @@ export class Renderer {
   visibleMatricesOnly: boolean;
 
   private readonly frameLayout = createFrameUniformsLayout();
+  private readonly frameOffsets = frameUniformOffsets(this.frameLayout);
+  private readonly frameFloats: Float32Array;
+  private readonly frameWords: Uint32Array;
   private readonly frameData: ArrayBuffer;
   private readonly frameBuffer: Buffer;
   private frameBindGroup: GPUBindGroup | null = null;
   /** This frame's scene light sets as [offset, count] light lists: global, lightmap, bump. */
   private readonly sceneLightLists = [0, 0, 0, 0, 0, 0];
-  private frameBindGroupKey = '';
+  /** The generations the frame bind group was made for. */
+  private readonly frameBindGroupKey: number[] = [];
   private readonly emptyGroup: GPUBindGroup;
   /**
    * Instance binding 2 when no GPU count applies: every word ~0, so a
@@ -576,14 +761,25 @@ export class Renderer {
    */
   private readonly noInstanceLimit: Buffer;
   private readonly drawStates = new WeakMap<Mesh, DrawState>();
+  /** This frame's dynamic meshes' geometry records, by place in `dynamic`. */
+  private readonly dynamicRecords: GeometryRecord[] = [];
+  /** What each dynamic object's staged data was written from, by position in `dynamic`. */
+  private readonly placed: PlacedObject[] = [];
+  /** The frame camera's view volume. */
+  private readonly planes = new FrustumPlanes();
+  private readonly resting = new RestingObjects();
+  /** The places prepared for drawing this frame. */
+  private readonly drawnPlaces: number[] = [];
+  private readonly instanceParams = new Uint32Array(4);
+  /** The object index `placed` starts at. */
+  private placedBase = -1;
   /** drawState's target-format keys, by overlay * 2 + normals, and the settings they were built from. */
   private formatKeys: string[] = [];
   private formatKeysFor: [number, GPUCompareFunction | '', boolean] = [0, '', false];
-  private readonly textureGroups = new WeakMap<Material, TextureGroup>();
+  private readonly textureGroups = new WeakMap<Material, TextureGroups>();
   /** What each pass or bundle encoder has bound, so draws skip rebinding it. */
   private readonly bound = new BoundState();
   /** Whether each material's textures live on this renderer's device, by texture version. */
-  private readonly onDevice = new WeakMap<Material, { version: number; ok: boolean }>();
   private _anisotropy = 1;
   /** Bumped when material sampling changes, so texture groups and bundles rebuild. */
   private samplerRevision = 0;
@@ -609,36 +805,55 @@ export class Renderer {
    * before overlays added later.
    */
   readonly outline: OutlineEffect;
-  private readonly staticLists = new Map<string | number, Mesh[]>();
-  private readonly dynamic: Mesh[] = [];
+  /** This frame's visible meshes, and its lists of static (by bundle group) and dynamic ones. */
+  private readonly collector: SceneCollector;
+  private readonly staticLists: ReadonlyMap<string | number, readonly Mesh[]>;
+  private readonly dynamic: readonly Mesh[];
+  /** Casters that only draw into the shadow maps. */
+  private readonly shadowOnly: Mesh[];
   private readonly opaque: DrawItem[] = [];
   private readonly transparent: DrawItem[] = [];
+  /** What this frame's transparents ask of the forward pass. */
+  private transparentReadsColor = false;
+  private transparentReadsDepth = false;
+  private transparentQueries = false;
   private readonly distortionMasks: DrawItem[] = [];
   private readonly glowItems: DrawItem[] = [];
   /** Screen bounds of this frame's glowItems (see OpaqueEffectInputs.glowBounds). */
   private readonly glowBounds: ScreenBounds = new Float32Array(4);
-  private readonly casters: DrawItem[] = [];
+  private readonly casters = new ShadowCasters<DrawItem>();
+  /** The number each shadow pipeline goes by (ShadowDrawState.group). */
+  private readonly shadowGroups = new Map<string, number>();
   private readonly overlayItems: DrawItem[] = [];
   /** Frame the overlay depth was last drawn (distortion clears it otherwise). */
   private overlayFrame = -1;
-  private readonly shadowStates = new WeakMap<Mesh, ShadowDrawState>();
   private readonly shadowLayerGroups: GPUBindGroup[] = [];
   private shadowFrameGroup: GPUBindGroup | null = null;
   private shadowFrameKey = -1;
   private readonly itemPool: DrawItem[] = [];
+  /** Where the shadow-only casters stood when last staged, from object index `shadowOnlyFirst` on. */
+  private readonly shadowOnlyPlaces: { mesh: Mesh | null; worldVersion: number; geometry: Geometry | null; revision: number; world: Sphere }[] = [];
+  private shadowOnlyFirst = -1;
+  private readonly shadowOnlyStates = new WeakMap<Mesh, { geometry: Geometry; revision: number; topology: string; shadow: ShadowDrawState | null }>();
+  /** Items the last render filled. */
+  private itemsInUse = 0;
   private presentGroup: GPUBindGroup | null = null;
   /** The present pass's parameters: x the display gamma. */
   private presentParams: Buffer | null = null;
   private presentGamma = Number.NaN;
+  private presentedAlpha = false;
   /**
    * Display gamma, applied to the whole frame as it reaches the screen
    * (output = input ^ gamma, after exposure). 1 leaves it as drawn; below 1
    * brightens, above 1 darkens.
    */
   displayGamma = 1;
+  /** Keep the scene's alpha in the output (premultiplied, with a clear clearAlpha), for a view laid over other art. */
+  presentAlpha = false;
   private distortionGroup: GPUBindGroup | null = null;
   private distortionGroupKey = '';
-  private presentGroupGeneration = -1;
+  /** The scene texture the group was made for. */
+  private presentGroupColor: Texture | null = null;
   private camera: GPUCamera | null = null;
   private frame = 0;
   private lastTime = performance.now();
@@ -715,13 +930,20 @@ export class Renderer {
     this.layouts = new BindGroupLayoutCache(device);
     this.samplers = new SamplerCache(device);
     this.geometries = new GeometryPool(device);
+    this.collector = new SceneCollector(device);
+    this.staticLists = this.collector.staticLists;
+    this.dynamic = this.collector.dynamic;
+    this.shadowOnly = this.collector.shadowOnly;
     this.materials = new MaterialRegistry(device);
     this.objects = new ObjectDataBuffer(device);
     this.lights = new LightBuffer(device);
-    this.shadows = new ShadowMaps(device, options.shadowMapSize ?? 2048);
+    this.shadows = new ShadowMaps(device, options.shadowMapSize);
     this.targets = new RenderTargets(device);
+    this.sceneColor = new SceneColor(this.targets, this.sceneFormat);
 
     this.frameData = this.frameLayout.createArrayBuffer();
+    this.frameFloats = new Float32Array(this.frameData);
+    this.frameWords = new Uint32Array(this.frameData);
     this.frameBuffer = new Buffer(device, { label: 'frame-uniforms', size: this.frameLayout.bufferSize, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.waterRipples = new Buffer(device, { label: 'water-ripples', size: WATER_RIPPLE_BYTES, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
     this.waterShore = device.createTexture({ label: 'water-shore', size: [1, 1], format: 'rgba32float', usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
@@ -737,8 +959,8 @@ export class Renderer {
       // Opaque scene depth, for transparents that read it (soft particles).
       { binding: 7, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'depth' } },
       // Integrated volumetric fog (fog chunk) and its sampler.
-      { binding: 8, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
-      { binding: 9, visibility: ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
+      { binding: 8, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, texture: { sampleType: 'float', viewDimension: '3d' } },
+      { binding: 9, visibility: ShaderStage.VERTEX | ShaderStage.FRAGMENT, sampler: { type: 'filtering' } },
       // Opaque scene colour, for transparents that read it (refracting water).
       { binding: 10, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } },
       // Water ripple rings (enhanced water), see setWaterRipples.
@@ -865,12 +1087,13 @@ export class Renderer {
     this.camera = camera;
     if (this.autoUpdateMatrices && this.visibleMatricesOnly) {
       // Both walks cover the same visible nodes: make one.
-      this.beginCollect();
+      const collector = this.collector;
+      collector.begin();
       // The scene's children (rooms) replay their last walk while unchanged.
       Node.changeEpoch++;
-      scene.updateVisibleMatrixWorldAndVisitChildrenCached(this.collectNode, this.replayNode);
-      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisit(this.collectNode);
-      this.endCollect();
+      scene.updateVisibleMatrixWorldAndVisitChildrenCached(collector.visit, collector.replay, collector.visitRun);
+      if (roots) for (const root of roots) root.updateVisibleMatrixWorldAndVisitSettled(collector.visit, isMeshNode, false, collector.visitRun);
+      collector.end();
     } else {
       if (this.autoUpdateMatrices) {
         scene.updateMatrixWorld();
@@ -910,6 +1133,7 @@ export class Renderer {
     mark = next;
 
     this.sceneDepthWritten = false;
+    this.solidDepthWritten = false;
     this.motionWritten = false;
     this.stopped = false;
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
@@ -935,7 +1159,7 @@ export class Renderer {
     const stats = this.stats;
     stats.frame = this.frame++;
     stats.pendingPipelines = this.pipelines.pendingCount;
-    stats.objects = this.bundles.staticCount + this.dynamic.length;
+    stats.objects = this.bundles.staticCount + this.dynamic.length + this.shadowOnly.length;
     stats.materials = this.materials.size;
   }
 
@@ -1001,9 +1225,13 @@ export class Renderer {
       const motionGroup = this.bundleMotion ? this.ensureMotionGroup() : null;
       if (motionGroup) pass.setBindGroup(3, motionGroup);
       for (const item of this.opaque) {
+        // Hidden since the last frame, and its buffers may be gone with it
+        // (a room's grass, when it is grown again).
+        if (!item.mesh.visible) continue;
         // Items are as the last frame prepared them: one whose textures have
         // changed since may need another pipeline, so it waits for the next.
         if (item.mesh.material.textureVersion !== item.textureVersion) continue;
+        if (!item.mesh.instances && !camera.frustum.intersectsSphere(this.worldSphere(item))) continue;
         this.drawItem(pass, item, undefined);
       }
     }
@@ -1181,58 +1409,63 @@ export class Renderer {
   // --- frame preparation ---------------------------------------------------
 
   private collect(scene: Node, roots?: readonly Node[]): void {
-    this.beginCollect();
-    scene.traverseVisible(this.collectNode);
-    if (roots) for (const root of roots) root.traverseVisible(this.collectNode);
-    this.endCollect();
-  }
-
-  private beginCollect(): void {
-    for (const list of this.staticLists.values()) list.length = 0;
-    this.dynamic.length = 0;
-  }
-
-  private endCollect(): void {
-    for (const [key, list] of this.staticLists) if (list.length === 0) this.staticLists.delete(key);
+    const collector = this.collector;
+    collector.begin();
+    scene.traverseVisible(collector.visit);
+    if (roots) for (const root of roots) root.traverseVisible(collector.visit);
+    collector.end();
   }
 
   /**
-   * What a cached scene walk keeps for a node: static meshes (which do not
-   * move: their bundles hold their matrices) are collected again, other nodes
-   * are not drawn, and a dynamic mesh keeps its subtree walking every frame.
+   * Casters no colour pass draws: `first` is their first object index, `pooled`
+   * the first free draw item. `kept`: the staged objects are where they were
+   * last frame, so one that stands still needs no staging.
    */
-  private readonly replayNode = (node: Node): boolean | null => {
-    const mesh = node as Mesh;
-    if (!mesh.isMesh) return false;
-    return mesh.static ? true : null;
-  };
-
-  private readonly collectNode = (node: Node): void => {
-    const mesh = node as Mesh;
-    if (!mesh.isMesh || !mesh.material.visible || !this.texturesOnDevice(mesh.material)) return;
-    if (mesh.static && !mesh.skin && !mesh.dangly && !mesh.instances && !mesh.material.transparent) {
-      let list = this.staticLists.get(mesh.bundleGroup);
-      if (!list) this.staticLists.set(mesh.bundleGroup, list = []);
-      list.push(mesh);
-    } else {
-      this.dynamic.push(mesh);
+  private prepareShadowOnly(first: number, pooled: number, kept: boolean): void {
+    const meshes = this.shadowOnly, places = this.shadowOnlyPlaces, objects = this.objects, casters = this.casters;
+    if (!casters.wanted) {
+      places.length = 0;
+      return;
     }
-  };
-
-  /**
-   * False for a material still holding textures from another device (one
-   * lost and replaced): it is skipped until its owner rebuilds it, rather
-   * than failing validation every frame.
-   */
-  private texturesOnDevice(material: Material): boolean {
-    const cached = this.onDevice.get(material);
-    if (cached && cached.version === material.textureVersion) return cached.ok;
-    let ok = true;
-    for (const { texture } of material.textures.values()) {
-      if (texture.device !== this.device) { ok = false; break; }
+    if (places.length > meshes.length) places.length = meshes.length;
+    if (!kept || this.shadowOnlyFirst !== first) places.length = 0;
+    this.shadowOnlyFirst = first;
+    let firstChanged = meshes.length, lastChanged = -1;
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i], index = first + i;
+      const place = places[i] ??= { mesh: null, worldVersion: -1, geometry: null, revision: -1, world: new Sphere() };
+      if (place.mesh !== mesh || place.worldVersion !== mesh.worldVersion || place.geometry !== mesh.geometry || place.revision !== mesh.geometry.revision || !mesh.matrixWorldAutoUpdate) {
+        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
+        place.geometry = mesh.geometry; place.revision = mesh.geometry.revision;
+        meshBoundingSphere(mesh, this.localSphere(mesh), place.world);
+        objects.write(index, mesh.matrixWorld, place.world, 0);
+        if (i < firstChanged) firstChanged = i;
+        lastChanged = i;
+      }
+      const item = this.itemPool[pooled + i] ??= {} as DrawItem;
+      item.mesh = mesh;
+      item.record = this.geometries.get(mesh.geometry);
+      item.objectIndex = index;
+      item.indirect = -1;
+      item.skinBase = -1;
+      item.moved = false;
+      if (mesh.shadowDrawCount === 0) continue;
+      const shadow = item.shadow = this.shadowOnlyState(mesh);
+      if (!shadow) continue;
+      shadow.pipeline ??= this.pipelines.requestRender(shadow.pipelineKey, shadow.descriptor) ?? null;
+      casters.add(item, shadow.group, place.world);
     }
-    this.onDevice.set(material, { version: material.textureVersion, ok });
-    return ok;
+    objects.upload(first + firstChanged, lastChanged - firstChanged + 1);
+  }
+
+  /** How a shadow-only mesh draws, made anew when its geometry, the layout of it or its topology changes. */
+  private shadowOnlyState(mesh: Mesh): ShadowDrawState | null {
+    const { geometry, topology } = mesh;
+    let held = this.shadowOnlyStates.get(mesh);
+    if (!held || held.geometry !== geometry || held.revision !== geometry.revision || held.topology !== topology) {
+      this.shadowOnlyStates.set(mesh, held = { geometry, revision: geometry.revision, topology, shadow: this.createShadowState(mesh, false) });
+    }
+    return held.shadow;
   }
 
   private prepareObjects(camera: GPUCamera): void {
@@ -1246,48 +1479,126 @@ export class Renderer {
     let staticTotal = 0;
     for (const list of this.staticLists.values()) staticTotal += list.length;
     const objects = this.objects;
-    const grewForStatic = objects.ensureCapacity(staticTotal + this.dynamic.length);
-    const reassigned = this.bundles.sync(this.staticLists, this.recorder);
+    const dynamicCount = this.dynamic.length + this.shadowOnly.length;
+    const grewForStatic = objects.ensureCapacity(staticTotal + dynamicCount);
+    const reassigned = this.bundles.sync(this.staticLists, this.recorder, this.collector.staticChanges);
     // Allocate every static geometry now: growing the pool later in the frame
     // (while recording bundles) would leave earlier bundles and skin jobs
-    // pointing at the retired buffers.
-    for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
-    for (const mesh of this.dynamic) this.geometries.get(mesh.geometry);
+    // pointing at the retired buffers. The sync did it when nothing changed.
+    if (reassigned) for (const list of this.staticLists.values()) for (const mesh of list) this.geometries.get(mesh.geometry);
+    const dynamic = this.dynamic;
     if (reassigned || grewForStatic) objects.upload(0, this.bundles.staticCount);
 
     // Dynamic objects follow the prefix.
     const base = this.bundles.staticCount;
-    if (objects.ensureCapacity(base + this.dynamic.length)) objects.upload(0, base);
+    const grew = objects.ensureCapacity(base + dynamicCount);
+    if (grew) objects.upload(0, base);
+    const objectsReplaced = grew || grewForStatic;
     this.opaque.length = 0;
     this.transparent.length = 0;
+    this.transparentReadsColor = this.transparentReadsDepth = this.transparentQueries = false;
     this.distortionMasks.length = 0;
     this.glowItems.length = 0;
     clearScreenBounds(this.glowBounds);
-    this.casters.length = 0;
+    const casters = this.casters;
+    casters.begin(this.shadows);
     this.overlayItems.length = 0;
     this.culler?.reset();
     this.skinner.reset();
-    const frustum = camera.frustum;
+    const planes = this.planes;
+    planes.set(camera.frustum);
     const motion = this.motionVectors;
     if (motion) this.ensureMotionModels(objects.capacity);
     let pooled = 0;
-    for (let i = 0; i < this.dynamic.length; i++) {
-      const mesh = this.dynamic[i];
-      const index = base + i;
-      const materialIndex = this.materials.acquire(mesh.material);
-      const world = worldBoundingSphere(this.localSphere(mesh), mesh.matrixWorld, _sphere);
-      const [lights0, lights1] = this.lights.pushList(mesh.lights);
-      objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lights0, lights1);
-      const moved = motion && this.notePreviousModel(mesh, index);
+    // Meshes of one model come in a run and share its light list.
+    let lastLights: readonly number[] | null = null, lastList = 0;
+    const placed = this.placed;
+    if (placed.length > dynamic.length) placed.length = dynamic.length;
+    // Objects staged at other indices, or in a buffer since replaced, go up whole.
+    const kept = this.placedBase === base;
+    this.placedBase = base;
+    let firstChanged = kept && !objectsReplaced ? dynamic.length : 0, lastChanged = kept && !objectsReplaced ? -1 : dynamic.length - 1;
+    const idleRound = this.idleFormats();
+    // First what the frame draws, so that the rest costs no more than a look.
+    const resting = this.resting, drawn = this.drawnPlaces;
+    let drawnCount = 0;
+    resting.begin(dynamic.length, motion ? this.previousModels : null, this.motionFrame, kept);
+    for (let i = 0; i < dynamic.length; i++) {
+      const mesh = dynamic[i];
+      if (resting.rests(i, mesh, planes)) { stats.culled++; continue; }
+      const material = mesh.material, instances = mesh.instances;
+      if (instances !== null && instances.count <= 0 && !instances.indirect && kept && i < placed.length) {
+        // An emitter between bursts, looked at before.
+        const last = placed[i];
+        if (last.mesh === mesh && last.idle === material.stateVersion && last.idleSlots === material.textureSlotsVersion && last.idleRound === idleRound) continue;
+      }
+      const local = this.localSphere(mesh);
+      const place = placed[i] ??= { mesh: null, worldVersion: -1, x: 0, y: 0, z: 0, radius: 0, world: new Sphere(), settled: -1, motion: null, motionOf: null, staged: false, outside: 0, inView: false, moved: false, idle: -1, idleSlots: -1, idleRound: -1 };
+      const world = place.world;
+      const center = local.center;
+      const still = kept && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true;
+      if (!still || place.x !== center.x || place.y !== center.y || place.z !== center.z || place.radius !== local.radius) {
+        if (!still) { place.settled = -1; place.motionOf = null; }
+        if (place.mesh !== mesh) place.idle = -1;
+        place.mesh = mesh; place.worldVersion = mesh.worldVersion;
+        place.x = center.x; place.y = center.y; place.z = center.z; place.radius = local.radius;
+        place.staged = false;
+        meshBoundingSphere(mesh, local, world);
+      }
+      const transparent = material.transparent;
+      // Instances (particles, grass) draw no motion from their model matrix.
+      place.moved = motion && instances === null && this.notePreviousModel(mesh, base + i, place);
       if (world.radius < 0) continue;
-      const transparent = mesh.material.transparent;
-      const gpuCull = !transparent && !mesh.overlay && this.culler !== null && !mesh.instances;
-      if (!gpuCull && !frustum.intersectsSphere(world)) { stats.culled++; continue; }
+      const outside = planes.outside(world, place.outside);
+      place.inView = outside < 0;
+      if (outside >= 0) {
+        place.outside = outside;
+        stats.culled++;
+        if (transparent || mesh.overlay || this.culler === null || instances) {
+          if (!motion || place.settled === mesh.worldVersion) resting.rest(i, mesh, world, outside, motion ? place.motion : null);
+          continue;
+        }
+      }
+      drawn[drawnCount++] = i;
+    }
+    // Every geometry drawn is allocated before any is used: growing the pool replaces its buffers.
+    const records = this.dynamicRecords;
+    for (let n = 0; n < drawnCount; n++) records[n] = this.geometries.get(dynamic[drawn[n]].geometry);
+    if (records.length > drawnCount) records.length = drawnCount;
+    if (casters.wanted) for (const mesh of this.shadowOnly) this.geometries.get(mesh.geometry);
+    for (let n = 0; n < drawnCount; n++) {
+      const i = drawn[n], index = base + i;
+      const mesh = dynamic[i], place = placed[i], world = place.world;
+      const material = mesh.material, transparent = material.transparent, instances = mesh.instances;
       const state = this.drawState(mesh);
       if (state === FAILED) continue;
-      const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+      const pipeline = state.pipeline ??= this.pipelines.requestRender(state.pipelineKey, state.descriptor) ?? null;
       if (!pipeline) { stats.pendingDraws++; continue; }
-      const record = this.geometries.get(mesh.geometry);
+      // Nothing to draw (an emitter between bursts), though its pipeline is kept ready.
+      if (instances && instances.count <= 0 && !instances.indirect) {
+        place.idle = material.stateVersion; place.idleSlots = material.textureSlotsVersion; place.idleRound = idleRound;
+        continue;
+      }
+      // It draws: its object data must be what it is now.
+      const materialIndex = this.materials.acquire(material);
+      const lights = mesh.lights;
+      const lightCount = lights ? lights.length : 0;
+      let lightList = 0;
+      if (lightCount) {
+        if (lights !== lastLights) { lastLights = lights; lastList = this.lights.listOffset(lights!); }
+        lightList = lastList;
+      }
+      let changed = true;
+      if (place.staged) changed = objects.writeDraw(index, materialIndex, lightList, lightCount);
+      else {
+        objects.write(index, mesh.matrixWorld, world, materialIndex, 0, lightList, lightCount);
+        place.staged = true;
+      }
+      if (changed) {
+        if (i < firstChanged) firstChanged = i;
+        if (i > lastChanged) lastChanged = i;
+      }
+      const record = records[n];
       const item = this.itemPool[pooled] ??= {} as DrawItem;
       pooled++;
       item.mesh = mesh;
@@ -1296,54 +1607,74 @@ export class Renderer {
       item.record = record;
       item.objectIndex = index;
       item.renderOrder = mesh.renderOrder;
+      item.order = mesh.order;
       item.pipelineId = state.pipelineId;
-      item.materialId = mesh.material.id;
-      item.textureVersion = mesh.material.textureVersion;
+      item.materialId = material.id;
+      item.textureVersion = material.textureVersion;
       item.depth = mesh.sortCenter
         ? mesh.sortCenter.distanceTo(camera.position)
         : boundsSortDepth(world.center.distanceTo(camera.position), world.radius);
       item.depth -= mesh.sortBias;
       item.indirect = -1;
-      item.moved = moved;
+      item.moved = place.moved;
+      item.inView = place.inView;
       item.skinBase = !state.skinned ? -1 : mesh.dangly ? this.skinner.addDangly(mesh.dangly) : this.skinner.add(mesh.geometry, record, mesh.skin!);
-      if (mesh.material.distortionMask) {
+      if (material.distortionMask) {
         this.distortionMasks.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
+        if (instances) this.syncInstances(instances, index, item);
         continue;
       }
       if (mesh.overlay) {
         this.overlayItems.push(item);
-        if (mesh.instances) this.syncInstances(mesh.instances, index, item);
+        if (instances) this.syncInstances(instances, index, item);
         continue;
       }
-      (transparent ? this.transparent : this.opaque).push(item);
+      if (transparent) {
+        this.transparent.push(item);
+        if (material.readsSceneColor) this.transparentReadsColor = true;
+        if (material.readsSceneDepth) this.transparentReadsDepth = true;
+        if (mesh.queryOcclusion) this.transparentQueries = true;
+      } else this.opaque.push(item);
       if (transparent && state.glowKey) {
         this.glowItems.push(item);
         // An instanced mesh's sphere does not hold its instances.
-        if (mesh.instances) fillScreenBounds(this.glowBounds);
+        if (instances) fillScreenBounds(this.glowBounds);
         else expandScreenBounds(this.glowBounds, world, camera.viewProjectionMatrix);
       }
-      if (mesh.instances) this.syncInstances(mesh.instances, index, item);
-      else if (mesh.castShadow && !transparent && mesh.material.blending !== 'additive') this.casters.push(item);
+      if (instances) this.syncInstances(instances, index, item);
+      else if (casters.wanted && mesh.castShadow && mesh.shadowDrawCount !== 0) {
+        const shadow = item.shadow = this.shadowState(item);
+        if (shadow) {
+          // Asked for even when it lands in no map yet: ready by the time it does.
+          shadow.pipeline ??= this.pipelines.requestRender(shadow.pipelineKey, shadow.descriptor) ?? null;
+          // A deformed shape can reach past its bounds (sure ones cost more than the draw), and one that places itself is not where they are.
+          casters.add(item, shadow.group, state.skinned || mesh.placesItself ? null : world);
+        }
+      }
     }
-    objects.upload(base, this.dynamic.length);
-    if (motion && this.dynamic.length) {
-      this.device.queue.writeBuffer(this.motionModels!.handle, base * 64, this.motionModelData.buffer, base * 64, this.dynamic.length * 64);
+    this.prepareShadowOnly(base + dynamic.length, pooled, kept && !objectsReplaced);
+    // Items left over from a busier frame would keep that scene's models alive.
+    const itemsUsed = pooled + (casters.wanted ? this.shadowOnly.length : 0);
+    for (let i = itemsUsed; i < this.itemsInUse; i++) releaseItem(this.itemPool[i]);
+    this.itemsInUse = itemsUsed;
+    objects.upload(base + firstChanged, lastChanged - firstChanged + 1);
+    if (motion && dynamic.length) {
+      const first = this.motionWhole ? base : this.motionFirst, last = this.motionWhole ? base + dynamic.length - 1 : this.motionLast;
+      if (last >= first) this.device.queue.writeBuffer(this.motionModels!.handle, first * 64, this.motionModelData.buffer, first * 64, (last - first + 1) * 64);
+      this.motionWhole = false;
+      this.motionFirst = Infinity;
+      this.motionLast = -1;
     }
     this.materials.flush();
 
     this.opaque.sort(compareOpaque);
-    this.transparent.sort(compareTransparent);
-    // Opaque overlay first, then transparent back to front.
-    this.overlayItems.sort((a, b) => {
-      const at = a.mesh.material.transparent ? 1 : 0, bt = b.mesh.material.transparent ? 1 : 0;
-      return at !== bt ? at - bt : at ? compareTransparent(a, b) : compareOpaque(a, b);
-    });
+    sortTransparent(this.transparent);
+    this.overlayItems.sort(compareOverlay);
     this.overlay.enabled = this.overlayItems.length > 0;
     if (this.culler) {
       let culled = 0;
       for (const item of this.opaque) {
-        if (item.mesh.instances) continue;
+        if (item.mesh.instances || !item.inView) continue;
         culled++;
         const indexed = item.record.index !== null;
         const baseVertex = item.skinBase >= 0 ? 0 : item.record.baseVertex;
@@ -1375,6 +1706,7 @@ export class Renderer {
     const data = new Float32Array(capacity * 16);
     data.set(this.motionModelData.subarray(0, Math.min(this.motionModelData.length, data.length)));
     this.motionModelData = data;
+    this.motionWhole = true;
     this.motionModels?.dispose();
     this.motionModels = new Buffer(this.device, { label: 'motion-previous-models', size: data.byteLength, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
     this.motionGroup = null;
@@ -1385,22 +1717,40 @@ export class Renderer {
    * current one when it was not drawn then) and remember the current one.
    * True when it moved since.
    */
-  private notePreviousModel(mesh: Mesh, index: number): boolean {
+  private notePreviousModel(mesh: Mesh, index: number, place: PlacedObject): boolean {
+    const models = this.previousModels, version = mesh.matrixWorldAutoUpdate === true ? mesh.worldVersion : -1;
+    let entry = place.motionOf === models ? place.motion : null;
+    // Standing where it stood, with that already staged here.
+    if (entry !== null && version >= 0 && entry.version === version && place.settled === version && entry.frame === this.motionFrame - 1) {
+      entry.frame = this.motionFrame;
+      return false;
+    }
     const current = mesh.matrixWorld.elements;
-    let entry = this.previousModels.get(mesh);
+    if (entry === null) {
+      entry = models.get(mesh) ?? null;
+      if (entry === null) models.set(mesh, entry = { frame: -2, version: -1, matrix: new Float32Array(16), resting: -1 });
+      // It rested at another place until now.
+      else if (entry.resting >= 0) this.resting.wake(entry.resting);
+      place.motion = entry;
+      place.motionOf = models;
+    }
+    const previous = entry.matrix, staged = this.motionModelData, o = index * 16;
     let moved = false;
-    if (entry && entry.frame === this.motionFrame - 1) {
-      const previous = entry.matrix;
-      this.motionModelData.set(previous, index * 16);
+    if (entry.frame === this.motionFrame - 1) {
       for (let i = 0; i < 16; i++) {
-        if (previous[i] !== Math.fround(current[i])) { moved = true; break; }
+        const was = previous[i];
+        staged[o + i] = was;
+        previous[i] = current[i];
+        if (was !== previous[i]) moved = true;
       }
     } else {
-      this.motionModelData.set(current, index * 16);
+      for (let i = 0; i < 16; i++) staged[o + i] = previous[i] = current[i];
     }
-    if (!entry) this.previousModels.set(mesh, entry = { frame: 0, matrix: new Float32Array(16) });
-    entry.matrix.set(current);
     entry.frame = this.motionFrame;
+    entry.version = version;
+    place.settled = moved ? -1 : version;
+    if (index < this.motionFirst) this.motionFirst = index;
+    if (index > this.motionLast) this.motionLast = index;
     return moved;
   }
 
@@ -1442,26 +1792,31 @@ export class Renderer {
   private encodeMotion(encoder: GPUCommandEncoder, sceneDepth: Texture, camera: GPUCamera): void {
     const group = this.ensureMotionGroup();
     if (!group || !this.frameBindGroup) return;
-    const items = this.opaque.filter((item) => (item.moved || item.skinBase >= 0) && !item.mesh.instances && item.mesh.topology.startsWith('triangle'));
+    const items = this.motionItems, skinnedItems = this.skinnedItems;
+    items.length = skinnedItems.length = 0;
+    for (const item of this.opaque) {
+      if (item.skinBase >= 0) {
+        item.history = this.skinHistory.get(item.mesh) ?? null;
+        skinnedItems.push(item);
+      }
+      if ((item.moved || item.skinBase >= 0) && item.inView && !item.mesh.instances && (item.mesh.topology === 'triangle-list' || item.mesh.topology === 'triangle-strip')) items.push(item);
+    }
     const forward = this.forwardMotion;
     // Over what the forward pass's own motion writers left (resolved when multisampled), else cleared here.
     if (items.length || !forward) {
-      const pass = encoder.beginRenderPass({
-        label: 'motion',
-        colorAttachments: [{ view: this.motionTarget().createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: forward ? 'load' : 'clear', storeOp: 'store' }],
-        depthStencilAttachment: { view: sceneDepth.createView(), depthReadOnly: true },
-      });
+      const pass = encoder.beginRenderPass(this.motionPasses[forward ? 0 : 1].into(this.motionTarget().createView(), sceneDepth.createView()));
       const bound = this.bound;
       bound.setBindGroup(pass, 0, this.frameBindGroup);
+      bound.setBindGroup(pass, 1, this.emptyGroup);
+      bound.setBindGroup(pass, 2, this.emptyGroup);
       bound.setBindGroup(pass, 3, group);
       for (const item of items) this.drawMotionItem(pass, item, camera.depthCompare);
       pass.end();
     }
     this.skinner.keepPrevious(encoder);
-    for (const item of this.opaque) {
-      if (item.skinBase < 0) continue;
+    for (const item of skinnedItems) {
       const count = item.mesh.geometry.vertexCount;
-      const entry = this.skinHistory.get(item.mesh);
+      const entry = item.history;
       if (entry) { entry.frame = this.motionFrame; entry.base = item.skinBase; entry.count = count; }
       else this.skinHistory.set(item.mesh, { frame: this.motionFrame, base: item.skinBase, count });
     }
@@ -1474,6 +1829,35 @@ export class Renderer {
     const count = mesh.drawCount;
     if (count === 0 || !geometry.hasAttribute('position')) return;
     const skinned = item.skinBase >= 0;
+    // The draw state is made anew when the geometry, material state or depth compare changes.
+    const { pipeline, slots } = item.state.motion ??= this.createMotionState(mesh, skinned, depthCompare);
+    const bound = this.bound;
+    bound.setPipeline(pass, pipeline);
+    const record = item.record;
+    let baseVertex = record.baseVertex;
+    if (skinned) {
+      const output = this.skinner.output.handle, base = item.skinBase;
+      // Last frame's shape, when this mesh was skinned then too with the same vertices.
+      const history = item.history, previous = this.skinner.previous;
+      const kept = previous !== null && history !== null && history.frame === this.motionFrame - 1 && history.count === geometry.vertexCount;
+      // Both shapes are found by one first vertex; only what lies between them is bound, mostly nothing.
+      const previousBase = kept ? history.base : base;
+      baseVertex = Math.min(base, previousBase);
+      for (let slot = 0; slot < slots.length; slot++) {
+        if (slots[slot] === 'previousPosition') bound.setVertexBuffer(pass, slot, kept ? previous.handle : output, (previousBase - baseVertex) * SKINNED_VERTEX_STRIDE);
+        else bound.setVertexBuffer(pass, slot, output, (base - baseVertex) * SKINNED_VERTEX_STRIDE);
+      }
+    } else for (let slot = 0; slot < slots.length; slot++) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(slots[slot])!.buffer.handle);
+    if (record.index) {
+      bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
+      pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
+    } else {
+      pass.draw(count, 1, baseVertex + mesh.drawStart, item.objectIndex);
+    }
+  }
+
+  private createMotionState(mesh: Mesh, skinned: boolean, depthCompare: GPUCompareFunction): MotionDrawState {
+    const geometry = mesh.geometry;
     const program = this.shaders.get('gpu:motion', skinned ? { PREVIOUS_POSITION: true } : {});
     const vertex = resolveVertexLayout(program.vertexInputs, skinned ? SKINNED_MOTION_ATTRIBUTES : geometry.attributes);
     const strip = mesh.topology === 'triangle-strip';
@@ -1489,37 +1873,18 @@ export class Renderer {
       primitive: { topology: mesh.topology, cullMode, stripIndexFormat: strip && geometry.index ? indexFormat : undefined },
       depthStencil: motionDepthState(depthCompare),
     }));
-    const bound = this.bound;
-    bound.setPipeline(pass, pipeline);
-    bound.setBindGroup(pass, 1, this.emptyGroup);
-    bound.setBindGroup(pass, 2, this.emptyGroup);
-    const record = item.record;
-    const output = this.skinner.output.handle;
-    // Last frame's shape, when this mesh was skinned then too with the same vertices.
-    const history = skinned ? this.skinHistory.get(mesh) : undefined;
-    const previous = this.skinner.previous;
-    const kept = !!previous && !!history && history.frame === this.motionFrame - 1 && history.count === geometry.vertexCount;
-    for (let slot = 0; slot < vertex.slots.length; slot++) {
-      const name = vertex.slots[slot];
-      if (!skinned) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(name)!.buffer.handle);
-      else if (name === 'previousPosition' && kept) bound.setVertexBuffer(pass, slot, previous!.handle, history!.base * SKINNED_VERTEX_STRIDE);
-      else bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
-    }
-    const baseVertex = skinned ? 0 : record.baseVertex;
-    if (record.index) {
-      bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
-      pass.drawIndexed(count, 1, record.firstIndex + mesh.drawStart, baseVertex, item.objectIndex);
-    } else {
-      pass.draw(count, 1, baseVertex + mesh.drawStart, item.objectIndex);
-    }
+    return { pipeline, slots: vertex.slots };
   }
 
   private ensureFrameBindGroup(): void {
     const sceneDepth = this.sceneDepthTarget();
     if (this.volumetricActive) this.volumetric.prepare();
-    const key = `${this.objects.generation}|${this.materials.generation}|${this.lights.generation}|${this.shadows.generation}|${this.targets.generation}|${this.volumetric.generation}|${this.waterShoreGeneration}`;
-    if (this.frameBindGroup && key === this.frameBindGroupKey) return;
-    this.frameBindGroupKey = key;
+    const key = this.frameBindGroupKey;
+    const objects = this.objects.generation, materials = this.materials.generation, lights = this.lights.generation, shadows = this.shadows.generation;
+    const targets = this.targets.generation, volumetric = this.volumetric.generation, shore = this.waterShoreGeneration;
+    if (this.frameBindGroup && key[0] === objects && key[1] === materials && key[2] === lights && key[3] === shadows
+      && key[4] === targets && key[5] === volumetric && key[6] === shore) return;
+    key[0] = objects; key[1] = materials; key[2] = lights; key[3] = shadows; key[4] = targets; key[5] = volumetric; key[6] = shore;
     this.frameBindGroup = this.device.createBindGroup({
       label: 'frame',
       layout: this.layouts.get('frame', []),
@@ -1542,38 +1907,47 @@ export class Renderer {
   }
 
   private writeFrameUniforms(camera: GPUCamera, width: number, height: number, time: number, delta: number, volumetric = this.volumetricActive): void {
-    const layout = this.frameLayout;
-    const data = this.frameData;
+    const at = this.frameOffsets;
+    const f = this.frameFloats;
     const env = this.environment;
-    layout.write(data, 'viewProjection', camera.viewProjectionMatrix.elements);
-    layout.write(data, 'view', camera.viewMatrix.elements);
-    layout.write(data, 'projection', camera.projectionMatrix.elements);
+    f.set(camera.viewProjectionMatrix.elements, at.viewProjection);
+    f.set(camera.viewMatrix.elements, at.view);
+    f.set(camera.projectionMatrix.elements, at.projection);
     const p = camera.position;
-    layout.write(data, 'cameraPosition', [p.x, p.y, p.z, 1]);
-    layout.write(data, 'time', [time, delta, this.frame, 0]);
+    put4(f, at.cameraPosition, p.x, p.y, p.z, 1);
+    put4(f, at.time, time, delta, this.frame, 0);
     const sun = env.sun;
     const d = sun.direction;
-    layout.write(data, 'sunDirection', [d.x, d.y, d.z, sun.enabled ? 1 : 0]);
-    layout.write(data, 'sunColor', [sun.color.r, sun.color.g, sun.color.b, 1]);
-    layout.write(data, 'ambientColor', [env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1]);
+    put4(f, at.sunDirection, d.x, d.y, d.z, sun.enabled ? 1 : 0);
+    put4(f, at.sunColor, sun.color.r, sun.color.g, sun.color.b, sun.bump ? 2 : 1);
+    put4(f, at.ambientColor, env.ambientColor.r, env.ambientColor.g, env.ambientColor.b, 1);
     const fog = env.fog;
-    layout.write(data, 'fogColor', [fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0]);
-    layout.write(data, 'fogParams', [fog.near, fog.far, env.desaturate.factor, env.desaturate.pulse]);
-    layout.write(data, 'viewport', [width, height, 1 / width, 1 / height]);
+    put4(f, at.fogColor, fog.color.r, fog.color.g, fog.color.b, fog.enabled ? 1 : 0);
+    put4(f, at.fogParams, fog.near, fog.far, env.desaturate.factor, env.desaturate.pulse);
+    put4(f, at.viewport, width, height, 1 / width, 1 / height);
     const lists = this.sceneLightLists;
-    layout.write(data, 'sceneLights', [lists[0], lists[1], lists[2], lists[3]]);
-    layout.write(data, 'bumpLights', [lists[4], lists[5], 0, 0]);
+    put4(this.frameWords, at.sceneLights, lists[0], lists[1], lists[2], lists[3]);
+    put4(this.frameWords, at.bumpLights, lists[4], lists[5], 0, 0);
     const planes = camera.frustum.planes;
     for (let i = 0; i < 6; i++) {
       const plane = planes[i];
-      layout.write(data, 'frustumPlanes', [plane.normal.x, plane.normal.y, plane.normal.z, plane.constant], i);
+      put4(f, at.frustumPlanes + i * 4, plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
     }
     const [near, , logRange] = volumetricRange(fog.far);
-    layout.write(data, 'volumetric', [volumetric ? 1 : 0, near, VOLUMETRIC_SLICES, logRange]);
-    this.device.queue.writeBuffer(this.frameBuffer.handle, 0, data);
+    put4(f, at.volumetric, volumetric ? 1 : 0, near, VOLUMETRIC_SLICES, logRange);
+    this.device.queue.writeBuffer(this.frameBuffer.handle, 0, this.frameData);
   }
 
   // --- per-mesh state ------------------------------------------------------
+
+  /** An item's bounds where its mesh stands now: as it was prepared, unless it moved since. */
+  private worldSphere(item: DrawItem): Sphere {
+    const mesh = item.mesh, local = this.localSphere(mesh), center = local.center;
+    const place = this.placed[item.objectIndex - this.placedBase];
+    if (place !== undefined && place.mesh === mesh && place.worldVersion === mesh.worldVersion && mesh.matrixWorldAutoUpdate === true
+      && place.x === center.x && place.y === center.y && place.z === center.z && place.radius === local.radius) return place.world;
+    return meshBoundingSphere(mesh, local, _sphere);
+  }
 
   private localSphere(mesh: Mesh): Sphere {
     if (mesh.instances?.boundingSphere) return mesh.instances.boundingSphere;
@@ -1593,34 +1967,52 @@ export class Renderer {
     const motion = this.forwardMotion && !mesh.overlay && !material.distortionMask && !material.transparent;
     // The same string object every call while the settings hold, so the cache check compares by identity.
     const formats = this.formatKey(mesh.overlay, normals, motion);
-    const cached = this.drawStates.get(mesh);
+    let cached = mesh.drawState as DrawState | null | undefined;
+    if (!cached || cached.owner !== this) cached = this.drawStates.get(mesh);
     // Skinned and dangly meshes both draw position/normal from the deformed output.
     const skinned = !mesh.static && ((mesh.skin !== null && isSkinnable(geometry)) || (mesh.dangly !== null && mesh.dangly.vertexCount === geometry.vertexCount));
     if (cached !== undefined && cached !== FAILED
-      && cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion && cached.textureVersion === material.textureVersion
+      && cached.skinned === skinned && cached.instanced === !!mesh.instances && cached.material === material && cached.materialState === material.stateVersion
+      // A bundle holds its texture groups, and knows by a new state that it must be recorded again.
+      && (cached.textureVersion === material.textureVersion || (!material.bundled && cached.textureSlotsVersion === material.textureSlotsVersion))
       && cached.geometry === geometry && cached.geometryRevision === geometry.revision && cached.topology === mesh.topology && cached.formats === formats) {
       return cached;
     }
     return this.rebuildDrawState(mesh, formats, skinned, samples, normals, motion);
   }
 
+  /** A number that stands while the formats draw states are made for do. */
+  private idleFormats(): number {
+    this.formatKey(false, false, false);
+    const last = this.idleFor;
+    if (last.keys !== this.formatKeys || last.normals !== this.sceneNormals || last.motion !== this.forwardMotion) {
+      last.keys = this.formatKeys; last.normals = this.sceneNormals; last.motion = this.forwardMotion;
+      last.round++;
+    }
+    return last.round;
+  }
+  private readonly idleFor = { keys: null as string[] | null, normals: false, motion: false, round: 0 };
+
   /** The target-format part of a draw state key. */
   private formatKey(overlay: boolean, normals: boolean, motion: boolean): string {
     const depthCompare = this.camera?.depthCompare ?? 'greater';
     const built = this.formatKeysFor;
-    if (this.formatKeys.length === 0 || built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers) {
-      built[0] = this._sampleCount; built[1] = depthCompare; built[2] = this.shadowReceivers;
-      const keys: string[] = [];
-      for (const over of [false, true]) {
-        for (const withNormals of [false, true]) {
-          for (const withMotion of [false, true]) {
-            keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}|${withMotion ? 'motion' : '-'}`);
-          }
+    if (built[0] !== this._sampleCount || built[1] !== depthCompare || built[2] !== this.shadowReceivers || this.formatKeys.length === 0) this.buildFormatKeys(depthCompare);
+    return this.formatKeys[(overlay ? 4 : 0) + (normals ? 2 : 0) + (motion ? 1 : 0)];
+  }
+
+  private buildFormatKeys(depthCompare: GPUCompareFunction): void {
+    const built = this.formatKeysFor;
+    built[0] = this._sampleCount; built[1] = depthCompare; built[2] = this.shadowReceivers;
+    const keys: string[] = [];
+    for (const over of [false, true]) {
+      for (const withNormals of [false, true]) {
+        for (const withMotion of [false, true]) {
+          keys.push(`${this.sceneFormat}|${DEPTH_FORMAT}|${depthCompare}|${over ? 1 : this._sampleCount}|${this.shadowReceivers ? 'shadows' : 'noshadows'}|${withNormals ? 'normals' : '-'}|${withMotion ? 'motion' : '-'}`);
         }
       }
-      this.formatKeys = keys;
     }
-    return this.formatKeys[(overlay ? 4 : 0) + (normals ? 2 : 0) + (motion ? 1 : 0)];
+    this.formatKeys = keys;
   }
 
   /** Kept out of drawState so its try/catch does not slow the cache hit path. */
@@ -1638,6 +2030,8 @@ export class Renderer {
       state = FAILED;
     }
     this.drawStates.set(mesh, state);
+    // A failed state is shared, so it is only known by the map.
+    mesh.drawState = state === FAILED ? null : state;
     return state;
   }
 
@@ -1731,17 +2125,50 @@ export class Renderer {
         multisample: { count: 1 },
       };
     } : null;
+    const solidKey = drawsSolidDepth(mesh, this.solidDepthShaders) ? `${pipelineKey}|solid` : null;
+    const solidDescriptor = solidKey ? (): GPURenderPipelineDescriptor => {
+      const solidDefines: Record<string, ShaderDefineValue> = { ...defines, SOLID_DEPTH: true };
+      delete solidDefines.WRITE_NORMALS;
+      const solidProgram = this.shaders.get(material.shader, solidDefines);
+      return {
+        label: solidKey,
+        layout: this.layouts.pipeline(layoutKeys),
+        vertex: { module: solidProgram.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers, constants },
+        fragment: { module: solidProgram.shader.module, entryPoint: 'fs_main', constants, targets: [] },
+        primitive: {
+          topology: mesh.topology,
+          cullMode: material.side === 'double' ? 'none' : material.side === 'back' ? 'front' : 'back',
+          frontFace: 'ccw',
+          stripIndexFormat: strip && geometry.index ? indexFormat : undefined,
+        },
+        // Over a copy of the resolved opaque depth, single-sampled.
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
+        multisample: { count: 1 },
+      };
+    } : null;
     return {
+      owner: this,
+      pipeline: null,
+      streams: [],
+      streamsOf: null,
+      textureGroup: null,
+      textureGroupSamplers: -1,
+      textureGroupVersion: -1,
+      shadow: null,
+      motion: null,
       pipelineKey,
       pipelineId: hashString(pipelineKey),
       descriptor,
       glowKey,
       glowDescriptor,
+      solidKey,
+      solidDescriptor,
       slots: vertex.slots,
       textured,
       material,
       materialState: material.stateVersion,
       textureVersion: material.textureVersion,
+      textureSlotsVersion: material.textureSlotsVersion,
       geometry,
       geometryRevision: geometry.revision,
       topology: mesh.topology,
@@ -1759,7 +2186,7 @@ export class Renderer {
     const countSource = this.instanceCountSource(instances);
     let resources = this.instanceResources.get(instances);
     const stale = !resources || resources.countSource !== countSource
-      || (external ? resources.bound !== external : !resources.storage || resources.capacityBytes < bytes);
+      || (external ? resources.bound !== external || resources.range !== instances.range : !resources.storage || resources.capacityBytes < bytes);
     if (stale) {
       resources?.storage?.dispose();
       const storage = external ? null : new Buffer(this.device, { label: 'instances', size: bytes, usage: BufferUsage.STORAGE | BufferUsage.COPY_DST });
@@ -1770,11 +2197,11 @@ export class Renderer {
         layout: this.layouts.get('instances', []),
         entries: [
           { binding: 0, resource: { buffer: uniform.handle } },
-          { binding: 1, resource: { buffer: bound } },
+          { binding: 1, resource: { buffer: bound, offset: instances.range?.offset, size: instances.range?.size } },
           { binding: 2, resource: { buffer: countSource } },
         ],
       });
-      resources = { storage, bound, countSource, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
+      resources = { storage, bound, range: instances.range, countSource, uniform, group, capacityBytes: bytes, version: -1, objectIndex: -1, count: -1 };
       this.instanceResources.set(instances, resources);
     }
     resources = resources!;
@@ -1785,7 +2212,9 @@ export class Renderer {
     if (resources.objectIndex !== objectIndex || resources.count !== instances.count) {
       resources.objectIndex = objectIndex;
       resources.count = instances.count;
-      this.device.queue.writeBuffer(resources.uniform.handle, 0, new Uint32Array([objectIndex, instances.count, 0, 0]));
+      const params = this.instanceParams;
+      params[0] = objectIndex; params[1] = instances.count;
+      this.device.queue.writeBuffer(resources.uniform.handle, 0, params);
     }
   }
 
@@ -1828,9 +2257,22 @@ export class Renderer {
   }
 
   private textureGroup(material: Material): GPUBindGroup {
-    const cached = this.textureGroups.get(material);
-    if (cached && cached.version === material.textureVersion && cached.samplerRevision === this.samplerRevision) return cached.group;
-    const slots = [...material.textures.keys()].sort();
+    let cached = this.textureGroups.get(material);
+    if (cached && cached.samplerRevision === this.samplerRevision && cached.slotsVersion === material.textureSlotsVersion) {
+      if (cached.version === material.textureVersion) return cached.group;
+      const { slots, made } = cached;
+      for (const { bound, group } of made) {
+        let same = true;
+        for (let i = 0; i < slots.length && same; i++) {
+          const now = material.textures.get(slots[i])!;
+          same = now.texture === bound[i].texture && now.sampler === bound[i].sampler;
+        }
+        if (!same) continue;
+        cached.version = material.textureVersion;
+        return cached.group = group;
+      }
+    } else cached = undefined;
+    const slots = cached?.slots ?? [...material.textures.keys()].sort();
     const layoutKey = this.textureLayout(material, slots);
     const entries: GPUBindGroupEntry[] = [];
     slots.forEach((slot, i) => {
@@ -1839,7 +2281,10 @@ export class Renderer {
       entries.push({ binding: i * 2 + 1, resource: this.materialSampler(t.sampler ?? DEFAULT_SAMPLER) });
     });
     const group = this.device.createBindGroup({ label: `textures:${material.name || material.id}`, layout: this.layouts.get(layoutKey, []), entries });
-    this.textureGroups.set(material, { version: material.textureVersion, samplerRevision: this.samplerRevision, group });
+    const made = cached?.made ?? [];
+    if (made.length >= TEXTURE_GROUPS_KEPT) made.shift();
+    made.push({ bound: slots.map((slot) => ({ ...material.textures.get(slot)! })), group });
+    this.textureGroups.set(material, { version: material.textureVersion, slotsVersion: material.textureSlotsVersion, samplerRevision: this.samplerRevision, group, slots, made });
     return group;
   }
 
@@ -1849,26 +2294,33 @@ export class Renderer {
     bound.setPipeline(encoder, pipeline);
     if (state.instanced) bound.setBindGroup(encoder, 1, this.instanceResources.get(mesh.instances!)!.group);
     else if (state.textured) bound.setBindGroup(encoder, 1, this.emptyGroup);
-    if (state.textured) bound.setBindGroup(encoder, 2, this.textureGroup(mesh.material));
+    if (state.textured) {
+      const { material } = mesh;
+      if (state.textureGroup === null || state.textureGroupVersion !== material.textureVersion || state.textureGroupSamplers !== this.samplerRevision) {
+        state.textureGroup = this.textureGroup(material);
+        state.textureGroupVersion = material.textureVersion;
+        state.textureGroupSamplers = this.samplerRevision;
+      }
+      bound.setBindGroup(encoder, 2, state.textureGroup);
+    }
     if (skinBase >= 0) {
       // Skinned draws use baseVertex 0: every stream is bound at this mesh's first vertex.
       const output = this.skinner.output.handle;
-      for (let slot = 0; slot < state.slots.length; slot++) {
-        const name = state.slots[slot];
-        if (name in SKINNED_ATTRIBUTES) {
-          bound.setVertexBuffer(encoder, slot, output, skinBase * SKINNED_VERTEX_STRIDE);
-        } else {
-          const pooled = record.attributeBuffers.get(name)!;
-          bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
-        }
+      const streams = resolveStreams(state, record, true), slots = state.slots;
+      for (let slot = 0; slot < streams.length; slot++) {
+        const pooled = streams[slot];
+        if (pooled === null) bound.setVertexBuffer(encoder, slot, output, (skinBase + skinnedRecordOf(slots[slot]) * record.vertexCount) * SKINNED_VERTEX_STRIDE);
+        else bound.setVertexBuffer(encoder, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
       }
     } else {
-      for (let slot = 0; slot < state.slots.length; slot++) bound.setVertexBuffer(encoder, slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+      const streams = resolveStreams(state, record, false);
+      for (let slot = 0; slot < streams.length; slot++) bound.setVertexBuffer(encoder, slot, streams[slot]!.buffer.handle);
     }
     if (record.index) bound.setIndexBuffer(encoder, record.index.buffer.handle, record.indexFormat!);
   }
 
   private readonly recorder: BundleRecorder = {
+    drawFormat: () => this.formatKey(false, this.sceneNormals, this.forwardMotion),
     drawToken: (mesh) => {
       const state = this.drawState(mesh);
       return state === FAILED ? null : state;
@@ -1983,10 +2435,9 @@ export class Renderer {
       execute: ({ encoder, camera }) => {
         if (!this.volumetricActive) return;
         const shadows = this.shadows;
-        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights.count, {
-          key: `${this.lights.generation}|${shadows.generation}`,
+        this.volumetric.encode(encoder, camera, this.environment.volumetricFog, this.lights, {
+          key: `${shadows.generation}`,
           frame: this.frameBuffer.handle,
-          lights: this.lights.buffer.handle,
           shadowData: shadows.uniforms.handle,
           shadowMaps: shadows.arrayView(),
           shadowSampler: this.samplers.get(SHADOW_SAMPLER),
@@ -2032,14 +2483,10 @@ export class Renderer {
         if (shadows.count === 0) return;
         const group = this.ensureShadowFrameGroup();
         for (let layer = 0; layer < shadows.count; layer++) {
-          const pass = encoder.beginRenderPass({
-            label: `shadow ${layer}`,
-            colorAttachments: [],
-            depthStencilAttachment: { view: shadows.layerView(layer), depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store' },
-          });
+          const pass = encoder.beginRenderPass(this.shadowPass.into(shadows.layerView(layer)));
           pass.setBindGroup(0, group);
           pass.setBindGroup(1, this.shadowLayerGroups[layer]);
-          for (const item of this.casters) this.drawShadowItem(pass, item);
+          for (const list of this.casters.groups(layer)) for (const item of list) this.drawShadowItem(pass, item);
           pass.end();
         }
       },
@@ -2061,11 +2508,12 @@ export class Renderer {
   }
 
   private shadowState(item: DrawItem): ShadowDrawState | null {
-    const mesh = item.mesh;
+    // The draw state is made anew when the geometry, its layout or skinning changes.
+    return item.state.shadow ??= this.createShadowState(item.mesh, item.skinBase >= 0);
+  }
+
+  private createShadowState(mesh: Mesh, skinned: boolean): ShadowDrawState | null {
     const geometry = mesh.geometry;
-    const skinned = item.skinBase >= 0;
-    const cached = this.shadowStates.get(mesh);
-    if (cached && cached.geometryRevision === geometry.revision && cached.skinned === skinned) return cached;
     try {
       const program = this.shaders.get('gpu:shadow', {});
       let attributes: ReadonlyMap<string, VertexAttributeSource> = geometry.attributes;
@@ -2078,11 +2526,15 @@ export class Renderer {
       const strip = mesh.topology === 'triangle-strip' || mesh.topology === 'line-strip';
       const indexFormat: GPUIndexFormat = geometry.index instanceof Uint32Array ? 'uint32' : 'uint16';
       const pipelineKey = `shadow|${program.key}|${vertex.key}|${mesh.topology}|${geometry.index ? indexFormat : '-'}`;
-      const state: ShadowDrawState = {
+      let group = this.shadowGroups.get(pipelineKey);
+      if (group === undefined) this.shadowGroups.set(pipelineKey, group = this.shadowGroups.size);
+      return {
         pipelineKey,
+        group,
+        pipeline: null,
         slots: vertex.slots,
-        geometryRevision: geometry.revision,
-        skinned,
+        streams: [],
+        streamsOf: null,
         descriptor: () => ({
           label: pipelineKey,
           layout: this.layouts.pipeline(['shadow-frame', 'shadow-layer']),
@@ -2091,8 +2543,6 @@ export class Renderer {
           depthStencil: { format: SHADOW_MAP_FORMAT, depthWriteEnabled: true, depthCompare: 'less', depthBiasSlopeScale: 1.5 },
         }),
       };
-      this.shadowStates.set(mesh, state);
-      return state;
     } catch (error) {
       const message = `cannot draw shadow for '${mesh.name}'`;
       if (!this.loggedErrors.has(message)) {
@@ -2105,29 +2555,20 @@ export class Renderer {
 
   private drawShadowItem(pass: GPURenderPassEncoder, item: DrawItem): void {
     const count = item.mesh.shadowDrawCount;
-    if (count === 0) return;
-    const state = this.shadowState(item);
-    if (!state) return;
-    const pipeline = this.pipelines.requestRender(state.pipelineKey, state.descriptor);
+    const state = item.shadow!;
+    const pipeline = state.pipeline;
     if (!pipeline) return;
     const record = item.record;
     const bound = this.bound;
     bound.setPipeline(pass, pipeline);
-    if (item.skinBase >= 0) {
-      const output = this.skinner.output.handle;
-      for (let slot = 0; slot < state.slots.length; slot++) {
-        const name = state.slots[slot];
-        if (name in SKINNED_ATTRIBUTES) {
-          bound.setVertexBuffer(pass, slot, output, item.skinBase * SKINNED_VERTEX_STRIDE);
-        } else {
-          const pooled = record.attributeBuffers.get(name)!;
-          bound.setVertexBuffer(pass, slot, pooled.buffer.handle, record.baseVertex * pooled.stride!);
-        }
-      }
-    } else {
-      for (let slot = 0; slot < state.slots.length; slot++) bound.setVertexBuffer(pass, slot, record.attributeBuffers.get(state.slots[slot])!.buffer.handle);
+    const skinned = item.skinBase >= 0;
+    // A shadow draws from positions alone. The skinned ones share a buffer, so its first vertex tells them apart.
+    if (skinned) bound.setVertexBuffer(pass, 0, this.skinner.output.handle);
+    else {
+      const streams = resolveStreams(state, record, false);
+      for (let slot = 0; slot < streams.length; slot++) bound.setVertexBuffer(pass, slot, streams[slot]!.buffer.handle);
     }
-    const baseVertex = item.skinBase >= 0 ? 0 : record.baseVertex;
+    const baseVertex = skinned ? item.skinBase : record.baseVertex;
     if (record.index) {
       bound.setIndexBuffer(pass, record.index.buffer.handle, record.indexFormat!);
       pass.drawIndexed(count, 1, record.firstIndex + item.mesh.drawStart, baseVertex, item.objectIndex);
@@ -2144,7 +2585,7 @@ export class Renderer {
       reads: ['drawArgs', 'skinnedVertices'],
       writes: ['sceneColor', 'depth'],
       execute: ({ encoder, camera, width, height }) => {
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.start();
         const depth = this.sceneDepthAttachment();
         const multisampled = this._sampleCount > 1;
         const clear = this.environment.clearColor;
@@ -2152,8 +2593,8 @@ export class Renderer {
         // Transparents that read the opaque depth, and the opaque effects,
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
-        const readsColor = this.transparent.some((item) => item.mesh.material.readsSceneColor);
-        const split = readsColor || this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparent.some((item) => item.mesh.material.readsSceneDepth);
+        const readsColor = this.transparentReadsColor;
+        const split = readsColor || this.keepSceneDepth || this.keepSolidDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparentReadsDepth;
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
@@ -2163,7 +2604,7 @@ export class Renderer {
         const motion = this.forwardMotion ? this.motionTarget() : null;
         const motionView = motion ? (multisampled ? this.motionMS() : motion).createView() : null;
         const motionResolveView = motion && multisampled ? motion.createView() : undefined;
-        const queries = !this.stopAfter && this.occlusion?.available && this.transparent.some((item) => item.mesh.queryOcclusion) ? this.occlusion : null;
+        const queries = !this.stopAfter && this.occlusion?.available && this.transparentQueries ? this.occlusion : null;
         const colorAttachment = (load: boolean): GPURenderPassColorAttachment => ({
           view: colorView,
           resolveTarget: resolveView,
@@ -2199,7 +2640,7 @@ export class Renderer {
         pass.setBindGroup(0, this.frameBindGroup!);
         if (motion) pass.setBindGroup(3, this.ensureMotionGroup()!);
         const args = this.culler?.argsBuffer.handle;
-        for (const item of this.opaque) this.drawItem(pass, item, args);
+        for (const item of this.opaque) if (item.inView) this.drawItem(pass, item, args);
         if (split) {
           pass.end();
           const sceneDepth = this.sceneDepthTarget();
@@ -2230,8 +2671,33 @@ export class Renderer {
           if (query !== undefined) pass.endOcclusionQuery();
         }
         pass.end();
+        if (this.keepSolidDepth) this.drawSolidDepth(encoder);
       },
     };
+  }
+
+  /** Copy the opaque depth and draw the solid parts of this frame's blended surfaces into the copy. */
+  private drawSolidDepth(encoder: GPUCommandEncoder): void {
+    const opaque = this.sceneDepthTarget(), solid = this.solidDepthTarget();
+    encoder.copyTextureToTexture({ texture: opaque.handle }, { texture: solid.handle }, [opaque.width, opaque.height]);
+    this.solidDepthWritten = true;
+    const pass = encoder.beginRenderPass({
+      label: 'solid-depth',
+      colorAttachments: [],
+      depthStencilAttachment: { view: solid.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+    });
+    pass.setBindGroup(0, this.frameBindGroup!);
+    const args = this.culler?.argsBuffer.handle;
+    for (const item of this.transparent) {
+      const { solidKey, solidDescriptor } = item.state;
+      const pipeline = solidKey && solidDescriptor ? this.pipelines.requestRender(solidKey, solidDescriptor) : null;
+      if (!pipeline) continue;
+      const base = item.pipeline;
+      item.pipeline = pipeline;
+      this.drawItem(pass, item, args);
+      item.pipeline = base;
+    }
+    pass.end();
   }
 
   /** Draw the glow layer: this frame's reflectedGlow transparents, tested against the opaque depth. */
@@ -2308,7 +2774,7 @@ export class Renderer {
         if (!this.environment.distortion.enabled || !this.distortionMasks.length || !map) return;
         // A queue write lands before this frame's commands run, so the map is current for the pass.
         this.environment.distortion.prepare?.();
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.texture;
         const depth = this.sceneDepthAttachment();
         const mask = this.targets.get('distortionMask', { format: DISTORTION_MASK_FORMAT, usage: TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING });
         // The masks test against the multisampled depth, so they draw multisampled and resolve into the mask.
@@ -2407,7 +2873,11 @@ export class Renderer {
 
   /** Single-sample copy of the opaque depth that transparents read (frame bind group). */
   private sceneDepthTarget(): Texture {
-    return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
+    return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.COPY_SRC | TextureUsage.RENDER_ATTACHMENT });
+  }
+
+  private solidDepthTarget(): Texture {
+    return this.targets.get('solidDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
   }
 
   /** The opaque scene colour, copied out for transparents that read it. */
@@ -2439,11 +2909,7 @@ export class Renderer {
         entries: [{ binding: 0, resource: source.createView() }],
       });
     }
-    const pass = encoder.beginRenderPass({
-      label: 'depth-resolve',
-      colorAttachments: [],
-      depthStencilAttachment: { view: target.createView(), depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' },
-    });
+    const pass = encoder.beginRenderPass(this.depthResolvePass.into(target.createView()));
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, this.depthResolveGroup);
     pass.draw(3);
@@ -2485,15 +2951,21 @@ export class Renderer {
       reads: ['sceneColor'],
       writes: ['sceneColor'],
       execute: ({ encoder }) => {
-        let target: PostEffectTarget | null = null;
+        let target: (PostEffectTarget & { color: Texture }) | null = null;
         for (const effect of this.postEffects) {
           if (this.stopped) return;
           if (effect.stage !== stage || !effect.enabled) continue;
           target ??= {
-            color: this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE }),
+            color: this.sceneColor.texture,
+            replace: () => {
+              const from = this.sceneColor.replace();
+              target!.color = this.sceneColor.texture;
+              return from;
+            },
             format: this.sceneFormat,
             generation: this.targets.generation,
             depth: this.sceneDepthWritten ? this.sceneDepthTarget() : undefined,
+            solidDepth: this.solidDepthWritten ? this.solidDepthTarget() : undefined,
             motion: this.motionWritten ? this.motionTarget() : undefined,
           };
           effect.encode(encoder, target);
@@ -2521,15 +2993,16 @@ export class Renderer {
           fragment: { module: shader.module, entryPoint: 'fs_main', targets: [{ format: outputFormat }], constants: { EXPOSURE: exposure } },
           primitive: { topology: 'triangle-list' },
         }));
-        const color = this.targets.get('sceneColor', { format: this.sceneFormat, usage: SCENE_COLOR_USAGE });
+        const color = this.sceneColor.texture;
         const params = this.presentParams ??= new Buffer(this.device, { label: 'present-params', size: 16, usage: BufferUsage.UNIFORM | BufferUsage.COPY_DST });
         const gamma = Number.isFinite(this.displayGamma) && this.displayGamma > 0 ? this.displayGamma : 1;
-        if (gamma !== this.presentGamma) {
+        if (gamma !== this.presentGamma || this.presentAlpha !== this.presentedAlpha) {
           this.presentGamma = gamma;
-          params.write(new Float32Array([gamma, 0, 0, 0]));
+          this.presentedAlpha = this.presentAlpha;
+          params.write(new Float32Array([gamma, this.presentAlpha ? 1 : 0, 0, 0]));
         }
-        if (!this.presentGroup || this.presentGroupGeneration !== this.targets.generation) {
-          this.presentGroupGeneration = this.targets.generation;
+        if (!this.presentGroup || this.presentGroupColor !== color) {
+          this.presentGroupColor = color;
           this.presentGroup = this.device.createBindGroup({
             label: 'present',
             layout: this.layouts.get('present', []),
@@ -2553,10 +3026,8 @@ export class Renderer {
   }
 }
 
-/** Scene colour is rendered into, sampled by present, and copied for the distortion warp. */
 /** The water ripple buffer: a header vec4 and 32 rings of two vec4s. */
 export const WATER_RIPPLE_BYTES = (1 + 32 * 2) * 16;
-const SCENE_COLOR_USAGE = TextureUsage.RENDER_ATTACHMENT | TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_SRC | TextureUsage.COPY_DST;
 const DISTORTION_MASK_FORMAT: GPUTextureFormat = 'r8unorm';
 
 const distortionTextureIds = new WeakMap<Texture, number>();
@@ -2599,6 +3070,13 @@ const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
  */
 export function writesSceneNormals(material: Pick<Material, 'shader' | 'transparent' | 'depthWrite' | 'colorWrite' | 'distortionMask' | 'backdrop'>, normalShaders: ReadonlySet<string>): boolean {
   return normalShaders.has(material.shader) && !material.transparent && material.depthWrite && material.colorWrite && !material.distortionMask && !material.backdrop;
+}
+
+/** Whether a mesh's solid parts go into the solid depth: blended surfaces that hide what is behind them. */
+export function drawsSolidDepth(mesh: Pick<Mesh, 'overlay'> & { material: Pick<Material, 'shader' | 'transparent' | 'blending' | 'depthWrite' | 'depthTest' | 'colorWrite' | 'distortionMask' | 'backdrop'> }, solidDepthShaders: ReadonlySet<string>): boolean {
+  const material = mesh.material;
+  return solidDepthShaders.has(material.shader) && material.transparent && material.blending === 'normal' && material.depthWrite && material.depthTest
+    && material.colorWrite && !material.distortionMask && !material.backdrop && !mesh.overlay;
 }
 
 function blendState(blending: MaterialBlending, transparent: boolean): GPUBlendState | undefined {

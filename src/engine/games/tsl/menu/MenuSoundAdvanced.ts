@@ -45,6 +45,7 @@ export class MenuSoundAdvanced extends K1_MenuSoundAdvanced {
 
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer(true);
+    this.BTN_DEFAULT?.growToText(3);
     if(skipInit) return;
     this.wireControls();
   }

@@ -56,6 +56,9 @@ jest.mock('@engine/pathfinding/pathBlockageWeight', () => ({
   obstructionVolumeScale: (f: number) => 1 - f,
 }));
 
+// jsdom-free: the emitter asks whether its node is a panner before it plays.
+(globalThis as unknown as { PannerNode: unknown }).PannerNode ??= class {};
+
 import { AudioEmitter } from '@engine/audio/AudioEmitter';
 import { AudioEngine } from '@engine/audio/AudioEngine';
 import { AudioEngineChannel } from '@core/enums/audio/AudioEngineChannel';

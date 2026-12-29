@@ -20,8 +20,6 @@ const sfx = channel();
 const music = channel();
 const vo = channel();
 
-const ambientDestinations: { day?: unknown; night?: unknown } = {};
-
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
     module: undefined as any,
@@ -66,8 +64,9 @@ import { AudioEngine } from '@engine/audio/AudioEngine';
 import { AudioPriorityGroup } from '@core/enums/audio/AudioPriorityGroup';
 
 describe('AudioEngine.SetSoundMode', () => {
-  let group4Bypass: boolean | undefined;
-  let group4Emitter: { priority: number; isDestroyed: boolean; setOutputBypassMutedSfx: (b: boolean) => void };
+  const held = new Map<string, boolean>();
+  const emitter = (name: string, fields: object) => ({ ...fields, setHeld: (on: boolean) => { held.set(name, on); } });
+  const heldNames = () => [...held].filter(([, on]) => on).map(([name]) => name).sort();
 
   beforeEach(() => {
     (AudioEngine as any).sfxChannel = sfx;
@@ -76,85 +75,46 @@ describe('AudioEngine.SetSoundMode', () => {
     sfx.setBusScale(1);
     music.setBusScale(1);
     vo.setBusScale(1);
-    ambientDestinations.day = undefined;
-    ambientDestinations.night = undefined;
-    group4Bypass = undefined;
-    group4Emitter = {
-      priority: AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS,
-      isDestroyed: false,
-      setOutputBypassMutedSfx: (b: boolean) => { group4Bypass = b; },
-    };
-    (AudioEngine as any).engines = [{
-      ambientAudioDayEmitter: {
-        setDestination: (d: unknown) => { ambientDestinations.day = d; },
-        setVolume: () => {},
-      },
-      ambientAudioNightEmitter: {
-        setDestination: (d: unknown) => { ambientDestinations.night = d; },
-        setVolume: () => {},
-      },
-      emitters: [group4Emitter],
-      audioCtx: { destination: { kind: 'ctx' } },
-    }];
+    (AudioEngine as any).engines = [Object.assign(Object.create(AudioEngine.prototype), {
+      ambientAudioDayEmitter: emitter('area ambience', { priorityGroupId: AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS }),
+      areaMusicDayAudioEmitter: emitter('music', { priorityGroupId: AudioPriorityGroup.MUSIC_STREAMS, streamingMusicForMovie: true }),
+      battleStingerAudioEmitter: emitter('stinger', { priorityGroupId: AudioPriorityGroup.MUSIC_STINGERS }),
+      emitters: [
+        emitter('placed ambience', { priority: AudioPriorityGroup.LOOPING_AREAWIDE_AMBIENTS }),
+        emitter('interface', { priority: AudioPriorityGroup.GUI }),
+        emitter('blaster', { priority: AudioPriorityGroup.COMBAT }),
+        emitter('dialogue', { priority: AudioPriorityGroup.NON_PLAYER_CHAT }),
+        emitter('bark', { priority: AudioPriorityGroup.BARK_BUBBLES }),
+      ],
+    })];
     AudioEngine.resetSoundModeState();
+    held.clear();
   });
 
-  test('mode 4 pauses SFX only; music stays (GetPauseable)', () => {
+  test('a menu holds everything but music and interface sounds, voices too', () => {
     AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
     expect(AudioEngine.GetSoundMode()).toBe(SoundMode.PAUSE_GUI);
-    expect(sfx.getBusScale()).toBe(0);
-    expect(music.getBusScale()).toBe(1);
-    expect(vo.getBusScale()).toBe(1);
+    expect(heldNames()).toEqual(['area ambience', 'bark', 'blaster', 'dialogue', 'placed ambience']);
+    expect([sfx, music, vo].map((bus) => bus.getBusScale())).toEqual([1, 1, 1]);
   });
 
-  test('mode 2 combat pause keeps music', () => {
+  test('a combat pause leaves area ambience playing too', () => {
     AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
-    expect(sfx.getBusScale()).toBe(0);
-    expect(music.getBusScale()).toBe(1);
-  });
-
-  test('mode 2 routes areawide ambients onto music bus (group 4 keep-alive)', () => {
-    AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
-    expect(ambientDestinations.day).toBe(music.getGainNode());
-    expect(ambientDestinations.night).toBe(music.getGainNode());
-  });
-
-  test('mode 2 bypasses Priority=4 AudioEmitters past muted SFX', () => {
-    AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
-    expect(group4Bypass).toBe(true);
-  });
-
-  test('mode 4 does not bypass Priority=4 AudioEmitters', () => {
-    AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
-    expect(group4Bypass).toBe(false);
-  });
-
-  test('mode 4 keeps areawide ambients on muted SFX bus', () => {
-    AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
-    expect(ambientDestinations.day).toBe(sfx.getGainNode());
-    expect(ambientDestinations.night).toBe(sfx.getGainNode());
-  });
-
-  test('pop from mode 2 restores ambients to SFX bus', () => {
-    AudioEngine.SetSoundMode(SoundMode.PAUSE, 0);
+    expect(heldNames()).toEqual(['bark', 'blaster', 'dialogue']);
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
-    expect(ambientDestinations.day).toBe(sfx.getGainNode());
-    expect(ambientDestinations.night).toBe(sfx.getGainNode());
-    expect(group4Bypass).toBe(false);
-    expect(sfx.getBusScale()).toBe(1);
+    expect(heldNames()).toEqual([]);
   });
 
-  test('mode 3 movie/load pauses SFX and music', () => {
+  test('a movie or a load holds everything', () => {
     AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
-    expect(sfx.getBusScale()).toBe(0);
-    expect(music.getBusScale()).toBe(0);
-    expect(vo.getBusScale()).toBe(1);
+    expect(held.size).toBe(8);
+    expect(heldNames()).toHaveLength(8);
   });
 
-  test('keepStreamingMusic mutes Music bus but keeps flagged streams (PauseAllButStreamingMusicForMovie)', () => {
+  test('music marked to play through a movie is left playing', () => {
     AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 1);
-    expect(sfx.getBusScale()).toBe(0);
-    expect(music.getBusScale()).toBe(0);
+    expect(held.get('music')).toBe(false);
+    expect(heldNames()).toHaveLength(7);
   });
 
   test('duplicate mode 4 is a no-op (does not nest pause)', () => {
@@ -163,21 +123,19 @@ describe('AudioEngine.SetSoundMode', () => {
     expect(AudioEngine.GetSoundMode()).toBe(SoundMode.PAUSE_GUI);
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
     expect(AudioEngine.GetSoundMode()).toBe(SoundMode.POP);
-    expect(sfx.getBusScale()).toBe(1);
+    expect(heldNames()).toEqual([]);
   });
 
-  test('GUI pause then movie then pop restores GUI pause (SFX only)', () => {
+  test('a movie over a menu goes back to what the menu holds', () => {
     AudioEngine.SetSoundMode(SoundMode.PAUSE_GUI, 0);
     AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, 0);
-    expect(AudioEngine.GetSoundMode()).toBe(SoundMode.PAUSE_LOAD);
-    expect(music.getBusScale()).toBe(0);
+    expect(held.get('music')).toBe(true);
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
     expect(AudioEngine.GetSoundMode()).toBe(SoundMode.PAUSE_GUI);
-    expect(sfx.getBusScale()).toBe(0);
-    expect(music.getBusScale()).toBe(1);
+    expect(held.get('music')).toBe(false);
+    expect(held.get('blaster')).toBe(true);
     AudioEngine.SetSoundMode(SoundMode.POP, 0);
-    expect(AudioEngine.GetSoundMode()).toBe(SoundMode.POP);
-    expect(sfx.getBusScale()).toBe(1);
+    expect(heldNames()).toEqual([]);
   });
 
   test('mode 1 MuteSound sets muted flag', () => {

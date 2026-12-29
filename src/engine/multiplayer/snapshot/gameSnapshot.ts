@@ -1,3 +1,4 @@
+import { MissingModule } from "@engine/multiplayer/snapshot/MissingModule";
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
 import { GFFObject } from "@core/resource/GFFObject";
@@ -65,9 +66,6 @@ async function pack(withOtherAreas: boolean): Promise<Map<string, Uint8Array>> {
     GameFileSystem.unmountMemoryFolder(HOST_SAVE);
   }
 }
-
-/** The host is in an area that this player's game doesn't have. */
-export class MissingModule extends Error {}
 
 async function checkModule(files: ReadonlyMap<string, Uint8Array>): Promise<void> {
   const info = files.get('savenfo.res');

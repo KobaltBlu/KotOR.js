@@ -4,6 +4,7 @@ import { OdysseyModel } from "@engine/odyssey";
 import { GFFField } from "@core/resource/GFFField";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
+import { GameEngineType } from "@core/enums/engine";
 import { GameState } from "@engine/runtime/GameState";
 
 
@@ -81,15 +82,21 @@ export class Planetary {
   }
 
   /**
-   * SetSelectedPlanet — only commits when the planet is
-   * both available and selectable (index in 0..15).
+   * Whether the player may pick a planet on the map. TSL lets them pick one
+   * that is locked and explains why on Accept; KotOR doesn't.
    */
+  static CanPick( planet?: Planet ): boolean {
+    if(!planet?.enabled) return false;
+    return planet.selectable || GameState.GameKey === GameEngineType.TSL;
+  }
+
+  /** Select a planet (0 to 15) that may be picked; otherwise nothing changes. */
   static SetSelectedPlanet( index = 0 ){
     if(index < 0 || index >= 16){
       return;
     }
     const planet = Planetary.planets[index];
-    if(!planet || !planet.enabled || !planet.selectable){
+    if(!Planetary.CanPick(planet)){
       return;
     }
     Planetary.selectedIndex = index;

@@ -3,11 +3,11 @@ import { AudioEngine } from "@engine/audio/AudioEngine";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox } from "@engine/gui";
-import { TwoDAObject } from "@core/resource/TwoDAObject";
+import type { GUISprite } from "@engine/gui/GUIDrawState";
 import { GUINode } from "@engine/gui/GUINode";
-import type { GUISolidQuad } from "@engine/gui/GUIDrawState";
 import { commitGuiTransform } from "@engine/gui/guiMatrix";
-import { ResolutionManager } from "@engine/managers/ResolutionManager";
+import { TwoDAObject } from "@core/resource/TwoDAObject";
+import { stopEvilEndingMusic } from "@engine/audio/coverMusic";
 
 /** How long each section takes to fade in. */
 const FADE_IN_SEC = 1.0;
@@ -15,8 +15,15 @@ const FADE_IN_SEC = 1.0;
 const FADE_HOLD_END_SEC = 3.0;
 /** Next-text trigger while faded out (fadingUp == 0) at 2s. */
 const FADE_NEXT_SEC = 2.0;
-/** scroll interval numerator: 305 / listbox height. */
-const SCROLL_INTERVAL_NUMERATOR = 305.0;
+/** Seconds the last section takes to scroll by, whatever its length. */
+const SCROLL_DURATION_SEC = 305.0;
+
+/** The music the title screen's credits play. */
+const TITLE_MUSIC = 'credits';
+
+const CREDITS_FONT = 'fnt_credits';
+/** Space between the text and each edge of the screen. */
+const SCREEN_MARGIN = 40;
 
 enum CreditsMode {
   Fade = 1,
@@ -49,54 +56,21 @@ export class MenuCredits extends GameMenu {
   /** Fade / scroll accumulators. */
   fadeTimer: number = 0;
   scrollTimer: number = 0;
-  scrollInterval: number = 0.5;
+  /** Seconds between two one-pixel scroll steps; 0 until the text is laid out. */
+  scrollInterval: number = 0;
   /** The music played over the credits. */
-  musicResRef: string = 'credits';
+  musicResRef: string = TITLE_MUSIC;
+  /** Black behind the text when a script asks for it. */
+  private blackBackdrop: GUINode | undefined;
   private musicBuffer: ArrayBuffer | undefined;
   private musicPlaying: boolean = false;
   private closing: boolean = false;
-  /** Black behind the text, unless a script asked for the scene to show through. */
-  private backdrop = new GUINode();
 
   constructor(){
     super();
     this.gui_resref = 'credits';
     this.background = '';
     this.voidFill = false;
-    // Over everything else, also a screen that has faded to black.
-    this.isOverlayGUI = true;
-    this.backdrop.position.z = -7;
-    this.backdrop.userData.guiSolid = {
-      color: { r: 0, g: 0, b: 0 }, opacity: 1, minX: -0.5, maxX: 0.5, minY: -0.5, maxY: 0.5,
-    } satisfies GUISolidQuad;
-  }
-
-  /** Runs the credits from the start; scripts can ask whether they are still going. */
-  startSequence(isTransparent: boolean = false) {
-    if(this.bVisible) return;
-    this.backdrop.visible = !isTransparent;
-    if(GameState.module) GameState.module.creditSequenceInProgress = true;
-    this.open();
-  }
-
-  close() {
-    super.close();
-    if(GameState.module) GameState.module.creditSequenceInProgress = false;
-  }
-
-  resize() {
-    super.resize();
-    this.fitBackdrop();
-  }
-
-  setRenderOrderBias(bias: number) {
-    super.setRenderOrderBias(bias);
-    this.backdrop.renderOrder = bias - 7;
-  }
-
-  private fitBackdrop() {
-    this.backdrop.scale.set(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight(), 1);
-    commitGuiTransform(this.backdrop);
   }
 
   async menuControlInitializer(skipInit: boolean = false) {
@@ -104,6 +78,7 @@ export class MenuCredits extends GameMenu {
     if(skipInit) return;
     return new Promise<void>((resolve) => {
       this.loadCreditSections();
+      this.layOutList();
 
       const dismiss = (e?: any) => {
         e?.stopPropagation?.();
@@ -115,6 +90,19 @@ export class MenuCredits extends GameMenu {
 
       resolve();
     });
+  }
+
+  /** The list fills the screen less a margin, wider than its layout, in a font of its own. */
+  protected layOutList() {
+    const list = this.LB_CREDITS;
+    const { width, height } = this.tGuiPanel.extent;
+    list.setRowFont(CREDITS_FONT);
+    list.setExtentLeft(SCREEN_MARGIN);
+    list.setExtentTop(SCREEN_MARGIN);
+    list.setExtentWidth(width - SCREEN_MARGIN * 2);
+    list.setExtentHeight(height - SCREEN_MARGIN * 2);
+    list.resizeControl();
+    list.recalculate();
   }
 
   /**
@@ -162,23 +150,17 @@ export class MenuCredits extends GameMenu {
     this.LB_CREDITS.show();
   }
 
+  /** Show the last section between enough blank lines to start and end on an empty list. */
   protected showScrollText() {
-    const lines: string[] = [];
-    // Leading padding roughly matching height / font padding.
-    for(let i = 0; i < 8; i++) lines.push(' ');
-    for(const strRef of this.sectionStrRefs){
-      const text = this.getString(strRef);
-      if(text){
-        for(const line of text.split(/\r?\n/)){
-          lines.push(line.length ? line : ' ');
-        }
-        lines.push(' ');
-      }
-    }
-    for(let i = 0; i < 8; i++) lines.push(' ');
-    this.LB_CREDITS.setItems(lines, { requestNoSelect: true } as any);
-    this.LB_CREDITS.scroll = 0;
-    this.LB_CREDITS.show();
+    const list = this.LB_CREDITS;
+    const blankLines = Math.floor(list.extent.height / list.getFontHeight()) + 1;
+    this.scrollInterval = 0;
+    this.scrollTimer = 0;
+    list.scrollStepPixels = 1;
+    const text = this.getString(this.sectionStrRefs[this.sectionStrRefs.length - 1]);
+    // Only lines with a character in them count towards the text's height.
+    list.setItem(' \n'.repeat(blankLines) + text + '\n '.repeat(blankLines));
+    list.show();
     this.setListOpacity(1);
   }
 
@@ -195,9 +177,6 @@ export class MenuCredits extends GameMenu {
     const atLast = this.currentIndex >= count - 1;
     if(atLast){
       this.mode = CreditsMode.Scroll;
-      const height = Math.max(1, this.LB_CREDITS?.extent?.height || 480);
-      this.scrollInterval = SCROLL_INTERVAL_NUMERATOR / height;
-      this.scrollTimer = 0;
       this.showScrollText();
       this.currentIndex = count;
       return;
@@ -208,10 +187,60 @@ export class MenuCredits extends GameMenu {
     this.currentIndex++;
   }
 
+  /**
+   * Run the credits over the game for a script. One already running goes on
+   * undisturbed. The area's music plays on, its ambience stops.
+   */
+  startSequence(transparent: boolean, music: string) {
+    const module = GameState.module;
+    if(module?.creditSequenceInProgress) return;
+    if(module) module.creditSequenceInProgress = true;
+    this.musicResRef = music;
+    this.keepsGameSound = true;
+    this.showBlackBackdrop(!transparent);
+    const audio = AudioEngine.GetAudioEngine();
+    audio?.ambientAudioDayEmitter?.stop();
+    audio?.ambientAudioNightEmitter?.stop();
+    this.open();
+  }
+
+  private showBlackBackdrop(visible: boolean) {
+    if(!this.blackBackdrop){
+      if(!visible) return;
+      this.blackBackdrop = new GUINode();
+      this.blackBackdrop.userData.guiSprite = {
+        texture: null, color: { r: 0, g: 0, b: 0 }, opacity: 1,
+        minX: -5000, maxX: 5000, minY: -5000, maxY: 5000,
+      } satisfies GUISprite;
+      this.blackBackdrop.position.z = -5;
+      commitGuiTransform(this.blackBackdrop);
+      this.menuGroup.add(this.blackBackdrop);
+    }
+    this.blackBackdrop.renderOrder = this.renderOrderBias - 5;
+    this.blackBackdrop.visible = visible;
+  }
+
+  refreshBackgroundRenderOrders() {
+    super.refreshBackgroundRenderOrders();
+    if(this.blackBackdrop) this.blackBackdrop.renderOrder = this.renderOrderBias - 5;
+  }
+
+  close() {
+    super.close();
+    if(!this.keepsGameSound) return;
+    // Back to what the title screen shows.
+    this.keepsGameSound = false;
+    this.musicResRef = TITLE_MUSIC;
+    this.showBlackBackdrop(false);
+    if(GameState.module) GameState.module.creditSequenceInProgress = false;
+  }
+
   protected async startCreditsMusic() {
     this.musicPlaying = false;
+    if(!this.musicResRef) return;
     try{
       const data = await AudioLoader.LoadMusic(this.musicResRef);
+      if(!this.bVisible) return;
       this.musicBuffer = data.buffer as ArrayBuffer;
       AudioEngine.GetAudioEngine().setAudioBuffer('BACKGROUND_MUSIC_DAY', this.musicBuffer, this.musicResRef);
       AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.play();
@@ -221,10 +250,23 @@ export class MenuCredits extends GameMenu {
     }
   }
 
+  /** The music ends with the credits; the title music they covered comes back. */
+  protected stopCreditsMusic() {
+    if(!this.musicPlaying) return;
+    this.musicPlaying = false;
+    AudioEngine.GetAudioEngine().areaMusicDayAudioEmitter.stop(false);
+    const title = this.manager?.MainMenu;
+    if(title && this.manager.activeMenus.includes(title)) title.playTheme();
+  }
+
+  hide() {
+    super.hide();
+    this.stopCreditsMusic();
+    stopEvilEndingMusic();
+  }
+
   show() {
     super.show();
-    if(!this.backdrop.parent) this.menuGroup.add(this.backdrop);
-    this.fitBackdrop();
     this.closing = false;
     this.loadCreditSections();
     this.currentIndex = 0;
@@ -234,8 +276,6 @@ export class MenuCredits extends GameMenu {
 
     if(this.sectionStrRefs.length < 2){
       this.mode = CreditsMode.Scroll;
-      const height = Math.max(1, this.LB_CREDITS?.extent?.height || 480);
-      this.scrollInterval = SCROLL_INTERVAL_NUMERATOR / height;
       this.showScrollText();
     }else{
       this.mode = CreditsMode.Fade;
@@ -287,7 +327,9 @@ export class MenuCredits extends GameMenu {
   /** Scroll the last section, then close once the music ends. */
   protected updateScrolling(delta: number) {
     const lb = this.LB_CREDITS;
-    if(!lb) return;
+    // The text's height is known once the list has laid it out.
+    if(!lb || lb.bitFlags.layoutDirty) return;
+    if(!this.scrollInterval) this.scrollInterval = SCROLL_DURATION_SEC / Math.max(1, lb.itemHeight);
 
     if(lb.scroll >= lb.maxScroll){
       // waits for music end, then closes the panel chain.

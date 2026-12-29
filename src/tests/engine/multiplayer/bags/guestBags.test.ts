@@ -16,7 +16,8 @@ class FakeItem {
   initProperties(){}
   setInfinite(){}
   setPossessor(){}
-  load(){}
+  load(){ return true; }
+  destroy(){}
   clone(){ return new FakeItem(this.tag, this.plot); }
 }
 

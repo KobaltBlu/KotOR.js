@@ -17,6 +17,11 @@ export function followingOf(creature: { id: number } | undefined): Following | u
   return creature && followers.size ? followers.get(creature.id) : undefined;
 }
 
+/** Everyone who follows a guest right now. */
+export function allFollowings(): Iterable<Following> {
+  return followers.values();
+}
+
 /** Whom this one follows in place of the party's leader; undefined for everyone who isn't a guest's. */
 export function guestLeaderOf(creature: { id: number } | undefined): Creature | undefined {
   return followingOf(creature)?.leader;

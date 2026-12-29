@@ -297,7 +297,11 @@ export class TLKObject {
     }
 
     if (partial.flags === undefined) {
-      entry.syncFlagsFromContent();
+      entry.syncFlagsFromContent({
+        text: partial.Value !== undefined,
+        sound: partial.SoundResRef !== undefined,
+        soundLength: partial.SoundLength !== undefined,
+      });
     } else {
       entry.invalidateSearchCache();
     }

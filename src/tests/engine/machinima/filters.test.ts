@@ -32,6 +32,7 @@ describe('a filter', () => {
     expect(isPlainLook(filterLook({ preset: 'noir', amount: 0 }))).toBe(true);
     expect(isPlainLook(filterLook(undefined))).toBe(true);
     expect(isPlainLook(filterLook({ effect: 'fury_1' }))).toBe(false);
+    expect(isPlainLook(filterLook({ adjust: { halation: 0.5 } }))).toBe(false);
   });
 
   it('has presets that pass its own check', () => {
@@ -117,8 +118,10 @@ describe('the filter at a time', () => {
 describe('the game\u2019s own effects', () => {
   it('lists each look once, then the engine\u2019s own two', () => {
     const list = gameEffects(TSL);
-    expect(list.map((e) => e.id)).toEqual(['security_camera', 'freelook_hk47', 'clairvoyance', 'forcesight', 'clairvoyancefull', 'fury_1', 'fury_2', 'fury_3', 'speed_blur', 'overbrighten']);
+    expect(list.map((e) => e.id)).toEqual(['security_camera', 'freelook_hk47', 'clairvoyance', 'forcesight', 'fury_1', 'fury_2', 'fury_3', 'speed_blur', 'overbrighten']);
     expect(findGameEffect(list, 'freelook_t3m4')?.id).toBe('security_camera');
+    // Clairvoyance and full clairvoyance look the same.
+    expect(findGameEffect(list, 'clairvoyancefull')?.id).toBe('clairvoyance');
     expect(findGameEffect(list, 'forcesight')?.blends).toBe(false);
     expect(gameEffectRow(TSL, 'FURY_2')?.furyLevel).toBe(2);
   });

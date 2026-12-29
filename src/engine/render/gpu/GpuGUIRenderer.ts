@@ -18,6 +18,21 @@ export function scissorRect(clip: readonly number[] | null, width: number, heigh
   return x1 > x0 && y1 > y0 ? [x0, y0, x1 - x0, y1 - y0] : null;
 }
 
+/** How a run of triangles lands on what is under it. */
+type GUIBlend = 'alpha' | 'additive' | 'premultiplied';
+
+interface GUIDraw {
+  /** What `group` and `blend` were made for. */
+  name: string | null;
+  border: Texture | null;
+  highlight: Texture | GPUTexture | null;
+  pixelated: boolean | undefined;
+  group: GPUBindGroup;
+  first: number;
+  count: number;
+  clip: readonly number[] | null;
+  blend: GUIBlend;
+}
 export class GpuGUIRenderer implements PostEffect {
   readonly stage = 'final' as const;
   enabled = true;
@@ -28,6 +43,8 @@ export class GpuGUIRenderer implements PostEffect {
   textureFor: (name: string) => Texture | null = () => null;
   /** Whether a texture draws additively (TXI `blending additive`: black adds nothing). */
   additiveFor: (texture: Texture) => boolean = () => false;
+  /** Whether a texture's colour is already multiplied by its alpha (3D views). */
+  premultipliedFor: (name: string) => boolean = () => false;
   private readonly layout: GPUBindGroupLayout;
   private readonly pipelineLayout: GPUPipelineLayout;
   private readonly module: GPUShaderModule;
@@ -47,6 +64,14 @@ export class GpuGUIRenderer implements PostEffect {
   private readonly nearestGroups = new Map<GPUTexture | Texture, Map<GPUTexture | Texture, GPUBindGroup>>();
   private readonly views = new WeakMap<object, GPUTextureView>();
   private buffer: GPUBuffer | null = null;
+  /** What `buffer` starts with: the vertices last uploaded. */
+  private sent = new Float32Array(0);
+  private sentCount = 0;
+  /** This encode's draws, reused from frame to frame: what differs from the last encode's is found on the way. */
+  private readonly draws: GUIDraw[] = [];
+  /** The draws recorded once they repeat, as the HUD's do in nearly every frame; null when they last changed. */
+  private bundle: GPURenderBundle | null = null;
+  private bundleFormat: GPUTextureFormat | null = null;
   /** The last encode drew every batch with its own textures (none skipped or still loading). */
   complete = false;
   /** The border and highlight each batch of the last encode resolved to, in order. */
@@ -82,7 +107,7 @@ export class GpuGUIRenderer implements PostEffect {
     this.list.build(root, viewProjection, world);
   }
 
-  encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
+  encode(encoder: GPUCommandEncoder, target: Omit<PostEffectTarget, 'replace'>): void {
     const list = this.list;
     // Next frame's text lands on this target's pixels.
     const grid = list.pixelGrid;
@@ -102,7 +127,8 @@ export class GpuGUIRenderer implements PostEffect {
       clearOnly();
       return;
     }
-    const draws: { group: GPUBindGroup; first: number; count: number; clip: readonly number[] | null; additive: boolean }[] = [];
+    const draws = this.draws;
+    let count = 0, clipped = false, repeated = true;
     for (const batch of list.batches) {
       const border = batch.border ? this.textureFor(batch.border) : null;
       const highlight = batch.highlight ? this.textureFor(batch.highlight) : null;
@@ -112,23 +138,52 @@ export class GpuGUIRenderer implements PostEffect {
       // loading over a ready border adds nothing until it arrives.
       if ((batch.border && !border) || (batch.highlight && !highlight && !border)) continue;
       const highlightSlot = highlight ?? (batch.highlight ? this.pending : null);
-      draws.push({ group: this.group(border, highlightSlot, batch.pixelated), first: batch.first, count: batch.count, clip: batch.clip, additive: !!border && this.additiveFor(border) });
+      const { first, count: vertices, clip, pixelated } = batch;
+      const draw = draws[count];
+      if (!draw || draw.name !== batch.border || draw.border !== border || draw.highlight !== highlightSlot || draw.pixelated !== pixelated) {
+        const blend = batch.border && this.premultipliedFor(batch.border) ? 'premultiplied' : border && this.additiveFor(border) ? 'additive' : 'alpha';
+        draws[count] = { name: batch.border, border, highlight: highlightSlot, pixelated, group: this.group(border, highlightSlot, pixelated), first, count: vertices, clip, blend };
+        repeated = false;
+      } else {
+        if (draw.first !== first || draw.count !== vertices) repeated = false;
+        draw.first = first;
+        draw.count = vertices;
+        draw.clip = clip;
+      }
+      count++;
+      if (clip) clipped = true;
     }
-    if (!draws.length) {
+    if (draws.length !== count) {
+      draws.length = count;
+      repeated = false;
+    }
+    if (!repeated) this.bundle = null;
+    if (!count) {
       clearOnly();
       return;
     }
-    const bytes = list.vertexCount * GUI_VERTEX_FLOATS * 4;
-    this.ensureBuffer(bytes);
-    this.device.queue.writeBuffer(this.buffer!, 0, list.vertices.buffer, list.vertices.byteOffset, bytes);
+    this.upload(list.vertices, list.vertexCount * GUI_VERTEX_FLOATS);
     const pass = encoder.beginRenderPass({
       label: 'gui',
       colorAttachments: [this.clearColor
         ? { view: target.color.createView(), loadOp: 'clear', clearValue: this.clearColor, storeOp: 'store' }
         : { view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
     });
+    if (!clipped) {
+      if (repeated && (this.bundle === null || this.bundleFormat !== target.format)) {
+        const recorder = this.device.createRenderBundleEncoder({ label: 'gui', colorFormats: [target.format] });
+        this.record(recorder, target.format);
+        this.bundle = recorder.finish();
+        this.bundleFormat = target.format;
+      }
+      if (this.bundle !== null) pass.executeBundles([this.bundle]);
+      else this.record(pass, target.format);
+      pass.end();
+      return;
+    }
+    let blend: GUIBlend | null = null;
+    // Scissors cannot be part of a bundle: these go to the pass each frame.
     pass.setVertexBuffer(0, this.buffer!);
-    let additive: boolean | null = null;
     const width = target.color.width, height = target.color.height;
     let clip: readonly number[] | null = null;
     for (const draw of draws) {
@@ -138,9 +193,9 @@ export class GpuGUIRenderer implements PostEffect {
         if (!rect) { clip = null; pass.setScissorRect(0, 0, width, height); continue; }
         pass.setScissorRect(rect[0], rect[1], rect[2], rect[3]);
       }
-      if (draw.additive !== additive) {
-        additive = draw.additive;
-        pass.setPipeline(this.pipeline(target.format, additive));
+      if (draw.blend !== blend) {
+        blend = draw.blend;
+        pass.setPipeline(this.pipeline(target.format, blend));
       }
       pass.setBindGroup(0, draw.group);
       pass.draw(draw.count, 1, draw.first);
@@ -161,17 +216,49 @@ export class GpuGUIRenderer implements PostEffect {
   }
 
   dispose(): void {
+    this.bundle = null;
+    this.draws.length = 0;
     this.buffer?.destroy();
     this.buffer = null;
+    this.sentCount = 0;
     this.blank.destroy();
     this.pending.destroy();
     this.groups.clear();
     this.nearestGroups.clear();
   }
 
+  /** Put the first `floats` of `vertices` in the buffer, unless it starts with them. */
+  private upload(vertices: Float32Array, floats: number): void {
+    this.ensureBuffer(floats * 4);
+    const sent = this.sent;
+    let same = 0;
+    if (floats <= this.sentCount) while (same < floats && sent[same] === vertices[same]) same++;
+    if (same === floats) return;
+    if (sent.length < floats) this.sent = new Float32Array(vertices.length);
+    this.sent.set(vertices.subarray(0, floats));
+    this.sentCount = floats;
+    this.device.queue.writeBuffer(this.buffer!, 0, vertices.buffer, vertices.byteOffset, floats * 4);
+  }
+
+  /** Issue the draws, clips left aside. */
+  private record(encoder: GPURenderPassEncoder | GPURenderBundleEncoder, format: GPUTextureFormat): void {
+    let blend: GUIBlend | null = null;
+    encoder.setVertexBuffer(0, this.buffer!);
+    for (const draw of this.draws) {
+      if (draw.blend !== blend) {
+        blend = draw.blend;
+        encoder.setPipeline(this.pipeline(format, blend));
+      }
+      encoder.setBindGroup(0, draw.group);
+      encoder.draw(draw.count, 1, draw.first);
+    }
+  }
+
   private ensureBuffer(bytes: number): void {
     if (this.buffer && this.buffer.size >= bytes) return;
     this.buffer?.destroy();
+    this.bundle = null;
+    this.sentCount = 0;
     const size = Math.max(64 * 1024, 1 << Math.ceil(Math.log2(bytes)));
     this.buffer = this.device.createBuffer({ label: 'gui-vertices', size, usage: BufferUsage.VERTEX | BufferUsage.COPY_DST });
   }
@@ -209,8 +296,8 @@ export class GpuGUIRenderer implements PostEffect {
     return group;
   }
 
-  private pipeline(format: GPUTextureFormat, additive: boolean): GPURenderPipeline {
-    const key = additive ? `${format}+add` : format;
+  private pipeline(format: GPUTextureFormat, blend: GUIBlend): GPURenderPipeline {
+    const key = blend === 'alpha' ? format : `${format}+${blend}`;
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
       const stride = GUI_VERTEX_FLOATS * 4;
@@ -234,13 +321,14 @@ export class GpuGUIRenderer implements PostEffect {
         fragment: {
           module: this.module,
           entryPoint: 'fs_main',
+          constants: { PREMULTIPLIED: blend === 'premultiplied' ? 1 : 0 },
           targets: [{
             format,
-            blend: additive ? {
+            blend: blend === 'additive' ? {
               color: { srcFactor: 'src-alpha', dstFactor: 'one', operation: 'add' },
               alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
             } : {
-              color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+              color: { srcFactor: blend === 'premultiplied' ? 'one' : 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
               alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
             },
           }],

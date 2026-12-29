@@ -45,7 +45,8 @@ export class SoundSerializer implements GameObjectSerializer<Sound, GFFObject, G
     if (root.hasField('Active')) target.active = readBoolByte(root, 'Active');
     if (root.hasField('Priority')) target.priority = readByte(root, 'Priority');
     if (root.hasField('Commandable')) target.commandable = readBoolByte(root, 'Commandable');
-    if (root.hasField('FixedVariance')) target.fixedVariance = readFloat(root, 'FixedVariance');
+    // Without the field, or with the 0 earlier saves wrote, a sound keeps its recorded pitch.
+    if (root.hasField('FixedVariance')) target.fixedVariance = readFloat(root, 'FixedVariance') || 1;
     if (root.hasField('GeneratedType')) target.generatedType = readDword(root, 'GeneratedType');
     if (root.hasField('Hours')) target.hours = readDword(root, 'Hours');
     if (root.hasField('Interval')) target.interval = readDword(root, 'Interval');

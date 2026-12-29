@@ -2,9 +2,12 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { PazaakCards } from "@core/enums/minigames/PazaakCards";
 import { PazaakHandSlots } from "@core/enums/minigames/PazaakHandSlots";
 import { PazaakSideDeckSlots } from "@core/enums/minigames/PazaakSideDeckSlots";
+import { PazaakTurnMode } from "@core/enums/minigames/PazaakTurnMode";
 import { PazaakConfig as K1_CONFIG } from "@engine/games/kotor/minigames/pazaakConfig";
 import { PazaakConfig as TSL_CONFIG } from "@engine/games/tsl/minigames/pazaakConfig";
 import { PazaakTutorial } from "@engine/minigames/PazaakTutorial";
+import { TRADE_MESSAGE_COLOR } from "@engine/games/tsl/messageColors";
+import { PazaakPlayerPhase } from "@engine/managers/PazaakManager";
 import type { Creature } from "@engine/module/creature/Creature";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
@@ -45,7 +48,11 @@ export class GuestPazaak implements PazaakHooks {
     }
     if(isNew || before?.stage !== board.stage) for(const table of PazaakManager.Tables) table.handCards.clear();
     PazaakManager.TurnMode = board.turn;
+    PazaakManager.TurnLight = board.light;
+    PazaakManager.SetOver = board.isSetOver;
     PazaakManager.TurnState = board.state;
+    PazaakManager.PlayerPhase = board.turn !== PazaakTurnMode.PLAYER ? PazaakPlayerPhase.CLOSED
+      : board.tables[0]?.played ? PazaakPlayerPhase.CARD_PLAYED : PazaakPlayerPhase.OPEN;
     board.tables.forEach((table, side) => { showTable(PazaakManager.Config.data, table, PazaakManager.Tables[side]); });
     if(MenuManager.MenuPazaakGame.isVisible()) return;
     this.#closeMenus();
@@ -54,13 +61,10 @@ export class GuestPazaak implements PazaakHooks {
 
   #pickCards({ collection, deck, maxWager, notice }: PazaakBoard): void {
     const { PazaakManager, MenuManager } = GameState;
-    const left = [...collection];
     for(let slot = 0; slot < PazaakSideDeckSlots.MAX_SLOTS; slot++){
-      const id = deck[slot] ?? PazaakCards.INVALID;
-      PazaakManager.PlayerSideDeck.set(slot, id);
-      if(id !== PazaakCards.INVALID) left[id]--;
+      PazaakManager.PlayerSideDeck.set(slot, deck[slot] ?? PazaakCards.INVALID);
     }
-    left.forEach((count, id) => PazaakManager.Cards.set(id, { card: id, count }));
+    collection.forEach((count, id) => PazaakManager.Cards.set(id, { card: id, count }));
     PazaakManager.ClearActions();
     PazaakManager.ShowTutorial = false;
     PazaakTutorial.reset();
@@ -75,6 +79,7 @@ export class GuestPazaak implements PazaakHooks {
     if(sound) GameState.guiAudioEmitter.playSoundFireAndForget(sound);
     if(!message && !words) return;
     const { InGameConfirm } = GameState.MenuManager;
+    InGameConfirm.setMessageColors?.(TRADE_MESSAGE_COLOR);
     if(message) InGameConfirm.fromStringRef(message);
     else InGameConfirm.fromString(words);
     if(this.#board?.role === PazaakRole.Player) InGameConfirm.onOk = () => this.#tell(PazaakMove.GoOn);

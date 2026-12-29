@@ -1,3 +1,4 @@
+import { replaceUnwearableArmor } from "@engine/managers/partyClothes";
 import { GFFObject } from "@core/resource/GFFObject";
 import type { Area } from "@engine/module/area/Area";
 import { Creature } from "@engine/module/creature/Creature";
@@ -84,6 +85,8 @@ export class AreaPartyBootstrap {
         partyManager.Player.collisionManager.groundFace = undefined;
         partyManager.Player.collisionManager.lastGroundFace = undefined;
         partyManager.Player.load();
+        partyManager.NotePlayerAlignment?.(partyManager.Player);
+        await replaceUnwearableArmor(partyManager.Player);
         try{
           const model = await partyManager.Player.loadModel();
           partyManager.Player.model = model;
@@ -111,12 +114,14 @@ export class AreaPartyBootstrap {
 
         player.load();
         partyManager.Player = player;
+        partyManager.NotePlayerAlignment?.(player);
 
         if(!area.miniGame){
           partyManager.party[ partyManager.GetCreatureStartingPartyIndex(player) ] = player;
         }
 
         area.assignArea(player);
+        await replaceUnwearableArmor(player);
 
         try{
           const model = await player.loadModel();
@@ -161,6 +166,25 @@ export class AreaPartyBootstrap {
     return partyManager.CurrentMembers.find(
       (m) => m.memberID == npcId && partyManager.IsAvailable(npcId)
     );
+  }
+
+  /**
+   * Nobody in the area wears the player's face: whoever has the same head gets
+   * the spare one from their appearance row. Someone in disguise counts by the
+   * appearance underneath.
+   */
+  static async replaceSharedHeads(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const playerHead = context.getPartyManager().Player?.creatureAppearance?.normalhead ?? -1;
+    if(playerHead < 0) return;
+    for(const creature of area.creatures){
+      const own = creature.pm_IsDisguised ? creature.pm_Appearance : creature.appearance;
+      if(creature.useBackupHead || context.getCreatureAppearance(own)?.normalhead !== playerHead) continue;
+      creature.useBackupHead = 1;
+      await creature.loadHead();
+    }
   }
 
   /**
@@ -215,6 +239,13 @@ export class AreaPartyBootstrap {
         partyManager.party.push(player);
       }
     }
+    // The saved order can still name a companion who left the party while nobody
+    // was spawned (a turret fight, say). Close the gap so the party has a leader.
+    const present = partyManager.party.filter((pm) => !!pm);
+    if(present.length != partyManager.party.length){
+      partyManager.party.length = 0;
+      partyManager.party.push(...present);
+    }
     // Area transit reuses locomotion state from the prior module (WASD walk into
     // a door, etc.). PositionParty leaves creatures in PAUSE (10000).
     for(let i = 0; i < partyManager.party.length; i++){
@@ -230,6 +261,9 @@ export class AreaPartyBootstrap {
     }
     // PositionParty → ResetAllFollowData after placing the party.
     partyManager.resetFollowPath(partyManager.party[0]);
+    for(const pm of partyManager.party){
+      partyManager.QueueFollowLeader(pm);
+    }
     // Attach every party member to a room (companions skip this in LoadPartyMember;
     // controlled NPC as party[0] must have a room for UpdateRoom VIS).
     for(let i = 0; i < partyManager.party.length; i++){
@@ -244,5 +278,19 @@ export class AreaPartyBootstrap {
     }
     // CombatRound fromStruct may run before partners are registered — re-resolve now.
     area.resolveCombatRoundObjectReferences();
+  }
+
+  /**
+   * Once the party stands in the area: its puppets join it, and unless a save
+   * is being loaded nobody arrives sneaking or in solo mode.
+   */
+  static async settleArrival(
+    area: Area,
+    context: AreaLoadContext = getDefaultAreaLoadContext(),
+  ): Promise<void> {
+    const partyManager = context.getPartyManager();
+    const isLoadingSave = context.isLoadingSave();
+    if(!isLoadingSave) partyManager.LeaveStealthAndSolo();
+    if(!area.miniGame) await partyManager.LoadPuppets(area, isLoadingSave);
   }
 }

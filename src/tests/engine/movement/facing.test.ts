@@ -6,6 +6,8 @@ import {
   CREATURE_TURN_MIN_SCALE,
   CREATURE_TURN_RATE,
   creatureTurnStep,
+  turnStepDirection,
+  yawWithinHeadReach,
   degreesFromYaw,
   wrapRadians,
   yawFromDegrees,
@@ -56,6 +58,19 @@ describe('script degrees', () => {
   });
 });
 
+describe('turnStepDirection', () => {
+  it('steps left for a counter-clockwise turn and right for a clockwise one', () => {
+    expect(turnStepDirection(Math.PI / 2)).toBe(1);
+    expect(turnStepDirection(-Math.PI / 2)).toBe(-1);
+  });
+
+  it('pivots without a step within 15 degrees', () => {
+    expect(turnStepDirection(14 * Math.PI / 180)).toBe(0);
+    expect(turnStepDirection(-14 * Math.PI / 180)).toBe(0);
+    expect(turnStepDirection(16 * Math.PI / 180)).toBe(1);
+  });
+});
+
 describe('creatureTurnStep', () => {
   it('turns at the full rate for large turns', () => {
     expect(creatureTurnStep(Math.PI / 2, 1)).toBeCloseTo(CREATURE_TURN_RATE, 6);
@@ -78,5 +93,19 @@ describe('creatureTurnStep', () => {
     // About 0.8 s at 60 fps for a half turn.
     expect(frames).toBeGreaterThan(40);
     expect(frames).toBeLessThan(60);
+  });
+});
+
+describe('yawWithinHeadReach', () => {
+  const deg = Math.PI / 180;
+
+  it('leaves the body alone while the head can reach', () => {
+    expect(yawWithinHeadReach(1, 1 + 29 * deg, 30 * deg)).toBe(1);
+  });
+
+  it('turns the body only by what the head cannot reach, either way round', () => {
+    expect(yawWithinHeadReach(0, 90 * deg, 30 * deg)).toBeCloseTo(59 * deg, 6);
+    expect(yawWithinHeadReach(0, -90 * deg, 30 * deg)).toBeCloseTo(-59 * deg, 6);
+    expect(yawWithinHeadReach(170 * deg, -100 * deg, 30 * deg)).toBeCloseTo(-131 * deg, 6);
   });
 });

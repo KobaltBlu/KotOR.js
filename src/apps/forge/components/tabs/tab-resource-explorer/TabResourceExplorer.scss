@@ -53,6 +53,19 @@
   }
 }
 
+.resource-explorer__count {
+  margin: 0;
+  padding: 2px 10px 6px;
+  color: var(--forge-text-muted);
+  font-size: 11px;
+}
+
+.resource-explorer__source {
+  margin-left: 8px;
+  color: var(--forge-text-muted);
+  font-size: 11px;
+}
+
 .resource-explorer__load-more {
   padding: 8px;
   text-align: center;

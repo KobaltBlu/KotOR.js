@@ -2,6 +2,7 @@ import type { MiniGamePlayer } from '@engine/module/minigame/MiniGamePlayer';
 import type { DeserializeContext, GameObjectSerializer, SerializeContext } from '@engine/module/serialization/types';
 import { gffRootOf } from '@engine/module/serialization/types';
 import { readFloat, readInt, readString } from '@engine/module/serialization/gffFields';
+import { setFollowerValue, setTrackLoops } from '@engine/module/minigame/miniGameLimits';
 import { MiniGameTrack } from '@engine/module/minigame/MiniGameTrack';
 
 /**
@@ -42,11 +43,11 @@ export class MiniGamePlayerSerializer implements GameObjectSerializer<MiniGamePl
     if (root.hasField('Bump_Damage')) target.bump_damage = readFloat(root, 'Bump_Damage');
     if (root.hasField('Camera')) target.cameraName = readString(root, 'Camera');
     if (root.hasField('CameraRotate')) target.cameraRotate = readFloat(root, 'CameraRotate');
-    if (root.hasField('Hit_Points')) target.hit_points = readFloat(root, 'Hit_Points');
-    if (root.hasField('Invince_Period')) target.invince_period = readFloat(root, 'Invince_Period');
-    if (root.hasField('Max_HPs')) target.max_hps = readFloat(root, 'Max_HPs');
-    if (root.hasField('Num_Loops')) target.num_loops = readInt(root, 'Num_Loops');
-    if (root.hasField('Sphere_Radius')) target.sphere_radius = readFloat(root, 'Sphere_Radius');
+    if (root.hasField('Hit_Points')) setFollowerValue(target, 'hit_points', readFloat(root, 'Hit_Points'));
+    if (root.hasField('Invince_Period')) setFollowerValue(target, 'invince_period', readFloat(root, 'Invince_Period'));
+    if (root.hasField('Max_HPs')) setFollowerValue(target, 'max_hps', readFloat(root, 'Max_HPs'));
+    if (root.hasField('Num_Loops')) setTrackLoops(target, readInt(root, 'Num_Loops'), true);
+    if (root.hasField('Sphere_Radius')) setFollowerValue(target, 'sphere_radius', readFloat(root, 'Sphere_Radius'));
     if (root.hasField('Track')) {
       target.trackName = MiniGameTrack.normalizeName(readString(root, 'Track'));
     }

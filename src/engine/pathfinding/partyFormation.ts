@@ -64,15 +64,15 @@ export function setCreatureFormation(
   move.setParameter(3, ActionParameterType.DWORD, creature.area?.id ?? 0);
   move.setParameter(4, ActionParameterType.DWORD, 0x7f000000);
   move.setParameter(5, ActionParameterType.INT, 1); // run
-  move.setParameter(6, ActionParameterType.FLOAT, 1.0);
+  move.setParameter(6, ActionParameterType.FLOAT, 0);
   move.setParameter(7, ActionParameterType.INT, 0);
-  move.setParameter(8, ActionParameterType.FLOAT, 30.0);
+  move.setParameter(8, ActionParameterType.FLOAT, 0); // no time limit
   creature.actionQueue.add(move);
 
-  // trailing action 0x31 ActionChangeFacingPoint toward computed spot.
+  // Once there, look the way the anchor does.
   const face = new GameState.ActionFactory.ActionChangeFacingPoint();
-  face.setParameter(0, ActionParameterType.FLOAT, target.x);
-  face.setParameter(1, ActionParameterType.FLOAT, target.y);
+  face.setParameter(0, ActionParameterType.FLOAT, target.x + ox);
+  face.setParameter(1, ActionParameterType.FLOAT, target.y + oy);
   creature.actionQueue.add(face);
 
   return true;

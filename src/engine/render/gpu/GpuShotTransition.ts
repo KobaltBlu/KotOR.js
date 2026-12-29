@@ -65,8 +65,8 @@ export class GpuShotTransition implements PostEffect {
   private readonly data = new Float32Array(12);
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private before: Texture | null = null;
-  private after: Texture | null = null;
-  private group: GPUBindGroup | null = null;
+  /** By the texture the new shot is read from. */
+  private groups = new WeakMap<Texture, GPUBindGroup>();
 
   constructor(private readonly device: GPUDevice) {
     const texture = (binding: number): GPUBindGroupLayoutEntry => ({ binding, visibility: ShaderStage.FRAGMENT, texture: { sampleType: 'float' } });
@@ -90,7 +90,7 @@ export class GpuShotTransition implements PostEffect {
     if (!this.current) return;
     this.ensureTargets(target);
     if (this.keep) {
-      this.copy(encoder, target, this.before!);
+      encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: this.before!.handle }, [this.before!.width, this.before!.height]);
       return;
     }
     writeShotTransitionParams(this.data, this.current, target.color.height);
@@ -102,19 +102,15 @@ export class GpuShotTransition implements PostEffect {
     this.draw(encoder, target, 'blur_y');
   }
 
-  private copy(encoder: GPUCommandEncoder, target: PostEffectTarget, to: Texture): void {
-    encoder.copyTextureToTexture({ texture: target.color.handle }, { texture: to.handle }, [to.width, to.height]);
-  }
-
   /** Lay one stage over the picture, which it reads as the new shot. */
   private draw(encoder: GPUCommandEncoder, target: PostEffectTarget, stage: Stage): void {
-    this.copy(encoder, target, this.after!);
+    const group = this.group(target.replace());
     const pass = encoder.beginRenderPass({
       label: `shot-transition-${stage}`,
-      colorAttachments: [{ view: target.color.createView(), loadOp: 'load', storeOp: 'store' }],
+      colorAttachments: [{ view: target.color.createView(), loadOp: 'clear', storeOp: 'store' }],
     });
     pass.setPipeline(this.pipeline(stage, target.format));
-    pass.setBindGroup(0, this.group!);
+    pass.setBindGroup(0, group);
     pass.draw(3);
     pass.end();
   }
@@ -122,9 +118,8 @@ export class GpuShotTransition implements PostEffect {
   /** Free the pictures it holds, until the next transition. */
   release(): void {
     this.before?.dispose();
-    this.after?.dispose();
-    this.before = this.after = null;
-    this.group = null;
+    this.before = null;
+    this.groups = new WeakMap();
   }
 
   dispose(): void {
@@ -136,19 +131,24 @@ export class GpuShotTransition implements PostEffect {
     const { width, height } = target.color;
     if (this.before && this.before.width === width && this.before.height === height && this.before.handle.format === target.format) return;
     this.release();
-    const picture = (label: string) => new Texture(this.device, { label, size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
-    this.before = picture('shot-transition-before');
-    this.after = picture('shot-transition-after');
-    this.group = this.device.createBindGroup({
+    this.before = new Texture(this.device, { label: 'shot-transition-before', size: [width, height], format: target.format, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST });
+  }
+
+  private group(scene: Texture): GPUBindGroup {
+    let group = this.groups.get(scene);
+    if (group) return group;
+    group = this.device.createBindGroup({
       label: 'shot-transition',
       layout: this.layout,
       entries: [
-        { binding: 0, resource: this.before.createView() },
-        { binding: 1, resource: this.after.createView() },
+        { binding: 0, resource: this.before!.createView() },
+        { binding: 1, resource: scene.createView() },
         { binding: 2, resource: { buffer: this.params } },
         { binding: 3, resource: this.sampler },
       ],
     });
+    this.groups.set(scene, group);
+    return group;
   }
 
   private pipeline(stage: Stage, format: GPUTextureFormat): GPURenderPipeline {

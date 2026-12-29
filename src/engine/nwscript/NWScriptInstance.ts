@@ -1,6 +1,5 @@
 import { ScriptHook } from "@core/enums/module/ScriptHook";
 import { isMultiplayerGuest, isRemotelyPlayed } from "@engine/multiplayer/multiplayerRole";
-import type EngineLocation from "@engine/runtime/EngineLocation";
 import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
@@ -9,6 +8,7 @@ import { IPCDataType } from "@engine/enums/server/ipc/IPCDataType";
 import { IPCMessageType } from "@engine/enums/server/ipc/IPCMessageType";
 import type { EventTimedEvent } from "@engine/events";
 import { GameState } from "@engine/runtime/GameState";
+import { queueEvent } from "@engine/events/queueEvent";
 import type { IPerceptionInfo } from "@engine/interface/engine/IPerceptionInfo";
 import type { INWScriptStoreState } from "@engine/interface/nwscript/INWScriptStoreState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -22,6 +22,7 @@ import { NWScriptStack } from "@engine/nwscript/NWScriptStack";
 import type { NWScriptStackVariable } from "@engine/nwscript/NWScriptStackVariable";
 import type { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { BitWise } from "@core/utility/BitWise";
+import { noteScriptRun } from "@engine/controls/scriptInputHold";
 import { getInstructionHandler } from "@engine/nwscript/instructionHandlers";
 import { NWScriptVMError } from "@engine/nwscript/NWScriptVMError";
 
@@ -49,6 +50,18 @@ export class NWScriptInstance {
   static instructionsRan = 0;
   /** How many scripts are running inside one another right now. */
   static runDepth = 0;
+  /** A script that would run inside this many others isn't started. */
+  static maxNestedScripts = 8;
+  /** The call stack is shared by the scripts running inside one another and must stay below this. */
+  static maxCallStackSize = 128;
+  /** The script running inside all the others. */
+  private static innermost: NWScriptInstance | undefined;
+  /**
+   * TSL: the numbers and text a conversation gives its scripts. There is one set for the whole
+   * game, so delayed commands and any other script read the values given last.
+   */
+  static params: number[] = [0, 0, 0, 0, 0];
+  static paramString = '';
   uuid: string = crypto.randomUUID();
   parentUUID: string;
   name: string;
@@ -74,6 +87,7 @@ export class NWScriptInstance {
   moduleSelf: boolean = false;
   scriptVar: number;
   subRoutines: NWScriptSubroutine[] = [];
+  private callStackBase = 0;
   subRoutine: NWScriptSubroutine;
   state: INWScriptStoreState[] = [];
   var1: any;
@@ -81,8 +95,6 @@ export class NWScriptInstance {
   var3: any;
   struct1: NWScriptStackVariable[] = [];
   struct2: NWScriptStackVariable[] = [];
-  params: number[];
-  paramString: string;
   verified: boolean;
   stack: NWScriptStack = new NWScriptStack();
   delayCommands: EventTimedEvent[] = [];
@@ -114,7 +126,6 @@ export class NWScriptInstance {
   lastSpellAttacker: GameObject;
   lastSpell: TalentSpell;
   lastSpellHarmful: boolean;
-  healTarget: GameObject;
 
   lastDisturbed: GameObject;
 
@@ -124,11 +135,8 @@ export class NWScriptInstance {
   mgBullet: GameObject;
 
   //ITERATE POINTERS
-  persistentObjectIndex: Map<number, number> = new Map<number, number>();
   objectInventoryIndex: Map<number, number> = new Map<number, number>();
-  creatureEffectIndex: Map<number, number> = new Map<number, number>();
   creatureAttackerIndex: Map<number, number> = new Map<number, number>();
-  factionMemberIndex: Map<number, number> = new Map<number, number>();
   objectInSphapeIndex: Map<number, number> = new Map<number, number>();
   objectInShapeResults: GameObject[] = [];
 
@@ -460,8 +468,6 @@ export class NWScriptInstance {
     this.struct1 = undefined;
     this.struct2 = undefined;
 
-    this.params = [0, 0, 0, 0, 0];
-    this.paramString = '';
     this.verified = false;
 
     this.lastPerceived = undefined;
@@ -472,7 +478,6 @@ export class NWScriptInstance {
     this.lastSpellAttacker = undefined;
     this.lastSpell = undefined;
     this.lastSpellHarmful = undefined;
-    this.healTarget = undefined;
     this.lastDisturbed = undefined;
 
     this.currentInstruction = undefined;
@@ -485,11 +490,8 @@ export class NWScriptInstance {
     if(this.stack instanceof NWScriptStack)
       this.stack.dispose();
 
-    this.persistentObjectIndex.clear()
     this.objectInventoryIndex.clear()
-    this.creatureEffectIndex.clear()
     this.creatureAttackerIndex.clear()
-    this.factionMemberIndex.clear()
     this.objectInSphapeIndex.clear()
     this.objectInShapeResults = [];
 
@@ -534,15 +536,10 @@ export class NWScriptInstance {
     this.var3 = undefined;
     this.struct1 = undefined;
     this.struct2 = undefined;
-    this.params = [0, 0, 0, 0, 0];
-    this.paramString = '';
     this.verified = false;
 
-    this.persistentObjectIndex = new Map<number, number>();
     this.objectInventoryIndex = new Map<number, number>();
-    this.creatureEffectIndex = new Map<number, number>();
     this.creatureAttackerIndex = new Map<number, number>();
-    this.factionMemberIndex = new Map<number, number>();
     this.objectInSphapeIndex = new Map<number, number>();
     this.objectInShapeResults = [];
   }
@@ -566,12 +563,8 @@ export class NWScriptInstance {
   run(caller: any = null, scriptVar = 0){
     // The AI scripts would take a guest's character over from them.
     if(AI_HOOKS.has(this.scriptKey) && isRemotelyPlayed(caller)) return;
-    // Parameters set for this run (dialog Param1-5 / ParamStr) survive the reset.
-    const params = this.params;
-    const paramString = this.paramString;
+    noteScriptRun(this.name, GameState.GameKey);
     this.resetForRun();
-    if(params) this.params = params;
-    this.paramString = paramString ?? '';
     this.setCaller(caller, this.scriptKey || undefined, true);
     this.scriptVar = scriptVar;
 
@@ -660,10 +653,20 @@ export class NWScriptInstance {
     }
 
     const resuming = this.suspended || ignoreBreakPoint;
+    if(this.isStoreState && !resuming) this.stack.resolveObjects();
+    if(NWScriptInstance.runDepth >= NWScriptInstance.maxNestedScripts && !resuming){
+      console.warn('[NWScript VM] script not started', { script: this.name, error: new NWScriptVMError('TOO_MANY_SCRIPTS').message });
+      this.init();
+      if(this.isStoreState || this.disposeAfterRun) this.dispose();
+      return 0;
+    }
     if(NWScriptInstance.runDepth === 0 && !resuming){
       NWScriptInstance.instructionsRan = 0;
     }
     NWScriptInstance.runDepth++;
+    const outerScript = NWScriptInstance.innermost;
+    this.callStackBase = outerScript ? outerScript.callStackSize() : 0;
+    NWScriptInstance.innermost = this;
     let failed = false;
     // Errors that stop the script as the retail interpreter does; it leaves no return value.
     const stopWithError = (error: NWScriptVMError) => {
@@ -738,7 +741,10 @@ export class NWScriptInstance {
           storedStates: this.state?.length,
           error,
         });
-        throw error;
+        // One faulty script or command must not take down whatever started the script.
+        failed = true;
+        this.running = false;
+        break;
       }
 
       const depthAfter = this.subRoutines.length;
@@ -789,6 +795,7 @@ export class NWScriptInstance {
     }
     }finally{
       NWScriptInstance.runDepth--;
+      NWScriptInstance.innermost = outerScript;
     }
 
     //Stop early if disposed or execution was halted
@@ -802,7 +809,7 @@ export class NWScriptInstance {
      * Add DelayCommand actions to the module's EventQueue
      */
     for(let i = 0, len = this.delayCommands.length; i < len; i++){
-      GameState.module.eventQueue.push(this.delayCommands[i]);
+      queueEvent(GameState.module.eventQueue, this.delayCommands[i]);
     }
 
     /**
@@ -845,7 +852,6 @@ export class NWScriptInstance {
     instance.lastSpellAttacker = parentInstance.lastSpellAttacker;
     instance.lastSpell = parentInstance.lastSpell;
     instance.lastSpellHarmful = parentInstance.lastSpellHarmful;
-    instance.healTarget = parentInstance.healTarget;
     instance.lastDisturbed = parentInstance.lastDisturbed;
     instance.mgFollower = parentInstance.mgFollower;
     instance.mgObstacle = parentInstance.mgObstacle;
@@ -853,11 +859,17 @@ export class NWScriptInstance {
     instance.talent = parentInstance.talent;
     instance.enteringObject = parentInstance.enteringObject;
     instance.exitingObject = parentInstance.exitingObject;
+    if(args[2] !== undefined) GameState.runScriptVar = args[2];
     return instance.run( args[1], args[2] );
   }
 
-  locationCompare(loc1: EngineLocation, loc2: EngineLocation){
-    return loc1.position.x == loc2.position.x && loc1.position.y == loc2.position.y && loc1.position.z == loc2.position.z && loc1.facing == loc2.facing;
+  /** Call stack entries in use: one for each running script and one for each open function call. */
+  callStackSize(){
+    return this.callStackBase + 1 + this.subRoutines.length;
+  }
+
+  hasCallStackRoom(){
+    return this.callStackSize() < NWScriptInstance.maxCallStackSize;
   }
 
   pushVectorToStack(vector: {x: number, y: number; z: number}){
@@ -872,25 +884,25 @@ export class NWScriptInstance {
   setScriptParam(idx = 1, value = 0){
     switch(idx){
       case 2:
-        this.params[1] = value;
+        NWScriptInstance.params[1] = value;
       break;
       case 3:
-        this.params[2] = value;
+        NWScriptInstance.params[2] = value;
       break;
       case 4:
-        this.params[3] = value;
+        NWScriptInstance.params[3] = value;
       break;
       case 5:
-        this.params[4] = value;
+        NWScriptInstance.params[4] = value;
       break;
       default:
-        this.params[0] = value;
+        NWScriptInstance.params[0] = value;
       break;
     }
   }
 
   setScriptStringParam(value=''){
-    this.paramString = value;
+    NWScriptInstance.paramString = value;
   }
 
   saveEventSituation(){

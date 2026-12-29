@@ -7,6 +7,7 @@ import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isCreature } from "@engine/module/guards/isCreature";
 import { ownHero } from "@engine/multiplayer/hero/storyParty";
 import { FlashPlace } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
@@ -73,7 +74,7 @@ export class VisualPlayer {
   looks({ object: id, speed, lasting }: Looks): void {
     const target = object(id);
     if(!target) return;
-    target.movementSpeed = speed;
+    if(isCreature(target)) target.movementRate = speed;
     const wanted = new Map(lasting.map((e) => ({ ...e, row: rowFor(target, e) })).map((e) => [key(e.type, e.row, e.id), e]));
     for(const effect of target.effects.slice()){
       const known = effect?.type === GameEffectType.EffectVisualEffect || effect?.type === GameEffectType.EffectBeam

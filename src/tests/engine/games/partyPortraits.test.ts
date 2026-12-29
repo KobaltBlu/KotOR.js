@@ -3,7 +3,7 @@ import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
 import { GFFStruct } from '@core/resource/GFFStruct';
-import { addPartyPortraits, dockPartyPortraits, PARTY_PORTRAITS, portraitOf } from '@engine/games/partyPortraits';
+import { addPartyPortraits, dockPartyPortraits, hidePartyPortraits, PARTY_PORTRAITS } from '@engine/games/partyPortraits';
 import { findGuiControl, getGuiControlExtent, getGuiControlsField, getGuiControlTag } from '@engine/gui/guiLayoutEdit';
 
 type Spot = [tag: string, left: number, top: number];
@@ -29,10 +29,6 @@ const at = (gff: GFFObject, tag: string) => {
 };
 
 describe('portraits for guests\' heroes', () => {
-  it('fills the three the game has as before and goes on from there', () => {
-    expect([0, 1, 2, 3, 4].map(portraitOf)).toEqual([1, 3, 2, 4, 5]);
-  });
-
   it('carries the row on with copies of the last one', () => {
     const gff = layout([['LBL_BACK2', 127, 560], ['LBL_CHAR3', 80, 562], ['LBL_CHAR2', 128, 562], ['LBL_QUEUE2', 368, 541]]);
     addPartyPortraits(gff, 2, { x: 48, y: 0 });
@@ -51,6 +47,13 @@ describe('portraits for guests\' heroes', () => {
     expect(at(gff, 'LBL_CHAR4')).toEqual([545, 269]);
     expect(at(gff, 'LBL_CHAR5')).toEqual([545, 233]);
     expect(getGuiControlsField(gff)!.getChildStructs()).toHaveLength(3);
+  });
+
+  it('starts with only the added ones out of sight', () => {
+    const hidden: string[] = [];
+    hidePartyPortraits({ getControlByName: (name: string) => ({ hide: () => hidden.push(name) }) } as any);
+    expect(hidden).toEqual(expect.arrayContaining(['LBL_CHAR4', 'LBL_CHAR5', 'PB_VIT5']));
+    expect(hidden.some((name) => /[1-3]$/.test(name))).toBe(false);
   });
 
   it('keeps them at the same edge of the screen', () => {

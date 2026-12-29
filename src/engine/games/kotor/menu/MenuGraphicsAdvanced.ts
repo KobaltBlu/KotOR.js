@@ -5,6 +5,7 @@ import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { TextureLoaderState } from "@engine/loaders/TextureLoaderState";
 import { ModuleLoadCoordinator } from '@engine/runtime/ModuleLoadCoordinator';
 import { GameLoop } from '@engine/runtime/GameLoop';
+import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { OdysseyLightSettings } from "@engine/render/OdysseyLightSettings";
 import { ANTI_ALIAS_MODES, DEFAULT_ANTI_ALIAS, INI_ANTI_ALIASING, normalizeAntiAliasMode } from "@engine/render/gpu/antiAliasOption";
 import type { GFFObject } from "@core/resource/GFFObject";
@@ -59,11 +60,17 @@ const ENHANCED_GRAPHICS_TAG = 'BTN_ENHANCED';
 const OPTION_CHECKBOXES = ['CB_FRAMEBUFF', 'CB_SOFTSHADOWS', 'CB_VSYNC'];
 
 /** The advanced graphics defaults. */
-const DEFAULT_FRAME_BUFFER = 1;
-const DEFAULT_ANISOTROPY = 1;
-const DEFAULT_TEXTURE_QUALITY = 0;
-const DEFAULT_VSYNC = 1;
-const DEFAULT_SOFT_SHADOWS = 1;
+export interface AdvancedGraphicsDefaults {
+  frameBuffer: number;
+  anisotropy: number;
+  textureQuality: number;
+  vSync: number;
+  antiAlias: number;
+  softShadows: number;
+}
+const DEFAULTS: AdvancedGraphicsDefaults = {
+  frameBuffer: 1, anisotropy: 1, textureQuality: 0, vSync: 0, antiAlias: DEFAULT_ANTI_ALIAS, softShadows: 1,
+};
 
 /**
  * MenuGraphicsAdvanced class.
@@ -98,12 +105,12 @@ export class MenuGraphicsAdvanced extends GameMenu {
   BTN_ENHANCED?: GUIButton;
 
   /** Draft values edited in-panel; applied on Back (SetNewOptions). */
-  private draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
-  private draftAnisotropy = DEFAULT_ANISOTROPY;
-  private draftAntiAlias = DEFAULT_ANTI_ALIAS;
-  draftFrameBuffer = DEFAULT_FRAME_BUFFER;
-  private draftVSync = DEFAULT_VSYNC;
-  private draftSoftShadows = DEFAULT_SOFT_SHADOWS;
+  private draftTextureQuality = DEFAULTS.textureQuality;
+  private draftAnisotropy = DEFAULTS.anisotropy;
+  private draftAntiAlias = DEFAULTS.antiAlias;
+  draftFrameBuffer = DEFAULTS.frameBuffer;
+  private draftVSync = DEFAULTS.vSync;
+  private draftSoftShadows = DEFAULTS.softShadows;
   /** When true, Back/close skips SetNewOptions (OnDiscardChanges). */
   private discardChanges = false;
 
@@ -179,6 +186,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftTextureQuality > 0){
           this.draftTextureQuality--;
           this.updateTextureQualityLabel();
+          this.playStepSound();
         }
       });
 
@@ -187,6 +195,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftTextureQuality < this.getMaxTextureQuality()){
           this.draftTextureQuality++;
           this.updateTextureQualityLabel();
+          this.playStepSound();
         }
       });
 
@@ -205,6 +214,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftAnisotropy > 1){
           this.draftAnisotropy = Math.max(1, Math.floor(this.draftAnisotropy / 2));
           this.updateAnisotropyLabel();
+          this.playStepSound();
         }
       });
 
@@ -214,6 +224,7 @@ export class MenuGraphicsAdvanced extends GameMenu {
         if(this.draftAnisotropy < maxAniso && this.draftAnisotropy < 16){
           this.draftAnisotropy = this.draftAnisotropy * 2;
           this.updateAnisotropyLabel();
+          this.playStepSound();
         }
       });
 
@@ -268,16 +279,16 @@ export class MenuGraphicsAdvanced extends GameMenu {
 
   /** Load the saved settings into the controls, to edit before applying. */
   setupOptions(){
-    this.draftTextureQuality = this.readIniNumber(INI_TEXTURE_QUALITY, DEFAULT_TEXTURE_QUALITY);
+    this.draftTextureQuality = this.readIniNumber(INI_TEXTURE_QUALITY, this.getDefaults().textureQuality);
     this.draftAnisotropy = this.normalizeAnisotropy(
-      this.readIniNumber(INI_ANISOTROPY, DEFAULT_ANISOTROPY)
+      this.readIniNumber(INI_ANISOTROPY, this.getDefaults().anisotropy)
     );
     this.draftAntiAlias = this.normalizeAntiAlias(
-      this.readIniNumber(INI_ANTI_ALIASING, DEFAULT_ANTI_ALIAS)
+      this.readIniNumber(INI_ANTI_ALIASING, this.getDefaults().antiAlias)
     );
-    this.draftFrameBuffer = this.readIniNumber(INI_FRAME_BUFFER, DEFAULT_FRAME_BUFFER) ? 1 : 0;
-    this.draftVSync = this.readIniNumber(INI_VSYNC, DEFAULT_VSYNC) ? 1 : 0;
-    this.draftSoftShadows = this.readIniNumber(INI_SOFT_SHADOWS, DEFAULT_SOFT_SHADOWS) ? 1 : 0;
+    this.draftFrameBuffer = this.readIniNumber(INI_FRAME_BUFFER, this.getDefaults().frameBuffer) ? 1 : 0;
+    this.draftVSync = this.readIniNumber(INI_VSYNC, this.getDefaults().vSync) ? 1 : 0;
+    this.draftSoftShadows = this.readIniNumber(INI_SOFT_SHADOWS, this.getDefaults().softShadows) ? 1 : 0;
 
     this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
     this.CB_VSYNC.setValue(!!this.draftVSync);
@@ -288,34 +299,35 @@ export class MenuGraphicsAdvanced extends GameMenu {
     this.updateAnisotropyLabel();
   }
 
-  /** Default: put the advanced graphics settings back to their defaults. */
+  protected getDefaults(): AdvancedGraphicsDefaults {
+    return DEFAULTS;
+  }
+
+  /** Default: put the settings back to their defaults. They are stored at once, so Cancel keeps them. */
   resetToDefaults(){
-    this.draftFrameBuffer = DEFAULT_FRAME_BUFFER;
-    this.draftAnisotropy = DEFAULT_ANISOTROPY;
-    this.draftTextureQuality = DEFAULT_TEXTURE_QUALITY;
-    this.draftVSync = DEFAULT_VSYNC;
-    this.draftAntiAlias = DEFAULT_ANTI_ALIAS;
-    this.draftSoftShadows = DEFAULT_SOFT_SHADOWS;
+    const defaults = this.getDefaults();
+    this.setFrameBuffer(defaults.frameBuffer);
+    GameState.iniConfig.setProperty(INI_ANISOTROPY, defaults.anisotropy);
+    GameState.iniConfig.setProperty(INI_TEXTURE_QUALITY, defaults.textureQuality);
+    GameState.iniConfig.setProperty(INI_VSYNC, defaults.vSync);
+    GameState.iniConfig.setProperty(INI_ANTI_ALIASING, defaults.antiAlias);
+    GameState.iniConfig.setProperty(INI_SOFT_SHADOWS, defaults.softShadows);
+    this.setupOptions();
+  }
 
-    this.CB_FRAMEBUFF.setValue(!!this.draftFrameBuffer);
-    this.CB_VSYNC.setValue(!!this.draftVSync);
-    this.CB_SOFTSHADOWS.setValue(!!this.draftSoftShadows);
-
-    this.updateTextureQualityLabel();
-    this.updateAntiAliasLabel();
-    this.updateAnisotropyLabel();
+  /** Store Frame Buffer Effects; party members in stealth change their looks with it. */
+  private setFrameBuffer(value: number | boolean){
+    const before = frameBufferEffectsEnabled(GameState.iniConfig);
+    GameState.iniConfig.setProperty(INI_FRAME_BUFFER, value);
+    if(frameBufferEffectsEnabled(GameState.iniConfig) === before) return;
+    for(const member of GameState.PartyManager.party) member.stealthVisuals.refreshField();
   }
 
   /** SetNewOptions + INI persistence on accept. */
   applyNewOptions(){
-    const prevQuality = this.readIniNumber(INI_TEXTURE_QUALITY, DEFAULT_TEXTURE_QUALITY);
-    const prevAnisotropy = this.normalizeAnisotropy(
-      this.readIniNumber(INI_ANISOTROPY, DEFAULT_ANISOTROPY)
-    );
-
     GameState.iniConfig.setProperty(INI_ANTI_ALIASING, this.draftAntiAlias);
     GameState.iniConfig.setProperty(INI_TEXTURE_QUALITY, this.draftTextureQuality);
-    GameState.iniConfig.setProperty(INI_FRAME_BUFFER, this.draftFrameBuffer);
+    this.setFrameBuffer(this.draftFrameBuffer);
     GameState.iniConfig.setProperty(INI_ANISOTROPY, this.draftAnisotropy);
     GameState.iniConfig.setProperty(INI_VSYNC, this.draftVSync);
     GameState.iniConfig.setProperty(INI_SOFT_SHADOWS, this.draftSoftShadows);
@@ -326,14 +338,14 @@ export class MenuGraphicsAdvanced extends GameMenu {
 
     GameLoop.applyVSyncOption();
 
-    if(this.draftAnisotropy != prevAnisotropy){
+    if(this.draftAnisotropy != TextureLoader.Anisotropy){
       TextureLoader.Anisotropy = this.draftAnisotropy;
       TextureLoader.onAnisotropyChanged();
     }
 
-    if(this.draftTextureQuality != prevQuality){
+    if(this.draftTextureQuality != TextureLoaderState.TextureQuality){
       TextureLoaderState.TextureQuality = this.draftTextureQuality;
-      ModuleLoadCoordinator.ReloadTextureCache();
+      void ModuleLoadCoordinator.ReloadTextures();
     }
 
     OdysseyLightSettings.applyVideoQualityLimits(GameState);
@@ -463,6 +475,12 @@ export class MenuGraphicsAdvanced extends GameMenu {
     }
     this.draftAntiAlias = next;
     this.updateAntiAliasLabel();
+    this.playStepSound();
+  }
+
+  /** An arrow that changed its setting. */
+  private playStepSound(){
+    GameState.guiAudioEmitter?.playSoundFireAndForget?.('gui_scroll');
   }
 
   private getAvailableAntiAliasModes(): number[] {

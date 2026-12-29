@@ -1,3 +1,4 @@
+import { pressable } from "@apps/forge/helpers/pressable";
 import React, { useEffect, useRef, useState } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { IconDefinition } from "@fortawesome/fontawesome-svg-core";
@@ -103,7 +104,7 @@ export const UI3DToolPalette: React.FC<UI3DToolPaletteProps> = ({
     }
   }, [openSubmenuId]);
 
-  const handleToolClick = (tool: Tool, e: React.MouseEvent) => {
+  const handleToolClick = (tool: Tool, e: React.SyntheticEvent) => {
     e.stopPropagation();
 
     if (tool.disabled) return;
@@ -120,7 +121,7 @@ export const UI3DToolPalette: React.FC<UI3DToolPaletteProps> = ({
     }
   };
 
-  const handleSubToolClick = (tool: Tool, subTool: SubTool, e: React.MouseEvent) => {
+  const handleSubToolClick = (tool: Tool, subTool: SubTool, e: React.SyntheticEvent) => {
     e.stopPropagation();
     
     if (subTool.disabled) return;
@@ -143,7 +144,7 @@ export const UI3DToolPalette: React.FC<UI3DToolPaletteProps> = ({
 
   return (
     <div className={`UI3DToolPalette ${className}`} style={{ marginTop: '25px', ...style }}>
-      <ul>
+      <ul role="toolbar" aria-label="Tools">
         {tools.map((tool) => {
           const hasSubTools = tool.subTools && tool.subTools.length > 0;
           const isActive = isToolActive(tool);
@@ -162,9 +163,11 @@ export const UI3DToolPalette: React.FC<UI3DToolPaletteProps> = ({
                 ${isSubmenuOpen ? 'submenu-open' : ''}
                 ${tool.disabled ? 'disabled' : ''}
               `.trim().replace(/\s+/g, ' ')}
-              onClick={(e) => handleToolClick(tool, e)}
+              title={tool.title || tool.label}
+              aria-expanded={hasSubTools ? isSubmenuOpen : undefined}
+              {...pressable((e) => handleToolClick(tool, e), { label: tool.title || tool.label, pressed: hasSubTools ? undefined : isActive, disabled: tool.disabled })}
             >
-              <a title={tool.title || tool.label}>
+              <a>
                 <span className="fa-layers fa-fw">
                   <FontAwesomeIcon 
                     icon={tool.icon} 
@@ -185,7 +188,7 @@ export const UI3DToolPalette: React.FC<UI3DToolPaletteProps> = ({
                     <div
                       key={subTool.id}
                       className={`tool-palette-submenu-item ${subTool.disabled ? 'disabled' : ''}`}
-                      onClick={(e) => handleSubToolClick(tool, subTool, e)}
+                      {...pressable((e) => handleSubToolClick(tool, subTool, e), { disabled: subTool.disabled })}
                     >
                       {subTool.icon && (
                         <span className="tool-palette-submenu-icon">

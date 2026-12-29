@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { describe, expect, test, jest } from '@jest/globals';
+import { afterEach, describe, expect, test, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: {
@@ -11,6 +11,7 @@ jest.mock('@engine/runtime/GameState', () => ({
 
 import {
   PLAYER_ANIM_SPEED_CUTOFF,
+  PLAYER_TURBO_MAX_SPEED,
   PLAYER_VEL_STOP,
   createPlayerCamRelativeState,
   driveAnimPlaybackRate,
@@ -20,35 +21,34 @@ import {
   playerKillReleasedAxisVelocity,
   playerSetSWAnimationSpeedMag,
   playerStepAlongFacing,
+  resolvePlayerDriveLimits,
+  stickDesired,
 } from '@engine/controls/playerCamRelativeControl';
+import { GameState } from '@engine/runtime/GameState';
 
 describe('playerKillReleasedAxisVelocity', () => {
   test('full release leaves velocity for drag coast', () => {
     const state = createPlayerCamRelativeState();
     state.velX = 3;
     state.velY = 4;
-    // Camera facing 0: forward = (-1, 0), right = (0, -1)
-    playerKillReleasedAxisVelocity(state, 0, 0, 0);
+    playerKillReleasedAxisVelocity(state, 0, 0);
     expect(state.velX).toBe(3);
     expect(state.velY).toBe(4);
   });
 
-  test('partial release clears only the released camera axis', () => {
+  test('partial release clears only the released stick axis', () => {
     const state = createPlayerCamRelativeState();
-    // Facing 0: forward=(-1,0), right=(0,-1). Velocity along both.
-    state.velX = -4; // forward component 4
-    state.velY = -2; // right component 2
+    state.velX = -2; // to the right
+    state.velY = 4; // forward
     // Hold forward, release right → kill right axis only
-    playerKillReleasedAxisVelocity(state, 1, 0, 0);
-    expect(state.velX).toBeCloseTo(-4, 5);
-    expect(state.velY).toBeCloseTo(0, 5);
+    playerKillReleasedAxisVelocity(state, 1, 0);
+    expect([state.velX, state.velY]).toEqual([0, 4]);
 
-    state.velX = -4;
-    state.velY = -2;
+    state.velX = -2;
+    state.velY = 4;
     // Hold right, release forward → kill forward axis only
-    playerKillReleasedAxisVelocity(state, 0, 1, 0);
-    expect(state.velX).toBeCloseTo(0, 5);
-    expect(state.velY).toBeCloseTo(-2, 5);
+    playerKillReleasedAxisVelocity(state, 0, 1);
+    expect([state.velX, state.velY]).toEqual([-2, 0]);
   });
 });
 
@@ -62,7 +62,7 @@ describe('playerIntegrateRk4 coast to rest', () => {
 
     const start = Math.hypot(state.velX, state.velY);
     // Simulate released stick: desired 0, kill does nothing on full release
-    playerKillReleasedAxisVelocity(state, 0, 0, 0);
+    playerKillReleasedAxisVelocity(state, 0, 0);
     expect(Math.hypot(state.velX, state.velY)).toBe(start);
 
     let lastSpeed = start;
@@ -80,6 +80,36 @@ describe('playerIntegrateRk4 coast to rest', () => {
     }
     expect(stopped).toBe(true);
     expect(lastSpeed).toBe(0);
+  });
+});
+
+describe('the held stick', () => {
+  test('points left and forward, evened out on a diagonal and halved while walking', () => {
+    expect(stickDesired(1, 0, false).y).toBe(1);
+    expect(stickDesired(1, 0, true).y).toBe(0.5);
+    const diagonal = stickDesired(1, 1, false);
+    expect(diagonal.x).toBeCloseTo(-Math.SQRT1_2, 5);
+    expect(diagonal.y).toBeCloseTo(Math.SQRT1_2, 5);
+  });
+
+  test('keeps full speed on a diagonal once it is reached', () => {
+    const state = createPlayerCamRelativeState();
+    const stick = stickDesired(1, 1, false);
+    let speed = 0;
+    for(let i = 0; i < 120; i++) speed = playerIntegrateRk4(state, stick.x, stick.y, 25, 6, 1 / 30).speed;
+    expect(speed).toBeCloseTo(6, 2);
+  });
+});
+
+describe('top speed', () => {
+  afterEach(() => { (GameState as any).turboEnabled = false; });
+
+  test('is the walking speed in stealth and the turbo speed with the cheat, in stealth or not', () => {
+    expect(resolvePlayerDriveLimits(true, 25, 5.4, 1.6)).toEqual({ driveAccl: 15, maxSpeed: 1.6 });
+    expect(resolvePlayerDriveLimits(false, 25, 5.4, 1.6)).toEqual({ driveAccl: 25, maxSpeed: 5.4 });
+    (GameState as any).turboEnabled = true;
+    expect(resolvePlayerDriveLimits(true, 25, 5.4, 1.6)).toEqual({ driveAccl: 15, maxSpeed: PLAYER_TURBO_MAX_SPEED });
+    expect(resolvePlayerDriveLimits(false, 25, 5.4, 1.6)).toEqual({ driveAccl: 25, maxSpeed: PLAYER_TURBO_MAX_SPEED });
   });
 });
 

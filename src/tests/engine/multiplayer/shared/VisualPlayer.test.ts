@@ -24,7 +24,7 @@ class FakeEffect {
 }
 
 const body = (id: number) => ({
-  id, npcId: -1, appearance: 0, loads: 0, movementSpeed: 1, effects: [] as GameEffect[],
+  id, npcId: -1, appearance: 0, loads: 0, movementRate: 1, effects: [] as GameEffect[],
   setAppearance(row: number){ this.appearance = row; },
   async loadModel(){ this.loads++; },
   addEffect(effect: GameEffect){ this.effects.push(effect); },

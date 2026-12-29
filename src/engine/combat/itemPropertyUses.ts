@@ -91,6 +91,30 @@ export function shouldFailItemCastForNoUses(
   return getUsedActivePropertyUsesLeft(property, charges, stackSize) === 0;
 }
 
+/** Used up as soon as one of its powers is, whatever else it could do. */
+const SINGLE_PURPOSE_ITEM_TYPES = new Set([0x19, 0x2d, 0x2f]);
+
+/**
+ * All the powers of an item draw on the same charges. After a use, those that
+ * cost more than what is left can't be used any more.
+ * @returns true when the item is used up: no power that takes charges is left
+ */
+export function settleChargePowers(properties: ItemProperty[], charges: number, itemType: number): boolean {
+  let left = false;
+  for(const property of properties){
+    const burn = CHARGE_COST_BURN[property.costValue | 0];
+    if(!burn || !property.is(ModuleItemProperty.CastSpell)) continue;
+    if(charges < burn) property.useable = 0;
+    else if(property.isUseable()) left = true;
+  }
+  return !left || SINGLE_PURPOSE_ITEM_TYPES.has(itemType);
+}
+
+/** Whether using a power with this cost takes charges from the item. */
+export function takesCharges(costValue: number): boolean {
+  return !!CHARGE_COST_BURN[costValue | 0];
+}
+
 export type DecrementUsesInput = {
   costValue: number;
   charges: number;

@@ -1,6 +1,6 @@
 /**
- * A trigger's use point is the nearest point on its polygon's edges, so a
- * creature walking up to a mine stops at its edge instead of stepping onto it.
+ * A trigger's use point is the nearest point on its polygon's edges, a mine's
+ * is on the circle that sets it off and an exit's is its own position.
  * A mine destroyed mid-update stops updating.
  * @jest-environment node
  */
@@ -18,10 +18,12 @@ jest.mock('@engine/runtime/GameState', () => ({
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 
 import { Vector3 } from '@math';
+import { GameState } from '@engine/runtime/GameState';
+import { ModuleTriggerType } from '@core/enums/module/ModuleTriggerType';
 import { Trigger } from '@engine/module/Trigger';
 import { getUseRange } from '@engine/actions/useRange';
 
-/** A 2 m square mine centred on (10, 0). */
+/** A 2 m square trigger centred on (10, 0). */
 function makeMine(): Trigger {
   const trigger = new Trigger();
   trigger.position.set(10, 0, 0);
@@ -61,6 +63,21 @@ describe('getUseRange for a trigger', () => {
     };
     const use = getUseRange(owner as any, makeMine());
     expect([use.point.x, use.point.y]).toEqual([9, 0]);
+    expect(use.range).toBeCloseTo(0.85);
+
+    const mine = makeMine();
+    mine.type = ModuleTriggerType.TRAP;
+    const rules = GameState.SWRuleSet as any;
+    rules.ranges = [];
+    rules.ranges[17] = { primaryRange: 1.5 };
+    expect(getUseRange(owner as any, mine).point.x).toBeCloseTo(8.5);
+    const above = mine.getNearestPoint(new Vector3(10, 0.005, 0));
+    expect([above.x, above.y]).toEqual([10, 0.005]);
+
+    const exit = makeMine();
+    exit.type = ModuleTriggerType.TRANSITION;
+    const way = getUseRange(owner as any, exit);
+    expect([way.point.x, way.range]).toEqual([10, 0.35]);
   });
 });
 

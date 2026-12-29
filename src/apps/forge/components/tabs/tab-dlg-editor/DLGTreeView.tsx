@@ -1,5 +1,4 @@
-import React, { memo } from "react";
-import type { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
+import React, { memo, useEffect, useRef } from "react";
 import { ForgeTreeView } from "@apps/forge/components/tree-view/ForgeTreeView";
 import { ListItemNode } from "@apps/forge/components/tree-view/ListItemNode";
 import { ForgeButton } from "@apps/forge/components/ui";
@@ -27,13 +26,10 @@ export interface DLGTreeViewProps {
   expanded: Set<string>;
   onToggle: (rowId: string) => void;
   onSelect: (id: string) => void;
-  onRequestAdd: (ownerId: string, kind: "entry" | "reply") => void;
-  onUnlink: (linkId: string) => void;
-  onDeleteNode: (nodeId: string) => void;
-  onAddStart: (nodeId: string) => void;
+  onLineMenu: (e: React.MouseEvent, nodeId: string, link: { id: string; ownerId: string }) => void;
+  onStartsMenu: (e: React.MouseEvent) => void;
   onExpandStarts: () => void;
   onCollapseAll: () => void;
-  showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
 }
 
 function nodeIcon(kind: string, shared: boolean, cycle: boolean): string {
@@ -56,11 +52,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
   expanded: Set<string>;
   onToggle: (rowId: string) => void;
   onSelect: (id: string) => void;
-  onRequestAdd: (ownerId: string, kind: "entry" | "reply") => void;
-  onUnlink: (linkId: string) => void;
-  onDeleteNode: (nodeId: string) => void;
-  onAddStart: (nodeId: string) => void;
-  showContextMenu: (x: number, y: number, items: ContextMenuItem[]) => void;
+  onLineMenu: DLGTreeViewProps["onLineMenu"];
 }) {
   const node = props.dlg.getNode(props.link.targetId);
   const kind = node?.kind || (props.ownerId === "start" ? "entry" : "reply");
@@ -90,30 +82,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
         }
         props.onSelect(props.link.targetId);
       }}
-      onContextMenu={(e) => {
-        props.showContextMenu(e.clientX, e.clientY, [
-          { id: "select", label: "Select", onClick: () => props.onSelect(props.link.targetId) },
-          {
-            id: "add",
-            label: kind === "entry" ? "Add reply…" : "Add entry…",
-            disabled: !node,
-            onClick: () => node && props.onRequestAdd(node.id, kind === "entry" ? "reply" : "entry"),
-          },
-          {
-            id: "start",
-            label: "Add as start",
-            disabled: kind !== "entry",
-            onClick: () => kind === "entry" && props.onAddStart(props.link.targetId),
-          },
-          { id: "unlink", label: "Unlink", onClick: () => props.onUnlink(props.link.id) },
-          {
-            id: "del",
-            label: "Delete node",
-            disabled: !node,
-            onClick: () => node && props.onDeleteNode(node.id),
-          },
-        ]);
-      }}
+      onContextMenu={(e) => props.onLineMenu(e, props.link.targetId, { id: props.link.id, ownerId: props.ownerId })}
     >
       {isExpanded && node
         ? node.links.map((child) => (
@@ -128,11 +97,7 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
               expanded={props.expanded}
               onToggle={props.onToggle}
               onSelect={props.onSelect}
-              onRequestAdd={props.onRequestAdd}
-              onUnlink={props.onUnlink}
-              onDeleteNode={props.onDeleteNode}
-              onAddStart={props.onAddStart}
-              showContextMenu={props.showContextMenu}
+              onLineMenu={props.onLineMenu}
             />
           ))
         : null}
@@ -143,8 +108,26 @@ const DLGTreeLinkItem = memo(function DLGTreeLinkItem(props: {
 export function DLGTreeView(props: DLGTreeViewProps) {
   const rootExpanded = props.expanded.has(DLG_TREE_ROOT);
   const hasStarts = props.dlg.startingLinks.length > 0;
+  const treeRef = useRef<HTMLDivElement>(null);
+  const shownId = useRef<string | undefined>(undefined);
+
+  // Another line was selected: scroll to it, once the lines it is under are open.
+  useEffect(() => {
+    if (shownId.current === props.selectedId) return;
+    const view = treeRef.current?.querySelector(".forgeTreeView")?.getBoundingClientRect();
+    const rows = [...treeRef.current?.querySelectorAll(".tree-item.selected > .tree-node-content") ?? []];
+    if (!view || !rows.length) return;
+    shownId.current = props.selectedId;
+    // A shared line is in several places. One of them on screen is enough.
+    const isVisible = (row: Element) => {
+      const { top, bottom } = row.getBoundingClientRect();
+      return top >= view.top && bottom <= view.bottom;
+    };
+    if (!rows.some(isVisible)) rows[0].scrollIntoView({ block: "center" });
+  }, [props.selectedId, props.expanded]);
+
   return (
-    <div className="dlg-tree">
+    <div className="dlg-tree" ref={treeRef}>
       <div className="dlg-tree__toolbar">
         <ForgeButton type="button" size="sm" onClick={props.onExpandStarts}>Expand starts</ForgeButton>
         <ForgeButton type="button" size="sm" onClick={props.onCollapseAll}>Collapse all</ForgeButton>
@@ -161,12 +144,7 @@ export function DLGTreeView(props: DLGTreeViewProps) {
           dataAttributes={{ "data-kind": "start" }}
           onToggle={() => props.onToggle(DLG_TREE_ROOT)}
           onClick={() => props.onSelect("root")}
-          onContextMenu={(e) => {
-            props.showContextMenu(e.clientX, e.clientY, [
-              { id: "select", label: "Conversation settings", onClick: () => props.onSelect("root") },
-              { id: "add", label: "Add starting entry…", onClick: () => props.onRequestAdd("start", "entry") },
-            ]);
-          }}
+          onContextMenu={props.onStartsMenu}
         >
           {rootExpanded
             ? props.dlg.startingLinks.map((link) => (
@@ -181,11 +159,7 @@ export function DLGTreeView(props: DLGTreeViewProps) {
                   expanded={props.expanded}
                   onToggle={props.onToggle}
                   onSelect={props.onSelect}
-                  onRequestAdd={props.onRequestAdd}
-                  onUnlink={props.onUnlink}
-                  onDeleteNode={props.onDeleteNode}
-                  onAddStart={props.onAddStart}
-                  showContextMenu={props.showContextMenu}
+                  onLineMenu={props.onLineMenu}
                 />
               ))
             : null}

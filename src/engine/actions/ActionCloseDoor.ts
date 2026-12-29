@@ -3,9 +3,12 @@ import { ActionType } from "@core/enums/actions/ActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { Action } from "@engine/actions/Action";
+import { queueDoorPause } from "@engine/actions/doorPause";
+import { isOwnerDown } from "@engine/actions/ownerDown";
 import { queueMoveIntoUseRange } from "@engine/actions/useRange";
 import { isDoor } from "@engine/module/guards/isDoor";
 import { isCreature } from "@engine/module/guards/isCreature";
+import { isPlaceable } from "@engine/module/guards/isPlaceable";
 
 /**
  * ActionCloseDoor class.
@@ -23,22 +26,24 @@ export class ActionCloseDoor extends Action {
     this.type = ActionType.ActionCloseDoor;
 
     //PARAMS
-    // 0 - dword: oTarget (door object id)
+    // 0 - dword: oTarget (door or placeable object id)
     // 1 - int: bRun (run into use range vs walk, default 0)
   }
 
   update(delta: number = 0): ActionStatus {
 
+    if(isOwnerDown(this.owner)) return ActionStatus.FAILED;
+
     this.target = this.getParameter<GameObject>(0);
 
-    if(!isDoor(this.target))
+    if(!isDoor(this.target) && !isPlaceable(this.target))
       return ActionStatus.FAILED;
 
     if(!this.target.isOpen())
       return ActionStatus.FAILED;
 
     if(isCreature(this.owner)){
-      if(queueMoveIntoUseRange(this.owner, this.target, this.groupId)){
+      if(queueMoveIntoUseRange(this.owner, this.target, this.groupId, { run: !!this.getParameter<number>(1) })){
         return ActionStatus.IN_PROGRESS;
       }
 
@@ -46,11 +51,11 @@ export class ActionCloseDoor extends Action {
       this.owner.force = 0;
       this.owner.speed = 0;
       this.owner.setFacingObject(this.target);
-      this.target.closeDoor(this.owner);
-      return ActionStatus.COMPLETE;
     }
 
-    this.target.closeDoor(this.owner);
+    if(isDoor(this.target)) this.target.closeDoor(this.owner);
+    else this.target.close(this.owner);
+    queueDoorPause(this.owner, this.groupId);
     return ActionStatus.COMPLETE;
   }
 

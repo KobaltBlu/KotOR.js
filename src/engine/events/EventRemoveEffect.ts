@@ -55,7 +55,12 @@ export class EventRemoveEffect extends GameEvent {
   }
 
   execute(){
-    
+    if(!this.effect) return;
+    const target = this.getObject();
+    if(!target) return;
+    // Linked effects share an id and go together.
+    if(this.effect.id) target.removeEffectsById(this.effect.id);
+    else target.removeEffect(this.effect);
   }
 
   export(){

@@ -1,10 +1,12 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { emptyForgeModel, loadForgeModel } from "@apps/forge/helpers/forgeModels";
 import { ForgeGameObject } from "@apps/forge/module-editor/ForgeGameObject";
+import { itemModelName } from "@apps/forge/module-editor/itemModel";
 import { facingFromYaw, yawFromFacing } from "@apps/forge/helpers/gitFacing";
 
 interface EngineItem {
   baseItem: KotOR.SWBaseItem | undefined;
+  baseItemId: number;
   modelVariation: number;
   textureVariation: number;
   bodyVariation: string;
@@ -211,12 +213,12 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(property === 'slotLeftHand'){
       if(newValue !== oldValue){
-        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.LEFTHAND);
+        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.LEFTHAND).then(() => this.loadWeapons());
       }
     }
     if(property === 'slotRightHand'){
       if(newValue !== oldValue){
-        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.RIGHTHAND);
+        this.loadEquipment(KotOR.ModuleCreatureArmorSlot.RIGHTHAND).then(() => this.loadWeapons());
       }
     }
     if(property === 'slotBelt'){
@@ -370,7 +372,7 @@ export class ForgeCreature extends ForgeGameObject {
       }
 
       itemTemplate = new KotOR.GFFObject(
-        await KotOR.ResourceLoader.loadResource(utiResId, equippedRes)
+        await ForgeGameObject.loadTemplate(equippedRes, utiResId)
       );
 
       const root = itemTemplate.RootNode;
@@ -389,6 +391,7 @@ export class ForgeCreature extends ForgeGameObject {
       }
       this.templateSlots[slotKey] = {
         baseItem: baseItem,
+        baseItemId: baseItemId,
         modelVariation: modelVariation,
         textureVariation: textureVariation,
         bodyVariation: baseItem?.bodyVar || (bodyVariation > 0 ? String.fromCharCode(bodyVariation + 64) : ''),
@@ -399,16 +402,57 @@ export class ForgeCreature extends ForgeGameObject {
   }
 
   modelLoading: boolean = false;
+  /** Something changed while the model was loading. */
+  private modelOutdated = false;
   async loadModel () {
+    this.modelOutdated = true;
     if(this.modelLoading) return;
     this.modelLoading = true;
-    try{
-      await this.loadBody();
-      await this.loadHead();
-    }catch(e){
-      console.error(e);
+    while(this.modelOutdated){
+      this.modelOutdated = false;
+      try{
+        await this.loadBody();
+        await this.loadHead();
+        await this.loadWeapons();
+      }catch(e){
+        console.error(e);
+      }
     }
     this.modelLoading = false;
+  }
+
+  private weapons: KotOR.GpuOdysseyModel[] = [];
+  private weaponsToken = 0;
+
+  /** Put the equipped weapons in the creature's hands. */
+  private async loadWeapons(){
+    const token = ++this.weaponsToken;
+    const body = this.model;
+    const items = KotOR.TwoDAManager.datatables.get('baseitems');
+    const loaded = await Promise.all(([
+      ['rhand', this.templateSlots.rightHandItem],
+      ['lhand', this.templateSlots.leftHandItem],
+    ] as const).map(async ([hook, item]) => {
+      const name = item && itemModelName(items?.getRowByIndex(item.baseItemId), item.modelVariation);
+      const model = name ? await loadForgeModel(this.context, name, { castShadow: true, receiveShadow: false }) : null;
+      return { hook, model };
+    }));
+    const outdated = token !== this.weaponsToken || body !== this.model;
+    if(!outdated){
+      for(const weapon of this.weapons){
+        weapon.mountedOn?.detachFromHook(weapon);
+        try{ weapon.dispose(); }catch(e){}
+      }
+      this.weapons = [];
+    }
+    for(const { hook, model } of loaded){
+      if(!model) continue;
+      if(!outdated && body.attachToHook(hook, model)){
+        this.weapons.push(model);
+      }else{
+        try{ model.dispose(); }catch(e){}
+      }
+    }
   }
 
   async loadBody(): Promise<KotOR.GpuOdysseyModel> {
@@ -447,7 +491,7 @@ export class ForgeCreature extends ForgeGameObject {
     try{
       model = await loadForgeModel(this.context, bodyModel, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: bodyTexture,
       });
     }catch(e){
@@ -481,7 +525,7 @@ export class ForgeCreature extends ForgeGameObject {
       const headTexture = headDetails.getTextureGoodEvil(this.goodEvil);
       const head = await loadForgeModel(this.context, headDetails.head, {
         castShadow: true,
-        receiveShadow: true,
+        receiveShadow: false,
         textureVar: headTexture,
       });
       if(!head) return;
@@ -495,12 +539,7 @@ export class ForgeCreature extends ForgeGameObject {
     }
   }
 
-  loadFromBuffer(buffer: Uint8Array){
-    this.blueprint = new KotOR.GFFObject(buffer);
-    this.loadFromBlueprint();
-  }
-
-  loadFromBlueprint(){
+  protected readBlueprint(){
     if(!this.blueprint) return;
     const root = this.blueprint.RootNode;
     if(!root) return;
@@ -515,7 +554,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.bodyVariation = root.getFieldByLabel('BodyVariation').getValue() || 0;
     }
     if(root.hasField('Cha')){
-      this.cha = root.getFieldByLabel('Cha').getValue() || 10;
+      this.cha = root.getFieldByLabel('Cha').getValue() ?? 10;
     }
     if(root.hasField('ChallengeRating')){
       this.challengeRating = root.getFieldByLabel('ChallengeRating').getValue() || 0;
@@ -523,15 +562,15 @@ export class ForgeCreature extends ForgeGameObject {
     if(root.hasField('ClassList')){
       this.classList = root.getFieldByLabel('ClassList').getChildStructs().map( (struct) => {
         const classEntry: CreatureClassEntry = {
-          class: struct.getFieldByLabel('Class').getValue() || 0,
-          level: struct.getFieldByLabel('ClassLevel').getValue() || 1,
+          class: struct.getFieldByLabel('Class')?.getValue() || 0,
+          level: struct.getFieldByLabel('ClassLevel')?.getValue() || 1,
           knownList0: [],
         };
-        const knownList0 = struct.getFieldByLabel('KnownList0').getChildStructs().map( (struct) => {
+        const knownList0 = (struct.getFieldByLabel('KnownList0')?.getChildStructs() || []).map( (struct) => {
           const knownSpellEntry: KnownSpellEntry = {
-            spell: struct.getFieldByLabel('Spell').getValue() || 0,
-            spellMetaMagic: struct.getFieldByLabel('SpellMetaMagic').getValue() || 0,
-            spellFlags: struct.getFieldByLabel('SpellFlags').getValue() || 0,
+            spell: struct.getFieldByLabel('Spell')?.getValue() || 0,
+            spellMetaMagic: struct.getFieldByLabel('SpellMetaMagic')?.getValue() || 0,
+            spellFlags: struct.getFieldByLabel('SpellFlags')?.getValue() || 0,
           };
           return knownSpellEntry;
         });
@@ -543,7 +582,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.comment = root.getFieldByLabel('Comment').getValue() || '';
     }
     if(root.hasField('Con')){
-      this.con = root.getFieldByLabel('Con').getValue() || 10;
+      this.con = root.getFieldByLabel('Con').getValue() ?? 10;
     }
     if(root.hasField('Conversation')){
       this.conversation = root.getFieldByLabel('Conversation').getValue() || '';
@@ -561,7 +600,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.description = root.getFieldByLabel('Description').getCExoLocString() || new KotOR.CExoLocString();
     }
     if(root.hasField('Dex')){
-      this.dex = root.getFieldByLabel('Dex').getValue() || 10;
+      this.dex = root.getFieldByLabel('Dex').getValue() ?? 10;
     }
     if(root.hasField('Disarmable')){
       this.disarmable = root.getFieldByLabel('Disarmable').getValue() || false;
@@ -571,7 +610,7 @@ export class ForgeCreature extends ForgeGameObject {
       for(let i = 0; i < equipItemList.length; i++){
         const struct = equipItemList[i];
         const slot = struct.type;
-        const item = struct.getFieldByLabel('EquippedRes').getValue() || '';
+        const item = struct.getFieldByLabel('EquippedRes')?.getValue() || '';
         switch(slot){
           case KotOR.ModuleCreatureArmorSlot.ARMOR:
             this.slotArmor = item;
@@ -626,7 +665,7 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(root.hasField('FeatList')){
       this.featList = root.getFieldByLabel('FeatList').getChildStructs().map( (struct) => {
-        return struct.getFieldByLabel('Feat').getValue() || 0;
+        return struct.getFieldByLabel('Feat')?.getValue() || 0;
       }) || [];
     }
     if(root.hasField('FirstName')){
@@ -645,7 +684,7 @@ export class ForgeCreature extends ForgeGameObject {
       this.hitPoints = root.getFieldByLabel('HitPoints').getValue() || 0;
     }
     if(root.hasField('Int')){
-      this.int = root.getFieldByLabel('Int').getValue() || 10;
+      this.int = root.getFieldByLabel('Int').getValue() ?? 10;
     }
     if(root.hasField('Interruptable')){
       this.interruptable = root.getFieldByLabel('Interruptable').getValue() || false;
@@ -655,7 +694,7 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(root.hasField('ItemList')){
       this.itemList = root.getFieldByLabel('ItemList').getChildStructs().map( (struct) => {
-        return struct.getFieldByLabel('InventoryRes').getValue() || '';
+        return struct.getFieldByLabel('InventoryRes')?.getValue() || '';
       }) || [];
     }
     if(root.hasField('LastName')){
@@ -750,7 +789,7 @@ export class ForgeCreature extends ForgeGameObject {
     }
     if(root.hasField('SkillList')){
       this.skillList = root.getFieldByLabel('SkillList').getChildStructs().map( (struct) => {
-        return struct.getFieldByLabel('Rank').getValue() || 0;
+        return struct.getFieldByLabel('Rank')?.getValue() || 0;
       }) || [0, 0, 0, 0, 0, 0, 0, 0];
     }
     if(root.hasField('SoundSetFile')){
@@ -759,15 +798,15 @@ export class ForgeCreature extends ForgeGameObject {
     if(root.hasField('SpecAbilityList')){
       this.specAbilityList = root.getFieldByLabel('SpecAbilityList').getChildStructs().map( (struct) => {
         const KnownListEntry: SpecialAbilityEntry = {
-          spell: struct.getFieldByLabel('Spell').getValue() || 0,
-          spellCasterLevel: struct.getFieldByLabel('SpellCasterLevel').getValue() || 0,
-          spellFlags: struct.getFieldByLabel('SpellFlags').getValue() || 0,
+          spell: struct.getFieldByLabel('Spell')?.getValue() || 0,
+          spellCasterLevel: struct.getFieldByLabel('SpellCasterLevel')?.getValue() || 0,
+          spellFlags: struct.getFieldByLabel('SpellFlags')?.getValue() || 0,
         };
         return KnownListEntry;
       }) || [];
     }
     if(root.hasField('Str')){
-      this.str = root.getFieldByLabel('Str').getValue() || 10;
+      this.str = root.getFieldByLabel('Str').getValue() ?? 10;
     }
     if(root.hasField('Subrace')){
       this.subrace = root.getFieldByLabel('Subrace').getValue() || '';
@@ -790,10 +829,10 @@ export class ForgeCreature extends ForgeGameObject {
       this.textureVar = root.getFieldByLabel('TextureVar').getValue() || 1;
     }
     if(root.hasField('WalkRate')){
-      this.walkRate = root.getFieldByLabel('WalkRate').getValue() || 7;
+      this.walkRate = root.getFieldByLabel('WalkRate').getValue() ?? 7;
     }
     if(root.hasField('Wis')){
-      this.wis = root.getFieldByLabel('Wis').getValue() || 10;
+      this.wis = root.getFieldByLabel('Wis').getValue() ?? 10;
     }
     if(root.hasField('fortbonus')){
       this.fortbonus = root.getFieldByLabel('fortbonus').getValue() || 0;
@@ -806,12 +845,12 @@ export class ForgeCreature extends ForgeGameObject {
     }
   }
 
-  exportToBlueprint(): KotOR.GFFObject {
-    this.blueprint = new KotOR.GFFObject();
-    this.blueprint.FileType = 'UTC ';
-    this.blueprint.RootNode.type = -1;
-    const root = this.blueprint.RootNode;
-    if(!root) return this.blueprint;
+  protected buildBlueprint(): KotOR.GFFObject {
+    const blueprint = new KotOR.GFFObject();
+    blueprint.FileType = 'UTC ';
+    blueprint.RootNode.type = -1;
+    const root = blueprint.RootNode;
+    if(!root) return blueprint;
 
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Appearance_Type', this.appearanceType) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.BYTE, 'BodyBag', this.bodyBag) );
@@ -947,7 +986,7 @@ export class ForgeCreature extends ForgeGameObject {
         const itemStruct = new KotOR.GFFStruct(index);
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.RESREF, 'InventoryRes', item) );
         itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_PosX', 0) );
-        itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_PosY', index) );
+        itemStruct.addField( new KotOR.GFFField(KotOR.GFFDataType.WORD, 'Repos_Posy', index) );
         itemList.addChildStruct(itemStruct);
       });
     }
@@ -1013,7 +1052,7 @@ export class ForgeCreature extends ForgeGameObject {
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.SHORT, 'fortbonus', this.fortbonus) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.SHORT, 'refbonus', this.refbonus) );
     root.addField( new KotOR.GFFField(KotOR.GFFDataType.SHORT, 'willbonus', this.willbonus) );
-    return this.blueprint;
+    return blueprint;
   }
 
   setGITInstance(instance: KotOR.GFFStruct){

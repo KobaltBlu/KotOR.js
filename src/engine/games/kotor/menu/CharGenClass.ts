@@ -12,6 +12,9 @@ import { chargenPauseCycle } from "@engine/module/creature/chargenPauseCycle";
 /** Escape and B are ignored this long after the screen opens. */
 const BACK_DELAY_MS = 500;
 
+/** Seconds a class pane takes to grow or shrink all the way. */
+const PANE_GROW_SECONDS = 0.25;
+
 /**
  * CharGenClass class.
  * Character generation "CHOOSE YOUR CLASS" screen; displays six class portrait slots
@@ -62,6 +65,10 @@ export class CharGenClass extends GameMenu {
   private _modelCenters: { x: number; y: number }[] = [];
   private _btnCenters: { x: number; y: number }[] = [];
   private _baseExtentsCaptured: boolean = false;
+  /** How far each pane has grown: 0 at its base size, 1 at the active class's size. */
+  private _paneGrowth: number[] = [0, 0, 0, 0, 0, 0];
+  /** Back has the focus: no class is large, though the text stays. */
+  private _backActive: boolean = false;
 
   constructor(){
     super();
@@ -276,24 +283,39 @@ export class CharGenClass extends GameMenu {
     control.recalculate();
   }
 
-  /** Step width/height one px toward target, then re-center on the slot anchor. */
-  protected stepCenteredExtent(
-    control: GUIControl,
-    center: { x: number; y: number },
-    targetW: number,
-    targetH: number,
-    growing: boolean,
-  ): void {
-    let w = control.extent.width;
-    let h = control.extent.height;
-    if(growing){
-      if(h < targetH) h = Math.min(h + 1, targetH);
-      if(w < targetW) w = Math.min(w + 1, targetW);
-    }else{
-      if(h > targetH) h = Math.max(h - 1, targetH);
-      if(w > targetW) w = Math.max(w - 1, targetW);
+  /** Size a class's pane and button between base (0) and active (1), on the slot's center. */
+  protected applyPaneGrowth(slot: number, growth: number): void {
+    this._paneGrowth[slot] = growth;
+    const modelControl = this.getControlByName('_3D_MODEL' + (slot + 1));
+    const btnControl = this.getControlByName('BTN_SEL' + (slot + 1));
+    const sized = (base: number, active: number) => base + Math.trunc((active - base) * growth);
+    if(modelControl && this._modelCenters[slot]){
+      this.applyCenteredExtent(
+        modelControl, this._modelCenters[slot],
+        sized(this._baseModelExtent.width, this._hoverModelExtent.width),
+        sized(this._baseModelExtent.height, this._hoverModelExtent.height),
+      );
     }
-    this.applyCenteredExtent(control, center, w, h);
+    if(btnControl && this._btnCenters[slot]){
+      this.applyCenteredExtent(
+        btnControl, this._btnCenters[slot],
+        sized(this._baseBtnExtent.width, this._hoverBtnExtent.width),
+        sized(this._baseBtnExtent.height, this._hoverBtnExtent.height),
+      );
+    }
+  }
+
+  /** The class last pointed at stays active when the pointer moves off it. */
+  isFocusHeld(): boolean {
+    return true;
+  }
+
+  private setActiveClass(slot: number): void {
+    this._backActive = false;
+    if(GameState.CharGenManager.hoveredClass === slot) return;
+    GameState.CharGenManager.hoveredClass = slot;
+    this.selectedControl = this.getControlByName('BTN_SEL' + (slot + 1));
+    this.textNeedsUpdate = true;
   }
 
   update(delta = 0) {
@@ -301,51 +323,23 @@ export class CharGenClass extends GameMenu {
     if (!this.bVisible)
       return;
     try {
+      if(this.BTN_BACK?.hover) this._backActive = true;
+      for (let i = 0; i < 6; i++) {
+        if(this.getControlByName('BTN_SEL' + (i + 1))?.hover) this.setActiveClass(i);
+      }
       for (let i = 0; i < 6; i++) {
         const modelControl = this.getControlByName('_3D_MODEL' + (i + 1));
-        const btnControl = this.getControlByName('BTN_SEL' + (i + 1));
         const _3dView = GameState.CharGenManager.lbl_3d_views.get(i);
         const creature = GameState.CharGenManager.creatures.get(i);
         if (creature) {
+          chargenPauseCycle(creature, delta);
           creature.update(delta);
         }
-        const modelCenter = this._modelCenters[i];
-        const btnCenter = this._btnCenters[i];
-        if(btnControl.hover){
-          if (GameState.CharGenManager.hoveredClass != i) {
-            GameState.CharGenManager.hoveredClass = i;
-            this.textNeedsUpdate = true;
-          }
-          if(btnCenter){
-            this.stepCenteredExtent(
-              btnControl, btnCenter,
-              this._hoverBtnExtent.width, this._hoverBtnExtent.height,
-              true,
-            );
-          }
-          if(modelCenter){
-            this.stepCenteredExtent(
-              modelControl, modelCenter,
-              this._hoverModelExtent.width, this._hoverModelExtent.height,
-              true,
-            );
-          }
-        }else{
-          if(btnCenter){
-            this.stepCenteredExtent(
-              btnControl, btnCenter,
-              this._baseBtnExtent.width, this._baseBtnExtent.height,
-              false,
-            );
-          }
-          if(modelCenter){
-            this.stepCenteredExtent(
-              modelControl, modelCenter,
-              this._baseModelExtent.width, this._baseModelExtent.height,
-              false,
-            );
-          }
-        }
+        const step = delta / PANE_GROW_SECONDS;
+        const growth = !this._backActive && GameState.CharGenManager.hoveredClass === i
+          ? Math.min(1, this._paneGrowth[i] + step)
+          : Math.max(0, this._paneGrowth[i] - step);
+        if(growth !== this._paneGrowth[i]) this.applyPaneGrowth(i, growth);
         _3dView.setSize(modelControl.extent.width * 2, modelControl.extent.height * 2);
         _3dView.render(delta);
         modelControl.markChromeNeedsUpdate();
@@ -373,27 +367,9 @@ export class CharGenClass extends GameMenu {
     if(!this._baseExtentsCaptured) return;
 
     for(let i = 0; i < 6; i++){
-      const modelControl = this.getControlByName('_3D_MODEL' + (i + 1));
+      this.applyPaneGrowth(i, 0);
       const btnControl = this.getControlByName('BTN_SEL' + (i + 1));
-      if(modelControl && this._modelCenters[i]){
-        this.applyCenteredExtent(
-          modelControl,
-          this._modelCenters[i],
-          this._baseModelExtent.width,
-          this._baseModelExtent.height,
-        );
-      }
-      if(btnControl && this._btnCenters[i]){
-        this.applyCenteredExtent(
-          btnControl,
-          this._btnCenters[i],
-          this._baseBtnExtent.width,
-          this._baseBtnExtent.height,
-        );
-        if(btnControl.hover){
-          btnControl.onHoverOut();
-        }
-      }
+      if(btnControl?.hover) btnControl.onHoverOut();
       const view = GameState.CharGenManager.lbl_3d_views.get(i);
       if(view){
         view.setSize(this._baseModelExtent.width * 2, this._baseModelExtent.height * 2);
@@ -414,6 +390,12 @@ export class CharGenClass extends GameMenu {
     super.show();
     this.openedAt = performance.now();
     this.resetClassPaneExtents();
+    // The first class starts out active, already at its full size.
+    GameState.CharGenManager.hoveredClass = 0;
+    this._backActive = false;
+    this.textNeedsUpdate = true;
+    if(this._baseExtentsCaptured) this.applyPaneGrowth(0, 1);
+    this.openOnControl(this.BTN_SEL1);
   }
 
   triggerControllerBPress() {

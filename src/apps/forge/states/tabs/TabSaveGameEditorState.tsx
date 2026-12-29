@@ -7,6 +7,9 @@ import {
   SaveGameDocument,
   SaveGameDocumentSnapshot,
 } from "@apps/forge/savegame/SaveGameDocument";
+import { buildKeepingText, listLostCharacters } from "@apps/forge/helpers/lostCharacters";
+import { collectLostCharacters } from "@core/binary/windows1252";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 
 export class TabSaveGameEditorState extends TabState {
@@ -35,6 +38,13 @@ export class TabSaveGameEditorState extends TabState {
     this.processEventListener("onEditorFileLoad", [this]);
   }
 
+  /** Every save has the same file name, so the tab goes by the save's own. */
+  editorFileUpdated(): void {
+    const name = this.document?.nfoFields.saveGameName || this.document?.folderName;
+    if (name) this.setTabName(name);
+    else super.editorFileUpdated();
+  }
+
   protected captureUndoState(): SaveGameDocumentSnapshot | undefined {
     if (!this.document) {
       return undefined;
@@ -47,6 +57,7 @@ export class TabSaveGameEditorState extends TabState {
       return;
     }
     this.document.restore(state);
+    this.editorFileUpdated();
     if (this.file instanceof EditorFile) {
       this.file.unsaved_changes = true;
     }
@@ -79,9 +90,7 @@ export class TabSaveGameEditorState extends TabState {
     this.loadError = "";
     try {
       this.document = await SaveGameDocument.loadFromEditorFile(file);
-      this.tabName = this.document.nfoFields.saveGameName
-        || this.document.folderName
-        || file.getFilename();
+      this.editorFileUpdated();
       this.loaded = true;
     } catch (e) {
       console.error("TabSaveGameEditorState.openFile", e);
@@ -121,13 +130,25 @@ export class TabSaveGameEditorState extends TabState {
     };
     class TabPackedModuleGFFEditorState extends TabGFFEditorState {
       async save(): Promise<boolean> {
-        const exported = await this.getExportBuffer();
-        const ok = await writeBack(exported);
-        if (ok && this.file instanceof EditorFile) {
-          this.file.buffer = exported;
-          this.file.unsaved_changes = false;
+        const exported = await buildKeepingText(this.file.getFilename(), () => this.getExportBuffer());
+        if (!exported) return false;
+        const edits = this.file.edits;
+        const ok = await writeBack(exported).catch((e): boolean => {
+          console.error("TabPackedModuleGFFEditorState.save", e);
+          return false;
+        });
+        if (ok) {
+          if (edits === this.file.edits) this.file.buffer = exported;
+          this.file.markSaved(edits);
+        } else {
+          notifyError(`${this.file.getFilename()} was not saved: the savegame it came from could not be written.`);
         }
         return ok;
+      }
+
+      // Without the save it came from, it is a file like any other.
+      recoveryType(): string {
+        return "TabGFFEditorState";
       }
     }
     ForgeState.tabManager.addTab(new TabPackedModuleGFFEditorState({ editorFile }));
@@ -137,14 +158,29 @@ export class TabSaveGameEditorState extends TabState {
     if (!this.document) {
       return false;
     }
-    const ok = await this.document.write();
-    if (ok && this.file instanceof EditorFile) {
-      this.file.unsaved_changes = false;
-    }
-    if (!ok) {
-      console.error("TabSaveGameEditorState.save: failed to write save folder files");
+    const edits = this.file.edits;
+    const { result: ok, lost } = await collectLostCharacters(() => this.document.write().catch((e): boolean => {
+      console.error("TabSaveGameEditorState.save", e);
+      return false;
+    }));
+    if (ok) {
+      if (lost.length) {
+        notifyError(`Saved, but the games' text can't hold these characters, so they became "?": ${listLostCharacters(lost)}`);
+      }
+      this.file.markSaved(edits);
+    } else {
+      notifyError(`${this.tabName} was not saved: its files could not all be written. The save's folder may be read-only or open in another program.`);
     }
     return ok;
+  }
+
+  /** The save folder's files stay where they are; only what was edited is kept. */
+  async getRecoveryFiles(): Promise<{ state?: unknown }> {
+    return { state: this.captureUndoState() };
+  }
+
+  applyRecoveryState(state: unknown): void {
+    if (state) this.applyUndoState(state as SaveGameDocumentSnapshot);
   }
 
   async getExportBuffer(): Promise<Uint8Array> {

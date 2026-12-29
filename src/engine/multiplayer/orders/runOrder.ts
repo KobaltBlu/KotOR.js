@@ -136,7 +136,7 @@ export function runOrder(creature: Creature, order: Order, queued: (serial: numb
       if(!resref || target.isDead()) refuse('They have nothing to say');
       startErrand(creature);
       target.clearAllActions();
-      creature.actionDialogObject(target, resref, false, undefined, undefined, true);
+      creature.actionDialogObject(target, resref, false);
       return;
     }
     case OrderKind.Unlock: {

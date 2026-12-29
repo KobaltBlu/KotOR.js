@@ -56,6 +56,7 @@ const _heightProbe = new Vector3();
 const _lineBox = new Box3();
 const _ledgeProbe = new Vector3();
 const _linePad = new Vector3();
+const _lineBand = [new Vector3(), new Vector3()];
 const _candidateFaces: any[] = [];
 const _candidateEdges: WalkmeshEdge[] = [];
 const _candidateRooms: AreaRoom[] = [];
@@ -392,6 +393,8 @@ export function hasWalkLineClear(
      * of it is still walkable does not, since the ledge does not stop it.
      */
     ledgeClearance?: boolean;
+    /** Only `ok` and `code` matter to the caller: don't look for how far a blocked line gets. */
+    onlyWhetherClear?: boolean;
   } = {}
 ): WalkLineHit {
   const clearPoint = origin.clone();
@@ -412,23 +415,18 @@ export function hasWalkLineClear(
   const candidateSource = (area as any).getWalkCandidatesForBox;
   _walkFaceHint = undefined;
   _walkFaceHintList = undefined;
-  // The walk tests are 2D, but the face query box is 3D: path points carry
-  // their graph node's height, which can sit a little off the walk surface
-  // (sloped hulls), so the box spans the same height band the walk allows.
-  const pad = Math.max(0.1, perspace + 0.1);
-  const candidates = typeof candidateSource === "function"
-    ? candidateSource.call(
-      area,
-      _lineBox.setFromPoints([origin, dest]).expandByVector(_linePad.set(pad, pad, Math.max(pad, maxDz))),
-      { faces: _candidateFaces, edges: _candidateEdges, rooms: _candidateRooms }
-    )
-    : undefined;
-  const candidateFaces = candidates?.faces as any[] | undefined;
-  const candidateEdges = candidates?.edges as WalkmeshEdge[] | undefined;
+  const [bandLow, bandHigh] = _lineBand;
+  bandLow.copy(origin);
+  bandHigh.copy(dest);
+  if(bandLow.z > bandHigh.z){
+    bandLow.z = dest.z;
+    bandHigh.z = origin.z;
+  }
 
   // Clipped line per room before non-walk / creature tests
+  let tracedOnMesh = false;
   if(checkClip && area.walkFaces?.length){
-    const clip = clippedLineSegmentWalkable(area, origin, dest, { maxHeightDelta: maxDz });
+    const clip = clippedLineSegmentWalkable(area, origin, dest);
     if(!clip.ok){
       clearPoint.copy(clip.clearPoint);
       return {
@@ -438,7 +436,25 @@ export function hasWalkLineClear(
         clearT: clip.clearT,
       };
     }
+    tracedOnMesh = clip.traced === true && clip.clearT >= 1;
+    // The ground may rise or fall any distance along the way.
+    if(clip.minZ < bandLow.z) bandLow.z = clip.minZ;
+    if(clip.maxZ > bandHigh.z) bandHigh.z = clip.maxZ;
   }
+
+  // The walk tests are 2D, but the face query box is 3D: path points carry
+  // their graph node's height, which can sit a little off the walk surface
+  // (sloped hulls), so the box spans the line's own height band and what one step allows.
+  const pad = Math.max(0.1, perspace + 0.1);
+  const candidates = typeof candidateSource === "function"
+    ? candidateSource.call(
+      area,
+      _lineBox.setFromPoints(_lineBand).expandByVector(_linePad.set(pad, pad, Math.max(pad, maxDz))),
+      { faces: _candidateFaces, edges: _candidateEdges, rooms: _candidateRooms }
+    )
+    : undefined;
+  const candidateFaces = candidates?.faces as any[] | undefined;
+  const candidateEdges = candidates?.edges as WalkmeshEdge[] | undefined;
 
   // Detailed non-walk (doors/static/mesh) after clip → DetailedBlock.
   // Full-segment block still reports farthest clear fraction for partial paths.
@@ -451,7 +467,7 @@ export function hasWalkLineClear(
       candidateFaces,
     });
     if(!polys.clear){
-      const clearT = refineDetailedClearT(
+      const clearT = options.onlyWhetherClear ? 0 : refineDetailedClearT(
         area,
         origin,
         dest,
@@ -472,8 +488,10 @@ export function hasWalkLineClear(
     }
   }
 
+  // A line followed over the walkmesh from face to face needs none of the
+  // guesses below about rooms, steps in height or ground to either side.
   let startRoom: AreaRoom | undefined;
-  if(checkRooms){
+  if(checkRooms && !tracedOnMesh){
     startRoom = getRoomAtPoint(area, origin, candidateFaces);
     const endRoom = getRoomAtPoint(area, dest, candidateFaces);
     // Only fail when both endpoints map to walk faces AND walk-transition
@@ -484,7 +502,9 @@ export function hasWalkLineClear(
   }
 
   let clearT = 0;
-  let prevZ = getWalkHeightAt(area, origin, candidateFaces);
+  // Along a followed line the heights only serve the clear point.
+  const needsHeights = !tracedOnMesh || !options.onlyWhetherClear;
+  let prevZ = needsHeights ? getWalkHeightAt(area, origin, candidateFaces) : NaN;
   if(isNaN(prevZ)) prevZ = origin.z;
   const prevSample = origin.clone();
   // Track current room along the clip — 1-hop adjacency only
@@ -500,7 +520,7 @@ export function hasWalkLineClear(
 
     // Non-transition walk edge = wall
     if(segmentCrossesBlockingWalkEdge(area, prevSample, _sample, candidateEdges)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -510,7 +530,7 @@ export function hasWalkLineClear(
     }
 
     if(!isCandidatePointWalkable(area, _sample, candidateFaces)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -525,7 +545,7 @@ export function hasWalkLineClear(
     // room its own collision needs. Otherwise the mover presses against the
     // ledge's end short of the waypoint beyond it.
     if(options.ledgeClearance && perspace > 0.05 && segmentNearsLedgeEdge(area, prevSample, _sample, origin, dest, perspace, candidateEdges)){
-      refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
       return {
         ok: false,
         code: WalkLineHitCode.NonWalk,
@@ -537,7 +557,7 @@ export function hasWalkLineClear(
     if(checkRooms && walkRoom){
       const sampleRoom = getRoomAtPoint(area, _sample, candidateFaces);
       if(sampleRoom && !roomsAreAdjacentOrSame(area, walkRoom, sampleRoom)){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.Fail,
@@ -548,10 +568,10 @@ export function hasWalkLineClear(
       if(sampleRoom) walkRoom = sampleRoom;
     }
 
-    const z = getWalkHeightAt(area, _sample, candidateFaces);
+    const z = needsHeights ? getWalkHeightAt(area, _sample, candidateFaces) : NaN;
     if(!isNaN(z)){
-      if(Math.abs(z - prevZ) > maxDz){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+      if(!tracedOnMesh && Math.abs(z - prevZ) > maxDz){
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.DetailedBlock,
@@ -563,7 +583,7 @@ export function hasWalkLineClear(
       _sample.z = z;
     }
 
-    if(perspace > 0.05){
+    if(!tracedOnMesh && perspace > 0.05){
       let ringBlocked = false;
       for(let a = 0; a < 4; a++){
         const ang = (a * Math.PI) / 2;
@@ -578,7 +598,7 @@ export function hasWalkLineClear(
         }
       }
       if(ringBlocked){
-        refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
+        if(!options.onlyWhetherClear) refineClearPoint(area, origin, dest, clearT, t, clearPoint, perspace);
         return {
           ok: false,
           code: WalkLineHitCode.NonWalk,
@@ -771,5 +791,6 @@ export function hasClearWalkLine(
     owner,
     checkCreatures: false,
     ledgeClearance: true,
+    onlyWhetherClear: true,
   }).ok;
 }

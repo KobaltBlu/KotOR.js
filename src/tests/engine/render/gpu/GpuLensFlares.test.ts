@@ -45,6 +45,12 @@ describe('computeFlareElements', () => {
     expect(computeFlareElements([light(new Vector3(0, 0, -30))], camera(), { delta: 0, occluded: null })).toHaveLength(0);
   });
 
+  it('keeps fading a light behind the camera', () => {
+    const behind = light(new Vector3(0, 0, 5), 1);
+    expect(computeFlareElements([behind], camera(), { delta: 0.1, occluded: () => true })).toHaveLength(0);
+    expect(behind.flareOcclusionFade).toBeLessThan(1);
+  });
+
   it('fades out an occluded flare and stops drawing it at zero', () => {
     const blocked = light(new Vector3(0, 0, -5), 0.1);
     const elements = computeFlareElements([blocked], camera(), { delta: 1, occluded: () => true });
