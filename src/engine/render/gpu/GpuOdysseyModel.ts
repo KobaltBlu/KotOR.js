@@ -983,10 +983,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     child.removeFromParent();
   }
 
-  /** Talk shapes come from this model's 'talk' clip, else the attached head's. */
+  /** An attached head speaks with its own 'talk' shapes on its own bones; the body's may be another face's. */
   private lipSyncHost(): LipSyncModelHost {
-    const map = this.animationMap.has('talk') || !this.head ? this.animationMap : this.head.animationMap;
-    if (this.lipHost?.animationMap !== map) this.lipHost = { nodes: this.nodes, animationMap: map };
+    const { nodes, animationMap } = this.head?.animationMap.has('talk') ? this.head : this;
+    if (this.lipHost?.animationMap !== animationMap) this.lipHost = { nodes, animationMap };
     return this.lipHost;
   }
 

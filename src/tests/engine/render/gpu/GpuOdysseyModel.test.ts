@@ -375,6 +375,29 @@ describe("GpuOdysseyModel", () => {
     expect(lip.elapsed).toBe(0.5);
   });
 
+  it("uses the head's own talk shapes when the body has a talk clip too", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(lookHeadModel(), textures);
+    body.attachHead(head);
+    const turned = (angle: number) => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle);
+    const talk = (shape: Quaternion) => ({
+      name: "talk", length: 1, _position: new Vector3(), _quaternion: new Quaternion(),
+      nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
+        type: OdysseyModelControllerType.Orientation,
+        data: [{ time: 0, x: 0, y: 0, z: 0, w: 1 }, { time: 1, x: shape.x, y: shape.y, z: shape.z, w: shape.w }],
+      }]]) }],
+    } as unknown as OdysseyModelAnimation);
+    head.animationMap.set("talk", talk(turned(0.4)));
+    body.animationMap.set("talk", talk(turned(-0.7)));
+    const lip = new LIPObject(null as unknown as Uint8Array);
+    lip.keyframes = [{ uuid: "a", time: 0, shape: 15 }, { uuid: "b", time: 1, shape: 15 }];
+    lip.elapsed = 0.5;
+    body.lip = lip;
+    body.update(0.016);
+    body.prepareFrame(0.016);
+    expect(head.nodes.get("face")!.quaternion.angleTo(turned(0.4))).toBeLessThan(1e-5);
+  });
+
   it("hangs equipment on hooks and updates it with the body", async () => {
     const body = await GpuOdysseyModel.create(bodyModel(), textures);
     const weapon = await GpuOdysseyModel.create(headModel(), textures);
