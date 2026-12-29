@@ -1,4 +1,4 @@
-// Depth of field, from the opaque scene depth, in four passes:
+// Depth of field, from the solid scene depth, in four passes:
 //
 // prepare:   half-size scene colour, with each texel's signed blur radius in
 //            alpha (below zero in front of the focus, above it behind).

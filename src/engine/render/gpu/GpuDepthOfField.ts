@@ -31,8 +31,9 @@ const LAYER_FORMAT: GPUTextureFormat = 'rgba16float';
 /**
  * Depth of field over the lit scene, before the speed blur, bloom and tone
  * mapping, as light through a lens would be. Set `state` every frame; nothing
- * runs without one. It needs the opaque scene depth, so whatever is
- * see-through (glass, particles) blurs with what is behind it.
+ * runs without one. It needs the solid scene depth, so whatever is
+ * see-through (glass, particles) blurs with what is behind it, and clothes
+ * and hair drawn with a blended texture blur with who wears them.
  */
 export class GpuDepthOfField implements PostEffect {
   readonly stage = 'scene' as const;
@@ -64,7 +65,8 @@ export class GpuDepthOfField implements PostEffect {
   }
 
   encode(encoder: GPUCommandEncoder, target: PostEffectTarget): void {
-    if (!this.current || !target.depth) return;
+    const depth = target.solidDepth;
+    if (!this.current || !depth) return;
     const { width, height } = target.color;
     this.ensureTargets(width, height);
     writeDepthOfFieldParams(this.data, this.current, this.projection, height);
@@ -76,10 +78,10 @@ export class GpuDepthOfField implements PostEffect {
     const view = (binding: number, texture: Texture): GPUBindGroupEntry => ({ binding, resource: texture.createView() });
     const [far, near, farFilled, nearFilled] = this.layers;
     const layers = [LAYER_FORMAT, LAYER_FORMAT];
-    this.draw(encoder, 'prepare', [LAYER_FORMAT], [this.half!], [params, view(2, target.depth), view(3, scene)]);
+    this.draw(encoder, 'prepare', [LAYER_FORMAT], [this.half!], [params, view(2, depth), view(3, scene)]);
     this.draw(encoder, 'gather', layers, [far, near], [params, sampler, view(3, this.half!)]);
     this.draw(encoder, 'fill', layers, [farFilled, nearFilled], [params, sampler, view(4, far), view(5, near)]);
-    this.draw(encoder, 'composite', [target.format], [target.color], [params, sampler, view(2, target.depth), view(3, scene), view(4, farFilled), view(5, nearFilled)]);
+    this.draw(encoder, 'composite', [target.format], [target.color], [params, sampler, view(2, depth), view(3, scene), view(4, farFilled), view(5, nearFilled)]);
   }
 
   dispose(): void {

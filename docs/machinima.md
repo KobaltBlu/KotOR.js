@@ -228,7 +228,7 @@ Tracks, shots, keys and clips also have an `id`. Leave it out when writing one b
   - `tag`: an object to keep sharp, measured again every frame. Or `distance`: metres straight ahead of the camera.
   - `range`: metres of depth that stay sharp around it (default 1.5, enough for a whole person).
   - `amount`: how soft the rest goes, 0 to 1 (default 0.5).
-- It works on the depth of the solid scene, so glass and particles go as soft as what is behind them.
+- It works on the depth of the solid scene, so glass and particles go as soft as what is behind them. Clothes and hair stay as sharp as who wears them.
 - It is part of the shot, so `options.recordClean` keeps it.
 - An object that is not in the area leaves everything sharp.
 
