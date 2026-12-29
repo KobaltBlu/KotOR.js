@@ -21,12 +21,10 @@ import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode }
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import { HeldPose } from "@engine/odyssey/HeldPose";
-import { isLoopingRun } from "@engine/odyssey/AnimRun";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import { animationRootOf, matchClipBones } from "@engine/odyssey/matchClipBones";
+import { matchClipBones, matchClipBonesOnce } from "@engine/odyssey/matchClipBones";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
-import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
 import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlayer";
 import type { LIPObject } from "@core/resource/LIPObject";
@@ -69,6 +67,9 @@ export function danglyWeights(node: OdysseyModelNodeDangly, vertexCount: number)
   }
   return weights;
 }
+
+/** Head nodes something looked for on a body, each warned of once. */
+const askedOnBody = new Set<string>();
 
 type MeshMaterial = Mesh['material'];
 
@@ -311,7 +312,6 @@ const _poseScale = new Vector3();
 
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, IModelHandle {
   readonly nodes = new Map<string, GpuOdysseyNode>();
-  nodesById: GpuOdysseyNode[] = [];
   names: string[] = [];
   readonly animations: OdysseyModelAnimation[] = [];
   readonly animationMap = new Map<string, OdysseyModelAnimation>();
@@ -358,11 +358,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private readonly references: GpuOdysseyModel[] = [];
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
-  /** Head-turn bone the look-at offsets apply to (the head's, once attached). */
+  /** This model's own head-turn bone. A few bodies have one as well as the head they wear. */
   hturn?: GpuOdysseyNode;
   /** Lip-sync clip whose current time poses the talk nodes after animation (the game advances it). */
   lip: LIPObject | null = null;
-  private lipHost?: LipSyncModelHost;
+  /** What a lip file's mouth shapes are posed on: this model's own talk clip and nodes. */
+  private readonly mouth: LipSyncModelHost;
   /** Look-at yaw / pitch (radians) composed onto hturn after animation, or null for none. */
   private headLook: { yaw: number; pitch: number } | null = null;
   /** Models hung on this model's hooks (weapons, helmets); updated with it. */
@@ -393,16 +394,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** The last model of the supermodel chain, whose "default" stands in for a missing clip. */
   private chainEnd: OdysseyModel | null = null;
   private shieldTexture = '';
-  /** The attached head model, if any. Its nodes now live in this model's tables. */
+  /**
+   * The attached head, if any: a model of its own, with its own bones and its
+   * own versions of the clips, that this one starts, poses and draws.
+   */
   head?: GpuOdysseyModel;
-  /** The attached head's nodes. */
-  private readonly headNodes = new Set<IAnimatedNode>();
-  /** Names of the clips in this model's own file, as against those borrowed from its supermodels. */
-  private readonly ownClips = new Set<string>();
-  /** The attached head's nodes from its animation root down, which this model's clips move by name. */
-  private readonly headBones = new Set<IAnimatedNode>();
-  /** This body's nodes that the attached head's stand in for. */
-  private replacedNodes: ReadonlyMap<GpuOdysseyNode, GpuOdysseyNode> | null = null;
   /** This model's nodes by the MDL node each was made from. */
   private readonly nodesBySource = new Map<OdysseyModelNode, GpuOdysseyNode>();
   private skinsDirty = true;
@@ -508,7 +504,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     super();
     this.name = (sourceModel.geometryHeader?.modelName ?? '').toLowerCase().trim();
     this.names = sourceModel.names ?? [];
-    this.animationManager = new OdysseyModelAnimationManager(this);
+    const manager = this.animationManager = new OdysseyModelAnimationManager(this);
+    this.mouth = { nodes: this.nodes, animationMap: this.animationMap, animationManager: { boundAnimation: (clip) => manager.boundAnimation(clip) } };
   }
 
   /**
@@ -625,14 +622,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       }
     }
     const posingNow = posing && !defer;
-    const hturn = posingNow && this.headLook ? this.hturn : undefined;
     // Animation must not blend from last frame's looked pose.
-    if (hturn) stripHeadTrackingFromHturn(hturn);
+    if (posingNow && this.headLook) this.stripHeadLook();
     this.animationManager.update(delta);
-    // The head keeps its own clips (facial overlays) on its own nodes.
     const head = this.head;
     if (head) {
-      this.playHeadClip(head);
       head.posedThisFrame = false;
       head.animateFrame = posingNow;
       head.animationManager.update(delta);
@@ -640,7 +634,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       if (head.posedThisFrame) this.skinsDirty = true;
     }
     if (defer) this.animateFrame = true;
-    if (posingNow) this.poseLookAndLips(hturn);
+    if (posingNow) this.poseLookAndLips();
     if (this.posedThisFrame) this.posedSinceFrame = true;
     for (const child of this.attachments) {
       child.wind ??= this.wind;
@@ -651,10 +645,22 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.oddFrame = !this.oddFrame;
   }
 
-  /** Lip sync and head look composed onto the pose just sampled. */
-  private poseLookAndLips(hturn: GpuOdysseyNode | undefined): void {
-    if (this.lip && LipSyncPlayer.pose(this.lip, this.lipSyncHost())) this.skinsDirty = true;
-    if (hturn && applyHeadTrackingToHturn(hturn, this.headLook!.yaw, this.headLook!.pitch)) this.skinsDirty = true;
+  /** Lip sync and head look composed onto the pose just sampled, on the head and on a body with face bones of its own. */
+  private poseLookAndLips(): void {
+    const head = this.head;
+    if (this.lip) {
+      if (LipSyncPlayer.pose(this.lip, this.mouth)) this.skinsDirty = true;
+      if (head && LipSyncPlayer.pose(this.lip, head.mouth)) this.skinsDirty = true;
+    }
+    const look = this.headLook;
+    if (!look) return;
+    if (this.hturn && applyHeadTrackingToHturn(this.hturn, look.yaw, look.pitch)) this.skinsDirty = true;
+    if (head?.hturn && applyHeadTrackingToHturn(head.hturn, look.yaw, look.pitch)) this.skinsDirty = true;
+  }
+
+  private stripHeadLook(): void {
+    if (this.hturn) stripHeadTrackingFromHturn(this.hturn);
+    if (this.head?.hturn) stripHeadTrackingFromHturn(this.head.hturn);
   }
 
   /** Pose now if an update deferred it (clips at their current time). */
@@ -665,8 +671,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     const loopDelta = this.owedLoopDelta;
     this.owedLoopDelta = 0;
     if (!this.bonesInitialized) return;
-    const hturn = this.headLook ? this.hturn : undefined;
-    if (hturn) stripHeadTrackingFromHturn(hturn);
+    if (this.headLook) this.stripHeadLook();
     this.animationManager.pose(loopDelta);
     const head = this.head;
     if (head) {
@@ -674,7 +679,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       head.animationManager.pose(loopDelta);
       if (head.posedThisFrame) this.skinsDirty = true;
     }
-    this.poseLookAndLips(hturn);
+    this.poseLookAndLips();
     if (this.posedThisFrame) this.posedSinceFrame = true;
   }
 
@@ -882,48 +887,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   /**
-   * Attach a head model under this body's headhook. The head's nodes join this
-   * model's tables (the body's animations drive them); head meshes whose
-   * parent bone also exists on the body hang from the body's bone; where both
-   * MDLs carry the same bone names, the head's bones win (except the
-   * headhook's own ancestors) and body-only attachments move onto them.
-   * Head skins stay bound to the head's GatherBones order.
+   * Attach a head model under this body's headhook. The two stay separate
+   * models: each keeps its own bones and finds its own version of every clip,
+   * and either one's skins follow its own bones alone. Drawing shares one
+   * scene tree and one list of meshes, skins and lights, the body's.
    */
   attachHead(head: GpuOdysseyModel): boolean {
     const headhook = this.nodes.get('headhook');
     const root = head.children[0] as GpuOdysseyNode | undefined;
     if (!headhook || !root || this.head) return false;
-
-    // The head's own GatherBones order, taken before any of its meshes move.
-    const headDfs = buildGatherBonesDfsOrder<GpuOdysseyNode>(root, head.names.map((n) => (n ?? '').toLowerCase())).dfsNodes;
-    const moves: [GpuOdysseyNode, GpuOdysseyNode][] = [];
-    root.traverse((object) => {
-      if (object === root || !(object instanceof GpuOdysseyNode)) return;
-      if (!this.nodes.has(object.name)) this.nodes.set(object.name, object);
-      if (!object.mesh) return;
-      const target = this.nodes.get(object.parent?.name ?? '');
-      if (target && target !== object.parent) moves.push([object, target]);
-    });
-    root.traverse((object) => { this.headNodes.add(object as unknown as IAnimatedNode); });
-    for (const [node, target] of moves) target.add(node);
     headhook.add(root);
 
-    const ancestors = collectHeadhookAncestorNames(headhook);
-    const replaced = preferHeadBonesForNameCollisions(
-      { nodes: this.nodes, nodesById: this.nodesById, dfsNodes: [] as GpuOdysseyNode[] },
-      headDfs,
-      ancestors,
-    );
-    this.replacedNodes = replaced;
-    const headRoot = head.nodesBySource.get(animationRootOf(head.sourceModel)) ?? root;
-    headRoot.traverse((object) => { if (this.headNodes.has(object as unknown as IAnimatedNode)) this.headBones.add(object as unknown as IAnimatedNode); });
-    // Body skins bound to a replaced bone follow the head's bone instead.
-    for (const binding of this.skins) {
-      for (let slot = 0; slot < binding.bones.length; slot++) {
-        const swap = replaced.get(binding.bones[slot] as GpuOdysseyNode);
-        if (swap) binding.bones[slot] = swap;
-      }
-    }
     for (const binding of head.skins) this.skins.push(binding);
     head.skins.length = 0;
     for (const binding of head.danglies) this.danglies.push(binding);
@@ -932,12 +906,25 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     head.lights.length = 0;
     for (const mesh of head.meshes) this.meshes.push(mesh);
     this.forceSightDirty = true;
-    this.hturn = head.nodes.get('hturn_g') ?? this.hturn;
     this.head = head;
     this.ready = Promise.all([this.ready, head.ready]).then((): void => undefined);
-    this.animationManager.invalidateBoundAnimations();
     this.skinsDirty = true;
+
+    // A head put on while the body moves picks its clip up where the body is.
+    const base = this.animationManager.getActiveBaseRun();
+    const clip = base && head.counterpartOf(base.animation, this);
+    if (clip) {
+      const run = head.animationManager.playAnimation(clip, base.flags, { ...base.state, events: [], elapsed: Math.min(base.state.elapsed, clip.length) });
+      if (run) run.weight = base.weight;
+    }
+    this.animationManager.follower = head.animationManager;
     return true;
+  }
+
+  /** A head's version of its body's clip. One from outside the body's own list (a cutscene's) is played as it is. */
+  counterpartOf(animation: OdysseyModelAnimation, body: IAnimatedModel): OdysseyModelAnimation | undefined {
+    if (body instanceof GpuOdysseyModel && body.animationMap.get(animation.name) !== animation) return animation;
+    return this.clipOrDefault(animation.name);
   }
 
   /**
@@ -966,15 +953,6 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     child.removeFromParent();
   }
 
-  /** An attached head speaks with its own 'talk' shapes on its own bones; the body's may be another face's. */
-  private lipSyncHost(): LipSyncModelHost {
-    const { nodes, animationMap, animationManager } = this.head?.animationMap.has('talk') ? this.head : this;
-    if (this.lipHost?.animationMap !== animationMap) {
-      this.lipHost = { nodes, animationMap, animationManager: { boundAnimation: (clip) => animationManager.boundAnimation(clip) } };
-    }
-    return this.lipHost;
-  }
-
   /** Turn the head toward a look target (yaw / pitch relative to the body); null stops. */
   setHeadLook(yaw: number, pitch: number): void {
     if (!this.headLook) this.headLook = { yaw, pitch };
@@ -982,7 +960,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   }
 
   clearHeadLook(): void {
-    if (this.headLook && this.hturn) applyHeadTrackingToHturn(this.hturn, 0, 0);
+    if (this.headLook) {
+      if (this.hturn) applyHeadTrackingToHturn(this.hturn, 0, 0);
+      if (this.head?.hturn) applyHeadTrackingToHturn(this.head.hturn, 0, 0);
+    }
     this.headLook = null;
   }
 
@@ -1015,41 +996,13 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     this.animationManager.stopAnimation();
   }
 
-  /**
-   * A head with its own version of the body's current clip plays that on its
-   * own nodes (a companion's blinking and jaw while standing idle). Without
-   * one, the body's clip drives the head.
-   */
-  private playHeadClip(head: GpuOdysseyModel): void {
-    const base = this.animationManager.getActiveBaseRun();
-    const name = base?.animation?.name ?? '';
-    const clip = head.ownClips.has(name) ? head.animationMap.get(name) : undefined;
-    const playing = head.animationManager.getActiveBaseRun();
-    if (!base || !clip) {
-      if (playing) head.animationManager.clearBaseRuns(true);
-      return;
-    }
-    if (playing?.animation !== clip) head.playAnimation(clip, isLoopingRun(base), base.state.speed ?? 1);
-    else playing.state.speed = base.state.speed;
-  }
-
-  /** The nodes a clip moves: this model's own, and an attached head's that share a bone's name. */
+  /** The nodes a clip moves on this model. */
   forEachClipTarget(animation: OdysseyModelAnimation, visit: (bone: OdysseyModelAnimationNode, node: IAnimatedNode) => void): void {
-    matchClipBones(this.sourceModel, animation, (bone, source) => {
+    const match = OdysseyModelAnimationManager.keysMayChange ? matchClipBones : matchClipBonesOnce;
+    match(this.sourceModel, animation, (bone, source) => {
       const node = this.nodesBySource.get(source);
-      if (node && !this.replacedNodes?.has(node)) visit(bone, node);
+      if (node) visit(bone, node);
     });
-    if (!this.head) return;
-    for (const bone of animation.nodes) {
-      const node = this.nodes.get(bone.name);
-      if (node && this.headBones.has(node)) visit(bone, node);
-    }
-  }
-
-  /** How far a clip moves a node: the attached head's own size on its nodes, else the body's. */
-  positionScaleFor(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number {
-    if (this.head && node && this.headNodes.has(node)) return this.head.animationMap.get(animation.name)?.positionScale ?? 1;
-    return animation.positionScale;
   }
 
   /** Name of the newest overlay clip on this model, if any. */
@@ -1062,22 +1015,17 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * if it has the clip. Returns whether either did.
    */
   playOverlay(name: string, loop: boolean, flags = AuroraAnimationFlag.OVERLAY_SLOT): boolean {
-    let played = false;
-    for (const target of this.head ? [this, this.head] : [this]) {
-      const clip = target.resolveAnimation(name);
-      if (!clip) continue;
-      let f = flags | AuroraAnimationFlag.OVERLAY_SLOT;
-      f |= loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET;
-      const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
-      target.animationManager.playOverlayAnimation(clip, f, state as never);
-      played = true;
-    }
-    return played;
+    const clip = this.resolveAnimation(name);
+    if (!clip) return this.head?.playOverlay(name, loop, flags) ?? false;
+    let f = flags | AuroraAnimationFlag.OVERLAY_SLOT;
+    f |= loop ? AuroraAnimationFlag.LOOPING : AuroraAnimationFlag.FIRE_FORGET;
+    const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], speed: 1 };
+    this.animationManager.playOverlayAnimation(clip, f, state as never);
+    return true;
   }
 
   stopOverlay(stopFlag = AuroraAnimationFlag.OVERLAY_STOP): void {
     this.animationManager.stopOverlayAnimation(stopFlag);
-    this.head?.animationManager.stopOverlayAnimation(stopFlag);
   }
 
   getAnimationName(): string | undefined {
@@ -1247,9 +1195,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   get odysseyAnimations(): OdysseyModelAnimation[] { return this.animations; }
   get odysseyAnimationMap(): Map<string, OdysseyModelAnimation> { return this.animationMap; }
   get attachedHead(): GpuOdysseyModel | null { return this.head ?? null; }
-  /** The head-turn bone (the attached head's once there is one). */
-  get hturn_g(): GpuOdysseyNode | undefined { return this.hturn ?? this.nodes.get('hturn_g'); }
-  set hturn_g(node: GpuOdysseyNode | undefined) { this.hturn = node; }
+  /** The bone the face turns on (the attached head's once there is one). */
+  get hturn_g(): GpuOdysseyNode | undefined { return this.faceModel.hturn; }
 
   /**
    * Fade every mesh (an attached head's too) and the emitters by `opacity`,
@@ -1291,8 +1238,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
     if (!name) return undefined;
     const key = name.toLowerCase();
-    if (key === 'hturn_g') return this.hturn_g;
-    return this.hookOverrides?.[key] ?? this.nodes.get(key) ?? this.nodes.get(name);
+    const node = this.hookOverrides?.[key] ?? this.nodes.get(key) ?? this.nodes.get(name);
+    if (!node && this.head?.nodes.has(key) && !askedOnBody.has(key)) {
+      askedOnBody.add(key);
+      console.warn(`${this.name} has no ${key}, but its head ${this.head.name} does: ask faceModel for it`);
+    }
+    return node;
   }
 
   /** The model a creature's face is on: its attached head, or the body itself when it has none. */
@@ -1350,11 +1301,14 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   /**
    * Play an overlay clip carrying the game's animations.2da row (gestures,
-   * talk) on this model only.
+   * talk) on this model and its head.
    */
   playOverlayAnimation(animation: OdysseyModelAnimation | string | number, data?: { looping?: unknown }, flags?: number): void {
     const clip = this.resolveAnimation(animation);
-    if (!clip) return;
+    if (!clip) {
+      this.head?.playOverlayAnimation(animation, data, flags);
+      return;
+    }
     const loop = !!data?.looping;
     const state = { loop, cFrame: 0, elapsed: 0, lastTime: 0, delta: 0, lastEvent: -1, events: [] as unknown[], animation: data };
     let f = typeof flags === 'number' ? flags : AuroraAnimationFlag.OVERLAY_SLOT;
@@ -1388,11 +1342,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * "default" clip of the last model in the supermodel chain, if it has one.
    */
   playAnimationOrDefault(name: string, loop = false, speed = 1): OdysseyModelAnimation | undefined {
-    const played = this.playAnimation(name, loop, speed);
-    if (played) return played;
+    const clip = this.clipOrDefault(name);
+    const played = clip && this.playAnimation(clip, loop, speed);
+    // A few heads have a clip that the body they are on lacks.
+    if (!this.resolveAnimation(name)) this.head?.playAnimation(name, loop, speed);
+    return played;
+  }
+
+  private clipOrDefault(name: string): OdysseyModelAnimation | undefined {
+    const clip = this.resolveAnimation(name);
+    if (clip) return clip;
     const end = this.chainEnd ?? this.sourceModel;
-    const fallback = end.animations?.some((clip) => (clip.name ?? '').toLowerCase() === 'default');
-    return fallback ? this.playAnimation('default', loop, speed) : undefined;
+    const fallback = end.animations?.some((each) => (each.name ?? '').toLowerCase() === 'default');
+    return fallback ? this.animationMap.get('default') : undefined;
   }
 
   resolveAnimation(animation: OdysseyModelAnimation | string | number): OdysseyModelAnimation | undefined {
@@ -1535,8 +1497,8 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * Rebuild the node's mesh, emitter and light from its (edited) MDL node,
    * keeping its children. Skins rebind; `ready` covers the new textures.
    * With `keepSkinBones` (the MDL node is unchanged) a skin keeps the bones it
-   * was bound to: an attached head's skins are bound in the head's own bone
-   * order, which binding again from this body's skeleton would lose.
+   * was bound to: an attached head's skins follow the head's bones, which
+   * binding again from this body's skeleton would lose.
    */
   rebuildNode(node: GpuOdysseyNode, keepSkinBones = false, options: GpuOdysseyModelOptions = this.buildOptions): boolean {
     const source = node.odysseyModelNode;
@@ -1776,7 +1738,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     else out.set(0, 0, 0);
   }
 
-  /** Name, node-number and root lookups the animation manager binds against. */
+  /** Name, source and root lookups the animation manager binds against. */
   private indexNodes(): void {
     this.traverse((object) => {
       const node = object as GpuOdysseyNode;
@@ -1784,11 +1746,6 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       if (!source || node === this) return;
       this.nodesBySource.set(source, node);
       if (!this.nodes.has(node.name)) this.nodes.set(node.name, node);
-      const id = source.nodeNumber;
-      const nameIndex = source.nameIndex;
-      if (typeof id !== 'number' || id < 0) return;
-      if (typeof nameIndex === 'number' && nameIndex >= 0 && this.names[nameIndex] && this.names[nameIndex].toLowerCase() !== node.name) return;
-      this.nodesById[id] ??= node;
     });
     this.rootdummy = this.nodes.get('rootdummy');
     this.hturn = this.nodes.get('hturn_g');
@@ -1798,13 +1755,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * Take on a model's clips, own ones first. `positionScale` is what a
    * borrowed clip's movements are multiplied by to suit this body.
    */
-  private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false, positionScale = 1): void {
+  private addAnimations(animations: readonly OdysseyModelAnimation[], positionScale = 1): void {
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
       animation.positionScale = positionScale;
-      if (!fromSuperModel) this.ownClips.add(animation.name);
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
@@ -1816,7 +1772,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const superModel: OdysseyModel | undefined = await MDLLoader.loader.load(name).catch((): undefined => undefined);
       if (!superModel) return;
       this.chainEnd = superModel;
-      this.addAnimations(superModel.animations ?? [], true, positionScale);
+      this.addAnimations(superModel.animations ?? [], positionScale);
       positionScale *= superModel.modelHeader?.scale ?? 1;
       const next = (superModel.modelHeader?.superModelName ?? '').toLowerCase();
       name = next && next.indexOf('null') === -1 ? next : '';

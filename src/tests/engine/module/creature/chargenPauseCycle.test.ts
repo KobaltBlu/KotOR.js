@@ -25,7 +25,7 @@ function preview(){
   };
   const model = {
     animationManager: manager,
-    playAnimation: jest.fn((name: string, _loop?: boolean) => ({ name, length: 4 })),
+    playAnimation: jest.fn((name: string, _loop?: boolean, _speed?: number, _startAt?: number) => ({ name, length: 4 })),
     resolveAnimation: jest.fn((name: string) => ({ name, length: 2 })),
   };
   const creature: { model: any; animationDrivenByMenu?: boolean } = { model };
@@ -37,13 +37,12 @@ describe("chargenPauseCycle", () => {
     const a = preview();
     // first interval, pause pick (odd → pause2), interval, phase 50%
     chargenPauseCycle(a.creature, 0, true, seq(0, 0.9, 0, 0.5));
-    expect(a.model.playAnimation).toHaveBeenCalledWith("pause2", true);
-    expect(a.state.elapsed).toBeCloseTo(2);
+    expect(a.model.playAnimation).toHaveBeenCalledWith("pause2", true, 1, 0.5);
     expect(a.creature.animationDrivenByMenu).toBe(true);
 
     const b = preview();
     chargenPauseCycle(b.creature, 0, true, seq(0, 0.1, 0, 0));
-    expect(b.model.playAnimation).toHaveBeenCalledWith("pause1", true);
+    expect(b.model.playAnimation).toHaveBeenCalledWith("pause1", true, 1, 0);
   });
 
   it("waits out the fidget interval (10 s at least)", () => {

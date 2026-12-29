@@ -241,25 +241,89 @@ describe("GpuOdysseyModel", () => {
     expect(world.distanceTo(new Vector3(1, 0, 0))).toBeLessThan(1e-6);
   });
 
-  it("plays a head's own version of the body's clip, and drops it when the body moves on", async () => {
-    const clip = (name: string) => ({ name, length: 2, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
-    const bodySource = bodyModel();
-    (bodySource as any).animations = [clip("pause1"), clip("walk")];
-    const headSource = headModel();
-    (headSource as any).animations = [clip("pause1")];
-    const body = await GpuOdysseyModel.create(bodySource, textures);
-    const head = await GpuOdysseyModel.create(headSource, textures);
-    body.attachHead(head);
+  describe("a head's clips", () => {
+    const clip = (name: string, length = 2) => ({ name, length, transition: 0, events: [] as unknown[], nodes: [] as unknown[] });
+    const wearing = async (bodyClips: object[], headClips: object[]) => {
+      const bodySource = bodyModel();
+      (bodySource as any).animations = bodyClips;
+      const headSource = headModel();
+      (headSource as any).animations = headClips;
+      const body = await GpuOdysseyModel.create(bodySource, textures);
+      const head = await GpuOdysseyModel.create(headSource, textures);
+      return { body, head, playing: () => head.animationManager.currentAnimation?.name };
+    };
 
-    body.playAnimation("pause1", true, 1.5);
-    body.update(0.1);
-    expect(head.animationManager.currentAnimation?.name).toBe("pause1");
-    expect(head.animationManager.currentAnimationState.loop).toBe(true);
-    expect(head.animationManager.currentAnimationState.speed).toBe(1.5);
+    it("are its own versions of the body's, started and stopped with them", async () => {
+      const { body, head, playing } = await wearing([clip("pause1"), clip("walk")], [clip("pause1", 3)]);
+      body.attachHead(head);
 
-    body.playAnimation("walk", true);
-    body.update(0.1);
-    expect(head.animationManager.currentAnimation).toBeUndefined();
+      body.playAnimation("pause1", true, 1.5);
+      expect(playing()).toBe("pause1");
+      expect(head.animationManager.currentAnimation).not.toBe(body.animationManager.currentAnimation);
+      expect(head.animationManager.currentAnimationState.loop).toBe(true);
+      expect(head.animationManager.currentAnimationState.speed).toBe(1.5);
+
+      body.playAnimation("walk", true);
+      expect(playing()).toBe("pause1");
+      body.stopAnimation();
+      expect(playing()).toBeUndefined();
+    });
+
+    it("fall back to the default at the end of its chain", async () => {
+      const { body, head, playing } = await wearing([clip("pause1"), clip("walk")], [clip("pause1"), clip("default")]);
+      body.attachHead(head);
+      body.playAnimation("walk", true);
+      expect(playing()).toBe("default");
+    });
+
+    it("are played even where the body has none of that name", async () => {
+      const { body, head, playing } = await wearing([clip("default")], [clip("m3a1"), clip("default")]);
+      body.attachHead(head);
+      body.playAnimationOrDefault("m3a1", false);
+      expect(body.animationManager.currentAnimation?.name).toBe("default");
+      expect(playing()).toBe("m3a1");
+    });
+
+    it("start at the same moment, wrapped by their own length, and backwards at their own end", async () => {
+      const { body, head } = await wearing([clip("walk", 4)], [clip("walk", 1.5)]);
+      body.attachHead(head);
+      body.animationManager.playAnimation(body.animationMap.get("walk")!, 0, { elapsed: 2 });
+      expect(body.animationManager.currentAnimationState.elapsed).toBe(2);
+      expect(head.animationManager.currentAnimationState.elapsed).toBeCloseTo(0.5, 6);
+      body.stopAnimation();
+      body.playAnimation("walk", false, -1);
+      expect(head.animationManager.currentAnimationState.elapsed).toBe(1.5);
+    });
+
+    it("are a cutscene's when the body plays one that is not its own", async () => {
+      const { body, head } = await wearing([clip("cut01")], [clip("cut01")]);
+      body.attachHead(head);
+      const stunt = { ...clip("cut01", 9), type: "OdysseyModelAnimation" } as unknown as OdysseyModelAnimation;
+      body.playAnimation(stunt, false);
+      expect(body.animationManager.currentAnimation).toBe(stunt);
+      expect(head.animationManager.currentAnimation).toBe(stunt);
+    });
+
+    it("pick up where the body is when the head is put on late", async () => {
+      const { body, head, playing } = await wearing([clip("walk")], [clip("walk")]);
+      body.playAnimation("walk", true, 2);
+      body.update(0.25);
+      body.attachHead(head);
+      expect(playing()).toBe("walk");
+      expect(head.animationManager.currentAnimationState).toMatchObject({ elapsed: 0.5, speed: 2, loop: true });
+    });
+
+    it("do not send their events to the game", async () => {
+      const { body, head } = await wearing([clip("walk")], [{ ...clip("walk"), events: [{ name: "snd_footstep", length: 0.1 }] }]);
+      const heard: string[] = [];
+      body.addEventListener("playEvent" as never, ((e: { name: string }) => heard.push(e.name)) as never);
+      const onHead = jest.spyOn(head, "playEvent");
+      body.attachHead(head);
+      body.playAnimation("walk", true);
+      body.update(0.3);
+      expect(onHead).toHaveBeenCalled();
+      expect(heard).toEqual([]);
+    });
   });
 
   it("starts a clip played backwards at its last frame", async () => {
@@ -291,18 +355,33 @@ describe("GpuOdysseyModel", () => {
     expect(model.animationMap.get("bow")!.positionScale).toBeCloseTo(0.4, 6);
   });
 
-  it("attaches a head under the headhook, preferring the head's colliding bones", async () => {
+  it("attaches a head under the headhook, each model keeping its own bones", async () => {
     const body = await GpuOdysseyModel.create(bodyModel(), textures);
     const head = await GpuOdysseyModel.create(headModel(), textures);
-    const bodyNeck = body.nodes.get("neck")!;
-    const headNeck = head.nodes.get("neck")!;
+    const bodyNeck = body.nodes.get("neck");
+    const headNeck = head.nodes.get("neck");
+    const faces = head.meshes.length;
+    const own = body.meshes.length;
     expect(body.attachHead(head)).toBe(true);
     expect(body.nodes.get("headhook")!.children.map((c) => c.name)).toContain("head");
-    // Colliding bone: the head's wins in the body's tables; the face is reachable.
-    expect(body.nodes.get("neck")).toBe(headNeck);
-    expect(body.nodes.get("neck")).not.toBe(bodyNeck);
-    expect(body.nodes.get("face")).toBeDefined();
+    expect(body.nodes.get("neck") === bodyNeck && head.nodes.get("neck") === headNeck).toBe(true);
+    expect(body.faceModel === head).toBe(true);
+    // The body draws both.
+    expect(body.meshes).toHaveLength(own + faces);
     expect(body.attachHead(head)).toBe(false);
+  });
+
+  it("looks a bone up on the model asked, and says so when only the head has it", async () => {
+    const body = await GpuOdysseyModel.create(bodyModel(), textures);
+    const head = await GpuOdysseyModel.create(headModel(), textures);
+    body.attachHead(head);
+    const warn = jest.spyOn(console, "warn").mockImplementation(() => undefined);
+    expect(body.hasNode("face")).toBe(false);
+    expect(body.hasNode("face")).toBe(false);
+    expect(body.hasNode("nowhere")).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    expect(body.faceModel.hasNode("face")).toBe(true);
   });
 
   /** head: root → torso (a copy of the body's) → neck, where its clips start. */
@@ -323,16 +402,15 @@ describe("GpuOdysseyModel", () => {
     return out;
   };
 
-  it("keeps a head's bones above its animation root out of every clip", async () => {
+  it("moves each model's own bones, a head's from its animation root down", async () => {
     const body = await GpuOdysseyModel.create(bodyModel(), textures);
     const head = await GpuOdysseyModel.create(rootedHead(), textures);
     body.attachHead(head);
-    const neck = head.nodes.get("neck");
-    expect(moved(head, rootedHead().rootNode)).toEqual([neck]);
+    const same = (a: IAnimatedNode[], b: unknown[]) => a.length === b.length && a.every((each, i) => each === b[i]);
+    expect(same(moved(head, rootedHead().rootNode), [head.nodes.get("neck")])).toBe(true);
     const byBody = moved(body, bodyModel().rootNode);
-    expect(byBody).toContain(body.nodes.get("torso"));
-    expect(byBody).toContain(neck);
-    expect(byBody).not.toContain(head.nodes.get("torso"));
+    expect(byBody.includes(body.nodes.get("torso")!)).toBe(true);
+    expect(byBody.some((each) => [...head.nodes.values()].includes(each as GpuOdysseyNode))).toBe(false);
   });
 
   it("composes head look onto the head's hturn_g after animation", async () => {
@@ -340,7 +418,7 @@ describe("GpuOdysseyModel", () => {
     const head = await GpuOdysseyModel.create(lookHeadModel(), textures);
     body.attachHead(head);
     const hturn = head.nodes.get("hturn_g")!;
-    expect(body.hturn).toBe(hturn);
+    expect(body.hturn_g === hturn).toBe(true);
     body.setHeadLook(0.5, 0.2);
     body.update(0.016);
     body.prepareFrame(0.016);
@@ -390,7 +468,7 @@ describe("GpuOdysseyModel", () => {
     body.lip = lip;
     body.update(0.016);
     body.prepareFrame(0.016);
-    expect(body.nodes.get("face")!.quaternion.angleTo(shut)).toBeLessThan(1e-5);
+    expect(head.nodes.get("face")!.quaternion.angleTo(shut)).toBeLessThan(1e-5);
     expect(lip.elapsed).toBe(0.5);
   });
 

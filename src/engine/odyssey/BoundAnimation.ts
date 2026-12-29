@@ -51,7 +51,7 @@ export interface BoundAnimationNode {
   source: OdysseyModelAnimationNode;
   /** The node it moves. */
   target: IAnimatedNode;
-  /** Size of the clip's movements on this node ({@link IAnimatedModel.positionScaleFor}). */
+  /** Size of the clip's movements, against the body it was made for (1: as keyed). */
   positionScale: number;
   controllers: BoundController[];
   /** Dense index within BoundAnimation.nodes (pose buffer indexing). */
@@ -175,7 +175,7 @@ export function bindAnimation(
       target,
       controllers: plainTransform ? applied : controllers,
       nodeIndex: nodes.length,
-      positionScale: model.positionScaleFor?.(animation, target) ?? 1,
+      positionScale: animation.positionScale ?? 1,
       plainTransform,
       plainBlend,
       spans: NO_SPANS,

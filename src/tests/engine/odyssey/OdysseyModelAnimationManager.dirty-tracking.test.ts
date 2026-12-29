@@ -79,7 +79,6 @@ function makeModel(node: Node){
     animLoops: [],
     Scale: 1,
     nodes: new Map([[node.name, node]]),
-    nodesById: [node],
     skins: [],
     playEvent: jest.fn(),
   } as any;

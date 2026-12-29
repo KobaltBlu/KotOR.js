@@ -67,7 +67,7 @@ function build(seed: number, stock: boolean) {
     animNodes.push({ name: node.name, nodeNumber: -1, nodeType: 1, controllers });
   }
   const model: any = {
-    nodes, nodesById: [], animLoops: [], bonesInitialized: true, animateFrame: true, wasOffscreen: false,
+    nodes, animLoops: [], bonesInitialized: true, animateFrame: true, wasOffscreen: false,
     playOutOfPlaceActive: false, posedThisFrame: false, Scale: 1, playEvent: () => {},
   };
   const manager = new OdysseyModelAnimationManager(model);

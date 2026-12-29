@@ -549,8 +549,8 @@ export class CreatureAnimationService {
       stripHeadTrackingFromHturn(this.host.model.hturn_g);
     }
 
-    // The model poses the talk shapes from its head's 'talk' clip after the
-    // body's clips; the creature owns the LIP clock.
+    // The model poses the talk shapes on itself and its head after their
+    // clips; the creature owns the LIP clock.
     const lip = this.host.lipObject instanceof LIPObject ? this.host.lipObject : null;
     this.host.model.lip = lip;
 
@@ -836,18 +836,12 @@ export class CreatureAnimationService {
     if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.playOverlayAnimation(name, data, flags);
     }
-    if(this.host.head instanceof GpuOdysseyModel){
-      this.host.head.playOverlayAnimation(name, data, flags);
-    }
   }
 
   stopOverlayAnimation(){
     const stopFlag = this.host.overlayAnimationState.stopFlag || 0x80;
     if(this.host.model instanceof GpuOdysseyModel){
       this.host.model.animationManager?.stopOverlayAnimation(stopFlag);
-    }
-    if(this.host.head instanceof GpuOdysseyModel){
-      this.host.head.animationManager?.stopOverlayAnimation(stopFlag);
     }
     this.host.resetOverlayAnimationState();
   }

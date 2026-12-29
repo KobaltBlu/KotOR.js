@@ -28,6 +28,26 @@ export function animationRootOf(model: OdysseyModel): OdysseyModelNode {
   return (offset ? find(model.rootNode) : undefined) ?? model.rootNode;
 }
 
+/** A model's nodes by the clip that moves them: bone, node, bone, node... Creatures of one build share these. */
+const knownPairs = new WeakMap<OdysseyModel, WeakMap<OdysseyModelAnimationNode, (OdysseyModelAnimationNode | OdysseyModelNode)[]>>();
+
+/** {@link matchClipBones}, worked out once for each model and clip. For models that no longer change. */
+export function matchClipBonesOnce(
+  model: OdysseyModel, clip: OdysseyModelAnimation,
+  visit: (bone: OdysseyModelAnimationNode, node: OdysseyModelNode) => void,
+): void {
+  if(!clip.rootNode) return;
+  let clips = knownPairs.get(model);
+  if(!clips) knownPairs.set(model, clips = new WeakMap());
+  let pairs = clips.get(clip.rootNode);
+  if(!pairs){
+    const found: typeof pairs = [];
+    matchClipBones(model, clip, (bone, node) => { found.push(bone, node); });
+    clips.set(clip.rootNode, pairs = found);
+  }
+  for(let i = 0; i < pairs.length; i += 2) visit(pairs[i] as OdysseyModelAnimationNode, pairs[i + 1] as OdysseyModelNode);
+}
+
 /**
  * Pair the bones of a clip with the nodes of a model they move, its own clip
  * or one borrowed from a supermodel. Both trees are walked down together from

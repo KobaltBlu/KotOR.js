@@ -158,9 +158,6 @@ export interface IAnimatedModel extends IAnimatedNode {
    * without lights skips light controllers). Everything applies when absent.
    */
   appliesControllerKind?(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean;
-  /**
-   * How far a clip moves a node of this model, against the body the clip was
-   * made for (1: as keyed).
-   */
-  positionScaleFor?(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number;
+  /** This model's version of a clip that `leader`, the body it is the head of, plays. */
+  counterpartOf?(animation: OdysseyModelAnimation, leader: IAnimatedModel): OdysseyModelAnimation | undefined;
 }
