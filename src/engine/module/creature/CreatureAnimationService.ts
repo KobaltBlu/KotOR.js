@@ -344,6 +344,7 @@ export class CreatureAnimationService {
     if(!(this.host.model instanceof GpuOdysseyModel)){
       return;
     }
+    this.resumeHeldAnimation();
     if(!this.host.animationState.animation){
       this.host.setAnimationState(
         this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE
@@ -361,6 +362,33 @@ export class CreatureAnimationService {
       this.host.model.update(0.0000000000000000000001);
       this.host.model.flushPose();
     }
+  }
+
+  /**
+   * A new body plays nothing yet. It takes up the pose the creature was
+   * holding, in its own version of it: a beast idles in cpause1 where a person
+   * idles in pause1. A one-shot counts as finished.
+   */
+  private resumeHeldAnimation(){
+    const state = this.host.animationState;
+    const model = this.host.model as GpuOdysseyModel;
+    const name = state.animation?.name?.toLowerCase();
+    if(!name || isAnimation2DAFlagSet(state.animation.fireforget)){ return; }
+    if(model.getAnimationName()?.toLowerCase() === name || model.animationManager?.isLeadingBaseNamed?.(name)){ return; }
+    const has = (animation?: SWAnimation) => model.odysseyAnimationMap.has(animation?.name?.toLowerCase() ?? '');
+    if(!has(state.animation)){
+      const own = this.animationConstantToAnimation(state.index);
+      if(!has(own)){
+        if(!this.host.isDead()){
+          this.host.setAnimationState(
+            this.host.combatData.combatState ? ModuleCreatureAnimState.READY : ModuleCreatureAnimState.PAUSE
+          );
+        }
+        return;
+      }
+      state.animation = own;
+    }
+    state.started = false;
   }
 
   /**
