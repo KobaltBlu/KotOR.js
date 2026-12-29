@@ -16,6 +16,8 @@ export enum ReplicaFlag {
   Powered = 1 << 5,
   /** Whatever happens, one point of their health is left. */
   Protected = 1 << 6,
+  /** Stunned, held or knocked down: this creature can't do anything. */
+  Helpless = 1 << 7,
 }
 
 /** Everything about one object that changes as the game runs and that a player can see. */

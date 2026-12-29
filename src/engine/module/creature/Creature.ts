@@ -601,6 +601,8 @@ export class Creature extends GameObject {
    * Used for direct WASD / stick; ActionDrive remains the discrete server path.
    */
   playerControl: PlayerCamRelativeState;
+  /** On a guest: the host says this creature is stunned, held or knocked down. */
+  heldByHost = false;
   groundTilt: Vector3;
   up: Vector3;
   declare lipObject: LIPObject;
@@ -1669,7 +1671,7 @@ export class Creature extends GameObject {
   }
 
   canMove(){
-    return !this.isParalyzed() && !this.isStunned() && (
+    return !this.heldByHost && !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
       this.animationState.index != ModuleCreatureAnimState.DEAD1 && 
       this.animationState.index != ModuleCreatureAnimState.DIE && 

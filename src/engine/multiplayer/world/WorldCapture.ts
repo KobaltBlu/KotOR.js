@@ -64,6 +64,7 @@ export class WorldCapture implements WorldSource {
     if(creature.isDead()) state.flags |= ReplicaFlag.Dead;
     if(creature.stealthMode) state.flags |= ReplicaFlag.Stealth;
     if(creature.min1HP) state.flags |= ReplicaFlag.Protected;
+    if(creature.isDebilitated()) state.flags |= ReplicaFlag.Helpless;
     if(creature.willDestroy) state.flags |= ReplicaFlag.Destroying;
     if(heldItems(creature).some((item) => item.poweredDesired)) state.flags |= ReplicaFlag.Powered;
     state.faction = (creature.faction?.id ?? creature.factionId) >>> 0;

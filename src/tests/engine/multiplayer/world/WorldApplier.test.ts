@@ -25,6 +25,8 @@ class FakeCreature {
   equipment: { RIGHTHAND?: { poweredDesired: boolean; hasModel: boolean } } = {};
   maxHp = 12;
   min1HP = false;
+  heldByHost = false;
+  playerControl = { axisForward: 1 };
   maxFp = 0;
   #hurt = 0;
   #spent = 0;
@@ -89,6 +91,14 @@ describe('WorldApplier', () => {
     tell({ [PLAYER]: { hp: -11, flags: ReplicaFlag.Dead }, [HERO]: {} });
     guest.drive(player as any, 0);
     expect([player.min1HP, player.getHP()]).toEqual([false, -11]);
+  });
+
+  it('stops the hero while the host has them held, and lets them go after', () => {
+    tell({ [PLAYER]: {}, [HERO]: { flags: ReplicaFlag.Helpless } });
+    expect([hero.heldByHost, hero.playerControl.axisForward]).toEqual([true, 0]);
+    now += 1;
+    tell({ [PLAYER]: {}, [HERO]: { flags: 0 } });
+    expect(hero.heldByHost).toBe(false);
   });
 
   it('switches a lightsaber on and off with the host, even when its model loads late', () => {

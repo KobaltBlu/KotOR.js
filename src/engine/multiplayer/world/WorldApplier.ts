@@ -1,4 +1,5 @@
 import { GFFObject } from "@core/resource/GFFObject";
+import { createPlayerCamRelativeState } from "@engine/controls/playerCamRelativeControl";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -96,6 +97,9 @@ export class WorldApplier {
     if(hasField(mask, 'flags')){
       creature.combatData.combatState = !!(state.flags & ReplicaFlag.Combat);
       creature.setStealthMode(!!(state.flags & ReplicaFlag.Stealth));
+      creature.heldByHost = !!(state.flags & ReplicaFlag.Helpless);
+      // Any running start is lost.
+      if(creature.heldByHost) creature.playerControl = createPlayerCamRelativeState();
     }
     if(hasField(mask, 'faction') && creature.faction?.id !== state.faction){
       const { FactionManager } = GameState;
