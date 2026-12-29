@@ -1,6 +1,8 @@
 import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { IOdysseyAnimationEvent } from "@core/interface/odyssey/IOdysseyAnimationEvent";
 import { GameState } from "@engine/runtime/GameState";
@@ -100,6 +102,14 @@ export class OdysseyModelAnimation {
     const node = new OdysseyModelAnimationNode(this);
     node.readBinary(this.odysseyModel);
     this.nodes.push(node);
+    if(node.nodeType === (OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Anim)){
+      this.odysseyModel.mdlReader.seek(offset);
+      const mesh = new OdysseyModelNodeAnimMesh(undefined);
+      mesh.readBinary(this.odysseyModel);
+      mesh.odysseyModel = undefined;
+      mesh.nodePosition = offset - this.odysseyModel.fileHeader.modelDataOffset;
+      node.animMesh = mesh;
+    }
 
     //Child Animation Nodes
     let len = node.childOffsets.length;

@@ -14,9 +14,12 @@ interface ClipNode {
   name?: string;
   controllers?: Map<unknown, { frameCount?: number; data?: ArrayLike<unknown> }>;
   children?: ClipNode[];
+  /** Mesh samples it plays. */
+  animMesh?: { positionFrames: number; uvFrames: number };
 }
 
 function keyframed(node: ClipNode): boolean {
+  if (node.animMesh && (node.animMesh.positionFrames > 0 || node.animMesh.uvFrames > 0)) return true;
   for (const controller of node.controllers?.values() ?? []) {
     if ((controller.frameCount ?? controller.data?.length ?? 0) > 1) return true;
   }
@@ -25,7 +28,7 @@ function keyframed(node: ClipNode): boolean {
 
 /**
  * Lowercased names of a room's nodes that move or change: those a loop clip
- * keyframes (more than one key), everything under them, and dangly meshes.
+ * keyframes (more than one key) or plays mesh samples on, everything under them, and dangly meshes.
  * Their meshes can't sit in the room's static bundle. In both games only the
  * room's object (see roomObjectNodes) is animated: a key on any other part
  * does nothing.

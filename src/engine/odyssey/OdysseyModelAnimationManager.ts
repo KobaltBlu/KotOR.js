@@ -877,6 +877,7 @@ export class OdysseyModelAnimationManager {
     if(keep && keep !== anim){
       for(const boundNode of this.getBoundAnimation(keep).nodes){
         if(!boundNode.target) continue;
+        if(boundNode.shape) kept.add(boundNode.target.uuid + ':shape');
         for(const bc of boundNode.controllers){
           kept.add(boundNode.target.uuid + ':' + bc.controller?.type);
         }
@@ -887,6 +888,7 @@ export class OdysseyModelAnimationManager {
       const node = boundNode.target;
       const rest = node?.odysseyModelNode;
       if(!node || !rest) continue;
+      if(boundNode.shape && !kept.has(node.uuid + ':shape')) node.animMesh.reset();
       let moved = false;
       for(const bc of boundNode.controllers){
         const type = bc.controller?.type;
@@ -969,6 +971,7 @@ export class OdysseyModelAnimationManager {
     const blend = blendWeight < 1 - 1e-6 ? Math.max(0, blendWeight) : 1;
     for(let i = 0, nl = nodes.length; i < nl; i++){
       const boundNode = nodes[i];
+      if(boundNode.shape) boundNode.target.animMesh.sample(boundNode.shape, state.elapsed, blend);
       if(plain && this.posePlainNode(boundNode, state, discontinuity, cursors, blend)) continue;
       this.updateAnimationNodeBound(boundNode, run.animation, state, blendWeight, discontinuity, cursors, run);
     }
@@ -1082,6 +1085,8 @@ export class OdysseyModelAnimationManager {
             if(discontinuity) invalidateCursors(bound.nodes[i], state.frameCursorArray);
             continue;
           }
+          const { shape, target } = bound.nodes[i];
+          if(shape) target.animMesh.sample(shape, state.elapsed);
           if(plain && this.posePlainNode(bound.nodes[i], state, discontinuity, cursors, 1)) continue;
           this.updateAnimationNodeBound(bound.nodes[i], anim, state, 1, discontinuity, cursors);
         }
@@ -1171,6 +1176,7 @@ export class OdysseyModelAnimationManager {
   ){
     if(!run?.animation || !boundNode) return;
     const state = run.state;
+    if(boundNode.shape) boundNode.target.animMesh.sample(boundNode.shape, state.elapsed, blendWeight);
     const rate = typeof state.speed === "number" ? state.speed : 1;
     const disc =
       typeof discontinuity === "boolean"
@@ -1211,6 +1217,7 @@ export class OdysseyModelAnimationManager {
       if(src !== node && src?.name !== node.name && src?.nodeNumber !== node.nodeNumber){
         continue;
       }
+      if(bn.shape) bn.target.animMesh.sample(bn.shape, state.elapsed, blendWeight);
       this.updateAnimationNodeBound(
         bn,
         anim,
