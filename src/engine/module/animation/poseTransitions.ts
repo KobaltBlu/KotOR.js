@@ -25,12 +25,17 @@ const TRANSITIONS: Partial<Record<ModuleCreatureAnimState, PoseTransition>> = {
   [ModuleCreatureAnimState.SIT_CHAIR_COMP1]: SIT_DOWN,
   [ModuleCreatureAnimState.SIT_CHAIR_COMP2]: SIT_DOWN,
   [ModuleCreatureAnimState.COLLAPSE_LP]: { enter: [559] },
+  // Each fall has its own way back up.
+  [ModuleCreatureAnimState.KNOCKED_DOWN]: { leave: [381] },
+  [ModuleCreatureAnimState.KNOCKED_DOWN2]: { leave: [382] },
   // Dropped by the whirlwind, then back up.
   [ModuleCreatureAnimState.WHIRLWIND]: { leave: [85, 86] },
 };
 
-/** Creatures without the human moves only know the fall out of a whirlwind. */
+/** Creatures without the human moves have one fall and one way back up. */
 const SIMPLE_TRANSITIONS: typeof TRANSITIONS = {
+  [ModuleCreatureAnimState.KNOCKED_DOWN]: { leave: [273] },
+  [ModuleCreatureAnimState.KNOCKED_DOWN2]: { leave: [273] },
   [ModuleCreatureAnimState.WHIRLWIND]: { leave: [272, 273] },
 };
 

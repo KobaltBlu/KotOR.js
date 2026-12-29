@@ -27,6 +27,7 @@ import { ModuleCreatureAnimState as S } from "@core/enums/module/ModuleCreatureA
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { Creature } from "@engine/module/creature/Creature";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
+import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { holdCorpsePose } from "@engine/module/creature/deathPose";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 
@@ -51,6 +52,7 @@ const TABLE: Record<number, any> = {
   81: { name: "dead", ...held },
   85: { name: "g1y1", ...once, dialog: "1" },
   86: { name: "g1z1", ...once },
+  249: { name: "g8r1", ...held },
   256: { name: "cpause1", ...held, pause: "1" },
   258: { name: "chturnl", ...once },
   259: { name: "chturnr", ...once },
@@ -60,6 +62,8 @@ const TABLE: Record<number, any> = {
   316: { name: "animloop01", ...held },
   357: { name: "pause2", ...once, pause: "1" },
   358: { name: "cpause2", ...once, pause: "1" },
+  381: { name: "getupdead", ...once },
+  382: { name: "getupdead1", ...once },
   383: { name: "kd", ...once },
   384: { name: "kdtlkangry", ...held },
 };
@@ -155,6 +159,70 @@ describe("held poses", () => {
     host.setSimple();
     pose(S.WHIRLWIND);
     expect(through(S.PAUSE, 2)).toEqual(["ckdbck", "cgustandb", "cpause1"]);
+  });
+
+  it.each([
+    ["forward", S.KNOCKED_DOWN, false, "getupdead", "pause1"],
+    ["backward", S.KNOCKED_DOWN2, false, "getupdead1", "pause1"],
+    ["like a beast", S.KNOCKED_DOWN, true, "cgustandb", "cpause1"],
+  ])("gets up after being knocked down %s", (_what, fall, beast, getUp, stand) => {
+    host.setSimple(beast);
+    pose(fall);
+    expect(through(S.PAUSE)).toEqual([getUp, stand]);
+  });
+
+  it("neither changing stance nor walking off cuts getting up short", () => {
+    pose(S.KNOCKED_DOWN);
+    pose(S.READY);
+    pose(S.PAUSE);
+    expect(clip).toBe("getupdead");
+    clipEnds();
+    expect(clip).toBe("pause1");
+    pose(S.KNOCKED_DOWN);
+    pose(S.PAUSE);
+    pose(S.WALKING);
+    expect(clip).toBe("getupdead");
+    clipEnds();
+    expect(clip).toBe("walk");
+  });
+
+  it("someone moving the moment they are free still gets up once, at the usual speed", () => {
+    pose(S.KNOCKED_DOWN2);
+    const play = jest.spyOn(host.model, "playAnimation");
+    host.setAnimationState(S.READY);
+    host.setAnimationState(S.WALKING);
+    frames();
+    expect(play.mock.calls).toEqual([["getupdead1", false, 1]]);
+    pose(S.PAUSE);
+    expect(clip).toBe("getupdead1");
+    clipEnds();
+    expect(clip).toBe("pause1");
+    pose(S.KNOCKED_DOWN);
+    expect(through(S.WALKING)).toEqual(["getupdead", "walk"]);
+  });
+
+  it("steering out of a fight cuts getting up short", () => {
+    pose(S.KNOCKED_DOWN);
+    host.combatData.combatState = true;
+    pose(S.READY);
+    expect(clip).toBe("getupdead");
+    host.playerControl = { active: true };
+    pose(S.WALKING);
+    expect(clip).toBe("walk");
+  });
+
+  it("so does movement held long enough to cancel the character's orders", () => {
+    pose(S.KNOCKED_DOWN);
+    pose(S.PAUSE);
+    Object.assign(host, {
+      playerControl: { holdTime: 0 }, actionQueue: [{}], getCommadable: () => true, clearAllActions: () => {},
+    });
+    tickHeldMovement(host, true, 0.2);
+    frames();
+    expect(clip).toBe("getupdead");
+    tickHeldMovement(host, true, 0.2);
+    frames();
+    expect(clip).toBe("pause1");
   });
 
   it("asking again for the pose doesn't cut the kneel short, walking off does", () => {

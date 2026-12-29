@@ -300,6 +300,14 @@ export function rebalanceSetState(creature: Creature, trigger?: GameEffect){
     internal.setDurationType(GameEffectDurationType.TEMPORARY);
     internal.setSkipOnLoad(true);
   }
+  // It lasts as long as any effect calls for the state, which may be well
+  // after the first of them runs out.
+  if(highestEffect?.getDurationType() === GameEffectDurationType.TEMPORARY){
+    internal.setDurationType(GameEffectDurationType.INNATE);
+    internal.setDuration(0);
+    internal.setExpireDay(0);
+    internal.setExpireTime(0);
+  }
   internal.setInt(0, highest);
   creature.addEffect(internal, internal.getDurationType(), internal.duration);
 }

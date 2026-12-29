@@ -104,6 +104,16 @@ const LOCOMOTION_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
   ModuleCreatureAnimState.WALK_STEALTH,
 ]);
 
+/** Getting up off the ground after a knockdown. */
+const GET_UP_CLIPS: ReadonlySet<string | undefined> = new Set(['getupdead', 'getupdead1', 'cgustandb']);
+
+/** Standing about, in or out of a fight. */
+const STANDING_POSES: ReadonlySet<ModuleCreatureAnimState | undefined> = new Set([
+  ModuleCreatureAnimState.PAUSE,
+  ModuleCreatureAnimState.PAUSE_INJ,
+  ModuleCreatureAnimState.READY,
+]);
+
 /** What a roll of the dice makes an idle creature do; higher rolls shift its weight. */
 const IDLE_FIDGETS: readonly ModuleCreatureAnimState[] = [
   ModuleCreatureAnimState.HEAD_TURN_LEFT,
@@ -202,10 +212,11 @@ export class CreatureAnimationService {
           this.host.animationState.started = true;
           // Drive loco must loop — animations.2da often leaves walk/run as fireforget=0
           // looping≠1 (e.g. walkSS/runSS), which would end the clip and freeze/slide.
-          const isDriveLoco =
+          const isDriveLoco = !this.isGettingUp() && (
             this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
             this.host.animationState.index == ModuleCreatureAnimState.WALKING ||
-            this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK;
+            this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK
+          );
           // Living NPCs holding ActionPlayAnimation(DEAD) need a looping corpse pose.
           const scriptedDeadPose =
             !this.host.isDead() &&
@@ -271,6 +282,8 @@ export class CreatureAnimationService {
         ){
           // Scripted living dead pose — re-loop; never fall through to READY/PAUSE.
           this.host.animationState.started = false;
+        }else if(this.isHoldingFall()){
+          // Stay as the fall ended, flat on the ground.
         }else if(this.host.combatData.combatState){
           // GetPauseReadyAnimation while engaged — don't drop to out-of-combat pause.
           if(this.host.animationState.index == ModuleCreatureAnimState.READY){
@@ -446,15 +459,42 @@ export class CreatureAnimationService {
     return Math.min(1, Math.max(0, (run.state?.elapsed ?? 0) / length));
   }
 
+  /** Knocked down and already in the fall, which plays once: the creature lies there until the knockdown ends. */
+  private isHoldingFall(): boolean {
+    const index = this.host.animationState.index;
+    return (index == ModuleCreatureAnimState.KNOCKED_DOWN || index == ModuleCreatureAnimState.KNOCKED_DOWN2)
+      && this.host.isKnockedDown();
+  }
+
+  /** On the way up from a knockdown, to stand or already moving off. */
+  private isGettingUp(): boolean {
+    const { index, animation, next } = this.host.animationState;
+    return next?.length === 1 && (STANDING_POSES.has(index) || LOCOMOTION_POSES.has(index))
+      && GET_UP_CLIPS.has(animation?.name?.toLowerCase());
+  }
+
+  /** Straight on to what comes after getting up. */
+  cutGettingUpShort(){
+    if(!this.isGettingUp()) return;
+    const state = this.host.animationState;
+    state.animation = state.next?.[0];
+    state.next = undefined;
+    state.started = false;
+  }
+
+  /** Steering out of a fight drops whatever the character was in the middle of. */
+  private isSteeringOutOfFight(): boolean {
+    return !!this.host.combatData.combatState && !!this.host.playerControl?.active;
+  }
+
   updateDebilitatedPose(){
     if(!this.host.isDebilitated()) return;
     this.host.force = 0;
     this.host.speed = 0;
     if(!this.host.combatData.combatState){
       const state = getActiveSetStateType(this.host);
-      this.host.setAnimationState(
-        state > 0 ? animForSetState(state) : ModuleCreatureAnimState.PAUSE
-      );
+      // Without a state it is a plain knockdown, which has set its own pose.
+      if(state > 0 && !this.isHoldingFall()) this.host.setAnimationState(animForSetState(state));
     }
   }
 
@@ -582,10 +622,11 @@ export class CreatureAnimationService {
     const lip = this.host.lipObject instanceof LIPObject ? this.host.lipObject : null;
     this.host.model.lip = lip;
 
-    const locomoting =
+    const locomoting = !this.isGettingUp() && (
       this.host.animationState.index == ModuleCreatureAnimState.RUNNING ||
       this.host.animationState.index == ModuleCreatureAnimState.WALKING ||
-      this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK;
+      this.host.animationState.index == ModuleCreatureAnimState.WALKING_BACK
+    );
     // A walk or run clip is paced to the ground actually covered (stride from
     // appearance walkdist/rundist, slowed through the start and arrival
     // ramps) in conversations too: a cutscene walk-in plays the clip at full
@@ -709,6 +750,18 @@ export class CreatureAnimationService {
     const previousIndex = this.host.animationState?.index;
     // Already on the way into this pose.
     if(animState === previousIndex && this.host.animationState.next?.length){ return; }
+    // Neither a change of stance nor moving off cuts getting up short: only what
+    // comes after it changes, so someone who moves at once slides until they are up.
+    if(this.isGettingUp() && (
+      STANDING_POSES.has(animState) || (LOCOMOTION_POSES.has(animState) && !this.isSteeringOutOfFight())
+    )){
+      const stance = this.host.animationConstantToAnimation(animState);
+      if(stance){
+        this.host.animationState.index = animState;
+        this.host.animationState.next = [stance];
+        return;
+      }
+    }
     // A speed (or running backwards) belongs to the animation it was given for.
     if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;
@@ -743,8 +796,11 @@ export class CreatureAnimationService {
   private applyPoseTransition(index: ModuleCreatureAnimState, previous: ModuleCreatureAnimState | undefined){
     const state = this.host.animationState;
     const pose = state.animation;
-    // Only something that lasts waits for it; anyone who has to be off just goes.
-    if(!pose || state.next || isAnimation2DAFlagSet(pose.fireforget) || LOCOMOTION_POSES.has(index)){ return; }
+    if(!pose || state.next || isAnimation2DAFlagSet(pose.fireforget)){ return; }
+    // Only something that lasts waits for it; anyone who has to be off just goes,
+    // unless they have been knocked down.
+    const wasDown = previous === ModuleCreatureAnimState.KNOCKED_DOWN || previous === ModuleCreatureAnimState.KNOCKED_DOWN2;
+    if(LOCOMOTION_POSES.has(index) && (!wasDown || this.isSteeringOutOfFight())){ return; }
     const transition = poseTransitionRows(previous, index, this.host.isSimpleCreature());
     if(!transition){ return; }
     const animations = getDefaultRuntimeContext().getSWRuleSet?.()?.animations;
