@@ -12,7 +12,7 @@ import {
   type ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import { archiveEntries, openArchive, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
-import { archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
+import { archiveBytesFor, archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -21,6 +21,7 @@ import * as KotOR from "@apps/forge/KotOR";
 
 const arfArchiveTypes = [
   KotOR.ResourceTypes["erf"],
+  KotOR.ResourceTypes["hak"],
   KotOR.ResourceTypes["mod"],
   KotOR.ResourceTypes["sav"],
   KotOR.ResourceTypes["rim"],
@@ -34,10 +35,14 @@ const ARCHIVE_DESCRIPTIONS: Record<string, string> = {
   rim: "Resource Image (RIM)",
 };
 
-/** An archive is saved as the kind it is: the games look for each by its extension. */
-function archiveSaveType(ext: string = ""): FilePickerAcceptType {
+/**
+ * An archive is saved as the kind it is: the games look for each by its
+ * extension. An ERF may be saved as a hak pak too, and the other way round.
+ */
+function archiveSaveTypes(ext: string = ""): FilePickerAcceptType[] {
   const kind = ext.toLowerCase() in ARCHIVE_DESCRIPTIONS ? ext.toLowerCase() : "erf";
-  return { description: ARCHIVE_DESCRIPTIONS[kind], accept: { "application/octet-stream": [`.${kind}`] } };
+  const kinds = kind === "erf" ? ["erf", "hak"] : kind === "hak" ? ["hak", "erf"] : [kind];
+  return kinds.map((k) => ({ description: ARCHIVE_DESCRIPTIONS[k], accept: { "application/octet-stream": [`.${k}`] } }));
 }
 
 export class TabERFEditorState extends TabState {
@@ -68,7 +73,7 @@ export class TabERFEditorState extends TabState {
     this.sortKey = archives.sortKey;
     this.sortDir = archives.sortDir;
     this.setContentView(<TabERFEditor tab={this}></TabERFEditor>);
-    this.saveTypes = [archiveSaveType(this.file?.ext)];
+    this.saveTypes = archiveSaveTypes(this.file?.ext);
     this.openFile();
   }
 
@@ -95,23 +100,23 @@ export class TabERFEditorState extends TabState {
       const erf = this.erf = new KotOR.ERFObject();
       erf.inMemory = true;
       erf.buffer = new Uint8Array(0);
-      const isMod = file.reskey === KotOR.ResourceTypes.mod;
-      erf.header.fileType = isMod ? "MOD " : "ERF ";
+      const kind = file.reskey === KotOR.ResourceTypes.mod ? "mod" : file.reskey === KotOR.ResourceTypes.hak ? "hak" : "erf";
+      erf.header.fileType = `${kind.toUpperCase()} `;
       erf.header.fileVersion = "V1.0";
       erf.header.languageCount = 0;
       erf.header.localizedStringSize = 0;
       erf.header.entryCount = 0;
-      this.saveTypes = [archiveSaveType(file.ext)];
+      this.saveTypes = archiveSaveTypes(file.ext);
       this.root = new FileBrowserNode({
-        name: this.tabName || (isMod ? "MOD" : "ERF"),
+        name: this.tabName || kind.toUpperCase(),
         type: "group",
         data: {
           archive: this.erf,
           size: 0,
           offset: 0,
           resId: -1,
-          resType: isMod ? KotOR.ResourceTypes.mod : KotOR.ResourceTypes.erf,
-          typeLabel: isMod ? "mod" : "erf",
+          resType: KotOR.ResourceTypes[kind],
+          typeLabel: kind,
           isFolder: true,
         },
       });
@@ -129,7 +134,7 @@ export class TabERFEditorState extends TabState {
       this.erf = await openArchive(response.buffer);
       this.bytes = response.buffer;
       this.clearUndoHistory();
-      this.saveTypes = [archiveSaveType(this.erf instanceof KotOR.RIMObject ? "rim" : file.ext)];
+      this.saveTypes = archiveSaveTypes(this.erf instanceof KotOR.RIMObject ? "rim" : file.ext);
       this.root = await this.buildFileBrowser(this.erf);
       this.root.name = this.tabName || this.root.name;
       this.files = this.root.nodes;
@@ -141,12 +146,12 @@ export class TabERFEditorState extends TabState {
     return this.erf;
   }
 
-  async getExportBuffer(_resref?: string, _ext?: string): Promise<Uint8Array> {
+  async getExportBuffer(_resref?: string, ext?: string): Promise<Uint8Array> {
     await this.work;
     if (this.erf) {
-      return this.bytes;
+      return archiveBytesFor(this.bytes, ext);
     }
-    return super.getExportBuffer(_resref, _ext);
+    return super.getExportBuffer(_resref, ext);
   }
 
   async buildFileBrowser(archive: BrowsableArchive, parent?: FileBrowserNode) {

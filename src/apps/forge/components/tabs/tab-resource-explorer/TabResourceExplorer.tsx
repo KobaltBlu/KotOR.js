@@ -172,7 +172,7 @@ export const TabResourceExplorer = function(props: TabResourceExplorerProps){
     const canOpenWithHex = !!node.data?.path && (node.type === 'resource' || !!node.data?.saveGameFolder);
     const canOpenWithErf = !!node.data?.path && (
       !!node.data?.saveGameFolder ||
-      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'mod' || nodeExt === 'rim'))
+      (node.type === 'resource' && (nodeExt === 'sav' || nodeExt === 'erf' || nodeExt === 'hak' || nodeExt === 'mod' || nodeExt === 'rim'))
     );
 
     const items: ContextMenuItem[] = [
