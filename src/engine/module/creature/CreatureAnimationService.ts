@@ -271,6 +271,8 @@ export class CreatureAnimationService {
         ){
           // Scripted living dead pose — re-loop; never fall through to READY/PAUSE.
           this.host.animationState.started = false;
+        }else if(this.isHoldingFall()){
+          // Stay as the fall ended, flat on the ground.
         }else if(this.host.combatData.combatState){
           // GetPauseReadyAnimation while engaged — don't drop to out-of-combat pause.
           if(this.host.animationState.index == ModuleCreatureAnimState.READY){
@@ -446,15 +448,21 @@ export class CreatureAnimationService {
     return Math.min(1, Math.max(0, (run.state?.elapsed ?? 0) / length));
   }
 
+  /** Knocked down and already in the fall, which plays once: the creature lies there until the knockdown ends. */
+  private isHoldingFall(): boolean {
+    const index = this.host.animationState.index;
+    return (index == ModuleCreatureAnimState.KNOCKED_DOWN || index == ModuleCreatureAnimState.KNOCKED_DOWN2)
+      && this.host.isKnockedDown();
+  }
+
   updateDebilitatedPose(){
     if(!this.host.isDebilitated()) return;
     this.host.force = 0;
     this.host.speed = 0;
     if(!this.host.combatData.combatState){
       const state = getActiveSetStateType(this.host);
-      this.host.setAnimationState(
-        state > 0 ? animForSetState(state) : ModuleCreatureAnimState.PAUSE
-      );
+      // Without a state it is a plain knockdown, which has set its own pose.
+      if(state > 0 && !this.isHoldingFall()) this.host.setAnimationState(animForSetState(state));
     }
   }
 

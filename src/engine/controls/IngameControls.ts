@@ -1035,9 +1035,15 @@ export class IngameControls {
     const applyWasdMove = () => {
       if(this.gamePadMovement || this.touchMovement) return;
       const followee = GameState.PartyManager.party[0] as Creature | undefined;
-      if(!followee?.canMove?.()) return;
-
       const forward = resolvePlayerForwardAxis();
+      if(!followee?.canMove?.()){
+        // A key let go while the character can't move must not walk them off afterwards.
+        if(!forward && followee?.playerControl?.active){
+          setPlayerAxes(followee.playerControl, 0, followee.playerControl.axisRight || 0, !!followee.walk);
+        }
+        return;
+      }
+
       const walking = !!followee.walk;
 
       if(IngameControls.isDriveControlActive(followee)){
@@ -2085,6 +2091,8 @@ export class IngameControls {
             }else if(this.padHoldsAxes && followee.playerControl){
               this.padHoldsAxes = applyStickAxes(followee.playerControl, 0, 0, !!followee.playerControl.walking, true);
             }
+          }else if(this.padHoldsAxes && followee.playerControl && !this.gamePad.stick_l_x.value && !this.gamePad.stick_l_y.value){
+            this.padHoldsAxes = applyStickAxes(followee.playerControl, 0, 0, !!followee.playerControl.walking, true);
           }
         }
       }

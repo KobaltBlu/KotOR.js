@@ -24,7 +24,7 @@ beforeEach(() => {
     rotation: { z: 0 }, position: new Vector3(), forceVector: new Vector3(), actionQueue: [],
     combatData: {}, animationState: { index: 0 },
     getAppearance: (): any => ({}), isSlowedByStealth: () => false, isMovementInputStopped: () => false,
-    isDead: () => false, canMove: () => true, isDriveAnimationBlocked: () => false,
+    isDead: () => false, isDebilitated: () => false, canMove: () => true, isDriveAnimationBlocked: () => false,
     getReputation: () => reputation, setAnimationState: () => {}, getAnimationLength: () => 1,
     setFacing(value: number){ this.rotation.z = value; },
   });

@@ -1743,6 +1743,14 @@ export class Creature extends GameObject {
     return false;
   }
 
+  /**
+   * Movement input takes no steps while the character is choked, knocked down,
+   * frightened or otherwise out of action, or still getting up.
+   */
+  isMovementHeld(): boolean {
+    return !canMoveByAIState(this) || this.isDebilitated();
+  }
+
   canMove(){
     return canMoveByAIState(this) && !this.isParalyzed() && !this.isStunned() && (
       this.animationState.index != ModuleCreatureAnimState.DEAD && 
@@ -3959,11 +3967,12 @@ export class Creature extends GameObject {
     const prevAnimSpeed = ctrl.lastAnimMoveSpeed;
 
     const step = playerIntegrateRk4(ctrl, stick.x, stick.y, driveAccl, vmax, delta);
-    this.speed = step.speed;
-    this.force = step.speed > 1e-4 ? 1 : 0;
+    const held = this.isMovementHeld();
+    this.speed = held ? 0 : step.speed;
+    this.force = this.speed > 1e-4 ? 1 : 0;
 
     // SetSWAnimationSpeed(mag, 0): total |v|; 0 when |v| <= 1
-    let animMoveSpeed = playerSetSWAnimationSpeedMag(step.speed);
+    let animMoveSpeed = held ? 0 : playerSetSWAnimationSpeedMag(step.speed);
     // The first and last moments of a move build or lose speed without a step.
     const movedOn = animMoveSpeed > 0;
     // DriveAnimationUpdate: stealth clamps to drive_anim_walk before gate
@@ -3974,7 +3983,9 @@ export class Creature extends GameObject {
 
     // : turn only while stick non-zero, toward stick world desired (not velocity).
     // Full-release coast freezes facing.
-    if(!stickZero && step.speed > 1e-4){
+    if(held){
+      ctrl.facingErrorDeg = 0;
+    }else if(!stickZero && step.speed > 1e-4){
       this.facingLock = undefined;
       const desiredFacing = playerDesiredFacingRad(desired.x, desired.y);
       let facingError = ((desiredFacing - this.rotation.z) * 180) / Math.PI;
