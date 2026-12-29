@@ -1,6 +1,6 @@
 export * from "@engine/odyssey/OdysseyModel";
 export * from "@engine/odyssey/export/odysseyModelAscii";
-export { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
+export { isTextModel, parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 export { preprocessMdlAscii, tokenizeMdlAscii, MDLAsciiTokenStream, MDLAsciiParseError } from "@engine/odyssey/export/OdysseyModelAsciiTokenizer";
 export * from "@engine/odyssey/OdysseyModelNode";
 export * from "@engine/odyssey/OdysseyModelNodeMesh";

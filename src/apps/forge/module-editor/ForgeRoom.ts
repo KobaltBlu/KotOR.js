@@ -359,8 +359,8 @@ export class ForgeRoom extends ForgeGameObject {
   /** The game's own files for a room model. */
   private static async readGameModel(name: string): Promise<RoomModelBuffers | undefined> {
     const [mdl, mdx] = await Promise.all([
-      KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdl, name).catch((): Uint8Array | undefined => undefined),
-      KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.mdx, name).catch((): Uint8Array | undefined => undefined),
+      KotOR.ResourceLoader.loadGameResource(KotOR.ResourceTypes.mdl, name).catch((): Uint8Array | undefined => undefined),
+      KotOR.ResourceLoader.loadGameResource(KotOR.ResourceTypes.mdx, name).catch((): Uint8Array | undefined => undefined),
     ]);
     return mdl?.length ? { mdl, mdx: mdx ?? new Uint8Array(0) } : undefined;
   }

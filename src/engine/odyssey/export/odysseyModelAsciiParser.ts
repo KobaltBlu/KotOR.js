@@ -1231,6 +1231,12 @@ function resolveAnimParents(anim: OdysseyModelAnimation, listed: OdysseyModelAni
   anim.nodes = flattenAnimNodes(root);
 }
 
+/** Whether a model file is text and not compiled. */
+export function isTextModel(mdl: Uint8Array): boolean {
+  const head = new TextDecoder("utf-8").decode(mdl.subarray(0, 512));
+  return /\b(beginmodelgeom|newmodel|# MODEL ASCII)\b/i.test(head);
+}
+
 /**
  * Parse Aurora MDL ASCII into an {@link OdysseyModel} (no binary MDL/MDX bytes required when geometry is embedded).
  */

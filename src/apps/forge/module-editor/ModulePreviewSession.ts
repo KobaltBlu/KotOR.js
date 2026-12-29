@@ -10,6 +10,7 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { projectAssets } from "@apps/forge/helpers/projectAssets";
 import { notifyInfo } from "@apps/forge/messages/ForgeMessages";
 import { buildProjectModuleErf, describeModulePackProblems } from "@apps/forge/helpers/exportProjectModule";
 import {
@@ -209,6 +210,7 @@ export class ModulePreviewSession {
       }
 
       this.hostElement = host;
+      projectAssets.paused = true;
       this.emitProgress(tab, "init", "Initializing game renderer…");
       await KotOR.ForgePreviewHost.InitForForgePreview(host);
 
@@ -348,6 +350,7 @@ export class ModulePreviewSession {
       console.error("ModulePreviewSession.stop cleanup", e);
     }
 
+    projectAssets.paused = false;
     this.hostElement = null;
     tab.tabMode = ModuleEditorTabMode.EDIT;
     tab.processEventListener("onPreviewModeChange", [false]);

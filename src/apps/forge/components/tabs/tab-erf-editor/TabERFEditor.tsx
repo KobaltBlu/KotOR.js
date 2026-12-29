@@ -55,6 +55,15 @@ export const TabERFEditor = function (props: BaseTabProps) {
       if (!node.data?.resource) {
         return;
       }
+      const several = tab.selectedNodes;
+      if (several.length > 1 && several.includes(node)) {
+        showContextMenu(event.clientX, event.clientY, [
+          { id: "export-files", label: `Export ${several.length} Files...`, onClick: () => void tab.exportEntries(several) },
+          { id: "sep-edit", separator: true },
+          { id: "remove", label: `Remove ${several.length} Files`, onClick: () => void tab.removeEntries(several) },
+        ]);
+        return;
+      }
       tab.selectNode(node);
       const contextMenuItems = createERFContextMenuItems({
         archive: node.data.archive,
@@ -64,7 +73,7 @@ export const TabERFEditor = function (props: BaseTabProps) {
         { id: "sep-edit", separator: true },
         { id: "replace", label: "Replace Contents...", onClick: () => pickFiles((files) => void tab.replaceEntry(node, files[0]), false) },
         { id: "rename", label: "Rename...", onClick: () => void tab.renameEntry(node) },
-        { id: "remove", label: "Remove", onClick: () => void tab.removeEntry(node) },
+        { id: "remove", label: "Remove", onClick: () => void tab.removeEntries([node]) },
       );
       showContextMenu(event.clientX, event.clientY, contextMenuItems);
     },
@@ -99,7 +108,9 @@ export const TabERFEditor = function (props: BaseTabProps) {
   const cwdChildren = tab.getCwdChildren();
   const archive = tab.getCurrentArchive();
   const header = archive?.header;
-  const selected = tab.selectedNode;
+  const selection = tab.selectedNodes;
+  const several = selection.length > 1;
+  const selected = selection.length === 1 ? selection[0] : undefined;
 
   return (
     <>
@@ -143,7 +154,7 @@ export const TabERFEditor = function (props: BaseTabProps) {
           <div className="erf-preview-pane">
             <ERFBrowserPreview
               node={selected}
-              folderFallback={{
+              folderFallback={several ? { name: `${selection.length} selected`, nodes: selection } : {
                 name: tab.getCwd()?.name || tab.tabName,
                 nodes: cwdChildren,
                 archive,
@@ -160,6 +171,11 @@ export const TabERFEditor = function (props: BaseTabProps) {
           <span>
             {(header?.fileType || "ERF ").trim()} {(header?.fileVersion || "").trim()}
           </span>
+          {several && (
+            <span>
+              {selection.length} selected, {KotOR.Utility.bytesToSize(selection.reduce((total, node) => total + (node.data?.size ?? 0), 0))}
+            </span>
+          )}
           {selected && (
             <span>
               {isERFFolderNode(selected) ? "Folder" : "File"}: {selected.name}

@@ -77,13 +77,15 @@ export function ERFBrowserPreview(props: ERFBrowserPreviewProps) {
     }
     return (
       <div className="erf-preview">
-        <i className="fas fa-folder-open erf-preview__icon" aria-hidden="true" />
+        <i className={`fas ${folderFallback.archive ? "fa-folder-open" : "fa-copy"} erf-preview__icon`} aria-hidden="true" />
         <div className="erf-preview__name">{folderFallback.name}</div>
         <dl className="erf-preview__fields">
-          <div>
-            <dt>Type</dt>
-            <dd>folder</dd>
-          </div>
+          {folderFallback.archive && (
+            <div>
+              <dt>Type</dt>
+              <dd>folder</dd>
+            </div>
+          )}
           <FolderPreviewFields
             entryCount={folderFallback.nodes?.length || 0}
             header={folderFallback.archive?.header}

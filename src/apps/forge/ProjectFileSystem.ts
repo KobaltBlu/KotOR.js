@@ -224,6 +224,13 @@ export class ProjectFileSystem {
   static async locate(filename: string): Promise<string | undefined> {
     if(!this.hasRoot()) return undefined;
     if(await this.exists(filename)) return filename;
+    const found = (await this.places()).get(filename.toLowerCase());
+    return found && await this.exists(found) ? found : undefined;
+  }
+
+  /** Where every file of the project is, by lower-case name. The same map is given until it is listed again. */
+  static async places(): Promise<ReadonlyMap<string, string>> {
+    if(!this.hasRoot()) return this.NO_PLACES;
     const root = this.rootDirectoryHandle ?? this.rootDirectoryPath;
     if(!this.filePlaces || this.filePlaces.root !== root || Date.now() > this.filePlaces.until){
       const places = this.readFilePlaces().catch((e) => {
@@ -232,9 +239,10 @@ export class ProjectFileSystem {
       });
       this.filePlaces = { root, until: Date.now() + this.FILE_PLACES_MS, places };
     }
-    const found = (await this.filePlaces.places).get(filename.toLowerCase());
-    return found && await this.exists(found) ? found : undefined;
+    return this.filePlaces.places;
   }
+
+  private static readonly NO_PLACES: ReadonlyMap<string, string> = new Map();
 
   /** Where to save the file with this name: over the project's own, wherever it is, else at the top. */
   static async placeFor(filename: string): Promise<string> {
@@ -697,6 +705,7 @@ export class ProjectFileSystem {
   }
 
   static async unlink(relPath: string): Promise<boolean> {
+    this.filePlaces = undefined;
     const rel = normalizeWebProjectRelativeDir(relPath);
     if(!rel.length){
       return false;

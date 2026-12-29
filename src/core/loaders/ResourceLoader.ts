@@ -54,6 +54,7 @@ export function isResourceNotFoundError(e: unknown): e is ResourceNotFoundError 
 
 /** Where a file was found. Of a picture's two formats, the one from the lower number is used. */
 export enum ResourceSource {
+  PROJECT = -1,
   OVERRIDE = 0,
   RIM = 1,
   ERF = 2,
@@ -61,7 +62,19 @@ export enum ResourceSource {
   NONE = 4,
 }
 
+/** Files of a project being worked on, which come before all of the game's. */
+export interface ProjectFiles {
+  /** Take note of files that came, went or changed. */
+  refresh(): Promise<void>;
+  /** As of the last refresh. */
+  has(resId: number, resRef: string): boolean;
+  read(resId: number, resRef: string): Promise<Uint8Array | undefined>;
+}
+
 export class ResourceLoader {
+
+  /** Set by the editor only; the game has none. */
+  static ProjectFiles: ProjectFiles | undefined;
 
   static Resources: any = {};
   static cache: any = {};
@@ -146,6 +159,7 @@ export class ResourceLoader {
   /** Where loadResource would take a file from. */
   static findSource(resId: number, resRef: string): ResourceSource {
     resRef = toResRef(resRef);
+    if(ResourceLoader.ProjectFiles?.has(resId, resRef)) return ResourceSource.PROJECT;
     if(ResourceLoader.hasOverrideFile(resId, resRef)) return ResourceSource.OVERRIDE;
     if(ResourceLoader.PatchArchives.some((archive) => archive.hasResource(resRef, resId))) return ResourceSource.ERF;
     const archive = ResourceLoader.ModuleArchives.find((archive) => archive.hasResource(resRef, resId));
@@ -292,6 +306,17 @@ export class ResourceLoader {
   }
 
   static async loadResource(resId: number, resRef: string): Promise<Uint8Array> {
+    const project = ResourceLoader.ProjectFiles;
+    if(project && resId && resRef){
+      await project.refresh();
+      const data = await project.read(resId, toResRef(resRef));
+      if(data) return data;
+    }
+    return ResourceLoader.loadGameResource(resId, resRef);
+  }
+
+  /** The game's own file, whatever the project has. */
+  static async loadGameResource(resId: number, resRef: string): Promise<Uint8Array> {
 
     if(!resId){
       throw new Error(`Invalid resId ${resId}`);
