@@ -115,6 +115,7 @@ export class WorldApplier {
       const target = GameState.GameObjectManager.GetClientObjectById(state.target);
       if(creature.combatRound) creature.combatRound.attackTarget = target;
     }
+    if(hasField(mask, 'target') || hasField(mask, 'flags')) this.#combatTarget(creature, state);
     if(hasField(mask, 'overlay') || hasField(mask, 'overlaySerial')){
       if(!state.overlay){
         creature.stopOverlayAnimation();
@@ -129,6 +130,15 @@ export class WorldApplier {
         };
       }
     }
+  }
+
+  /** The combat camera follows this target. Between rounds the host has none, and the last one stays. */
+  #combatTarget(creature: Creature, state: ObjectState): void {
+    if(!GameState.PartyManager.party.includes(creature)) return;
+    const target = GameState.GameObjectManager.GetClientObjectById(state.target);
+    if(!target && state.flags & ReplicaFlag.Combat) return;
+    creature.combatData.lastAttackTarget = target;
+    creature.combatData.lastAttemptedAttackTarget = target;
   }
 
   #door(door: Door, replica: Replica, mask: number): void {

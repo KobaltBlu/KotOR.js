@@ -18,7 +18,7 @@ const HERO = 2;
 class FakeCreature {
   position = { x: 0, y: 0, z: 0, set(x: number, y: number, z: number){ Object.assign(this, { x, y, z }); }, clone: () => ({ distanceToSquared: () => 0, copy: () => {} }) };
   rotation = { z: 0 };
-  combatData = {};
+  combatData: { lastAttackTarget?: unknown; lastAttemptedAttackTarget?: unknown } = {};
   animationState: { animation?: unknown; speed?: number } = {};
   animSpeed: number | undefined;
   syncAnimationFlagSideEffects(){}
@@ -99,6 +99,17 @@ describe('WorldApplier', () => {
     now += 1;
     tell({ [PLAYER]: {}, [HERO]: { flags: 0 } });
     expect(hero.heldByHost).toBe(false);
+  });
+
+  it('knows whom the hero is fighting, between rounds too, until the fight is over', () => {
+    tell({ [PLAYER]: {}, [HERO]: { flags: ReplicaFlag.Combat, target: PLAYER } });
+    expect([hero.combatData.lastAttackTarget, hero.combatData.lastAttemptedAttackTarget]).toEqual([player, player]);
+    now += 1;
+    tell({ [PLAYER]: {}, [HERO]: { flags: ReplicaFlag.Combat, target: 0 } });
+    expect(hero.combatData.lastAttackTarget).toBe(player);
+    now += 1;
+    tell({ [PLAYER]: {}, [HERO]: { flags: 0, target: 0 } });
+    expect([hero.combatData.lastAttackTarget, hero.combatData.lastAttemptedAttackTarget]).toEqual([undefined, undefined]);
   });
 
   it('switches a lightsaber on and off with the host, even when its model loads late', () => {
