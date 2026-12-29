@@ -193,7 +193,8 @@ export class OdysseyModelBinaryMDLWriter {
 
     buf.u8(header + 0x50, mh.classification ?? 0);
     buf.u8(header + 0x51, mh.subClassification ?? 0);
-    buf.u8(header + 0x52, mh.smoothingGroupsInFile ? 1 : (mh.smoothing ? 1 : 0));
+    // Set when smoothing groups follow the faces, and none are written there.
+    buf.u8(header + 0x52, 0);
     buf.u8(header + 0x53, mh.fogged ? 1 : 0);
     buf.u32(header + 0x54, mh.childModelCount ?? 0);
     buf.u32(header + 0x64, mh.parentModelPointer ?? 0);

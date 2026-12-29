@@ -11,13 +11,18 @@ import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh"
 
 type Row = [number, number, number];
 
-/** Tracks for `vertexCount` vertices from authored rows, `rowsPerFrame` to a frame. Rows short of a whole frame are left out. */
-export function packTracks(rows: ArrayLike<ArrayLike<number>>, rowsPerFrame: number, vertexCount: number, width: 2 | 3): { frames: number; tracks: Float32Array } {
+/**
+ * Tracks for `vertexCount` vertices from authored rows, `rowsPerFrame` to a frame. Rows short of a whole frame are left out.
+ * `rowOf` gives the row in a frame each vertex takes, where they aren't numbered alike.
+ */
+export function packTracks(rows: ArrayLike<ArrayLike<number>>, rowsPerFrame: number, vertexCount: number, width: 2 | 3, rowOf?: ArrayLike<number>): { frames: number; tracks: Float32Array } {
   const frames = rowsPerFrame > 0 && vertexCount > 0 ? Math.floor(rows.length / rowsPerFrame) : 0;
   const tracks = new Float32Array(frames * vertexCount * width);
-  for(let v = 0; v < Math.min(vertexCount, rowsPerFrame); v++){
+  for(let v = 0; v < vertexCount; v++){
+    const at = rowOf?.[v] ?? v;
+    if(at >= rowsPerFrame) continue;
     for(let f = 0; f < frames; f++){
-      const row = rows[f * rowsPerFrame + v];
+      const row = rows[f * rowsPerFrame + at];
       for(let c = 0; c < width; c++) tracks[(v * frames + f) * width + c] = row[c];
     }
   }
