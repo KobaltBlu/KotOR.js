@@ -193,7 +193,8 @@ export const MachinimaPanel: React.FC = () => {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [chosen, setSelection] = useState<Selection>(NOTHING);
   const [travelling, setTravelling] = useState<string | null>(null);
-  const [liveT, setLiveT] = useState(0);
+  /** The time while the camera moves, read every frame; null when nothing plays. */
+  const [playT, setPlayT] = useState<number | null>(null);
   const [flySpeed, setFlySpeed] = useState(() => Director().flySpeed);
   /** The transport bar's sequence name is being edited. */
   const [namingSequence, setNamingSequence] = useState(false);
@@ -280,12 +281,14 @@ export const MachinimaPanel: React.FC = () => {
 
   // The director reports ten times a second; follow it every frame while the camera moves.
   useEffect(() => {
-    if (!busy) { setLiveT(status.t); return; }
+    if (!busy) return;
     let raf = 0;
-    const tick = () => { setLiveT(Director().t); raf = requestAnimationFrame(tick); };
+    const tick = () => { setPlayT(Director().t); raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [busy, status.t]);
+    return () => { cancelAnimationFrame(raf); setPlayT(null); };
+  }, [busy]);
+  // Worked out, not copied into state: a copy would render the studio twice for every step of a scrub.
+  const liveT = (busy ? playT : null) ?? status.t;
 
   // The sequence is edited in place, so these are worked out on every render.
   const camera = KotOR.cameraTrack(sequence);
@@ -913,6 +916,8 @@ export const MachinimaPanel: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && (e.key === 'M' || e.key === 'm')) {
         e.preventDefault();
+        // Not the game's: M opens the map there, whatever is held with it.
+        e.stopPropagation();
         setOpen((v) => !v);
         return;
       }

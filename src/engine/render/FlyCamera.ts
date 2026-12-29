@@ -47,6 +47,22 @@ export function clampFlyPitch(pitch: number): number {
   return Math.min(Math.PI - FLY_PITCH_MARGIN, Math.max(FLY_PITCH_MARGIN, pitch));
 }
 
+/**
+ * The yaw and pitch that look the way `quaternion` does (any roll is dropped).
+ * Read from the view direction: an Euler decomposition only gives yaws within
+ * a quarter turn of +y, and flips the pitch for the rest.
+ */
+export function flyAngles(quaternion: Quaternion): { yaw: number; pitch: number } {
+  const forward = _forward.set(0, 0, -1).applyQuaternion(quaternion);
+  const pitch = Math.acos(Math.max(-1, Math.min(1, -forward.z)));
+  // Straight up or down the direction has no yaw; the camera's right side still does.
+  if (Math.hypot(forward.x, forward.y) < 1e-4) {
+    const right = _right.set(1, 0, 0).applyQuaternion(quaternion);
+    return { yaw: Math.atan2(right.y, right.x), pitch: clampFlyPitch(pitch) };
+  }
+  return { yaw: Math.atan2(-forward.x, forward.y), pitch: clampFlyPitch(pitch) };
+}
+
 /** Yaw and pitch after the mouse moved (dx, dy) pixels; `sensitivityRad` is the turn per FLY_LOOK_PX. */
 export function flyLook(yaw: number, pitch: number, dx: number, dy: number, sensitivityRad: number): { yaw: number; pitch: number } {
   const perPx = sensitivityRad / FLY_LOOK_PX;
