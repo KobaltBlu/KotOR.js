@@ -83,7 +83,6 @@ describe("legacy animLoops frame cursors", () => {
       scale: { x: 1, y: 1, z: 1, copy: jest.fn(function(this: any, v: any){ this.x=v.x; this.y=v.y; this.z=v.z; return this; }) },
     };
     (manager as any).model = {
-      nodesById: [modelNode],
       nodes: new Map([["root", modelNode]]),
       wasOffscreen: false,
     };

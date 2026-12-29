@@ -35,7 +35,7 @@ function build(data: any[], rest: boolean){
   } as any;
   const model = {
     bonesInitialized: true, animateFrame: true, wasOffscreen: false, playOutOfPlaceActive: false,
-    animLoops: [animation], Scale: 1, nodes: new Map([['ship', node]]), nodesById: [node], skins: [], playEvent: jest.fn(),
+    animLoops: [animation], Scale: 1, nodes: new Map([['ship', node]]), skins: [], playEvent: jest.fn(),
   } as any;
   return { node, controller, animation, manager: new OdysseyModelAnimationManager(model) };
 }

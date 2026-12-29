@@ -1,6 +1,7 @@
 import type { AnimatedChannel } from "@engine/odyssey/BoundAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 
@@ -134,8 +135,8 @@ export interface IAnimatedNode {
 export interface IAnimatedModel extends IAnimatedNode {
   /** Nodes by MDL name. */
   nodes: Map<string, IAnimatedNode>;
-  /** Nodes by MDL node number, when known. */
-  nodesById?: IAnimatedNode[];
+  /** Which nodes a clip's bones move; by name when the model doesn't say. */
+  forEachClipTarget?(animation: OdysseyModelAnimation, visit: (bone: OdysseyModelAnimationNode, node: IAnimatedNode) => void): void;
   /** Always-on loops (e.g. ambient idle loops on placeables). */
   animLoops: OdysseyModelAnimation[];
   bonesInitialized: boolean;
@@ -157,9 +158,6 @@ export interface IAnimatedModel extends IAnimatedNode {
    * without lights skips light controllers). Everything applies when absent.
    */
   appliesControllerKind?(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean;
-  /**
-   * How far a clip moves a node of this model, against the body the clip was
-   * made for (1: as keyed).
-   */
-  positionScaleFor?(animation: OdysseyModelAnimation, node: IAnimatedNode | undefined): number;
+  /** This model's version of a clip that `leader`, the body it is the head of, plays. */
+  counterpartOf?(animation: OdysseyModelAnimation, leader: IAnimatedModel): OdysseyModelAnimation | undefined;
 }

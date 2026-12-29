@@ -198,12 +198,12 @@ export class EffectVisualEffect extends GameEffect {
         // Copy this tick's pose, not the last drawn frame's.
         this.object.model.flushPose?.();
         const vfxMgr = this.model.animationManager;
-        for(let node of this.object.model.nodes){
-          let c_node = this.model.nodes.get(node[0]);
-          if(!c_node) continue;
-          c_node.position.copy(node[1].position);
-          c_node.quaternion.copy(node[1].quaternion);
-          c_node.scale.copy(node[1].scale);
+        for(const [name, c_node] of this.model.nodes){
+          const node = this.object.model.nodes.get(name) ?? this.object.model.head?.nodes.get(name);
+          if(!node) continue;
+          c_node.position.copy(node.position);
+          c_node.quaternion.copy(node.quaternion);
+          c_node.scale.copy(node.scale);
           if(vfxMgr){
             vfxMgr.markNodeTransformDirty(c_node);
           }else{
@@ -487,7 +487,7 @@ export class EffectVisualEffect extends GameEffect {
               return;
             }
             this.impact_head_model = model;
-            if(!this.object.model || !this.mountOn(model, this.getAttachNode('head'))) this.dropImpactModel('impact_head_model');
+            if(!this.object.model || !this.mountOn(model, this.getAttachNode('head'), true)) this.dropImpactModel('impact_head_model');
           }).catch(() => { this.endImpactLoad(); });
         }
       ).catch(() => { this.endImpactLoad(); });
@@ -509,16 +509,17 @@ export class EffectVisualEffect extends GameEffect {
    * Hang an impact model on a node of the object's model (its root for '').
    * It rides there and this effect animates it; a location effect's
    * placeholder simply holds it. False when the object has no such node: the
-   * model is not shown then.
+   * model is not shown then. `onFace` looks for the node on a creature's head.
    */
-  private mountOn(model: GpuOdysseyModel, node: string): boolean {
+  private mountOn(model: GpuOdysseyModel, node: string, onFace = false): boolean {
     model.setLightPriority(EFFECT_LIGHT_PRIORITY);
     const host = this.object.model;
     if(host instanceof GpuOdysseyModel){
-      if(node && !host.hasNode(node)) return false;
-      host.mount(node, model);
+      const owner = onFace ? host.faceModel : host;
+      if(node && !owner.hasNode(node)) return false;
+      host.mount(node, model, owner);
       // The object got a new body: hang on that one.
-      (model.userData ??= {}).remount = () => this.mountOn(model, node);
+      (model.userData ??= {}).remount = () => this.mountOn(model, node, onFace);
     }else{
       (host as unknown as { add(child: GpuOdysseyModel): void }).add(model);
     }

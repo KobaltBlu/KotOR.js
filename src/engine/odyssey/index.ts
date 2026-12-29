@@ -25,7 +25,7 @@ export * from "@engine/odyssey/OdysseyWalkMesh";
 export * from "@engine/odyssey/WalkmeshEdge";
 export * from "@engine/odyssey/OdysseyModelUtility";
 export * from "@engine/odyssey/OdysseyModelFactory";
-export * from "@engine/odyssey/OdysseyNodeIdSync";
+export * from "@engine/odyssey/matchClipBones";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryReader";
 export * from "@engine/odyssey/binary/OdysseyModelBinaryWriter";

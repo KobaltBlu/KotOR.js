@@ -51,7 +51,7 @@ function sleeper() {
   const model: any = {
     position: new Vector3(), quaternion: new Quaternion(),
     bonesInitialized: true, animateFrame: true, animLoops: [], Scale: 1, skins: [], playEvent: jest.fn(),
-    nodes: new Map([[DUMMY, dummy], ["rootdummy", root]]), nodesById: [],
+    nodes: new Map([[DUMMY, dummy], ["rootdummy", root]]),
   };
   model.animationManager = new OdysseyModelAnimationManager(model);
   model.playAnimation = (anim: OdysseyModelAnimation, loop: boolean) =>

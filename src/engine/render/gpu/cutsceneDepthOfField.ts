@@ -20,7 +20,8 @@ const SIGHT_SECONDS = 0.5;
  * joins the body. Animated cutscenes move the body away from the creature's
  * own position and leave its camera hook behind, so that comes last.
  */
-const FACE_NODES = ['talkdummy', 'headhook', 'lookathook'] as const;
+/** Where the head sits on the body, for a creature whose face has no talkdummy. */
+const HEAD_NODES = ['headhook', 'lookathook'] as const;
 const _head = new Vector3();
 const _camera = new Vector3();
 
@@ -128,9 +129,8 @@ function isCutsceneShot(): boolean {
 }
 
 function facePosition(creature: Creature, out: Vector3): void {
-  for (const node of FACE_NODES) {
-    if (creature.model?.getNodeWorldPosition(node, out)) return;
-  }
+  if (creature.model?.faceModel.getNodeWorldPosition('talkdummy', out)) return;
+  if (creature.model?.getNodeWorldPosition(HEAD_NODES, out)) return;
   out.copy(creature.getCameraHookPosition());
 }
 

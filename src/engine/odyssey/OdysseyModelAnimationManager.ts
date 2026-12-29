@@ -89,8 +89,11 @@ export class OdysseyModelAnimationManager {
   lastFrame: number;
   modelNode: IAnimatedNode;
 
-  headModel: IAnimatedModel;
-  headModelNode: IAnimatedNode;
+  /**
+   * The attached head's manager. Whatever starts, stops or settles a clip here
+   * does the same there, with the head's own version of the clip.
+   */
+  follower: OdysseyModelAnimationManager | null = null;
 
   /** Size of the clip's movements on the node being posed. */
   positionScale: number = 1;
@@ -229,6 +232,7 @@ export class OdysseyModelAnimationManager {
    * its current cycle, so clips queued behind it then take over.
    */
   addAnimationFlag(flag: number): void {
+    this.follower?.addAnimationFlag(flag);
     const run = this.getActiveBaseRun();
     if(!run) return;
     run.flags |= flag;
@@ -295,6 +299,8 @@ export class OdysseyModelAnimationManager {
     const base = this.getActiveBaseRun();
     if(base){
       base.animation = anim;
+      const counterpart = this.counterpartOf(anim);
+      if(this.follower && counterpart) this.follower.currentAnimation = counterpart;
       return;
     }
     this.playAnimation(anim, AuroraAnimationFlag.LOOPING, { loop: true });
@@ -339,13 +345,40 @@ export class OdysseyModelAnimationManager {
 
   // --- Play / stop ---
 
+  /** The attached head's own version of a clip this model plays. */
+  private counterpartOf(anim: OdysseyModelAnimation): OdysseyModelAnimation | undefined {
+    return this.follower?.model?.counterpartOf?.(anim, this.model);
+  }
+
   /**
-   * Insert an AnimRun (PlayAnimation).
+   * Insert an AnimRun (PlayAnimation), here and on the attached head.
    * @returns the new or reused run
    */
   playAnimation(
     anim: OdysseyModelAnimation,
     flags: number = 0,
+    state?: Partial<OdysseyModelAnimationManagerState>
+  ): AnimRun | undefined {
+    const run = this.startRun(anim, flags, state);
+    if(run) this.playOnFollower(anim, flags, state);
+    return run;
+  }
+
+  /** The head starts at the same moment of its version, which may be shorter or longer. */
+  private playOnFollower(anim: OdysseyModelAnimation, flags: number, state?: Partial<OdysseyModelAnimationManagerState>): void {
+    const clip = this.counterpartOf(anim);
+    if(!this.follower || !clip) return;
+    let elapsed = state?.elapsed ?? 0;
+    if((state?.speed ?? 1) < 0) elapsed = clip.length;
+    else if(elapsed > clip.length) elapsed = clip.length > 0 ? elapsed % clip.length : 0;
+    this.follower.playAnimation(clip, flags, {
+      loop: state?.loop, animation: state?.animation, speed: state?.speed, elapsed, lastTime: elapsed,
+    });
+  }
+
+  private startRun(
+    anim: OdysseyModelAnimation,
+    flags: number,
     state?: Partial<OdysseyModelAnimationManagerState>
   ): AnimRun | undefined {
     if(!anim || anim.type !== "OdysseyModelAnimation"){
@@ -520,6 +553,7 @@ export class OdysseyModelAnimationManager {
 
   /** Clear all runs (full stop). Overlays are cleared too. */
   stopAnimation(){
+    this.follower?.stopAnimation();
     this.runs = [];
     this.lastAnimation = undefined;
     this.lastAnimationState = this.createAnimationState();
@@ -530,6 +564,7 @@ export class OdysseyModelAnimationManager {
    * Clear non-overlay runs. When keepOverlay is true, overlay/additive runs remain.
    */
   clearBaseRuns(keepOverlay: boolean = true){
+    this.follower?.clearBaseRuns(keepOverlay);
     if(keepOverlay){
       this.runs = this.runs.filter((r) => isOverlayRun(r) && !r.done);
     }else{
@@ -545,6 +580,7 @@ export class OdysseyModelAnimationManager {
    * - neither: clear all overlays (legacy single-slot)
    */
   stopOverlayAnimation(stopFlag: number = AuroraAnimationFlag.OVERLAY_STOP){
+    this.follower?.stopOverlayAnimation(stopFlag);
     const wantAdditive = !!(stopFlag & AuroraAnimationFlag.ADDITIVE_GESTURE);
     const wantOverlayStop = !!(stopFlag & AuroraAnimationFlag.OVERLAY_STOP);
 
@@ -676,6 +712,7 @@ export class OdysseyModelAnimationManager {
 
   /** Show every playing clip in full from the next pose on (a model just built has no pose worth blending from). */
   completeBlends(): void {
+    this.follower?.completeBlends();
     for(const run of this.runs){
       if(!isQueuedRun(run) && !run.fadingOut) run.weight = 1;
     }
@@ -683,6 +720,7 @@ export class OdysseyModelAnimationManager {
 
   /** Show the playing base clip in full from the next pose on, rather than blending into it. */
   completeBaseBlend(): void {
+    this.follower?.completeBaseBlend();
     const run = this.getActiveBaseRun();
     if(run) run.weight = 1;
   }
@@ -820,7 +858,7 @@ export class OdysseyModelAnimationManager {
     }
   }
 
-  /** Rebind clips against the model's node tables (after a head or attachment changes them). */
+  /** Rebind clips against the model's nodes (after an edit changes them). */
   invalidateBoundAnimations(): void {
     this._boundAnimations = new WeakMap();
   }
@@ -833,6 +871,8 @@ export class OdysseyModelAnimationManager {
    */
   resetNodesKeyedBy(anim: OdysseyModelAnimation, keep?: OdysseyModelAnimation): void {
     if(!anim || !this.model) return;
+    const counterpart = this.counterpartOf(anim);
+    if(counterpart) this.follower?.resetNodesKeyedBy(counterpart, keep && this.counterpartOf(keep));
     const kept = new Set<string>();
     if(keep && keep !== anim){
       for(const boundNode of this.getBoundAnimation(keep).nodes){
@@ -1165,10 +1205,9 @@ export class OdysseyModelAnimationManager {
     ensureStateFrameCursorArray(state, bound);
     const rate = typeof state.speed === "number" ? state.speed : 1;
     const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
-    // Match by name / nodeNumber against bound nodes
     for(let i = 0; i < bound.nodes.length; i++){
       const bn = bound.nodes[i];
-      const src = anim.nodes[i] as OdysseyModelAnimationNode;
+      const src = bn.source;
       if(src !== node && src?.name !== node.name && src?.nodeNumber !== node.nodeNumber){
         continue;
       }

@@ -1,12 +1,14 @@
 /**
  * @jest-environment node
  *
- * Instances of one MDL share the supermodel animations remapped onto it,
- * rather than each cloning the whole chain.
+ * Models borrow their supermodel's animations as they are: one set of nodes
+ * for all of them, matched to each model's bones by number.
  */
 import { describe, expect, it, jest } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { PositionController } from "@engine/odyssey/controllers/PositionController";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
@@ -18,13 +20,15 @@ function node(name: string, nodeNumber: number, children: unknown[] = []): any {
   };
 }
 
-/** A supermodel whose one animation names the bones by different ids than the model. */
+/** A supermodel whose one animation lifts bone 7. */
 const superModel = (() => {
   const bone = node("bone", 7);
   const root = node("rootdummy", 0, [bone]);
   const animNode = (n: any) => Object.assign(new OdysseyModelAnimationNode(), n);
   const animRoot = animNode(node("rootdummy", 0, [animNode(node("bone", 7))]));
   const animNodes = [animRoot, animRoot.children[0]];
+  const raise = new PositionController({ type: OdysseyModelControllerType.Position, frameCount: 1, data: [{ time: 0, x: 0, y: 0, z: 3 }] } as any);
+  animRoot.children[0].controllers = new Map([[OdysseyModelControllerType.Position, raise]]);
   return {
     rootNode: root, names: ["rootdummy", "bone"],
     animations: [{ name: "walk", rootNode: animRoot, nodes: animNodes, events: [], length: 1, transition: 0.25 }],
@@ -45,40 +49,37 @@ const textures = {
   bindLightmap: (): void => undefined,
 } as unknown as GpuTextureCache;
 
-function bodyModel(boneName = "bone"): OdysseyModel {
-  const root = node("rootdummy", 0, [node(boneName, 1)]);
+function bodyModel(boneName = "bone", boneNumber = 7): OdysseyModel {
+  const bone = { ...node(boneName, boneNumber), nameIndex: 1 };
+  const root = node("rootdummy", 0, [bone]);
   return {
     rootNode: root, names: ["rootdummy", boneName], animations: [],
     geometryHeader: { modelName: "body" }, modelHeader: { superModelName: "s_super" },
   } as unknown as OdysseyModel;
 }
 
+/** Where a second into the clip leaves the model's bone. */
+async function boneHeight(source: OdysseyModel, name = "bone"): Promise<number> {
+  const model = await GpuOdysseyModel.create(source, textures);
+  model.playAnimation("walk");
+  model.update(0.5);
+  model.flushPose();
+  return model.nodes.get(name)!.position.z;
+}
+
 describe("GpuOdysseyModel supermodel animations", () => {
-  it("shares one remapped node set between instances of the same MDL", async () => {
-    const mdl = bodyModel();
-    const a = await GpuOdysseyModel.create(mdl, textures);
-    const b = await GpuOdysseyModel.create(mdl, textures);
-    const walkA = a.animationMap.get("walk")!;
-    const walkB = b.animationMap.get("walk")!;
-    expect(walkA).not.toBe(walkB);
-    expect(walkA.nodes).toBe(walkB.nodes);
-    // Remapped onto the body's ids, without touching the supermodel's own nodes.
-    expect(walkA.nodes[1].nodeNumber).toBe(1);
-    expect(superModel.animations[0].nodes[1].nodeNumber).toBe(7);
-  });
-
-  it("remaps again for a model with a different hierarchy", async () => {
+  it("are the supermodel's own nodes for every model that borrows them", async () => {
     const a = await GpuOdysseyModel.create(bodyModel(), textures);
-    const other = await GpuOdysseyModel.create(bodyModel("tail"), textures);
-    expect(other.animationMap.get("walk")!.nodes).not.toBe(a.animationMap.get("walk")!.nodes);
+    const b = await GpuOdysseyModel.create(bodyModel("tail"), textures);
+    const walk = a.animationMap.get("walk")!;
+    expect(walk).not.toBe(b.animationMap.get("walk"));
+    expect(walk.nodes).toBe(superModel.animations[0].nodes);
+    expect(b.animationMap.get("walk")!.nodes).toBe(walk.nodes);
+    expect(walk.nodes[1].nodeNumber).toBe(7);
   });
 
-  it("poses each instance's own nodes from the shared animation", async () => {
-    const mdl = bodyModel();
-    const a = await GpuOdysseyModel.create(mdl, textures);
-    const b = await GpuOdysseyModel.create(mdl, textures);
-    const animNode = a.animationMap.get("walk")!.nodes[1];
-    expect(animNode.getNode(animNode, a)).toBe(a.nodes.get("bone"));
-    expect(animNode.getNode(animNode, b)).toBe(b.nodes.get("bone"));
+  it("move each model's bone of the same number, not of the same name", async () => {
+    expect(await boneHeight(bodyModel("tail", 7), "tail")).toBe(3);
+    expect(await boneHeight(bodyModel("bone", 1))).toBe(0);
   });
 });

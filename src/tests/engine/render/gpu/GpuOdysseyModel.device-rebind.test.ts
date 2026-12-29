@@ -90,8 +90,8 @@ describe("GpuOdysseyModel.rebindDevice", () => {
       addChangeListener: () => (): void => undefined,
     } as unknown as OdysseyModel, lost, { textureVar: "headtex" });
     expect(body.attachHead(head)).toBe(true);
-    const jaw = body.nodes.get("jaw")!;
-    const faceNode = body.nodes.get("face")!;
+    const jaw = head.nodes.get("jaw")!;
+    const faceNode = head.nodes.get("face")!;
     const bound = () => body.skins.find((s) => s.mesh === faceNode.mesh);
     expect(bound()?.bones).toEqual([jaw]);
 

@@ -48,7 +48,7 @@ function rig(more: Record<string, unknown> = {}) {
   node.animatedMaterial = { setOpacity: (a: number) => alphas.push(a), setSelfIllumColor() {}, opacity: 1 };
   const model = {
     bonesInitialized: true, animateFrame: true, animLoops: [], Scale: 1,
-    nodes: new Map([["part", node]]), nodesById: [node], skins: [], playEvent: jest.fn(), ...more,
+    nodes: new Map([["part", node]]), skins: [], playEvent: jest.fn(), ...more,
   } as any;
   return { node, model, alphas, manager: new OdysseyModelAnimationManager(model) };
 }
@@ -139,9 +139,9 @@ describe("size keys", () => {
 
 describe("a clip borrowed from another body", () => {
   test("moves a part by the size of the body playing it, from the part's own rest place", () => {
-    const { node, manager } = rig({ positionScaleFor: () => 0.5 });
+    const { node, manager } = rig();
     node.controllers.set(Type.Position, { data: [x(3)] });
-    manager.playAnimation(clip("walk", [pos([x(4)])], { transition: 0 }), LOOP, { loop: true });
+    manager.playAnimation(clip("walk", [pos([x(4)])], { transition: 0, positionScale: 0.5 }), LOOP, { loop: true });
     manager.update(0.1);
     expect(node.position.x).toBeCloseTo(5, 5);
   });

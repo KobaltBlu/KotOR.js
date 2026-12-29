@@ -2575,7 +2575,7 @@ export class Creature extends GameObject {
   getReticleNode(){
     if(!this.model){ return; }
 
-    const headG = this.getModelNodeByName('head_g');
+    const headG = this.getFaceNodeByName('head_g');
     if(headG){
       return headG;
     }

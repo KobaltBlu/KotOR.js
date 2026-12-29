@@ -39,14 +39,14 @@ describe('looking around', () => {
 
 describe('how high up a creature is looked at', () => {
   const height = (host: object) => new CreatureStatsService({
-    position: new Vector3(0, 0, 10), creatureAppearance: { height: 2.2 }, getModelNodeByName: (): undefined => undefined, ...host,
+    position: new Vector3(0, 0, 10), creatureAppearance: { height: 2.2 }, getFaceNodeByName: (): undefined => undefined, ...host,
   } as any).getCameraHeight();
   const headAt = (z: number) => () => ({ getWorldPosition: (out: Vector3) => out.set(0, 0, z) });
 
   it('is its camera hook, else its head, else the height of its appearance', () => {
-    expect(height({ model: { camerahook: { position: { z: 1.7 } } }, getModelNodeByName: headAt(13) })).toBe(1.7);
-    expect(height({ model: {}, getModelNodeByName: headAt(13) })).toBe(3);
-    expect(height({ model: {}, getModelNodeByName: headAt(9) })).toBe(2.2);
+    expect(height({ model: { camerahook: { position: { z: 1.7 } } }, getFaceNodeByName: headAt(13) })).toBe(1.7);
+    expect(height({ model: {}, getFaceNodeByName: headAt(13) })).toBe(3);
+    expect(height({ model: {}, getFaceNodeByName: headAt(9) })).toBe(2.2);
     expect(height({ model: {} })).toBe(2.2);
   });
 });

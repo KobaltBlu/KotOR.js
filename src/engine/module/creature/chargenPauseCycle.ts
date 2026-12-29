@@ -48,8 +48,7 @@ export function chargenPauseCycle(
     const pause = pickPause(rng);
     cycle.nextMs = fidgetInterval(rng);
     const phase = randInt(rng, 100);
-    const clip = model.playAnimation(pause, true);
-    if(clip) model.animationManager.currentAnimationState.elapsed = phase * clip.length * 0.01;
+    model.playAnimation(pause, true, 1, phase * 0.01);
     return;
   }
 
