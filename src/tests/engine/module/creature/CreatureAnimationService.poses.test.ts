@@ -76,6 +76,7 @@ beforeEach(() => {
   played = [];
   const clips = new Map(Object.values(TABLE).map((row) => [row.name, {}]));
   const model: any = Object.create(GpuOdysseyModel.prototype);
+  Object.defineProperty(model, "bonesInitialized", { value: false });
   Object.defineProperty(model, "animationManager", { value: { isLeadingBaseNamed: (name: string) => name === clip } });
   Object.defineProperty(model, "odysseyAnimationMap", { get: () => clips });
   model.getAnimationName = () => clip;
@@ -89,7 +90,16 @@ beforeEach(() => {
     combatData: { combatState: false }, creatureAppearance: { modeltype: "F" },
   });
   let simple = false;
-  host.setSimple = () => { simple = true; };
+  host.setSimple = (is = true) => { simple = is; };
+  // A new body has only its own kind's clips, and plays nothing yet.
+  host.swapBody = (beast: boolean) => {
+    host.setSimple(beast);
+    clips.clear();
+    for(const row of Object.values(TABLE)) if(row.name.startsWith("c") === beast) clips.set(row.name, {});
+    clip = "";
+    played = [];
+    host.animationService.primeAnimationPose();
+  };
   for(const no of ["isDead", "isDebilitated", "isInjured", "isPoisoned", "isDiseased", "isSlowedByStealth"]) host[no] = () => false;
   host.getDebilitatedState = () => 0;
   host.getCombatAnimationWeaponType = () => 0;
@@ -217,5 +227,38 @@ describe("standing idle", () => {
     pose(S.PAUSE);
     stand(59);
     expect(clip).toBe("pause1");
+  });
+});
+
+describe("a body swapped for another kind", () => {
+  it("idles in the new body's own pose, both ways", () => {
+    pose(S.PAUSE);
+    host.swapBody(true);
+    expect(clip).toBe("cpause1");
+    host.swapBody(false);
+    expect(clip).toBe("pause1");
+  });
+
+  it("drops a one-shot the new body doesn't have", () => {
+    host.animationService.playTwoDAAnimation({ name: "g1z1", ...once });
+    frames();
+    expect(clip).toBe("g1z1");
+    host.swapBody(true);
+    expect(clip).toBe("cpause1");
+  });
+
+  it("stands when the new body has no version of the pose", () => {
+    pose(S.MEDITATE);
+    clipEnds();
+    expect(clip).toBe("meditate");
+    host.swapBody(true);
+    expect(clip).toBe("cpause1");
+  });
+
+  it("keeps a pose the new body has", () => {
+    pose(S.MEDITATE);
+    clipEnds();
+    host.swapBody(false);
+    expect(played).toEqual(["meditate"]);
   });
 });
