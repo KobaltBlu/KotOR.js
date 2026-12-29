@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
-import { matchClipBones } from "@engine/odyssey/matchClipBones";
+import { matchClipBones, matchClipBonesOnce } from "@engine/odyssey/matchClipBones";
 
 type Tree = [name: string, number: number | undefined, ...children: Tree[]];
 
@@ -31,6 +31,17 @@ describe("matchClipBones", () => {
     const body: Tree = ["body", 0, ["torso", 4, ["headhook", 41, ["neck", 469, ["jaw", 45]]]]];
     const clip: Tree = ["super", 0, ["torso", 4, ["headhook", 41], ["neck", 44, ["jaw", 45]]]];
     expect(matches(body, clip)).toEqual(["super>body", "torso>torso", "headhook>headhook"]);
+  });
+
+  it("is worked out once for each model and clip, and gives every creature the same pairs", () => {
+    const model = { rootNode: grow(["body", 0, ["pelvis", 5]]), modelHeader: { animRootOffset: 0 } } as unknown as OdysseyModel;
+    const clip = (tree: Tree) => ({ rootNode: grow(tree) }) as unknown as OdysseyModelAnimation;
+    const pairs = (of: OdysseyModelAnimation) => { const out: string[] = []; matchClipBonesOnce(model, of, (bone, node) => out.push(`${bone.name}>${node.name}`)); return out; };
+    const walk = clip(["super", 0, ["hips", 5]]);
+    expect(pairs(walk)).toEqual(["super>body", "hips>pelvis"]);
+    model.rootNode.children.length = 0;
+    expect(pairs(walk)).toEqual(["super>body", "hips>pelvis"]);
+    expect(pairs(clip(["super", 0, ["hips", 5]]))).toEqual(["super>body"]);
   });
 
   it("moves nothing above the model's animation root", () => {
