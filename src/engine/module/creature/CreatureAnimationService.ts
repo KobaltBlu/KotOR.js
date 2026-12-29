@@ -104,6 +104,16 @@ const LOCOMOTION_POSES: ReadonlySet<ModuleCreatureAnimState> = new Set([
   ModuleCreatureAnimState.WALK_STEALTH,
 ]);
 
+/** Getting up off the ground after a knockdown. */
+const GET_UP_CLIPS: ReadonlySet<string | undefined> = new Set(['getupdead', 'getupdead1', 'cgustandb']);
+
+/** Standing about, in or out of a fight. */
+const STANDING_POSES: ReadonlySet<ModuleCreatureAnimState | undefined> = new Set([
+  ModuleCreatureAnimState.PAUSE,
+  ModuleCreatureAnimState.PAUSE_INJ,
+  ModuleCreatureAnimState.READY,
+]);
+
 /** What a roll of the dice makes an idle creature do; higher rolls shift its weight. */
 const IDLE_FIDGETS: readonly ModuleCreatureAnimState[] = [
   ModuleCreatureAnimState.HEAD_TURN_LEFT,
@@ -455,6 +465,12 @@ export class CreatureAnimationService {
       && this.host.isKnockedDown();
   }
 
+  /** On the way up from a knockdown, to stand. */
+  private isGettingUp(): boolean {
+    const { index, animation, next } = this.host.animationState;
+    return next?.length === 1 && STANDING_POSES.has(index) && GET_UP_CLIPS.has(animation?.name?.toLowerCase());
+  }
+
   updateDebilitatedPose(){
     if(!this.host.isDebilitated()) return;
     this.host.force = 0;
@@ -717,6 +733,15 @@ export class CreatureAnimationService {
     const previousIndex = this.host.animationState?.index;
     // Already on the way into this pose.
     if(animState === previousIndex && this.host.animationState.next?.length){ return; }
+    // A change of stance doesn't cut short getting up: only what comes after it changes.
+    if(this.isGettingUp() && STANDING_POSES.has(animState)){
+      const stance = this.host.animationConstantToAnimation(animState);
+      if(stance){
+        this.host.animationState.index = animState;
+        this.host.animationState.next = [stance];
+        return;
+      }
+    }
     // A speed (or running backwards) belongs to the animation it was given for.
     if(animState !== previousIndex) this.host.animationState.speed = 1;
     this.host.animationState.index = animState;

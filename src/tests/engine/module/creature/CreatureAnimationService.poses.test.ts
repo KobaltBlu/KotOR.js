@@ -51,6 +51,7 @@ const TABLE: Record<number, any> = {
   81: { name: "dead", ...held },
   85: { name: "g1y1", ...once, dialog: "1" },
   86: { name: "g1z1", ...once },
+  249: { name: "g8r1", ...held },
   256: { name: "cpause1", ...held, pause: "1" },
   258: { name: "chturnl", ...once },
   259: { name: "chturnr", ...once },
@@ -60,6 +61,8 @@ const TABLE: Record<number, any> = {
   316: { name: "animloop01", ...held },
   357: { name: "pause2", ...once, pause: "1" },
   358: { name: "cpause2", ...once, pause: "1" },
+  381: { name: "getupdead", ...once },
+  382: { name: "getupdead1", ...once },
   383: { name: "kd", ...once },
   384: { name: "kdtlkangry", ...held },
 };
@@ -155,6 +158,29 @@ describe("held poses", () => {
     host.setSimple();
     pose(S.WHIRLWIND);
     expect(through(S.PAUSE, 2)).toEqual(["ckdbck", "cgustandb", "cpause1"]);
+  });
+
+  it.each([
+    ["forward", S.KNOCKED_DOWN, false, "getupdead", "pause1"],
+    ["backward", S.KNOCKED_DOWN2, false, "getupdead1", "pause1"],
+    ["like a beast", S.KNOCKED_DOWN, true, "cgustandb", "cpause1"],
+  ])("gets up after being knocked down %s", (_what, fall, beast, getUp, stand) => {
+    host.setSimple(beast);
+    pose(fall);
+    expect(through(S.PAUSE)).toEqual([getUp, stand]);
+  });
+
+  it("changing stance doesn't cut getting up short, walking off does", () => {
+    pose(S.KNOCKED_DOWN);
+    pose(S.READY);
+    pose(S.PAUSE);
+    expect(clip).toBe("getupdead");
+    clipEnds();
+    expect(clip).toBe("pause1");
+    pose(S.KNOCKED_DOWN);
+    pose(S.PAUSE);
+    pose(S.WALKING);
+    expect(clip).toBe("walk");
   });
 
   it("asking again for the pose doesn't cut the kneel short, walking off does", () => {
