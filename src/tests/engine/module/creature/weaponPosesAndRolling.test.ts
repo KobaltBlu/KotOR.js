@@ -106,7 +106,7 @@ describe('the target marker on a creature', () => {
     const creature: any = Object.create(Creature.prototype);
     const nodes: Record<string, any> = { head_g: { name: 'head_g' } };
     creature.model = { headhook: { name: 'headhook' }, rootdummy: { name: 'rootdummy' } };
-    creature.getModelNodeByName = (name: string) => nodes[name];
+    creature.getFaceNodeByName = (name: string) => nodes[name];
     expect(creature.getReticleNode().name).toBe('head_g');
     delete nodes.head_g;
     expect(creature.getReticleNode().name).toBe('rootdummy');

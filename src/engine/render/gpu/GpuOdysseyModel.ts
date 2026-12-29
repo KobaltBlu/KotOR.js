@@ -858,11 +858,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /**
    * Hang a model its owner animates on one of this model's nodes (the MDL
    * hook name, else the node name; the model root for '' or a missing node).
-   * It draws and prepares with this model and leaves when disposed.
+   * It draws and prepares with this model and leaves when disposed. `owner`
+   * is the attached head for a node of the face.
    */
-  mount(node: string, child: GpuOdysseyModel): GpuOdysseyNode | GpuOdysseyModel {
+  mount(node: string, child: GpuOdysseyModel, owner: GpuOdysseyModel = this): GpuOdysseyNode | GpuOdysseyModel {
     child.unmount();
-    const parent = (node ? this.findNode(node) : undefined) ?? this;
+    const parent = (node ? owner.findNode(node) : undefined) ?? this;
     parent.add(child);
     this.riders.push(child);
     child.mountedOn = this;
@@ -1293,6 +1294,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (key === 'hturn_g') return this.hturn_g;
     return this.hookOverrides?.[key] ?? this.nodes.get(key) ?? this.nodes.get(name);
   }
+
+  /** The model a creature's face is on: its attached head, or the body itself when it has none. */
+  get faceModel(): GpuOdysseyModel { return this.head ?? this; }
 
   hasNode(name: ModelNodeName): boolean {
     return !!this.findNode(name);

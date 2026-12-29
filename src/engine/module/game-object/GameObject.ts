@@ -2169,6 +2169,10 @@ export class GameObject {
     return this.presentationService.getModelNodeByName(name);
   }
 
+  getFaceNodeByName(name: string){
+    return this.presentationService.getFaceNodeByName(name);
+  }
+
   /**
    * Set the listening state
    * @param bListenting

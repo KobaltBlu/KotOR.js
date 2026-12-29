@@ -269,8 +269,14 @@ export class GameObjectPresentationService {
     return node;
   }
 
+  /** A node of the object's own model; for a creature, its body. */
   getModelNodeByName(name: string){
     return this.host.model?.findNode?.(name);
+  }
+
+  /** A node of the head a creature wears, or of its body when the two are one model. */
+  getFaceNodeByName(name: string){
+    return this.host.model?.faceModel?.findNode(name);
   }
 
   dialogPlayAnimation(anim: SWAnimation = {} as SWAnimation){

@@ -23,12 +23,13 @@ jest.mock('@engine/audio/AudioEmitter', () => ({
 jest.mock('@engine/odyssey', () => ({}));
 const mockModel = (name: string, nodes: string[] = []): any => {
   const { GpuOdysseyModel } = jest.requireMock('@engine/render/gpu/GpuOdysseyModel') as any;
-  return Object.assign(new GpuOdysseyModel(), {
+  const model = Object.assign(new GpuOdysseyModel(), {
     name: 'a tag', names: [name], dispose: jest.fn(), update: jest.fn(), mounted: [] as [string, string][],
     hasNode: (node: string) => nodes.includes(node.toLowerCase()),
     playAnimation: () => ({ length: 1 }), playAnimationOrDefault: () => ({ length: 1 }), setLightPriority: jest.fn(),
-    mount(node: string, child: any) { this.mounted.push([child.names[0], node]); },
+    mount(node: string, child: any, owner: any) { (owner ?? this).mounted.push([child.names[0], node]); },
   });
+  return Object.defineProperty(model, 'faceModel', { get: () => model.head ?? model });
 };
 jest.mock('@engine/loaders', () => ({ MDLLoader: { loader: { load: async (name: string) => mockModel(name) } } }));
 
@@ -60,6 +61,19 @@ describe('where the models sit', () => {
     const body = mockModel('n_body', ['impact', 'talkdummy', 'headconjure']);
     await apply(ALL, GameObjectType.Creature, body);
     expect(body.mounted.sort()).toEqual([['v_head', 'talkdummy'], ['v_imp', 'impact'], ['v_root', '']]);
+  });
+
+  it('a creature with a head of its own wears it there, and only there', async () => {
+    const body = mockModel('n_body', ['impact']);
+    body.head = mockModel('n_head', ['impact', 'talkdummy']);
+    await apply(ALL, GameObjectType.Creature, body);
+    expect(body.mounted.sort()).toEqual([['v_imp', 'impact'], ['v_root', '']]);
+    expect(body.head.mounted).toEqual([['v_head', 'talkdummy']]);
+
+    const bare = mockModel('n_body', ['impact', 'talkdummy']);
+    bare.head = mockModel('n_head');
+    await apply(ALL, GameObjectType.Creature, bare);
+    expect([...bare.mounted, ...bare.head.mounted].map(([name]) => name)).not.toContain('v_head');
   });
 
   it('a placeable uses the nodes named after its model', async () => {

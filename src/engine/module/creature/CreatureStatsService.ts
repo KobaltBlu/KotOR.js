@@ -620,7 +620,7 @@ export class CreatureStatsService {
     const { model } = this.host;
     if(!model) return 1.5;
     if(model.camerahook) return model.camerahook.position.z;
-    const head = this.host.getModelNodeByName('head_g')?.getWorldPosition(new Vector3());
+    const head = this.host.getFaceNodeByName('head_g')?.getWorldPosition(new Vector3());
     const height = head ? head.z - this.host.position.z : 0;
     return height > 0 ? height : this.host.creatureAppearance?.height || 0;
   }
