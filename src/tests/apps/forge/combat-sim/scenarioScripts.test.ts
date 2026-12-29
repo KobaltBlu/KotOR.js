@@ -104,6 +104,23 @@ describe('the scripts of a scenario', () => {
     expect(decode((await fight().compile()).scripts.get('k_hb'))).not.toContain('UNSAVED');
   });
 
+  test('are compiled with the values changed here, and the files keep theirs', async () => {
+    files.set('k1\\include\\mp_inc.nss', text('float REACH = 4.0;'));
+    const scripts = fight();
+    await scripts.compile();
+    const [{ constants: [reach] }] = scripts.drafts.constants();
+    scripts.drafts.set('mp_inc', reach.token, '5.5');
+    const { changed } = await scripts.compile();
+    expect([...changed.keys()]).toEqual(['k_hb']);
+    expect(decode(changed.get('k_hb'))).toContain('float REACH = 5.5;');
+    expect(decode(files.get('k1\\include\\mp_inc.nss'))).toBe('float REACH = 4.0;');
+
+    files.set('k1\\include\\mp_inc.nss', text('float REACH = 9.0;'));
+    const { lost, scripts: now } = await scripts.compile();
+    expect(lost).toMatchObject([{ file: 'mp_inc', name: 'REACH', to: '5.5' }]);
+    expect(decode(now.get('k_hb'))).toContain('float REACH = 9.0;');
+  });
+
   test('in a later folder win, source or compiled', async () => {
     files.set('extra\\k_door.ncs', text('ready made'));
     const { scripts } = await new ScenarioScripts(['k1/include', 'k1/boss', 'extra']).compile();

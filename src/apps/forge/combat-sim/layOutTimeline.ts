@@ -21,7 +21,7 @@ export function layOutTimeline<T extends TimelineSpan>(spans: readonly T[], scal
   const ends: number[] = [];
   const placed = [...spans].sort((a, b) => a.at - b.at).map((span): PlacedSpan<T> => {
     const room = span.label.length * LETTER + PADDING;
-    const width = Math.max(room, (span.until - span.at) * scale);
+    const width = Math.min(widest, Math.max(room, (span.until - span.at) * scale));
     // One at the very end is moved back rather than cut off.
     const left = Math.max(0, Math.min(span.at * scale, widest - width));
     let row = ends.findIndex((end) => end + GAP <= left);

@@ -21,4 +21,8 @@ describe('layOutTimeline', () => {
     const [{ left, width }] = layOutTimeline([span(10, 10)], 100, 1000).placed;
     expect(left + width).toBe(1000);
   });
+
+  test('a label longer than all the room there is is cut to it', () => {
+    expect(layOutTimeline([span(1, 2, 'A label with much to say')], 10, 100).placed[0]).toMatchObject({ left: 0, width: 100 });
+  });
 });

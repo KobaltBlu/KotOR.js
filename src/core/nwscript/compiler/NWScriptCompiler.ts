@@ -1360,6 +1360,9 @@ export class NWScriptCompiler {
       { 
         const funcRef = this.program?.functions.find( (f: any) => f.name == statement.function_reference.name ) as CompilerFunctionNode | undefined;
         const jmpSite = this.bytesWritten;
+        if(!this.freezeBytesWritten && statement.source){
+          this.sites.calls.push({ address: jmpSite, line: statement.source.first_line + 1 });
+        }
         buffers.push( this.writeJSR( 0 ) );
         if(funcRef && !this.freezeBytesWritten){
           this.jsrFixups.push({ jmpSite, callee: funcRef });

@@ -1,6 +1,7 @@
 import type { CombatScenario, HeroBuild } from "@engine/combat-sim/CombatScenario";
 import type { CastOrder, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CastRecorder } from "@engine/combat-sim/CastRecorder";
+import { FightCheckpoints, type FightCheckpoint } from "@engine/combat-sim/FightCheckpoints";
 import { StageState } from "@engine/combat-sim/StageState";
 import { buildHero } from "@engine/combat-sim/buildHero";
 import { ScenarioStart, setScenarioGlobals } from "@engine/combat-sim/ScenarioStart";
@@ -99,6 +100,8 @@ export class CombatSimSession {
   onCastEnd: (() => void) | null = null;
   /** The last cast, or the one going on. */
   castRecord: CastRecord | null = null;
+  /** Moments of the fight to go back to, the oldest first. They outlast a restart. */
+  readonly #checkpoints = new FightCheckpoints();
   /** What the scenario asked for and could not have, from the last start. */
   notes: string[] = [];
 
@@ -118,6 +121,8 @@ export class CombatSimSession {
   #standing = new Set<GameObject>();
   /** Who the camera was last turned to for a cast, and how far off. */
   #framed = '';
+  /** The game keeps whole seconds in a save, and a checkpoint is not on one. */
+  #clockOffset = 0;
   #before: { playerTemplate: GFFObject; actualPlayerTemplate: GFFObject; skipAutoSave: boolean; saves: SaveGame[] };
 
   private constructor({ scenario, build, scripts }: CombatSimOptions){
@@ -183,13 +188,56 @@ export class CombatSimSession {
     await this.#load();
   }
 
-  async #load(): Promise<void> {
+  get checkpoints(): readonly FightCheckpoint[] { return this.#checkpoints.list; }
+
+  get #elapsed(): number {
+    return this.#playable ? GameState.time + this.#clockOffset : 0;
+  }
+
+  /** Keep the fight as it is now, to go back to. */
+  async saveCheckpoint(): Promise<void> {
+    if (!this.#playable || this.#phase !== 'fighting') throw new Error('There is no fight to keep.');
+    if (this.#cast) throw new Error('Wait for the cast to end first.');
+    if (GameState.Mode !== EngineMode.INGAME) throw new Error('This has to wait until the conversation is over.');
+    await this.#checkpoints.save(this.#elapsed, this.#start?.waitingFor ?? []);
+    this.onChange?.();
+  }
+
+  /** Go back to a checkpoint, with the newest scripts. The fight is paused there. */
+  async loadCheckpoint(checkpoint: FightCheckpoint): Promise<void> {
+    if (this.#phase === 'loading' || this.#phase === 'stopped' || GameState.loadingModule) return;
+    this.#clear();
+    try {
+      await this.#checkpoints.load(checkpoint, this.#scripts);
+      if (this.phase === 'stopped') return;
+      this.#module = GameState.module;
+      this.#start = new ScenarioStart(this.#scenario, checkpoint.waitingFor);
+      this.#clockOffset = checkpoint.at - GameState.time;
+      GameState.timeScale = Math.min(1, this.#speed);
+      this.#setPhase('fighting');
+      this.swapScripts(this.#late);
+      this.#late.clear();
+      this.setPaused(true);
+    } catch (e) {
+      this.#module = null;
+      if (this.phase === 'loading') this.#setPhase('left');
+      throw e;
+    }
+  }
+
+  #clear(): void {
     this.stopCast();
     this.#stage = null;
+    this.#standing.clear();
     this.#framed = '';
     this.castRecord = null;
     clearReach();
     this.#setPhase('loading');
+  }
+
+  async #load(): Promise<void> {
+    this.#clear();
+    this.#clockOffset = 0;
     try {
       ModuleLoadCoordinator.skipAutoSave = true;
       const hero = await this.#builtHero();
@@ -457,7 +505,7 @@ export class CombatSimSession {
       phase: this.#phase,
       paused: this.paused,
       speed: this.#speed,
-      elapsed: this.#playable ? GameState.time : 0,
+      elapsed: this.#elapsed,
       heroes: party.map(describeFighter),
       foes: leader
         ? creatures.filter((creature) => creature.spawned && !party.includes(creature) && creature.isHostile(leader)

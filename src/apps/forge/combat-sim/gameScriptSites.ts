@@ -1,6 +1,7 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { fitSites } from "@apps/forge/combat-sim/fitSites";
 import { LayeredIncludes } from "@apps/forge/combat-sim/ScenarioScripts";
+import { ScriptDrafts } from "@apps/forge/combat-sim/ScriptDrafts";
 import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import type { NssSites } from "@apps/forge/helpers/nssSource";
 
@@ -23,7 +24,7 @@ export function gameScriptSites(name: string): Promise<NssSites | undefined> {
 
 async function findSites(resref: string): Promise<NssSites | undefined> {
   const played = KotOR.ResourceLoader.loadCachedResource(KotOR.ResourceTypes.ncs, resref);
-  const includes = new LayeredIncludes(new Map());
+  const includes = new LayeredIncludes(new ScriptDrafts());
   const source = await includes.read(resref);
   if (!played || !source) return undefined;
   const { ncs, sites } = await compileNssSource(source, { includes, target: 'retail', sites: true });

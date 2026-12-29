@@ -4,7 +4,7 @@
  */
 import { describe, expect, jest, test } from '@jest/globals';
 import { NCSProgram } from '@core/nwscript/NCSProgram';
-import { OP_ACTION } from '@core/nwscript/nwscriptOpcodes';
+import { OP_ACTION, OP_JSR } from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
 import { nwscriptActions, nwscriptHeaderParser } from '@/tests/helpers/nwscriptHeader';
 import { fitSites } from '@apps/forge/combat-sim/fitSites';
@@ -68,6 +68,19 @@ describe('fitSites', () => {
       expect(line).toBe(prints >= 800 ? undefined : `PrintInteger(${prints});`);
       expect(inside).toBe(prints >= 800 ? '' : 'Heal');
     }
+  });
+
+  test('ties a call of a function only to one of the same function', () => {
+    const made = compile(OLD);
+    const lineOf = (played: string) => {
+      const other = compile(played);
+      const sites = fitSites(made.sites, made, other)!;
+      return [...other.instructions.values()].filter((each) => each.code === OP_JSR)
+        .map(({ address }) => sites.calls.get(address)?.line);
+    };
+    const all = lineOf(OLD);
+    expect(all.filter(Boolean)).toEqual([22, 22]);
+    expect(lineOf(OLD.replace('Push(); Heal();', 'Heal(); Heal();')).filter(Boolean)).toEqual([22]);
   });
 
   test('ties nothing to another script', () => {

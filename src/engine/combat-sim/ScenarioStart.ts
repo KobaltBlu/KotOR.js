@@ -51,10 +51,11 @@ export class ScenarioStart {
   /** Tags still waited for. */
   readonly #waiting: Map<string, string>;
 
-  constructor(private readonly scenario: CombatScenario){
+  /** `arriving` are the tags still to come, for a fight that is already under way. */
+  constructor(private readonly scenario: CombatScenario, arriving?: readonly string[]){
     const { place, health, localBooleans, localNumbers, hostile, remove } = scenario.start;
     const tags = [place, health, localBooleans, localNumbers].flatMap((entry) => Object.keys(entry)).concat(hostile, remove);
-    this.#waiting = new Map(tags.map((tag) => [tag.toLowerCase(), tag]));
+    this.#waiting = new Map((arriving ?? tags).map((tag) => [tag.toLowerCase(), tag]));
   }
 
   get waitingFor(): string[] {

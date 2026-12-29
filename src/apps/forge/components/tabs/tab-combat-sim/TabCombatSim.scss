@@ -188,6 +188,60 @@
   }
 }
 
+.value-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 2px 8px;
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+
+  &:has(select) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  small {
+    display: block;
+    color: var(--forge-text-muted);
+    font-size: var(--forge-font-size-sm);
+  }
+
+  .forge-input,
+  .forge-select {
+    width: 100%;
+  }
+}
+
+.tuning-panel,
+.checkpoint-list {
+  li {
+    align-items: center;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tuning-panel__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  ul {
+    margin-top: 6px;
+  }
+
+  summary {
+    padding: 3px 0;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text-bright);
+      outline-offset: -2px;
+    }
+  }
+}
+
 .cast-timeline {
   display: flex;
   flex: 0 0 38%;
@@ -320,9 +374,47 @@
       font-weight: 600;
     }
 
+    &.is-changed {
+      border-style: double;
+      border-width: 3px;
+      line-height: 14px;
+      color: var(--forge-text-bright);
+    }
+
     &.is-picked {
       outline: 2px solid var(--forge-text-bright);
       outline-offset: -1px;
+    }
+  }
+
+  // Takes hold of a mark's end, inside it and just past it.
+  &__end {
+    position: absolute;
+    z-index: 1;
+    width: 10px;
+    height: 20px;
+    margin-left: -7px;
+    cursor: ew-resize;
+    touch-action: none;
+
+    &::after {
+      position: absolute;
+      inset: 4px 5px 4px 3px;
+      background: var(--forge-text-muted);
+      content: "";
+    }
+
+    &:hover::after {
+      background: var(--forge-text-bright);
+    }
+  }
+
+  &__caller {
+    padding-top: 6px;
+
+    code {
+      color: var(--forge-text);
+      overflow-wrap: anywhere;
     }
   }
 

@@ -5,3 +5,4 @@ export * from "@engine/combat-sim/drawReach";
 export * from "@engine/combat-sim/ScenarioStart";
 export * from "@engine/combat-sim/CastRecord";
 export * from "@engine/combat-sim/CombatSimSession";
+export type { FightCheckpoint } from "@engine/combat-sim/FightCheckpoints";

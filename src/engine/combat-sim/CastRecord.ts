@@ -11,6 +11,8 @@ export interface CastCommand {
   answer?: string;
   /** Where it is in the script, counted from the first instruction. */
   address: number;
+  /** Where the functions it is in were called, the outermost first. */
+  from: number[];
   /** The one giving it would not take the order. */
   refused: boolean;
 }

@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type * as KotOR from "@apps/forge/KotOR";
 import { layOutTimeline, type TimelineSpan } from "@apps/forge/combat-sim/layOutTimeline";
+import { numberIn } from "@apps/forge/combat-sim/sourceValues";
+import type { TunedValue } from "@apps/forge/combat-sim/tunedValues";
+import { ValueField } from "@apps/forge/components/tabs/tab-combat-sim/ValueField";
 import { ForgeButton } from "@apps/forge/components/ui";
 import { functionAt } from "@apps/forge/helpers/nssSource";
 import type { TabCombatSimState } from "@apps/forge/states/tabs/TabCombatSimState";
 
 const ROW = 22;
+/** An effect ends a step or two of the game after its time is up. */
+const SAME_LENGTH = 0.15;
 /** Lines of source shown on each side of the one picked. */
 const AROUND = 3;
 
@@ -14,6 +19,21 @@ interface Mark extends TimelineSpan {
   kind: 'phase' | 'run' | 'wait' | 'effect' | 'refused' | 'hit' | 'healed';
   title: string;
   command?: number;
+  /** It will last another time in the next cast. */
+  changed?: boolean;
+  /** How long it was asked to last, for the ones that were. */
+  lasts?: number;
+}
+
+/** An end of a mark on its way to somewhere else. */
+interface Drag {
+  key: string;
+  value: TunedValue;
+  /** Where the pointer began, and what the value was. */
+  from: number;
+  was: number;
+  lasts: number;
+  scale: number;
 }
 
 interface Lane {
@@ -53,6 +73,7 @@ function lanesOf(record: KotOR.CastRecord, nameOf: (piece: KotOR.CastPiece) => s
           key: `wait-${wait.id}`, kind: 'wait', at: wait.at, until, label: `Wait ${Number(planned.toFixed(2))} s`,
           title: `Asked to wait ${seconds(planned)} at ${seconds(wait.at)}${wait.ran === undefined ? ', and has not run' : `, ran at ${seconds(wait.ran)}`}`,
           command: wait.command,
+          lasts: planned,
         };
       }),
     ],
@@ -64,6 +85,7 @@ function lanesOf(record: KotOR.CastRecord, nameOf: (piece: KotOR.CastPiece) => s
         label: effect.refused ? `${effect.name}: no effect` : effect.name,
         title: `${effect.name} at ${seconds(effect.at)}${effect.refused ? '. It did not take hold' : effect.until === undefined ? ', still on' : effect.until > effect.at ? `, for ${seconds(effect.until - effect.at)}` : ''}`,
         command: effect.command,
+        lasts: !effect.refused && effect.until !== undefined && effect.until > effect.at ? effect.until - effect.at : undefined,
       })),
       ...record.hits.filter((hit) => hit.on === id).map((hit, i): Mark => ({
         key: `hit-${i}`, kind: hit.amount > 0 ? 'hit' : 'healed', at: hit.at, until: hit.at,
@@ -107,8 +129,51 @@ function Lanes({ tab, record, nameOf }: { tab: TabCombatSimState; record: KotOR.
     watch.observe(box.current);
     return () => watch.disconnect();
   }, []);
-  const length = Math.max(1, record.length);
-  const scale = width / length;
+  const [drag, setDrag] = useState<Drag>();
+  const lanes = lanesOf(record, nameOf);
+  const values = new Map<string, TunedValue>();
+  if (record.ended) {
+    for (const mark of lanes.flatMap((lane) => lane.marks)) {
+      const value = mark.lasts === undefined || mark.command === undefined ? undefined : tab.lengthOf(record.commands[mark.command]);
+      if (!value) continue;
+      values.set(mark.key, value);
+      const next = drag?.key === mark.key ? drag.lasts : numberIn(value.token.text);
+      if (drag?.key !== mark.key && Math.abs(next - mark.lasts!) <= SAME_LENGTH) continue;
+      mark.until = mark.at + next;
+      mark.changed = true;
+      mark.label = `${mark.kind === 'wait' ? 'Wait' : `${mark.label},`} ${next} s (was ${Number(mark.lasts!.toFixed(1))} s)`;
+    }
+  }
+  const length = Math.max(1, record.length, ...lanes.flatMap((lane) => lane.marks.filter((mark) => mark.key !== drag?.key).map((mark) => mark.until)));
+  // The ruler keeps still under the pointer.
+  const scale = drag?.scale ?? width / length;
+
+  const handle = (key: string, value: TunedValue, left: number, top: number) => (
+    <span
+      className="cast-timeline__end"
+      style={{ left, top }}
+      title={`Drag to change ${value.label}`}
+      aria-hidden="true"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const was = numberIn(value.token.text);
+        setDrag({ key, value, from: e.clientX, was, lasts: was, scale });
+      }}
+      onPointerMove={(e) => {
+        if (drag?.key !== key) return;
+        const lasts = Math.max(0, Number((drag.was + (e.clientX - drag.from) / drag.scale).toFixed(1)));
+        if (lasts !== drag.lasts) setDrag({ ...drag, lasts });
+      }}
+      onPointerUp={() => {
+        if (drag?.key !== key) return;
+        setDrag(undefined);
+        if (drag.lasts !== drag.was) tab.setNumber(drag.value, drag.lasts);
+      }}
+      onPointerCancel={() => setDrag(undefined)}
+    />
+  );
 
   return (
     <div className="cast-timeline__lanes">
@@ -116,7 +181,7 @@ function Lanes({ tab, record, nameOf }: { tab: TabCombatSimState; record: KotOR.
         <span className="cast-timeline__who">Seconds</span>
         <div className="cast-timeline__track" ref={box}><Ruler length={length} scale={scale} /></div>
       </div>
-      {lanesOf(record, nameOf).map(({ name, marks }, i) => {
+      {lanes.map(({ name, marks }, i) => {
         const { placed, rows } = layOutTimeline(marks, scale, width);
         return (
           <div className="cast-timeline__lane" key={`${name}-${i}`} role="group" aria-label={name}>
@@ -124,21 +189,24 @@ function Lanes({ tab, record, nameOf }: { tab: TabCombatSimState; record: KotOR.
             <div className="cast-timeline__track" style={{ height: Math.max(1, rows) * ROW }}>
               {placed.map(({ span, row, left, width: wide }) => {
                 const style = { left, top: row * ROW, width: wide };
-                const className = `cast-timeline__mark is-${span.kind}`;
+                const className = `cast-timeline__mark is-${span.kind}${span.changed ? ' is-changed' : ''}`;
+                const value = values.get(span.key);
                 if (span.command === undefined) return <span key={span.key} className={className} style={style} title={span.title}>{span.label}</span>;
                 const picked = span.command === tab.picked;
                 return (
-                  <button
-                    key={span.key}
-                    type="button"
-                    className={`${className}${picked ? ' is-picked' : ''}`}
-                    style={style}
-                    title={span.title}
-                    aria-pressed={picked}
-                    onClick={() => tab.pick(picked ? undefined : span.command)}
-                  >
-                    {span.label}
-                  </button>
+                  <React.Fragment key={span.key}>
+                    <button
+                      type="button"
+                      className={`${className}${picked ? ' is-picked' : ''}`}
+                      style={style}
+                      title={span.title}
+                      aria-pressed={picked}
+                      onClick={() => tab.pick(picked ? undefined : span.command)}
+                    >
+                      {span.label}
+                    </button>
+                    {value && handle(span.key, value, left + wide, row * ROW)}
+                  </React.Fragment>
                 );
               })}
             </div>
@@ -162,6 +230,7 @@ function Details({ tab, record, command }: { tab: TabCombatSimState; record: Kot
   const site = tab.siteOf(command);
   const reaches = record.reaches.filter((reach) => reach.command === command.id);
   const first = site && Math.max(1, site.line - AROUND);
+  const [own, ...callers] = tab.linesOf(command);
   return (
     <div className="cast-timeline__details">
       {command.refused && <p>The one it was given to would not take the order.</p>}
@@ -173,6 +242,14 @@ function Details({ tab, record, command }: { tab: TabCombatSimState; record: Kot
               <span key={i} className={first + i === site.line ? 'is-line' : undefined}>{String(first + i).padStart(5)}  {text.trimEnd() || ' '}{'\n'}</span>
             ))}
           </pre>
+          {own?.values.map((value) => <ValueField key={`${value.file}-${value.token.line}-${value.token.index}`} tab={tab} value={value} />)}
+          {(own?.moved || callers.some((line) => line.moved)) && <p>The script has other lines since this cast. Cast again to change values here.</p>}
+          {callers.map((line, i) => (
+            <div key={i} className="cast-timeline__caller">
+              <p>From {line.site.file}.nss line {line.site.line}: <code>{line.site.source[line.site.line - 1]?.trim()}</code></p>
+              {line.values.map((value) => <ValueField key={`${value.file}-${value.token.line}-${value.token.index}`} tab={tab} value={value} />)}
+            </div>
+          ))}
           {site.sites.partial && <p>The game's source for this script is a slightly different version. This command is the same in both.</p>}
           <ForgeButton size="sm" onClick={() => void tab.openLine(command)}>Open {site.file}.nss at line {site.line}</ForgeButton>
         </>
@@ -190,7 +267,7 @@ export function CastTimeline({ tab, record }: { tab: TabCombatSimState; record: 
   const { picked } = tab;
 
   useEffect(() => {
-    if (picked !== undefined) list.current?.querySelector('[aria-expanded="true"]')?.scrollIntoView({ block: 'nearest' });
+    if (picked !== undefined) list.current?.querySelector('[aria-expanded="true"]')?.closest('li')?.scrollIntoView({ block: 'nearest' });
   }, [picked]);
 
   const { commands, pieces } = record;

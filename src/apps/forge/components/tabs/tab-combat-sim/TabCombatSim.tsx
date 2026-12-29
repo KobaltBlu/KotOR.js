@@ -3,6 +3,8 @@ import type * as KotOR from "@apps/forge/KotOR";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ForgeButton, ForgeSelect } from "@apps/forge/components/ui";
 import { CastPanel } from "@apps/forge/components/tabs/tab-combat-sim/CastPanel";
+import { CheckpointList } from "@apps/forge/components/tabs/tab-combat-sim/CheckpointList";
+import { TuningPanel } from "@apps/forge/components/tabs/tab-combat-sim/TuningPanel";
 import { CastTimeline } from "@apps/forge/components/tabs/tab-combat-sim/CastTimeline";
 import type { TabCombatSimState } from "@apps/forge/states/tabs/TabCombatSimState";
 import "@/apps/forge/components/tabs/tab-combat-sim/TabCombatSim.scss";
@@ -93,6 +95,13 @@ export function TabCombatSim(props: BaseTabProps) {
             >
               {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
             </ForgeSelect>
+            <ForgeButton
+              disabled={!live || status?.phase !== 'fighting' || !!session?.casting}
+              title={session?.casting ? 'Wait for the cast to end' : 'Keep the fight as it is now, to go back to'}
+              onClick={() => void tab.saveCheckpoint()}
+            >
+              Save Checkpoint
+            </ForgeButton>
             <ForgeButton disabled={!!busy} onClick={() => tab.stopFight()}>Stop</ForgeButton>
           </>
         )}
@@ -130,6 +139,8 @@ export function TabCombatSim(props: BaseTabProps) {
             <p className="tab-combat-sim__message is-warning">The scenario was saved since this fight began. Restart the fight to use it.</p>
           )}
           {live && <CastPanel tab={tab} />}
+          {running && <CheckpointList tab={tab} />}
+          <TuningPanel tab={tab} />
           {running && problems.map((problem) => <p key={problem} className="tab-combat-sim__message is-problem">{problem}</p>)}
           {status && <Fighters title="Party" fighters={status.heroes} />}
           {status && <Fighters title="Foes" fighters={status.foes} />}

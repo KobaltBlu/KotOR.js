@@ -102,6 +102,7 @@ export class CastRecorder {
       args: args.map(describeScriptValue),
       answer: definition.type === NWScriptDataType.VOID ? undefined : describeScriptValue(value),
       address: instruction.address,
+      from: script.subRoutines.map(({ returnAddress }) => returnAddress - JUMP_BYTES),
     });
     if (this.#ours.has(script)) this.#lastChange = at;
     if (refused) return;

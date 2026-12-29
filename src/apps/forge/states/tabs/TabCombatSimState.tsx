@@ -7,11 +7,16 @@ import { gameScriptSites } from "@apps/forge/combat-sim/gameScriptSites";
 import { openScriptLine } from "@apps/forge/combat-sim/openScriptLine";
 import { loadScenario, type LoadedScenario } from "@apps/forge/combat-sim/loadScenario";
 import { ScenarioScripts } from "@apps/forge/combat-sim/ScenarioScripts";
+import type { ScriptEdit } from "@apps/forge/combat-sim/ScriptDrafts";
+import { numberIn, writeNumber } from "@apps/forge/combat-sim/sourceValues";
+import { readGameNames, tunedValuesAt, type GameNames, type TunedValue } from "@apps/forge/combat-sim/tunedValues";
 import { TabCombatSim } from "@apps/forge/components/tabs/tab-combat-sim/TabCombatSim";
 import { editorFileProjectRelativePath, normalizeProjectRel } from "@apps/forge/helpers/editorFileProjectPath";
-import type { NssSite, NssSites } from "@apps/forge/helpers/nssSource";
+import { decodeGameText } from "@apps/forge/helpers/gameText";
+import { functionAt, type NssSite, type NssSites } from "@apps/forge/helpers/nssSource";
 import { projectAssets } from "@apps/forge/helpers/projectAssets";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
+import { askSaveChanges } from "@apps/forge/messages/ForgeMessages";
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabState } from "@apps/forge/states/tabs/TabState";
@@ -30,6 +35,24 @@ export interface CombatSimMessage {
   kind: 'info' | 'warning' | 'problem';
   text: string;
 }
+
+/** A line of a script, and the source it is in. */
+export interface CastSite extends NssSite {
+  file: string;
+  source: string[];
+  sites: NssSites;
+}
+
+/** A line that a command came from, with what can be changed there. */
+export interface TunedLine {
+  site: CastSite;
+  values: TunedValue[];
+  /** The file is another one by now, so its values can't be told from the cast. */
+  moved: boolean;
+}
+
+/** Changed values are compiled together once they have been still for this long. */
+const EDIT_SETTLE_MS = 250;
 
 /** Plays a scenario file's fight, and puts scripts into it as they are saved. */
 export class TabCombatSimState extends TabState {
@@ -66,6 +89,10 @@ export class TabCombatSimState extends TabState {
   #scriptFolders = '[]';
   #stopListening: () => void;
   #savedScripts?: ReturnType<typeof setTimeout>;
+  #editedScripts?: ReturnType<typeof setTimeout>;
+  #gameNames?: GameNames;
+  /** How long each command makes something last, as looked up since the last change. */
+  readonly #lengths = new Map<number, TunedValue | undefined>();
   /** Compiles run one after another, in the order of the saves. */
   #compiling: Promise<unknown> = Promise.resolve();
   #pausedByHiding = false;
@@ -103,6 +130,7 @@ export class TabCombatSimState extends TabState {
     const folders = JSON.stringify(this.loaded.scenario?.scripts ?? []);
     if (folders !== this.#scriptFolders) {
       this.#scriptFolders = folders;
+      if (this.edits.length) this.#say('warning', 'The scenario has other script folders now, so the changed values are gone.');
       this.#scripts = new ScenarioScripts(this.loaded.scenario?.scripts ?? []);
     }
     this.scriptNames = await this.#scripts.sources();
@@ -202,14 +230,177 @@ export class TabCombatSimState extends TabState {
   }
 
   /** The line a command of the recorded cast is on, and the source it is in. */
-  siteOf(command: KotOR.CastCommand): (NssSite & { file: string; source: string[]; sites: NssSites }) | undefined {
+  siteOf(command: KotOR.CastCommand): CastSite | undefined {
+    return this.#siteAt(command, command.address);
+  }
+
+  #siteAt(command: KotOR.CastCommand, address: number): CastSite | undefined {
     const record = this.session?.castRecord;
     const name = record?.pieces[command.piece].script ?? '';
     const sites = this.sites.get(name);
-    const site = sites?.calls.get(command.address);
+    const site = sites?.calls.get(address);
     if (!sites || !site) return undefined;
     const file = site.include ?? (name === this.castName ? this.#castScript : name);
     return { ...site, file, sites, source: sites.sources.get(site.include ?? '') ?? [] };
+  }
+
+  #valuesAt(site: CastSite, name: string): TunedLine {
+    const { drafts } = this.#scripts;
+    // The game's own scripts are only for reading.
+    if (drafts.text(site.file) === undefined) return { site, values: [], moved: false };
+    if (!drafts.isSamePlace(site.file, site.source, site.line)) return { site, values: [], moved: true };
+    this.#gameNames ??= readGameNames(decodeGameText(ForgeState.nwscript_nss));
+    return { site, values: tunedValuesAt(drafts, this.#gameNames, site.file, site.line, name), moved: false };
+  }
+
+  /** The line a command is on, then each line that led to it, the nearest first. */
+  linesOf(command: KotOR.CastCommand): TunedLine[] {
+    const own = this.siteOf(command);
+    if (!own) return [];
+    const script = this.session?.castRecord?.pieces[command.piece].script;
+    const lines = [this.#valuesAt(own, command.name)];
+    let { address } = command;
+    for (const from of [...command.from].reverse()) {
+      const called = functionAt(own.sites, address) ?? '';
+      address = from;
+      // The call typed into the form is not in a file.
+      if (script === this.castName && functionAt(own.sites, from) === 'main') continue;
+      const site = this.#siteAt(command, from);
+      if (site) lines.push(this.#valuesAt(site, called));
+    }
+    return lines;
+  }
+
+  /** The value for how long a wait or an effect lasts, when it is a plain one. */
+  lengthOf(command: KotOR.CastCommand): TunedValue | undefined {
+    if (this.#lengths.has(command.id)) return this.#lengths.get(command.id);
+    const argument = { DelayCommand: 0, ApplyEffectToObject: 3 }[command.name];
+    const site = argument === undefined ? undefined : this.siteOf(command);
+    const value = site && this.#valuesAt(site, command.name).values.find((each) =>
+      each.call === command.name && each.argument === argument && each.whole && !each.options);
+    this.#lengths.set(command.id, value);
+    return value;
+  }
+
+  /** The numbers the scenario's scripts set at their top, by file. */
+  tuning(): { file: string; values: TunedValue[] }[] {
+    const { drafts } = this.#scripts;
+    return drafts.constants().map(({ file, constants }) => ({
+      file, values: constants.map(({ name, token }) => ({ label: name, name, file, token, whole: true })),
+    }));
+  }
+
+  /** Values changed here and not in the scripts' files. */
+  get edits(): readonly ScriptEdit[] {
+    return this.#scripts.drafts.edits;
+  }
+
+  /** What a value is in the file, when it was changed here. */
+  savedValue({ file, token }: TunedValue): string | undefined {
+    return this.edits.find((edit) => edit.file === file && edit.line === token.line && edit.index === token.index)?.from;
+  }
+
+  setNumber(value: TunedValue, to: number): void {
+    // What it is now may be newer than what the field was drawn from.
+    if (to !== numberIn(value.token.text)) this.setValue(value, writeNumber(to, value.token.text));
+  }
+
+  /** Change a value in the fight, and not in its file. */
+  setValue({ file, token }: TunedValue, to: string): void {
+    this.#scripts.drafts.set(file, token, to);
+    this.#edited();
+  }
+
+  undoEdits(edits: readonly ScriptEdit[]): void {
+    for (const edit of [...edits]) this.#scripts.drafts.undo(edit);
+    this.#edited();
+  }
+
+  #edited(): void {
+    clearTimeout(this.#editedScripts);
+    if (this.running) this.#editedScripts = setTimeout(() => { void this.#swapScripts(true); }, EDIT_SETTLE_MS);
+    this.#changed();
+  }
+
+  /** Put the changed values into the scripts' files. */
+  async writeEdits(): Promise<void> {
+    for (const file of new Set(this.edits.map((edit) => edit.file))) {
+      const path = normalizeProjectRel(this.#scripts.pathOf(file) ?? '').toLowerCase();
+      const editors = ForgeState.tabManager.tabs.filter((tab): tab is TabTextEditorState => tab instanceof TabTextEditorState
+        && normalizeProjectRel(editorFileProjectRelativePath(tab.file) ?? '').toLowerCase() === path);
+      if (editors.some((tab) => tab.file?.unsaved_changes)) {
+        this.#say('problem', `${file}.nss was not written: it has unsaved changes in the text editor. Save it there first.`);
+        continue;
+      }
+      try {
+        const written = this.#compiling.then(() => this.#scripts.write(file));
+        this.#compiling = written.catch((): undefined => undefined);
+        const bytes = await written;
+        for (const tab of editors) tab.showWritten(bytes);
+        this.#say('info', `Written to ${file}.nss.`);
+      } catch (e) {
+        this.#say('problem', `${file}.nss was not written: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+
+  override async remove(options?: { skipUnsavedConfirm?: boolean }): Promise<boolean> {
+    if (!options?.skipUnsavedConfirm && this.edits.length) {
+      const answer = await askSaveChanges({
+        title: 'Write the changed values to your scripts?',
+        message: 'Values you changed in the fight are lost if you don’t.',
+        saveLabel: 'Write to Scripts',
+        discardLabel: 'Don’t Write',
+      });
+      if (answer === 'cancel') return false;
+      if (answer === 'save') {
+        await this.writeEdits();
+        if (this.edits.length) return false;
+      }
+    }
+    return super.remove(options);
+  }
+
+  /** Keep the fight as it is now, to go back to. */
+  async saveCheckpoint(): Promise<void> {
+    if (this.busy) return;
+    this.#wait('Saving the checkpoint');
+    try {
+      await this.session?.saveCheckpoint();
+    } catch (e) {
+      this.#say('problem', e instanceof Error ? e.message : String(e));
+    } finally {
+      this.#wait(undefined);
+    }
+  }
+
+  /** Go back to a checkpoint, with the scripts as they are now. */
+  async loadCheckpoint(checkpoint: KotOR.FightCheckpoint): Promise<void> {
+    const { session } = this;
+    if (this.busy || !session) return;
+    clearTimeout(this.#repeating);
+    this.repeat = false;
+    this.picked = undefined;
+    // Whoever the cast was set up for is someone new after a load.
+    const people = session.people();
+    const [by, at] = [this.form.by, this.form.at].map((id) => people.findIndex((person) => person.id === id));
+    this.#wait('Going back to the checkpoint');
+    try {
+      await session.loadCheckpoint(checkpoint);
+      const now = session.people();
+      // The same one among those that share a name and tag.
+      const again = (index: number) => {
+        const { tag, name } = people[index] ?? {};
+        const alike = (person: { tag: string; name: string }) => person.tag === tag && person.name === name;
+        return now.filter(alike)[people.slice(0, index).filter(alike).length]?.id;
+      };
+      this.setForm({ by: again(by) ?? now[0]?.id, at: again(at) ?? (now[1] ?? now[0])?.id });
+    } catch (e) {
+      console.error('TabCombatSimState.loadCheckpoint', e);
+      this.#say('problem', e instanceof Error ? e.message : String(e));
+    } finally {
+      this.#wait(undefined);
+    }
   }
 
   pick(command: number | undefined): void {
@@ -334,10 +525,14 @@ export class TabCombatSimState extends TabState {
     ForgeState.tabManager.addTab(new TabTextEditorState({ editorFile: new EditorFile({ path: this.file.path, useProjectFileSystem: true }) }));
   }
 
-  #compile() {
+  async #compile() {
     const next = this.#compiling.then(() => this.#scripts.compile());
     this.#compiling = next.catch((): undefined => undefined);
-    return next;
+    const compiled = await next;
+    for (const { file, line, name, to } of compiled.lost) {
+      this.#say('warning', `${name ?? `A value on line ${line}`} of ${file}.nss is no longer ${to} here: that line was changed in the file.`);
+    }
+    return compiled;
   }
 
   #fileSaved(saved: string): void {
@@ -352,7 +547,8 @@ export class TabCombatSimState extends TabState {
     this.#savedScripts = setTimeout(() => { void this.#swapScripts(); }, SAVE_SETTLE_MS);
   }
 
-  async #swapScripts(): Promise<void> {
+  /** Put the scripts that changed into the fight. */
+  async #swapScripts(quietly = false): Promise<void> {
     const { session } = this;
     try {
       const { changed, problems } = await this.#compile();
@@ -363,7 +559,7 @@ export class TabCombatSimState extends TabState {
       }
       if (!changed.size) return;
       session.swapScripts(changed);
-      this.#say('info', `At ${session.status().elapsed.toFixed(1)} s: now using the saved ${[...changed.keys()].join(', ')}.`);
+      if (!quietly) this.#say('info', `At ${session.status().elapsed.toFixed(1)} s: now using the saved ${[...changed.keys()].join(', ')}.`);
     } catch (e) {
       console.error('TabCombatSimState.swapScripts', e);
       this.#say('problem', e instanceof Error ? e.message : String(e));
@@ -394,12 +590,14 @@ export class TabCombatSimState extends TabState {
   }
 
   #changed(): void {
+    this.#lengths.clear();
     this.onChange?.();
   }
 
   protected override onRemoved(): void {
     this.#stopListening();
     clearTimeout(this.#savedScripts);
+    clearTimeout(this.#editedScripts);
     this.stopFight();
   }
 }

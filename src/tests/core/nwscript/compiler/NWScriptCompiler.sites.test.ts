@@ -1,10 +1,10 @@
 /**
- * The compiler's note of where each engine call ended up matches the script it wrote.
+ * The compiler's note of where each call ended up matches the script it wrote.
  * @jest-environment node
  */
 import { describe, expect, test } from '@jest/globals';
 import { NCSProgram } from '@core/nwscript/NCSProgram';
-import { OP_ACTION } from '@core/nwscript/nwscriptOpcodes';
+import { OP_ACTION, OP_JSR } from '@core/nwscript/nwscriptOpcodes';
 import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
 import { nwscriptActions, nwscriptHeaderParser } from '@/tests/helpers/nwscriptHeader';
 
@@ -50,14 +50,25 @@ describe.each(['retail', 'enhanced'] as const)('call sites (%s)', (target) => {
   const instructions = [...program.instructions.values()];
   const { calls, functions } = compiler.sites;
 
-  test('there is one for every engine call and nothing else', () => {
+  const isEngineCall = (address: number) => program.instructions.get(address)!.code === OP_ACTION;
+
+  test('there is one for every engine call', () => {
     const written = instructions.filter((each) => each.code === OP_ACTION).map((each) => each.address);
-    expect(calls.map((each) => each.address).sort((a, b) => a - b)).toEqual(written);
+    expect(calls.map((each) => each.address).filter(isEngineCall).sort((a, b) => a - b)).toEqual(written);
+  });
+
+  test('there is one for every call of a function, on its line', () => {
+    const inside = calls.filter(({ address }) => !isEngineCall(address)).map(({ address, line }) => {
+      const jump = program.instructions.get(address)!;
+      expect(jump.code).toBe(OP_JSR);
+      return [functions.find((each) => each.address === address + jump.offset)?.name, line];
+    });
+    expect(inside).toEqual([['Count', 18], ['Later', 22]]);
   });
 
   test('each has the line the call is on', () => {
     const lines = SOURCE.split('\n');
-    for (const { address, line } of calls) {
+    for (const { address, line } of calls.filter((each) => isEngineCall(each.address))) {
       const call = program.instructions.get(address)!;
       const { name } = nwscriptActions('k1')[call.action];
       expect(lines[line - 1]).toContain(name);

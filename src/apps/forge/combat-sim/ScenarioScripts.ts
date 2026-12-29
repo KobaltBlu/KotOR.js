@@ -6,6 +6,8 @@ import {
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import { decodeGameText } from "@apps/forge/helpers/gameText";
 import { describeNssProblem, type NssSites } from "@apps/forge/helpers/nssSource";
+import { ScriptDrafts, type ScriptEdit } from "@apps/forge/combat-sim/ScriptDrafts";
+import { writeEdits } from "@apps/forge/combat-sim/writeEdits";
 import { callableFunctions, withCall } from "@apps/forge/combat-sim/scriptCall";
 
 export interface ScenarioCompile {
@@ -15,6 +17,8 @@ export interface ScenarioCompile {
   changed: Map<string, Uint8Array>;
   /** Why nothing was taken, each with its file. */
   problems: string[];
+  /** Changed values that had no place in the scripts any more, and are gone. */
+  lost: ScriptEdit[];
 }
 
 interface CompiledScript {
@@ -31,20 +35,21 @@ export interface CompiledCall {
   problems: string[];
 }
 
-/** Reads includes as saved in the scenario's folders, then from the game. Open tabs and other folders don't count. */
+/** Reads includes from the scenario's folders, with the values changed there, then from the game. Open tabs and other folders don't count. */
 export class LayeredIncludes extends NssIncludeCache {
   readonly #sources = new Map<string, Promise<string | undefined>>();
 
-  constructor(private readonly files: ReadonlyMap<string, string>){
+  constructor(private readonly drafts: ScriptDrafts){
     super();
   }
 
   override read(resref: string): Promise<string | undefined> {
     let source = this.#sources.get(resref);
     if (!source) {
-      const path = this.files.get(`${resref}.nss`);
-      source = (path ? ProjectFileSystem.readFile(path) : loadGameNssSource(resref))
-        .then((buffer) => (buffer?.length ? decodeGameText(buffer) : undefined));
+      const own = this.drafts.text(resref);
+      source = own !== undefined
+        ? Promise.resolve(own || undefined)
+        : loadGameNssSource(resref).then((buffer) => (buffer?.length ? decodeGameText(buffer) : undefined));
       this.#sources.set(resref, source);
     }
     return source;
@@ -53,6 +58,9 @@ export class LayeredIncludes extends NssIncludeCache {
 
 /** The scripts a scenario lays over its module, compiled from its folders. */
 export class ScenarioScripts {
+  /** The scripts with the values that are being tried out. */
+  readonly drafts = new ScriptDrafts();
+  #lost: ScriptEdit[] = [];
   readonly #folders: string[];
   #compiled = new Map<string, CompiledScript>();
   /** The scripts' files by lower-case name, as they were last looked for. */
@@ -91,12 +99,31 @@ export class ScenarioScripts {
     return files;
   }
 
+  /** Look for the files again, and read every source. */
+  async #refresh(problems: string[]): Promise<Map<string, string>> {
+    const files = await this.#list(problems);
+    const sources = await Promise.all([...files].filter(([name]) => name.endsWith('.nss')).map(async ([name, path]): Promise<[string, string]> =>
+      [name.slice(0, -4), decodeGameText(await ProjectFileSystem.readFile(path))]));
+    this.#files = files;
+    this.#lost.push(...this.drafts.update(new Map(sources)));
+    return files;
+  }
+
+  /** Put the changed values of a script into its file. Returns the file as it is now. */
+  async write(resref: string): Promise<Uint8Array> {
+    const path = this.pathOf(resref);
+    if (!path) throw new Error('it is not in the scenario’s script folders any more.');
+    const bytes = await writeEdits(path, this.drafts.edits.filter((edit) => edit.file === resref));
+    this.drafts.written(resref, decodeGameText(bytes));
+    return bytes;
+  }
+
   /** Compile what changed since the last time. Any problem leaves the last working scripts in place. */
   async compile(): Promise<ScenarioCompile> {
     const problems: string[] = [];
-    const files = await this.#list(problems);
-    this.#files = files;
-    const includes = new LayeredIncludes(files);
+    const files = await this.#refresh(problems);
+    const lost = this.#lost.splice(0);
+    const includes = new LayeredIncludes(this.drafts);
     const target = getForgeScriptCompileTarget();
     const compiled = new Map<string, CompiledScript>();
     const changed = new Map<string, Uint8Array>();
@@ -133,9 +160,9 @@ export class ScenarioScripts {
       changed.set(resref, result.ncs);
     }
 
-    if (problems.length) return { scripts: this.#bytes(this.#compiled), changed: new Map(), problems };
+    if (problems.length) return { scripts: this.#bytes(this.#compiled), changed: new Map(), problems, lost };
     this.#compiled = compiled;
-    return { scripts: this.#bytes(compiled), changed, problems };
+    return { scripts: this.#bytes(compiled), changed, problems, lost };
   }
 
   #bytes(compiled: Map<string, CompiledScript>): Map<string, Uint8Array> {
@@ -158,13 +185,13 @@ export class ScenarioScripts {
 
   /** Every source here, without its extension. */
   async sources(): Promise<string[]> {
-    this.#files = await this.#list([]);
+    await this.#refresh([]);
     return [...this.#files.keys()].filter((name) => name.endsWith('.nss') && name !== 'nwscript.nss').map((name) => name.slice(0, -4)).sort();
   }
 
   /** What can be called in a script: its own functions, and those of the includes that are here too. */
   async functions(resref: string): Promise<string[]> {
-    const includes = new LayeredIncludes(this.#files);
+    const includes = new LayeredIncludes(this.drafts);
     const source = this.pathOf(resref) ? await includes.read(resref.toLowerCase()) : undefined;
     if (!source) return [];
     const own = [...await resolveIncludesForNss(source, includes)].filter(([name]) => this.pathOf(name)).map(([, text]) => text);
@@ -174,10 +201,9 @@ export class ScenarioScripts {
   /** Compile a script with its main function replaced by one call. */
   async compileCall(resref: string, call: string): Promise<CompiledCall> {
     const problems: string[] = [];
-    const files = await this.#list(problems);
-    this.#files = files;
+    const files = await this.#refresh(problems);
     if (problems.length) return { problems };
-    const includes = new LayeredIncludes(files);
+    const includes = new LayeredIncludes(this.drafts);
     const source = files.has(`${resref.toLowerCase()}.nss`) ? await includes.read(resref.toLowerCase()) : undefined;
     if (!source) return { problems: [`There is no ${resref}.nss in the scenario's script folders.`] };
     const { ncs, sites, problems: errors } = await compileNssSource(withCall(source, call), {

@@ -377,6 +377,17 @@ export class TabTextEditorState extends TabState {
     return this.#southTabManager;
   }
 
+  /** Show the file as something else in Forge has just written it. */
+  showWritten(bytes: Uint8Array): void {
+    if(this.file) this.file.buffer = bytes;
+    const view = this.editor?.saveViewState();
+    this.code = decodeGameText(bytes);
+    this.triggerLinterTimeout();
+    this.processEventListener('onEditorFileLoad');
+    // Loading a file puts the cursor at its top.
+    if(view) setTimeout(() => this.editor?.restoreViewState(view), 0);
+  }
+
   setCode(code: string = ``){
     const changed = this.code !== code;
     this.code = code;

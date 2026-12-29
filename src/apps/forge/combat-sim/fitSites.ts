@@ -59,7 +59,8 @@ export function fitSites(sites: NssSites, made: CompiledNcs, played: CompiledNcs
     if (a[i].is === b[j].is) {
       // A call is the same only with all that it is given, each at least one instruction.
       const { code, argCount } = made.instructions.get(a[i].address)!;
-      if (code !== OP_ACTION || run >= argCount) places.set(a[i].address, b[j].address);
+      const given = code === OP_ACTION ? argCount : code === OP_JSR ? 1 : 0;
+      if (run >= given) places.set(a[i].address, b[j].address);
       i++;
       j++;
       run++;
@@ -76,7 +77,11 @@ export function fitSites(sites: NssSites, made: CompiledNcs, played: CompiledNcs
   const calls: NssSites['calls'] = new Map();
   for (const [address, site] of sites.calls) {
     const place = places.get(address);
-    if (place !== undefined) calls.set(place, site);
+    if (place === undefined) continue;
+    // A call of a function has to be of the same one.
+    const jump = made.instructions.get(address)!;
+    if (jump.code === OP_JSR && places.get(address + jump.offset) !== place + played.instructions.get(place)!.offset) continue;
+    calls.set(place, site);
   }
   if (!calls.size && sites.calls.size) return undefined;
 
