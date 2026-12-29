@@ -153,6 +153,7 @@ export class SharedReceiver {
       case SharedEvent.Bolt: this.#visuals.bolt(decodeShared(SharedEvent.Bolt, data)); return;
       case SharedEvent.Hit: this.#visuals.hit(decodeShared(SharedEvent.Hit, data)); return;
       case SharedEvent.Sound: this.#visuals.sound(decodeShared(SharedEvent.Sound, data)); return;
+      case SharedEvent.Float: this.#visuals.float(decodeShared(SharedEvent.Float, data)); return;
       case SharedEvent.Cast: this.#visuals.cast(decodeShared(SharedEvent.Cast, data)); return;
       case SharedEvent.CastChange: this.#visuals.castChange(decodeShared(SharedEvent.CastChange, data)); return;
       case SharedEvent.Gift: {

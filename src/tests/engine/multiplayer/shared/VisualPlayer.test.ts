@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { HeardAs, setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { Floats, HeardAs, setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { VisualPlayer } from '@engine/multiplayer/shared/VisualPlayer';
+import { TextSprite3D } from '@engine/render/TextSprite3D';
 import { GameState } from '@engine/runtime/GameState';
 
 const HOST_LOOKS = 165;
@@ -122,5 +123,26 @@ describe('a sound a guest is told of', () => {
     visuals.sound({ object: 2, heardAs: HeardAs.Script, resref: 'c' });
     visuals.sound({ object: 99, heardAs: HeardAs.Script, resref: 'd' });
     expect(played).toEqual(['voice a', 'blow b', 'script c']);
+  });
+});
+
+describe('what floats over a fight', () => {
+  it('is for the character this guest plays, not for the host\'s', () => {
+    const shown: string[] = [];
+    const show = jest.spyOn(TextSprite3D, 'CreateOnObject').mockImplementation(((_o: unknown, words: string) => { shown.push(words); }) as any);
+    const G = GameState as any;
+    G.FeedbackMessageManager = { GetFeedbackTypeEnabled: () => true };
+    G.TLKManager = { GetStringById: () => ({ Value: 'Miss' }) };
+    G.PartyManager.getCurrentPlayer = () => hero;
+    const visuals = new VisualPlayer();
+    visuals.float({ target: 3, what: Floats.Done, source: 1, amount: 11 });
+    visuals.float({ target: 3, what: Floats.Done, source: 2, amount: 12 });
+    visuals.float({ target: 1, what: Floats.Taken, source: 3, amount: 13 });
+    visuals.float({ target: 2, what: Floats.Taken, source: 3, amount: 14 });
+    visuals.float({ target: 2, what: Floats.Healed, source: 0, amount: 15 });
+    visuals.float({ target: 3, what: Floats.Word, source: 1, amount: 100 });
+    visuals.float({ target: 3, what: Floats.Word, source: 2, amount: 100 });
+    show.mockRestore();
+    expect(shown).toEqual(['11', '13', '15', 'Miss']);
   });
 });

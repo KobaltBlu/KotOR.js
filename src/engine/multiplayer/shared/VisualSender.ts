@@ -6,7 +6,7 @@ import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
-import type { HeardAs, VisualHooks } from "@engine/multiplayer/multiplayerRole";
+import type { Floats, HeardAs, VisualHooks } from "@engine/multiplayer/multiplayerRole";
 import { encodeShared, FlashPlace, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
@@ -90,6 +90,10 @@ export class VisualSender implements VisualHooks {
 
   sound(object: GameObject, heardAs: HeardAs, resref: string): void {
     this.send(SharedEvent.Sound, encodeShared(SharedEvent.Sound, { object: object.id, heardAs, resref }));
+  }
+
+  float(target: GameObject, what: Floats, source: GameObject | undefined, amount: number): void {
+    this.send(SharedEvent.Float, encodeShared(SharedEvent.Float, { target: target.id, what, source: source?.id ?? 0, amount: amount | 0 }));
   }
 
   castStarted(cast: SpellCastInstance): void {

@@ -86,6 +86,8 @@ export enum SharedEvent {
   Hit = 42,
   /** Something made a sound. */
   Sound = 43,
+  /** Damage, healing or a miss, for the text that floats over a fight. */
+  Float = 44,
 }
 
 export enum FadeKind {
@@ -158,6 +160,7 @@ export const SHARED_CODECS = {
   }),
   [SharedEvent.Hit]: struct({ attacker: u32, target: u32, result: u8, weapon: u8 }),
   [SharedEvent.Sound]: struct({ object: u32, heardAs: u8, resref: text(32) }),
+  [SharedEvent.Float]: struct({ target: u32, what: u8, source: u32, amount: i32 }),
   [SharedEvent.Cast]: struct({
     serial: u32, caster: u32, target: u32, spell: i32, x: f32, y: f32, z: f32,
     conjureMs: f32, castMs: f32, path: i32, held: bool, landing: bool, models: list(text(32), 8),

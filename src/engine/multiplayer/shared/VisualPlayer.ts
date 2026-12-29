@@ -3,6 +3,7 @@ import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationTy
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { spawnCombatProjectile } from "@engine/combat/CombatProjectile";
+import { floatDamageDone, floatDamageTaken, floatHealing, floatWord } from "@engine/combat/floatingNumbers";
 import { playHitSparks } from "@engine/combat/hitSparks";
 import { spawnGroundMark } from "@engine/combat/rangedImpactVfx";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
@@ -11,7 +12,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { ownHero } from "@engine/multiplayer/hero/storyParty";
-import { HeardAs } from "@engine/multiplayer/multiplayerRole";
+import { Floats, HeardAs } from "@engine/multiplayer/multiplayerRole";
 import { FlashPlace } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -153,6 +154,14 @@ export class VisualPlayer {
     }else{
       source.audioEmitter.playSound(resref);
     }
+  }
+
+  float({ target: id, what, source, amount }: SharedBody<SharedEvent.Float>): void {
+    const target = object(id);
+    if(what === Floats.Done) floatDamageDone(target, object(source), amount);
+    else if(what === Floats.Taken) floatDamageTaken(target, object(source), amount);
+    else if(what === Floats.Healed) floatHealing(target, amount);
+    else floatWord(target, object(source), amount);
   }
 
   cast(body: SharedBody<SharedEvent.Cast>): void {

@@ -39,9 +39,9 @@ jest.mock('@engine/combat/rangedImpactVfx', () => ({
 }));
 
 import { GameState } from '@engine/runtime/GameState';
-import { CombatRound } from '@engine/combat/CombatRound';
+import { showsNumbersFor } from '@engine/combat/floatingNumbers';
 
-describe('shouldShowCombatFloaty', () => {
+describe('showsNumbersFor', () => {
   beforeEach(() => {
     mockGetFeedback.mockReturnValue(true);
     GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS = false;
@@ -49,23 +49,23 @@ describe('shouldShowCombatFloaty', () => {
 
   it('returns false when Floating Numbers is off', () => {
     mockGetFeedback.mockReturnValue(false);
-    expect(CombatRound.shouldShowCombatFloaty(mockPlayer as any)).toBe(false);
+    expect(showsNumbersFor(mockPlayer as any)).toBe(false);
   });
 
   it('returns true for player attacker (engine)', () => {
-    expect(CombatRound.shouldShowCombatFloaty(mockPlayer as any)).toBe(true);
+    expect(showsNumbersFor(mockPlayer as any)).toBe(true);
   });
 
   it('returns false for companion/NPC attacker by default', () => {
-    expect(CombatRound.shouldShowCombatFloaty(mockCompanion as any)).toBe(false);
+    expect(showsNumbersFor(mockCompanion as any)).toBe(false);
   });
 
   it('returns true for any attacker when DEBUG_COMBAT_FLOATY_ALL_ATTACKERS', () => {
     GameState.DEBUG_COMBAT_FLOATY_ALL_ATTACKERS = true;
-    expect(CombatRound.shouldShowCombatFloaty(mockCompanion as any)).toBe(true);
+    expect(showsNumbersFor(mockCompanion as any)).toBe(true);
   });
 
   it('returns false for undefined attacker', () => {
-    expect(CombatRound.shouldShowCombatFloaty(undefined)).toBe(false);
+    expect(showsNumbersFor(undefined)).toBe(false);
   });
 });

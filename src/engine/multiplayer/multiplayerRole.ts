@@ -144,6 +144,15 @@ export enum HeardAs {
   Script = 2,
 }
 
+/** What floats over something in a fight. Sent, so never reuse a number. */
+export enum Floats {
+  Done = 0,
+  Taken = 1,
+  Healed = 2,
+  /** The amount is the string to show. */
+  Word = 3,
+}
+
 export interface VisualHooks {
   /** An effect was put on something. */
   onObject(object: GameObject, effect: GameEffect): void;
@@ -154,6 +163,8 @@ export interface VisualHooks {
   hit(attacker: Creature, attack: CombatAttackData): void;
   /** Something made a sound that no animation makes by itself. */
   sound(object: GameObject, heardAs: HeardAs, resRef: string): void;
+  /** Each player sees only what their own game says concerns them. */
+  float(target: GameObject, what: Floats, source: GameObject | undefined, amount: number): void;
   castStarted(cast: SpellCastInstance): void;
   castReleased(cast: SpellCastInstance, flightMs: number): void;
   castStopped(cast: SpellCastInstance): void;

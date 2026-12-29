@@ -7,7 +7,7 @@ import type { SpellCastInstance } from '@engine/combat/SpellCastInstance';
 import type { CombatAttackData } from '@engine/combat/CombatAttackData';
 import type { Creature } from '@engine/module/creature/Creature';
 import type { GameObject } from '@engine/module/game-object/GameObject';
-import { HeardAs } from '@engine/multiplayer/multiplayerRole';
+import { Floats, HeardAs } from '@engine/multiplayer/multiplayerRole';
 import { decodeShared, SharedEvent } from '@engine/multiplayer/shared/sharedEvents';
 import { looksTopic, VisualSender } from '@engine/multiplayer/shared/VisualSender';
 import { Vector3 } from '@math';
@@ -89,5 +89,14 @@ describe('VisualSender', () => {
     sender.sound(thing([]), HeardAs.Voice, 'laugh');
     expect(decodeShared(SharedEvent.Hit, sent[0][1])).toEqual({ attacker: 7, target: 9, result: AttackResult.CRITICAL_HIT, weapon: 2 });
     expect(decodeShared(SharedEvent.Sound, sent[1][1])).toEqual({ object: 7, heardAs: HeardAs.Voice, resref: 'laugh' });
+  });
+
+  it('tells of all that floats over a fight, and leaves it to each guest what shows', () => {
+    const { sent, sender } = listen();
+    sender.float(thing([]), Floats.Done, { id: 9 } as Creature, 12);
+    sender.float(thing([]), Floats.Healed, undefined, 5);
+    expect(sent.map(([, data]) => decodeShared(SharedEvent.Float, data))).toEqual([
+      { target: 7, what: Floats.Done, source: 9, amount: 12 }, { target: 7, what: Floats.Healed, source: 0, amount: 5 },
+    ]);
   });
 });

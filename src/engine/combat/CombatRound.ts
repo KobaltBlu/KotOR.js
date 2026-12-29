@@ -8,7 +8,6 @@ import { OdysseyModelAnimation } from "@engine/odyssey";
 import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
-import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import { CombatFeatType } from "@core/enums/combat/CombatFeatType";
 import { AttackResult } from "@core/enums/combat/AttackResult";
@@ -21,7 +20,6 @@ import { DamageType } from "@core/enums/combat/DamageType";
 import { DiceType } from "@core/enums/combat/DiceType";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
-import { TextSprite3D } from "@engine/render/TextSprite3D";
 import { CombatAttackData } from "@engine/combat/CombatAttackData";
 import type { CombatRoundAction } from "@engine/combat/CombatRoundAction";
 import type { LastRound } from "@engine/combat/CombatData";
@@ -41,7 +39,7 @@ import {
   spawnGroundMark,
 } from "@engine/combat/rangedImpactVfx";
 import { showHit } from "@engine/combat/hitSparks";
-import { showsNumbersFor } from "@engine/combat/floatingNumbers";
+import { floatWord } from "@engine/combat/floatingNumbers";
 import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
 import { GameState } from "@engine/runtime/GameState";
@@ -182,15 +180,6 @@ export class CombatRound {
       if(typeof t.isDead === 'function' && t.isDead()) return false;
       return true;
     });
-  }
-
-  /**
-   * Melee damage floaty gate:
-   * AddFloatyText only when attacker/damager is GetPlayerCreatureId.
-   * DEBUG_COMBAT_FLOATY_ALL_ATTACKERS restores pre-alignment (any attacker).
-   */
-  static shouldShowCombatFloaty(attacker: GameObject | undefined): boolean {
-    return showsNumbersFor(attacker);
   }
 
   /**
@@ -1457,14 +1446,6 @@ export class CombatRound {
     }
     showHit(attack, owner);
 
-    // Melee damage — floaty only for player attacker
-    const showFloaty = CombatRound.shouldShowCombatFloaty(owner);
-
-    const tlkFloaty = (strRef: number) =>
-      GameState.TLKManager.GetStringById(strRef)?.getDisplayText?.() ||
-      GameState.TLKManager.GetStringById(strRef)?.Value ||
-      '';
-
     if(
       attack.attackResult == AttackResult.HIT_SUCCESSFUL ||
       attack.attackResult == AttackResult.CRITICAL_HIT ||
@@ -1479,21 +1460,15 @@ export class CombatRound {
       (attack.attackResult == AttackResult.MISS || attack.attackResult == AttackResult.REFLECTED) &&
       attack.reactObject
     ){
-      if(showFloaty){
-        TextSprite3D.CreateOnObject(attack.reactObject, tlkFloaty(AttackSummaryStrRef.MISS) || 'Miss', TextSprite3DType.NEUTRAL, 1500);
-      }
+      floatWord(attack.reactObject, owner, AttackSummaryStrRef.MISS, 'Miss');
       attack.damageApplied = true;
     }else if(attack.attackResult == AttackResult.PARRIED && attack.reactObject){
       // attack_result 8 floaty uses Deflected! (0xa5ab)
-      if(showFloaty){
-        TextSprite3D.CreateOnObject(attack.reactObject, tlkFloaty(AttackSummaryStrRef.DEFLECTED) || 'Deflected!', TextSprite3DType.NEUTRAL, 1500);
-      }
+      floatWord(attack.reactObject, owner, AttackSummaryStrRef.DEFLECTED, 'Deflected!');
       attack.damageApplied = true;
     }else if(attack.attackResult == AttackResult.DEFLECTED && attack.reactObject){
       // attack_result 9 floaty uses Returned! (0xa5b5)
-      if(showFloaty){
-        TextSprite3D.CreateOnObject(attack.reactObject, tlkFloaty(AttackSummaryStrRef.RETURNED) || 'Returned!', TextSprite3DType.NEUTRAL, 1500);
-      }
+      floatWord(attack.reactObject, owner, AttackSummaryStrRef.RETURNED, 'Returned!');
       if(!scripted) this.applyReturnedDamage(attack);
       attack.damageApplied = true;
     }else{
