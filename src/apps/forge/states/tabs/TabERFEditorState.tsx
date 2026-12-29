@@ -13,6 +13,7 @@ import {
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import { archiveEntries, openArchive, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
 import { archiveBytesFor, archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
+import { exportArchiveEntries } from "@apps/forge/helpers/exportArchiveEntries";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -63,8 +64,23 @@ export class TabERFEditorState extends TabState {
   sortKey: ERFBrowserSortKey = "name";
   sortDir: ERFBrowserSortDir = "asc";
   filterQuery: string = "";
-  selectedNode: FileBrowserNode | undefined;
+  /** Every selected node of the open folder. */
+  private selection: ReadonlySet<FileBrowserNode> = new Set();
+  /** The selected node the keyboard moves from. */
+  private current: FileBrowserNode | undefined;
+  /** Where a range starts. */
+  private anchor: FileBrowserNode | undefined;
   browserGeneration: number = 0;
+
+  get selectedNode(): FileBrowserNode | undefined {
+    return this.current;
+  }
+
+  /** Select this node alone, or nothing. */
+  set selectedNode(node: FileBrowserNode | undefined) {
+    this.current = this.anchor = node;
+    this.selection = new Set(node ? [node] : []);
+  }
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -304,9 +320,20 @@ export class TabERFEditorState extends TabState {
     await this.edit(`Replace ${node.name}`, (files) => files.map((entry) => (sameEntry(entry, key) ? { ...entry, data } : entry)), node.name);
   }
 
-  async removeEntry(node: FileBrowserNode): Promise<void> {
-    const key = node.data?.resource;
-    if (key) await this.edit(`Remove ${node.name}`, (files) => files.filter((file) => !sameEntry(file, key)));
+  async removeEntries(nodes: FileBrowserNode[]): Promise<void> {
+    const keys = nodes.map((node) => node.data?.resource).filter(Boolean);
+    if (!keys.length) return;
+    await this.edit(
+      nodes.length === 1 ? `Remove ${nodes[0].name}` : `Remove ${nodes.length} files`,
+      (files) => files.filter((file) => !keys.some((key) => sameEntry(file, key))),
+    );
+  }
+
+  async exportEntries(nodes: FileBrowserNode[]): Promise<void> {
+    const archive = this.getCurrentArchive();
+    if (!archive) return;
+    const folder = (this.getCwd()?.name || this.tabName).replace(/\.[^.]*$/, "");
+    await exportArchiveEntries(archive, nodes.map((node) => node.data.resource).filter(Boolean), folder);
   }
 
   async renameEntry(node: FileBrowserNode): Promise<void> {
@@ -374,9 +401,36 @@ export class TabERFEditorState extends TabState {
     this.notifyBrowserChanged();
   }
 
-  selectNode(node: FileBrowserNode | undefined) {
-    this.selectedNode = node;
+  /** Select a node alone, add it or take it out, or select up to it from the last one picked. */
+  selectNode(node: FileBrowserNode | undefined, how: "only" | "toggle" | "range" = "only") {
+    const visible = this.getVisibleNodes();
+    const from = this.anchor ? visible.indexOf(this.anchor) : -1;
+    const to = node ? visible.indexOf(node) : -1;
+    if (how === "range" && from >= 0 && to >= 0) {
+      this.selection = new Set(visible.slice(Math.min(from, to), Math.max(from, to) + 1));
+      this.current = node;
+    } else if (how === "toggle" && node) {
+      const selection = new Set(this.selectedNodes);
+      if (!selection.delete(node)) selection.add(node);
+      this.selection = selection;
+      this.anchor = node;
+      this.current = selection.has(node) ? node : [...selection].pop();
+    } else {
+      this.selectedNode = node;
+    }
     this.notifyBrowserChanged();
+  }
+
+  selectAll() {
+    const visible = this.getVisibleNodes();
+    this.selection = new Set(visible);
+    if (!this.current || !this.selection.has(this.current)) this.current = this.anchor = visible[0];
+    this.notifyBrowserChanged();
+  }
+
+  /** The selected nodes in the order they are listed. Ones the filter hides don't count. */
+  get selectedNodes(): FileBrowserNode[] {
+    return this.getVisibleNodes().filter((node) => this.selection.has(node));
   }
 
   enterFolder(node: FileBrowserNode) {

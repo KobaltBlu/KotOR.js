@@ -38,8 +38,8 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
   const listRef = useRef<HTMLDivElement>(null);
 
   const onSelect = useCallback(
-    (node: FileBrowserNode) => {
-      tab.selectNode(node);
+    (node: FileBrowserNode, event: React.MouseEvent) => {
+      tab.selectNode(node, event.shiftKey ? "range" : event.ctrlKey || event.metaKey ? "toggle" : "only");
     },
     [tab],
   );
@@ -60,10 +60,15 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        tab.selectAll();
+        return;
+      }
       if (tab.selectedNode && !(e.target as HTMLElement).closest("button")) {
         if (e.key === "Delete") {
           e.preventDefault();
-          void tab.removeEntry(tab.selectedNode);
+          void tab.removeEntries(tab.selectedNodes);
           return;
         }
         if (e.key === "F2") {
@@ -75,16 +80,17 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
       if (!nodes.length) {
         return;
       }
+      const how = e.shiftKey ? "range" : "only";
       const selectedId = tab.selectedNode?.id;
       let index = nodes.findIndex((n) => n.id === selectedId);
       if (e.key === "ArrowDown") {
         e.preventDefault();
         index = Math.min(nodes.length - 1, Math.max(0, index + 1));
-        tab.selectNode(nodes[index]);
+        tab.selectNode(nodes[index], how);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         index = Math.max(0, index <= 0 ? 0 : index - 1);
-        tab.selectNode(nodes[index]);
+        tab.selectNode(nodes[index], how);
       } else if (e.key === "Enter" && tab.selectedNode) {
         e.preventDefault();
         onActivate(tab.selectedNode);
@@ -100,7 +106,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
     listRef.current?.focus({ preventScroll: true });
   }, [tab.cwdPath.length, tab.viewMode]);
 
-  const selectedId = tab.selectedNode?.id;
+  const selected = new Set(tab.selectedNodes);
   const empty = tab.filterQuery.trim() ? "No file here is named like that." : "Empty. Add files with the button above, or drop them here.";
 
   if (tab.viewMode === "details") {
@@ -111,6 +117,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         role="grid"
+        aria-multiselectable
         aria-label="Archive entries"
       >
         <div className="erf-details-header" role="row">
@@ -143,7 +150,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
             <ERFDetailsRow
               key={node.id}
               node={node}
-              selected={node.id === selectedId}
+              selected={selected.has(node)}
               onSelect={onSelect}
               onActivate={onActivate}
               onContextMenu={onContextMenu}
@@ -163,6 +170,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         role="listbox"
+        aria-multiselectable
         aria-label="Archive entries"
       >
         {nodes.map((node) => (
@@ -170,7 +178,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
             key={node.id}
             mode="list"
             node={node}
-            selected={node.id === selectedId}
+            selected={selected.has(node)}
             onSelect={onSelect}
             onActivate={onActivate}
             onContextMenu={onContextMenu}
@@ -189,6 +197,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
         tabIndex={0}
         onKeyDown={onKeyDown}
         role="listbox"
+        aria-multiselectable
         aria-label="Archive entries"
       >
         {nodes.map((node) => (
@@ -196,7 +205,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
             key={node.id}
             mode="tiles"
             node={node}
-            selected={node.id === selectedId}
+            selected={selected.has(node)}
             onSelect={onSelect}
             onActivate={onActivate}
             onContextMenu={onContextMenu}
@@ -214,6 +223,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
       tabIndex={0}
       onKeyDown={onKeyDown}
       role="listbox"
+      aria-multiselectable
       aria-label="Archive entries"
     >
       {nodes.map((node) => (
@@ -221,7 +231,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
           key={node.id}
           mode="icons"
           node={node}
-          selected={node.id === selectedId}
+          selected={selected.has(node)}
           onSelect={onSelect}
           onActivate={onActivate}
           onContextMenu={onContextMenu}
@@ -235,7 +245,7 @@ export function ERFBrowserListing(props: ERFBrowserListingProps) {
 interface ERFDetailsRowProps {
   node: FileBrowserNode;
   selected: boolean;
-  onSelect: (node: FileBrowserNode) => void;
+  onSelect: (node: FileBrowserNode, event: React.MouseEvent) => void;
   onActivate: (node: FileBrowserNode) => void;
   onContextMenu: (event: React.MouseEvent, node: FileBrowserNode) => void;
 }
@@ -253,7 +263,7 @@ function ERFDetailsRow(props: ERFDetailsRowProps) {
       className={`erf-details-row${selected ? " is-selected" : ""}`}
       role="row"
       aria-selected={selected}
-      onClick={() => onSelect(node)}
+      onClick={(e) => onSelect(node, e)}
       onDoubleClick={() => onActivate(node)}
       onContextMenu={(e) => onContextMenu(e, node)}
     >
@@ -281,7 +291,7 @@ interface ERFBrowserItemProps {
   mode: "list" | "icons" | "tiles";
   node: FileBrowserNode;
   selected: boolean;
-  onSelect: (node: FileBrowserNode) => void;
+  onSelect: (node: FileBrowserNode, event: React.MouseEvent) => void;
   onActivate: (node: FileBrowserNode) => void;
   onContextMenu: (event: React.MouseEvent, node: FileBrowserNode) => void;
 }
@@ -298,7 +308,7 @@ function ERFBrowserItem(props: ERFBrowserItemProps) {
       role="option"
       aria-selected={selected}
       title={node.name}
-      onClick={() => onSelect(node)}
+      onClick={(e) => onSelect(node, e)}
       onDoubleClick={() => onActivate(node)}
       onContextMenu={(e) => onContextMenu(e, node)}
     >
