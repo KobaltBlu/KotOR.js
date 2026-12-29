@@ -730,6 +730,13 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return vec4<f32>(color.rgb * color.a, input.position.z);
 }
 #else
+#ifdef SOLID_DEPTH
+// Depth alone, where the surface hides more than it lets through.
+@fragment
+fn fs_main(input: VertexOutput) {
+  if (shade_fragment(input).a < 0.5) { discard; }
+}
+#else
 #ifdef WRITE_NORMALS
 struct FragmentOutput {
   @location(0) color: vec4<f32>,
@@ -758,5 +765,6 @@ fn fs_main(input: VertexOutput) -> @location(0) vec4<f32> {
   return shade_fragment(input);
 #endif
 }
+#endif
 #endif
 #endif

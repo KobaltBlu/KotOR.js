@@ -413,6 +413,7 @@ export class GpuAreaView {
     });
     registerOdysseyShaders(this.renderer.shaders);
     this.renderer.normalShaders.add(ODYSSEY_STATIC_SHADER);
+    this.renderer.solidDepthShaders.add(ODYSSEY_STATIC_SHADER);
     // Grass can write its own sway into the motion vectors (motionShaders),
     // but it is left out: its sway moves under 0.1 px a frame, which TAA's
     // history clip absorbs, while writing it costs 1-2 ms of forward pass on
@@ -1113,8 +1114,7 @@ export class GpuAreaView {
     cpu.planar += next - mark;
     mark = next;
     this.temporalAA.beginFrame(this.renderer, camera);
-    // After the anti-aliasing, which says for itself whether it wants the depth.
-    if (this.depthOfField.enabled) this.renderer.keepSceneDepth = true;
+    this.renderer.keepSolidDepth = this.depthOfField.enabled;
     this.renderer.sameMoment = turn === 'second';
     this.renderer.render(this.scene, camera, this.captureTarget ?? undefined, this.objectRoots);
     this.renderer.sameMoment = false;

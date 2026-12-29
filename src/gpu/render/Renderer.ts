@@ -206,6 +206,9 @@ interface DrawState {
   /** The glow layer pipeline (materials with reflectedGlow), else null. */
   glowKey: string | null;
   glowDescriptor: (() => GPURenderPipelineDescriptor) | null;
+  /** The solid depth pipeline (see {@link drawsSolidDepth}), else null. */
+  solidKey: string | null;
+  solidDescriptor: (() => GPURenderPipelineDescriptor) | null;
 }
 
 /**
@@ -357,6 +360,8 @@ export interface PostEffectTarget {
   format: GPUTextureFormat;
   /** The opaque scene depth, when it was copied out this frame (see Renderer.keepSceneDepth). */
   depth?: Texture;
+  /** That depth with the solid parts of blended surfaces added (see Renderer.keepSolidDepth). */
+  solidDepth?: Texture;
   /** Motion vectors (MOTION_FORMAT), when they were drawn this frame (see Renderer.motionVectors). */
   motion?: Texture;
   /** Changes when the targets are reallocated (resize): rebuild bind groups. */
@@ -634,6 +639,17 @@ export class Renderer {
    */
   keepSceneDepth = false;
   private sceneDepthWritten = false;
+  /**
+   * Also hand the post effects PostEffectTarget.solidDepth: the opaque depth
+   * plus the blended surfaces whose shader is in {@link solidDepthShaders},
+   * wherever they are more solid than see-through. Clothes and hair cut out by
+   * a blended texture are in it; glass and smoke are not. Splits the forward
+   * pass like keepSceneDepth.
+   */
+  keepSolidDepth = false;
+  /** Shaders with a SOLID_DEPTH variant. */
+  readonly solidDepthShaders = new Set<string>();
+  private solidDepthWritten = false;
   /**
    * Write motion vectors for what moved on its own and hand them to the post
    * effects as PostEffectTarget.motion. Opaque draws whose shader is in
@@ -1117,6 +1133,7 @@ export class Renderer {
     mark = next;
 
     this.sceneDepthWritten = false;
+    this.solidDepthWritten = false;
     this.motionWritten = false;
     this.stopped = false;
     const encoder = this.device.createCommandEncoder({ label: `frame ${this.frame}` });
@@ -2108,6 +2125,27 @@ export class Renderer {
         multisample: { count: 1 },
       };
     } : null;
+    const solidKey = drawsSolidDepth(mesh, this.solidDepthShaders) ? `${pipelineKey}|solid` : null;
+    const solidDescriptor = solidKey ? (): GPURenderPipelineDescriptor => {
+      const solidDefines: Record<string, ShaderDefineValue> = { ...defines, SOLID_DEPTH: true };
+      delete solidDefines.WRITE_NORMALS;
+      const solidProgram = this.shaders.get(material.shader, solidDefines);
+      return {
+        label: solidKey,
+        layout: this.layouts.pipeline(layoutKeys),
+        vertex: { module: solidProgram.shader.module, entryPoint: 'vs_main', buffers: vertex.buffers, constants },
+        fragment: { module: solidProgram.shader.module, entryPoint: 'fs_main', constants, targets: [] },
+        primitive: {
+          topology: mesh.topology,
+          cullMode: material.side === 'double' ? 'none' : material.side === 'back' ? 'front' : 'back',
+          frontFace: 'ccw',
+          stripIndexFormat: strip && geometry.index ? indexFormat : undefined,
+        },
+        // Over a copy of the resolved opaque depth, single-sampled.
+        depthStencil: { format: DEPTH_FORMAT, depthWriteEnabled: true, depthCompare },
+        multisample: { count: 1 },
+      };
+    } : null;
     return {
       owner: this,
       pipeline: null,
@@ -2123,6 +2161,8 @@ export class Renderer {
       descriptor,
       glowKey,
       glowDescriptor,
+      solidKey,
+      solidDescriptor,
       slots: vertex.slots,
       textured,
       material,
@@ -2554,7 +2594,7 @@ export class Renderer {
         // need the opaque scene copied out: the transparents then draw in a
         // second pass. Otherwise everything stays in one pass.
         const readsColor = this.transparentReadsColor;
-        const split = readsColor || this.keepSceneDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparentReadsDepth;
+        const split = readsColor || this.keepSceneDepth || this.keepSolidDepth || this.motionVectors || this.outline.enabled || opaqueEffects.length > 0 || this.transparentReadsDepth;
         const colorView = multisampled ? this.sceneColorMS().createView() : color.createView();
         const resolveView = multisampled ? color.createView() : undefined;
         const normals = this.sceneNormals ? this.sceneNormalsTarget() : null;
@@ -2631,8 +2671,33 @@ export class Renderer {
           if (query !== undefined) pass.endOcclusionQuery();
         }
         pass.end();
+        if (this.keepSolidDepth) this.drawSolidDepth(encoder);
       },
     };
+  }
+
+  /** Copy the opaque depth and draw the solid parts of this frame's blended surfaces into the copy. */
+  private drawSolidDepth(encoder: GPUCommandEncoder): void {
+    const opaque = this.sceneDepthTarget(), solid = this.solidDepthTarget();
+    encoder.copyTextureToTexture({ texture: opaque.handle }, { texture: solid.handle }, [opaque.width, opaque.height]);
+    this.solidDepthWritten = true;
+    const pass = encoder.beginRenderPass({
+      label: 'solid-depth',
+      colorAttachments: [],
+      depthStencilAttachment: { view: solid.createView(), depthLoadOp: 'load', depthStoreOp: 'store' },
+    });
+    pass.setBindGroup(0, this.frameBindGroup!);
+    const args = this.culler?.argsBuffer.handle;
+    for (const item of this.transparent) {
+      const { solidKey, solidDescriptor } = item.state;
+      const pipeline = solidKey && solidDescriptor ? this.pipelines.requestRender(solidKey, solidDescriptor) : null;
+      if (!pipeline) continue;
+      const base = item.pipeline;
+      item.pipeline = pipeline;
+      this.drawItem(pass, item, args);
+      item.pipeline = base;
+    }
+    pass.end();
   }
 
   /** Draw the glow layer: this frame's reflectedGlow transparents, tested against the opaque depth. */
@@ -2808,7 +2873,11 @@ export class Renderer {
 
   /** Single-sample copy of the opaque depth that transparents read (frame bind group). */
   private sceneDepthTarget(): Texture {
-    return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
+    return this.targets.get('sceneDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.COPY_SRC | TextureUsage.RENDER_ATTACHMENT });
+  }
+
+  private solidDepthTarget(): Texture {
+    return this.targets.get('solidDepth', { format: DEPTH_FORMAT, usage: TextureUsage.TEXTURE_BINDING | TextureUsage.COPY_DST | TextureUsage.RENDER_ATTACHMENT });
   }
 
   /** The opaque scene colour, copied out for transparents that read it. */
@@ -2896,6 +2965,7 @@ export class Renderer {
             format: this.sceneFormat,
             generation: this.targets.generation,
             depth: this.sceneDepthWritten ? this.sceneDepthTarget() : undefined,
+            solidDepth: this.solidDepthWritten ? this.solidDepthTarget() : undefined,
             motion: this.motionWritten ? this.motionTarget() : undefined,
           };
           effect.encode(encoder, target);
@@ -3000,6 +3070,13 @@ const DEFAULT_SAMPLER: GPUSamplerDescriptor = {
  */
 export function writesSceneNormals(material: Pick<Material, 'shader' | 'transparent' | 'depthWrite' | 'colorWrite' | 'distortionMask' | 'backdrop'>, normalShaders: ReadonlySet<string>): boolean {
   return normalShaders.has(material.shader) && !material.transparent && material.depthWrite && material.colorWrite && !material.distortionMask && !material.backdrop;
+}
+
+/** Whether a mesh's solid parts go into the solid depth: blended surfaces that hide what is behind them. */
+export function drawsSolidDepth(mesh: Pick<Mesh, 'overlay'> & { material: Pick<Material, 'shader' | 'transparent' | 'blending' | 'depthWrite' | 'depthTest' | 'colorWrite' | 'distortionMask' | 'backdrop'> }, solidDepthShaders: ReadonlySet<string>): boolean {
+  const material = mesh.material;
+  return solidDepthShaders.has(material.shader) && material.transparent && material.blending === 'normal' && material.depthWrite && material.depthTest
+    && material.colorWrite && !material.distortionMask && !material.backdrop && !mesh.overlay;
 }
 
 function blendState(blending: MaterialBlending, transparent: boolean): GPUBlendState | undefined {
