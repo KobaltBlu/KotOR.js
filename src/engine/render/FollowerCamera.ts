@@ -15,7 +15,7 @@ import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import { ResolutionManager } from "@engine/managers/ResolutionManager";
 import { Mouse } from "@engine/controls/Mouse";
 import { ingameMouseLookY } from "@engine/controls/gameplayOptions";
-import { FLY_DEFAULT_SPEED, FLY_PAN_SPEED, FLY_TILT_SPEED, clampFlyPitch, flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTurnScale } from "@engine/render/FlyCamera";
+import { FLY_DEFAULT_SPEED, FLY_PAN_SPEED, FLY_TILT_SPEED, clampFlyPitch, flyAngles, flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTurnScale } from "@engine/render/FlyCamera";
 
 const HALF_PI = Math.PI / 2;
 /** TSL: how fast the mouse's extra tilt goes away again, in degrees a second. */
@@ -1187,9 +1187,9 @@ export class FollowerCamera {
 
   /** Put the fly camera at a pose (a machinima key, say): it carries on flying from there. */
   static placeNavigate(position: Vector3, quaternion: Quaternion){
-    const euler = new Euler().setFromQuaternion(quaternion, 'YZX');
-    FollowerCamera.navigateYaw = Utility.NormalizeRadian(euler.z);
-    FollowerCamera.navigatePitch = clampFlyPitch(euler.x);
+    const { yaw, pitch } = flyAngles(quaternion);
+    FollowerCamera.navigateYaw = Utility.NormalizeRadian(yaw);
+    FollowerCamera.navigatePitch = pitch;
     FollowerCamera.navigateVelocity.set(0, 0, 0);
     FollowerCamera.camera.position.copy(position);
     FollowerCamera.camera.rotation.order = 'YZX';

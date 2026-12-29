@@ -5,10 +5,10 @@
  * camera flies where it looks, and speed modifiers and the wheel behave.
  */
 import { describe, expect, it } from "@jest/globals";
-import { Vector3 } from "@math";
+import { Euler, Quaternion, Vector3 } from "@math";
 import {
   FLY_FAST, FLY_MAX_SPEED, FLY_MIN_SPEED, FLY_PITCH_MARGIN, FLY_SLOW,
-  flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTargetVelocity, flyTurnScale, type FlyInput,
+  flyAngles, flyEase, flyLook, flySpeedAfterWheel, flyStep, flyTargetVelocity, flyTurnScale, type FlyInput,
 } from "@engine/render/FlyCamera";
 
 const still: FlyInput = { forward: 0, strafe: 0, raise: 0, fast: false, slow: false };
@@ -26,6 +26,33 @@ describe("flyLook", () => {
     expect(flyLook(0, HORIZON, 0, -50, 0.5).pitch).toBeGreaterThan(HORIZON);
     expect(flyLook(0, HORIZON, 0, -1e6, 0.5).pitch).toBeCloseTo(Math.PI - FLY_PITCH_MARGIN, 6);
     expect(flyLook(0, HORIZON, 0, 1e6, 0.5).pitch).toBeCloseTo(FLY_PITCH_MARGIN, 6);
+  });
+});
+
+describe("flyAngles", () => {
+  const view = (yaw: number, pitch: number) => new Quaternion().setFromEuler(new Euler(pitch, 0, yaw, "YZX"));
+  const forward = (q: Quaternion) => new Vector3(0, 0, -1).applyQuaternion(q);
+
+  it("gives back the view it was made from, all the way round", () => {
+    for (let yaw = -Math.PI + 0.1; yaw < Math.PI; yaw += 0.3) {
+      for (const pitch of [0.4, HORIZON, 2.5]) {
+        const got = flyAngles(view(yaw, pitch));
+        expect(got.yaw).toBeCloseTo(yaw, 5);
+        expect(got.pitch).toBeCloseTo(pitch, 5);
+      }
+    }
+  });
+
+  it("looks the same way without the roll", () => {
+    const rolled = view(2.4, 1.3).multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), 0.5));
+    const got = flyAngles(rolled);
+    expect(forward(view(got.yaw, got.pitch)).distanceTo(forward(rolled))).toBeLessThan(1e-5);
+  });
+
+  it("keeps the heading straight down", () => {
+    const got = flyAngles(view(2.4, 0));
+    expect(got.yaw).toBeCloseTo(2.4, 5);
+    expect(got.pitch).toBeCloseTo(FLY_PITCH_MARGIN, 6);
   });
 });
 

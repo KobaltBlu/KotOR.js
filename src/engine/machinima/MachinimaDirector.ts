@@ -515,6 +515,8 @@ export class MachinimaDirector {
         if (!buffer) { console.warn(`Machinima: no item template "${resref}" for the mark's ${hand}`); continue; }
         const item = new GameState.Module.Area.Item(new GFFObject(buffer));
         item.initProperties();
+        // Remembered so the next trip to the mark finds it already in the hand.
+        item.setTemplateResRef(resref);
         await creature.equipItem(slot, item);
       } catch (error) {
         console.warn(`Machinima: could not put "${resref}" in the ${hand}`, error);
