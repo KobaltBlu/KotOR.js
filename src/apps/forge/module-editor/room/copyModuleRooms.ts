@@ -210,7 +210,7 @@ export async function copyProjectModuleRooms(
       readFile: async (name) => ProjectFileSystem.readFile(await ProjectFileSystem.placeFor(name)),
       writeFile: async (name, data) => ProjectFileSystem.writeFile(await ProjectFileSystem.placeFor(name), data),
       unlink: async (name) => ProjectFileSystem.unlink(await ProjectFileSystem.placeFor(name)),
-      readGame: (resRef, resType) => ResourceLoader.loadResource(resType, resRef),
+      readGame: (resRef, resType) => ResourceLoader.loadGameResource(resType, resRef),
     },
     onProgress,
   });

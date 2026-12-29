@@ -76,6 +76,7 @@ export class TPCLoader {
   private async locateTPC( resRef: string ): Promise<{ source: ResourceSource, pack: number, read: () => Promise<Uint8Array> } | undefined> {
     resRef = toResRef(resRef);
     const quality = TextureLoaderState.TextureQuality || 2;
+    await ResourceLoader.ProjectFiles?.refresh();
 
     const loose = ResourceLoader.findSource(ResourceTypes['tpc'], resRef);
     if(loose < ResourceSource.KEY){

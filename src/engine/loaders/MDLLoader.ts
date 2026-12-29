@@ -1,6 +1,7 @@
 import { OdysseyModel } from "@engine/odyssey";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
+import { isTextModel, parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 
 /**
  * Interface defining the structure of the model cache.
@@ -128,6 +129,9 @@ export class MDLLoader {
       return undefined;
     }
 
+    // Files of the project that changed are dropped from the cache first.
+    if(ResourceLoader.ProjectFiles) await ResourceLoader.ProjectFiles.refresh();
+
     //Check the cache
     const cached = ModelCache.models.get(resref);
     if(cached){
@@ -178,10 +182,14 @@ export class MDLLoader {
       const mdlPromise = ResourceLoader.loadResource(resMDL, resref);
       const mdxPromise = ResourceLoader.loadResource(resMDX, resref);
 
-      const [mdl_buffer, mdx_buffer] = await Promise.all([mdlPromise, mdxPromise]);
-      const model = OdysseyModel.FromBuffers(mdl_buffer, mdx_buffer, {
-        preserveSourceBinary: MDLLoader.preserveSourceBinary,
-      });
+      // A text model has no MDX.
+      mdxPromise.catch((): undefined => undefined);
+      const mdl_buffer = await mdlPromise;
+      const model = isTextModel(mdl_buffer)
+        ? parseOdysseyModelAscii(new TextDecoder('utf-8').decode(mdl_buffer))
+        : OdysseyModel.FromBuffers(mdl_buffer, await mdxPromise, {
+          preserveSourceBinary: MDLLoader.preserveSourceBinary,
+        });
       ModelCache.models.set(resref, model);
       return model;
     }catch(e: any){

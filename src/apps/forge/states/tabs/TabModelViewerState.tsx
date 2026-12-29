@@ -887,10 +887,7 @@ export class TabModelViewerState extends TabState {
           }
           this.mdl = response.buffer;
           this.mdx = (response.buffer2 as Buffer) ?? new Uint8Array(0);
-          const head = new TextDecoder("utf-8", { fatal: false }).decode(
-            this.mdl.subarray(0, Math.min(512, this.mdl.length)),
-          );
-          const asciiMdl = /\b(beginmodelgeom|newmodel|# MODEL ASCII)\b/i.test(head);
+          const asciiMdl = KotOR.isTextModel(this.mdl);
           // A compiled model starts with four zero bytes.
           if(!asciiMdl && (this.mdl.length < 12 || this.mdl.subarray(0, 4).some((byte) => byte !== 0))){
             throw new Error('It is damaged, or not a model.');
