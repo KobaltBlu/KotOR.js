@@ -57,6 +57,7 @@ export { driveResolveMoveTarget } from "@engine/movement";
 export * as Gpu from "@gpu";
 export * as Maths from "@math";
 export * from "@engine/machinima";
+export * from "@engine/combat-sim";
 export * from "@engine/render/gpu/GpuAreaView";
 export { registerRealFont, type RealFont } from "@engine/render/gpu/realFontSheets";
 export * from "@engine/render/gpu/GpuForgeView";

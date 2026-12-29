@@ -72,7 +72,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
 
   // Get file extension for icon styling
   const getFileExtension = (name: string): string => {
-    return /\.([a-z0-9]{2,5})$/i.exec(name || '')?.[1].toLowerCase() ?? '';
+    return /\.([a-z0-9]{2,6})$/i.exec(name || '')?.[1].toLowerCase() ?? '';
   };
 
   // Get file type class for styling
@@ -139,6 +139,8 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
       case 'fac': return 'fa-file-code';
       case 'gff': return 'fa-file-code';
       case '2da': return 'fa-table';
+      case 'combat': return 'fa-khanda';
+      case 'hero': return 'fa-user';
       case 'txt': return 'fa-file-lines';
       case 'txi': return 'fa-file-lines';
       case 'lyt': return 'fa-file-lines';

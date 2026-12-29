@@ -1,0 +1,199 @@
+import * as KotOR from "@apps/forge/KotOR";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { normalizeProjectRel } from "@apps/forge/helpers/editorFileProjectPath";
+import {
+  compileNssSource, getForgeScriptCompileTarget, loadGameNssSource, NssIncludeCache, resolveIncludesForNss,
+} from "@apps/forge/helpers/ForgeNWScriptCompile";
+import { decodeGameText } from "@apps/forge/helpers/gameText";
+import { describeNssProblem, type NssSites } from "@apps/forge/helpers/nssSource";
+import { callableFunctions, withCall } from "@apps/forge/combat-sim/scriptCall";
+
+export interface ScenarioCompile {
+  /** Every script of the fight, by name. */
+  scripts: Map<string, Uint8Array>;
+  /** The ones that are not as they were at the last compile that worked. */
+  changed: Map<string, Uint8Array>;
+  /** Why nothing was taken, each with its file. */
+  problems: string[];
+}
+
+interface CompiledScript {
+  /** What it was made from: its own text and everything it includes. */
+  madeFrom: string;
+  ncs: Uint8Array;
+  sites?: NssSites;
+}
+
+/** A piece of script ready to run on its own. */
+export interface CompiledCall {
+  ncs?: Uint8Array;
+  sites?: NssSites;
+  problems: string[];
+}
+
+/** Reads includes as saved in the scenario's folders, then from the game. Open tabs and other folders don't count. */
+export class LayeredIncludes extends NssIncludeCache {
+  readonly #sources = new Map<string, Promise<string | undefined>>();
+
+  constructor(private readonly files: ReadonlyMap<string, string>){
+    super();
+  }
+
+  override read(resref: string): Promise<string | undefined> {
+    let source = this.#sources.get(resref);
+    if (!source) {
+      const path = this.files.get(`${resref}.nss`);
+      source = (path ? ProjectFileSystem.readFile(path) : loadGameNssSource(resref))
+        .then((buffer) => (buffer?.length ? decodeGameText(buffer) : undefined));
+      this.#sources.set(resref, source);
+    }
+    return source;
+  }
+}
+
+/** The scripts a scenario lays over its module, compiled from its folders. */
+export class ScenarioScripts {
+  readonly #folders: string[];
+  #compiled = new Map<string, CompiledScript>();
+  /** The scripts' files by lower-case name, as they were last looked for. */
+  #files = new Map<string, string>();
+
+  /** Folders from the project's folder. A script in a later one wins over an earlier one's. */
+  constructor(folders: readonly string[]){
+    this.#folders = folders.map((folder) => normalizeProjectRel(folder).replace(/^\.\//, '').toLowerCase());
+  }
+
+  /** Whether a saved file can change the fight. */
+  covers(path: string): boolean {
+    const rel = normalizeProjectRel(path).toLowerCase();
+    return /\.(nss|ncs)$/.test(rel) && this.#folders.includes(rel.slice(0, Math.max(0, rel.lastIndexOf('/'))));
+  }
+
+  /** Files by lower-case name, from the last folder that has each. */
+  async #list(problems: string[]): Promise<Map<string, string>> {
+    if (!this.#folders.length) return new Map();
+    const byFolder = new Map<string, string[]>(this.#folders.map((folder): [string, string[]] => [folder, []]));
+    for (const entry of await ProjectFileSystem.readdir('', { recursive: true })) {
+      const rel = normalizeProjectRel(entry);
+      if (this.covers(rel)) byFolder.get(rel.slice(0, Math.max(0, rel.lastIndexOf('/'))).toLowerCase())?.push(rel);
+    }
+    const files = new Map<string, string>();
+    for (const [folder, paths] of byFolder) {
+      if (!paths.length) problems.push(`There are no scripts in "${folder}".`);
+      for (const path of paths) {
+        const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase();
+        // A folder's script replaces an earlier one's in either form.
+        const other = name.endsWith('.nss') ? name.replace(/nss$/, 'ncs') : name.replace(/ncs$/, 'nss');
+        if (!paths.some((each) => each.toLowerCase().endsWith(`/${other}`))) files.delete(other);
+        files.set(name, path);
+      }
+    }
+    return files;
+  }
+
+  /** Compile what changed since the last time. Any problem leaves the last working scripts in place. */
+  async compile(): Promise<ScenarioCompile> {
+    const problems: string[] = [];
+    const files = await this.#list(problems);
+    this.#files = files;
+    const includes = new LayeredIncludes(files);
+    const target = getForgeScriptCompileTarget();
+    const compiled = new Map<string, CompiledScript>();
+    const changed = new Map<string, Uint8Array>();
+
+    for (const [name, path] of files) {
+      const resref = name.slice(0, -4);
+      if (name.endsWith('.ncs')) {
+        // Compiled by something else; its source, when there is one, is newer.
+        if (files.has(`${resref}.nss`)) continue;
+        const ncs = await ProjectFileSystem.readFile(path);
+        const last = this.#compiled.get(resref);
+        const same = last?.ncs.length === ncs.length && last.ncs.every((byte, i) => byte === ncs[i]);
+        compiled.set(resref, same ? last! : { madeFrom: '', ncs });
+        if (!same) changed.set(resref, ncs);
+        continue;
+      }
+      if (resref === 'nwscript') continue;
+      const source = await includes.read(resref);
+      if (!source) continue;
+      const parts = await resolveIncludesForNss(source, includes);
+      const madeFrom = JSON.stringify([target, source, ...parts]);
+      const last = this.#compiled.get(resref);
+      if (last?.madeFrom === madeFrom) {
+        compiled.set(resref, last);
+        continue;
+      }
+      const result = await compileNssSource(source, { includes, target, sites: true });
+      if (result.includeOnly) continue;
+      if (!result.ok || !result.ncs) {
+        problems.push(...result.problems.map((problem) => `${path}: ${describeNssProblem(problem)}`));
+        continue;
+      }
+      compiled.set(resref, { madeFrom, ncs: result.ncs, sites: result.sites });
+      changed.set(resref, result.ncs);
+    }
+
+    if (problems.length) return { scripts: this.#bytes(this.#compiled), changed: new Map(), problems };
+    this.#compiled = compiled;
+    return { scripts: this.#bytes(compiled), changed, problems };
+  }
+
+  #bytes(compiled: Map<string, CompiledScript>): Map<string, Uint8Array> {
+    return new Map([...compiled].map(([name, { ncs }]) => [name, ncs]));
+  }
+
+  /** Where the calls of one of these scripts are in its source, for the ones compiled here. */
+  sitesOf(resref: string): NssSites | undefined {
+    return this.#compiled.get(resref.toLowerCase())?.sites;
+  }
+
+  has(resref: string): boolean {
+    return this.#compiled.has(resref.toLowerCase());
+  }
+
+  /** The project's file for a source, when it is one of these. */
+  pathOf(resref: string): string | undefined {
+    return this.#files.get(`${resref.toLowerCase()}.nss`);
+  }
+
+  /** Every source here, without its extension. */
+  async sources(): Promise<string[]> {
+    this.#files = await this.#list([]);
+    return [...this.#files.keys()].filter((name) => name.endsWith('.nss') && name !== 'nwscript.nss').map((name) => name.slice(0, -4)).sort();
+  }
+
+  /** What can be called in a script: its own functions, and those of the includes that are here too. */
+  async functions(resref: string): Promise<string[]> {
+    const includes = new LayeredIncludes(this.#files);
+    const source = this.pathOf(resref) ? await includes.read(resref.toLowerCase()) : undefined;
+    if (!source) return [];
+    const own = [...await resolveIncludesForNss(source, includes)].filter(([name]) => this.pathOf(name)).map(([, text]) => text);
+    return [...new Set([source, ...own].flatMap(callableFunctions))].sort();
+  }
+
+  /** Compile a script with its main function replaced by one call. */
+  async compileCall(resref: string, call: string): Promise<CompiledCall> {
+    const problems: string[] = [];
+    const files = await this.#list(problems);
+    this.#files = files;
+    if (problems.length) return { problems };
+    const includes = new LayeredIncludes(files);
+    const source = files.has(`${resref.toLowerCase()}.nss`) ? await includes.read(resref.toLowerCase()) : undefined;
+    if (!source) return { problems: [`There is no ${resref}.nss in the scenario's script folders.`] };
+    const { ncs, sites, problems: errors } = await compileNssSource(withCall(source, call), {
+      includes, target: getForgeScriptCompileTarget(), sites: true,
+    });
+    const lines = source.split('\n').length;
+    return {
+      ncs, sites,
+      problems: errors.map((problem) => (!problem.include && (problem.line ?? 0) > lines
+        ? `${call}: ${problem.message}`
+        : `${resref}.nss: ${describeNssProblem(problem)}`)),
+    };
+  }
+
+  /** Scripts the game's Override folder has too, which it plays instead of these. */
+  hiddenByOverride(): string[] {
+    return [...this.#compiled.keys()].filter((name) => KotOR.ResourceLoader.hasOverrideFile(KotOR.ResourceTypes.ncs, name));
+  }
+}

@@ -1,0 +1,69 @@
+import * as KotOR from "@apps/forge/KotOR";
+import { EditorFile } from "@apps/forge/EditorFile";
+import { EditorFileProtocol } from "@apps/forge/enum/EditorFileProtocol";
+import { FileTypeManager } from "@apps/forge/FileTypeManager";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
+
+const STARTERS = {
+  k1: { module: 'danm14aa', class: 'Soldier', weapon: 'g_w_lngswrd01', foe: 'g_kathhound01' },
+  k2: { module: '605DAN', class: 'Jedi Guardian', weapon: 'g_w_lghtsbr01', foe: 'g_kathhound01' },
+};
+
+/** A small fight that runs as it is, with a word on each part to change. */
+export function starterScenario(game: 'k1' | 'k2'): string {
+  const { module, class: heroClass, weapon, foe } = STARTERS[game];
+  return `{
+  "name": "New fight",
+  "game": "${game}",
+  "module": "${module}",
+
+  // Script folders of this project to lay over the module. Later ones win.
+  "scripts": [],
+
+  "heroes": [
+    {
+      // Or the name of a .hero file that has these.
+      "build": {
+        "class": "${heroClass}",
+        "level": 8,
+        "equip": { "righthand": "${weapon}" },
+        "items": { "g_i_medeqpmnt01": 5 }
+      }
+      // They start at the module's entrance. "at": the tag of anything in the module starts them there.
+    }
+  ],
+
+  // Creatures to add, by the hero unless "at" says otherwise. "offset" is in metres.
+  "foes": [
+    { "template": "${foe}", "offset": [0, 6] }
+  ],
+
+  // How things stand when the fight begins. Creatures are named by tag.
+  "start": {
+    "globals": {},
+    "health": {},
+    "hostile": [],
+    "remove": []
+  },
+
+  // Moves to play on their own once the fight is running. "by" and "at" are tags, or "hero".
+  // For part of a script, give "script" and "call" in place of "power": { "script": "name", "call": "Function()" }.
+  "casts": [
+    { "name": "Force Push", "by": "hero", "at": "${foe}", "power": "Force Push", "apart": 6 }
+  ]
+}
+`;
+}
+
+/** Adds a scenario to the project and opens it. */
+export async function createCombatScenario(): Promise<void> {
+  let name = 'fight.combat';
+  for (let i = 2; await ProjectFileSystem.exists(name); i++) name = `fight${i}.combat`;
+  const game = KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? 'k2' : 'k1';
+  if (!(await ProjectFileSystem.writeFile(name, new TextEncoder().encode(starterScenario(game))))) {
+    notifyError('The scenario could not be written to the project.');
+    return;
+  }
+  FileTypeManager.onOpenResource(new EditorFile({ path: `${EditorFileProtocol.FILE}//project.dir/${name}`, useProjectFileSystem: true }));
+}

@@ -3,7 +3,7 @@ import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import type { RecoveryCopy } from "@apps/forge/recovery/recoveryStore";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { 
-  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabAREEditorState, TabBIKPlayerState, TabCombatSimState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
   TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
   TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
   TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,
@@ -19,7 +19,7 @@ type RestorableTab = new (options: { editorFile?: EditorFile }) => TabState;
  * when it loads.
  */
 const restorableTab = (type: string): RestorableTab | undefined => ({
-  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabAREEditorState, TabBIKPlayerState, TabCombatSimState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
   TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
   TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
   TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,

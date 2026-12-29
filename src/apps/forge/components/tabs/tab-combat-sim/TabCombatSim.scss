@@ -1,0 +1,429 @@
+.tab-combat-sim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--forge-bg);
+  color: var(--forge-text);
+  font-size: var(--forge-font-size);
+
+  h2,
+  h3,
+  p,
+  ul {
+    margin: 0;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+
+    .forge-select {
+      width: auto;
+    }
+
+    label {
+      margin: 0 0 0 6px;
+    }
+  }
+
+  &__status {
+    margin-left: 8px;
+  }
+
+  // Digits of one width, so the running clock doesn't shake the bar.
+  &__time,
+  &__health,
+  &__force {
+    font-variant-numeric: tabular-nums;
+  }
+
+  &__edit {
+    margin-left: auto;
+  }
+
+  &__body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  // The game sizes its own canvas to this box.
+  &__game {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    background: #000;
+
+    canvas {
+      display: block;
+      max-width: none;
+      max-height: none;
+    }
+  }
+
+  &__idle {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 24px;
+    overflow: auto;
+    background: var(--forge-bg);
+
+    h2 {
+      font-size: 18px;
+    }
+
+    li {
+      padding: 2px 0;
+      color: var(--forge-danger-text);
+    }
+  }
+
+  &__side {
+    display: flex;
+    flex: 0 0 260px;
+    flex-direction: column;
+    gap: 14px;
+    padding: 10px 12px;
+    overflow: auto;
+    border-left: 1px solid var(--forge-border);
+
+    h3 {
+      margin-bottom: 6px;
+      font-size: var(--forge-font-size);
+      font-weight: 600;
+    }
+
+    li {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 2px 8px;
+      margin-bottom: 8px;
+    }
+
+    meter {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+  }
+
+  &__name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__force {
+    grid-column: 1 / -1;
+    color: var(--forge-text-muted);
+  }
+
+  &__message {
+    overflow-wrap: anywhere;
+    color: var(--forge-text-muted);
+
+    & + & {
+      margin-top: 6px;
+    }
+
+    &.is-info {
+      color: var(--forge-text);
+    }
+
+    &.is-warning {
+      color: var(--forge-warning);
+    }
+
+    &.is-problem {
+      color: var(--forge-danger-text);
+    }
+  }
+}
+
+.cast-panel {
+  form {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  label {
+    margin: 0;
+  }
+
+  .forge-select,
+  .forge-input {
+    width: 100%;
+  }
+
+  &__saved,
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  &__saved {
+    margin-bottom: 8px;
+  }
+
+  &__check,
+  &__do {
+    grid-column: 1 / -1;
+  }
+}
+
+.cast-timeline {
+  display: flex;
+  flex: 0 0 38%;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--forge-border);
+
+  h3,
+  h4 {
+    margin: 0;
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+  }
+
+  button {
+    font-family: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text-bright);
+      outline-offset: -2px;
+    }
+  }
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 6px 10px;
+    font-variant-numeric: tabular-nums;
+
+    label {
+      margin: 0 0 0 auto;
+    }
+  }
+
+  &__body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+
+  &__lanes {
+    flex: 3;
+    min-width: 0;
+    padding: 0 10px 10px;
+    overflow: hidden auto;
+  }
+
+  &__lane {
+    display: grid;
+    grid-template-columns: 96px minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 0;
+    border-top: 1px solid var(--forge-border-subtle);
+  }
+
+  &__who {
+    overflow: hidden;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__track {
+    position: relative;
+  }
+
+  &__ruler {
+    height: 18px;
+    color: var(--forge-text-muted);
+
+    span {
+      position: absolute;
+      padding-left: 3px;
+      border-left: 1px solid var(--forge-border);
+      font-size: var(--forge-font-size-sm);
+      font-variant-numeric: tabular-nums;
+    }
+  }
+
+  // Each kind has its own edge as well as its own colour.
+  &__mark {
+    display: block;
+    position: absolute;
+    height: 20px;
+    padding: 0 5px;
+    overflow: hidden;
+    border: 1px solid var(--forge-border);
+    border-radius: var(--forge-radius);
+    background: var(--forge-bg-panel);
+    color: var(--forge-text);
+    font-size: var(--forge-font-size-sm);
+    line-height: 18px;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+
+    &.is-run {
+      border-color: var(--forge-text-muted);
+      color: var(--forge-text-bright);
+    }
+
+    &.is-wait {
+      border-style: dashed;
+      border-color: var(--forge-text-muted);
+      background: transparent;
+    }
+
+    &.is-effect {
+      border-color: var(--forge-accent);
+      background: var(--forge-accent-muted);
+    }
+
+    &.is-refused {
+      border-style: dotted;
+      border-color: var(--forge-warning);
+      background: transparent;
+    }
+
+    &.is-hit {
+      border-color: var(--forge-danger);
+      color: var(--forge-danger-text);
+      font-weight: 600;
+    }
+
+    &.is-healed {
+      border-color: var(--forge-success);
+      font-weight: 600;
+    }
+
+    &.is-picked {
+      outline: 2px solid var(--forge-text-bright);
+      outline-offset: -1px;
+    }
+  }
+
+  button.cast-timeline__mark:hover {
+    color: var(--forge-text-bright);
+    border-color: var(--forge-text-bright);
+  }
+
+  &__steps {
+    flex: 2;
+    min-width: 0;
+    padding: 0 10px 10px;
+    overflow: auto;
+    border-left: 1px solid var(--forge-border);
+
+    h4 {
+      padding: 8px 0 2px;
+      white-space: pre-wrap;
+    }
+
+    li > button {
+      display: block;
+      width: 100%;
+      height: auto;
+      padding: 2px 4px;
+      border: 0;
+      background: none;
+      color: var(--forge-text);
+      font-family: var(--forge-font-mono);
+      font-size: var(--forge-font-size-sm);
+      overflow-wrap: anywhere;
+      text-align: left;
+      white-space: normal;
+
+      &:hover,
+      &[aria-expanded="true"] {
+        background: var(--forge-bg-hover);
+        color: var(--forge-text-bright);
+      }
+    }
+  }
+
+  &__line {
+    display: inline-block;
+    min-width: 4ch;
+    margin-right: 1ch;
+    color: var(--forge-text-muted);
+    text-align: right;
+  }
+
+  &__details {
+    padding: 4px 4px 8px;
+
+    pre {
+      margin: 4px 0;
+      padding: 4px 0;
+      overflow: auto;
+      background: var(--forge-bg-input);
+      color: var(--forge-text-muted);
+      font-family: var(--forge-font-mono);
+      font-size: var(--forge-font-size-sm);
+    }
+
+    .is-line {
+      background: var(--forge-bg-active);
+      color: var(--forge-text-bright);
+    }
+  }
+}
+
+// In a narrow window the details go below the game.
+@media (max-width: 700px) {
+  .tab-combat-sim {
+    &__body {
+      flex-direction: column;
+    }
+
+    &__side {
+      flex: 0 1 40%;
+      border-top: 1px solid var(--forge-border);
+      border-left: 0;
+    }
+  }
+
+  .cast-timeline {
+    flex-basis: 50%;
+
+    &__body {
+      flex-direction: column;
+      overflow: auto;
+    }
+
+    &__lanes,
+    &__steps {
+      flex: none;
+      overflow: visible;
+    }
+
+    &__steps {
+      border-top: 1px solid var(--forge-border);
+      border-left: 0;
+    }
+  }
+}

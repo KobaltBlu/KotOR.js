@@ -6,6 +6,7 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { createCombatScenario } from "@apps/forge/combat-sim/createCombatScenario";
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
@@ -772,6 +773,15 @@ export function registerForgeCommands(): void {
     keywords: ["rim", "mod", "erf", "ifo", "area"],
     when: hasProject,
     run: () => openImportModuleWizard(),
+  });
+
+  registerCommand({
+    id: "forge.project.newCombatScenario",
+    title: "New Combat Scenario",
+    category: "Project",
+    keywords: ["combat", "simulator", "fight", "battle", "test"],
+    when: hasProject,
+    run: () => createCombatScenario(),
   });
 
   registerCommand({
