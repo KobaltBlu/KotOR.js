@@ -68,7 +68,6 @@ function makePoseManager() {
     animLoops: [],
     playEvent() {},
     nodes: new Map([['bone', bone]]),
-    nodesById: [bone],
   };
   return new OdysseyModelAnimationManager(model);
 }
@@ -163,10 +162,7 @@ describe('AnimRun frame cursors', () => {
     const run = createAnimRun(anim, 0);
     run.frameCursors = new Map([[controller, 5]]);
     const bound = bindAnimation(
-      {
-        nodes: new Map(),
-        nodesById: [],
-      } as any,
+      { nodes: new Map([['bone', new Node()]]) } as any,
       anim
     );
     ensureRunFrameCursorArray(run, bound);

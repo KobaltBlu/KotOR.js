@@ -19,11 +19,12 @@ import type { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLigh
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { IAnimatedLight, IAnimatedMaterial, IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import { HeldPose } from "@engine/odyssey/HeldPose";
 import { isLoopingRun } from "@engine/odyssey/AnimRun";
 import { BoundControllerKind, isTransformKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelAnimationManager } from "@engine/odyssey/OdysseyModelAnimationManager";
-import { createAnimationSyncReference, synchronizeAnimationToModel, type AnimationSyncReference } from "@engine/odyssey/OdysseyNodeIdSync";
+import { animationRootOf, matchClipBones } from "@engine/odyssey/matchClipBones";
 import { buildGatherBonesDfsOrder, resolveSkinBoneSlot } from "@engine/odyssey/OdysseySkinBones";
 import { collectHeadhookAncestorNames, preferHeadBonesForNameCollisions } from "@engine/odyssey/OdysseyHeadBones";
 import { applyHeadTrackingToHturn, stripHeadTrackingFromHturn } from "@engine/module/creature/applyHeadTrackingToHturn";
@@ -308,21 +309,6 @@ interface SkinBinding {
  */
 const _poseScale = new Vector3();
 
-type SyncedAnimationNodes = Pick<OdysseyModelAnimation, 'nodes' | 'rootNode'>;
-
-/** Supermodel animations with node ids remapped onto a model, per source MDL and node layout. */
-const superAnimSync = new WeakMap<OdysseyModel, Map<string, WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>>>();
-
-function superAnimSyncCache(model: OdysseyModel, nodes: Map<string, GpuOdysseyNode>, idCount: number): WeakMap<OdysseyModelAnimation, SyncedAnimationNodes> {
-  let byLayout = superAnimSync.get(model);
-  if (!byLayout) superAnimSync.set(model, byLayout = new Map());
-  // Node names and id count pin the hierarchy, so an edited model resyncs.
-  const layout = `${idCount}|${[...nodes.keys()].join('|')}`;
-  let byAnimation = byLayout.get(layout);
-  if (!byAnimation) byLayout.set(layout, byAnimation = new WeakMap());
-  return byAnimation;
-}
-
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, IModelHandle {
   readonly nodes = new Map<string, GpuOdysseyNode>();
   nodesById: GpuOdysseyNode[] = [];
@@ -413,8 +399,12 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private readonly headNodes = new Set<IAnimatedNode>();
   /** Names of the clips in this model's own file, as against those borrowed from its supermodels. */
   private readonly ownClips = new Set<string>();
-  /** Nodes no clip on this model may move (a head's copies of the body's headhook ancestors). */
-  pinnedNodes: Set<IAnimatedNode> | null = null;
+  /** The attached head's nodes from its animation root down, which this model's clips move by name. */
+  private readonly headBones = new Set<IAnimatedNode>();
+  /** This body's nodes that the attached head's stand in for. */
+  private replacedNodes: ReadonlyMap<GpuOdysseyNode, GpuOdysseyNode> | null = null;
+  /** This model's nodes by the MDL node each was made from. */
+  private readonly nodesBySource = new Map<OdysseyModelNode, GpuOdysseyNode>();
   private skinsDirty = true;
   /** Editor bones: each a child of its joint, pointing at `child` (or a diamond when null). */
   private editorBones: { joint: GpuOdysseyNode; child: GpuOdysseyNode | null; mesh: Mesh }[] = [];
@@ -923,17 +913,9 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       headDfs,
       ancestors,
     );
-    // The head's copies of the headhook's ancestors (rootdummy, torso_g...) sit
-    // between the headhook and its neck: they stay at rest, or the head's own
-    // full-body clips (overlays such as diveroll) would move the torso twice
-    // and leave the head sunk into the collar once they end.
-    const pinned = new Set<IAnimatedNode>();
-    for (const name of ancestors) {
-      const copy = head.nodes.get(name);
-      if (copy && copy !== root && this.nodes.get(name) !== copy) pinned.add(copy);
-    }
-    head.pinnedNodes = pinned.size ? pinned : null;
-    head.animationManager.invalidateBoundAnimations();
+    this.replacedNodes = replaced;
+    const headRoot = head.nodesBySource.get(animationRootOf(head.sourceModel)) ?? root;
+    headRoot.traverse((object) => { if (this.headNodes.has(object as unknown as IAnimatedNode)) this.headBones.add(object as unknown as IAnimatedNode); });
     // Body skins bound to a replaced bone follow the head's bone instead.
     for (const binding of this.skins) {
       for (let slot = 0; slot < binding.bones.length; slot++) {
@@ -985,8 +967,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
 
   /** An attached head speaks with its own 'talk' shapes on its own bones; the body's may be another face's. */
   private lipSyncHost(): LipSyncModelHost {
-    const { nodes, animationMap } = this.head?.animationMap.has('talk') ? this.head : this;
-    if (this.lipHost?.animationMap !== animationMap) this.lipHost = { nodes, animationMap };
+    const { nodes, animationMap, animationManager } = this.head?.animationMap.has('talk') ? this.head : this;
+    if (this.lipHost?.animationMap !== animationMap) {
+      this.lipHost = { nodes, animationMap, animationManager: { boundAnimation: (clip) => animationManager.boundAnimation(clip) } };
+    }
     return this.lipHost;
   }
 
@@ -1046,6 +1030,19 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     }
     if (playing?.animation !== clip) head.playAnimation(clip, isLoopingRun(base), base.state.speed ?? 1);
     else playing.state.speed = base.state.speed;
+  }
+
+  /** The nodes a clip moves: this model's own, and an attached head's that share a bone's name. */
+  forEachClipTarget(animation: OdysseyModelAnimation, visit: (bone: OdysseyModelAnimationNode, node: IAnimatedNode) => void): void {
+    matchClipBones(this.sourceModel, animation, (bone, source) => {
+      const node = this.nodesBySource.get(source);
+      if (node && !this.replacedNodes?.has(node)) visit(bone, node);
+    });
+    if (!this.head) return;
+    for (const bone of animation.nodes) {
+      const node = this.nodes.get(bone.name);
+      if (node && this.headBones.has(node)) visit(bone, node);
+    }
   }
 
   /** How far a clip moves a node: the attached head's own size on its nodes, else the body's. */
@@ -1147,7 +1144,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Transforms everywhere; material controllers on meshes; light and emitter controllers where they exist. */
   appliesControllerKind(kind: BoundControllerKind, node: IAnimatedNode | undefined): boolean {
     if (node && this.stillNodes?.has(node)) return false;
-    if (isTransformKind(kind)) return !(node && this.pinnedNodes?.has(node));
+    if (isTransformKind(kind)) return true;
     if (kind === BoundControllerKind.Material) return !!node?.animatedMaterial;
     if (kind === BoundControllerKind.Light) return !!node?.light;
     if (kind === BoundControllerKind.Emitter) return !!node?.emitter;
@@ -1781,6 +1778,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       const node = object as GpuOdysseyNode;
       const source = node.odysseyModelNode;
       if (!source || node === this) return;
+      this.nodesBySource.set(source, node);
       if (!this.nodes.has(node.name)) this.nodes.set(node.name, node);
       const id = source.nodeNumber;
       const nameIndex = source.nameIndex;
@@ -1797,52 +1795,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
    * borrowed clip's movements are multiplied by to suit this body.
    */
   private addAnimations(animations: readonly OdysseyModelAnimation[], fromSuperModel = false, positionScale = 1): void {
-    // Both depend on this model alone, so work them out once for the whole list.
-    const cache = fromSuperModel ? superAnimSyncCache(this.sourceModel, this.nodes, this.nodesById.length) : null;
-    let reference: AnimationSyncReference | undefined;
     for (const source of animations) {
       const name = (source.name ?? '').toLowerCase();
       if (this.animationMap.has(name)) continue;
       const animation = OdysseyModelAnimation.From(source);
       animation.positionScale = positionScale;
       if (!fromSuperModel) this.ownClips.add(animation.name);
-      if (cache) this.deferSync(animation, source, cache, reference ??= createAnimationSyncReference(this.nodes, this.nodesById));
       this.animations.push(animation);
       this.animationMap.set(animation.name, animation);
     }
-  }
-
-  /**
-   * Supermodel node ids are remapped onto this model's id space, when the
-   * animation's nodes are first read: a creature inherits hundreds of
-   * animations and plays a few. The remapped nodes depend only on the MDL's
-   * hierarchy, so every instance of it shares one read-only set (per-instance
-   * lookups are keyed by uuid).
-   */
-  private deferSync(
-    animation: OdysseyModelAnimation, source: OdysseyModelAnimation,
-    cache: WeakMap<OdysseyModelAnimation, SyncedAnimationNodes>, reference: AnimationSyncReference,
-  ): void {
-    const settle = (nodes: OdysseyModelAnimation['nodes'], rootNode: OdysseyModelAnimation['rootNode']): void => {
-      const data = { writable: true, enumerable: true, configurable: true };
-      Object.defineProperties(animation, { nodes: { ...data, value: nodes }, rootNode: { ...data, value: rootNode } });
-    };
-    const sync = (): void => {
-      let synced = cache.get(source);
-      if (!synced) {
-        const own: SyncedAnimationNodes = { nodes: source.nodes, rootNode: source.rootNode };
-        synchronizeAnimationToModel(own, this.nodes, this.nodesById, reference);
-        cache.set(source, synced = own);
-      }
-      settle(synced.nodes, synced.rootNode);
-    };
-    const lazy = <K extends 'nodes' | 'rootNode'>(key: K): PropertyDescriptor => ({
-      enumerable: true,
-      configurable: true,
-      get: () => { sync(); return animation[key]; },
-      set: (value: OdysseyModelAnimation[K]) => { sync(); animation[key] = value; },
-    });
-    Object.defineProperties(animation, { nodes: lazy('nodes'), rootNode: lazy('rootNode') });
   }
 
   private async loadSuperModels(name: string): Promise<void> {

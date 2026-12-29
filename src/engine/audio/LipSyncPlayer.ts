@@ -22,7 +22,11 @@ export interface LipSyncModelHost {
   animationMap?: Map<string, any>;
   userData?: { gameObject?: { lipObject?: LIPObject | undefined } };
   /** When present, posed nodes are marked dirty here instead of updating their matrix directly. */
-  animationManager?: { markNodeTransformDirty?: (node?: any) => void };
+  animationManager?: {
+    markNodeTransformDirty?: (node?: any) => void;
+    /** The nodes a clip's bones move on this model; by name without it. */
+    boundAnimation?: (clip: any) => { nodes: readonly { source: any; target: any }[] };
+  };
 }
 
 /** Seconds the last mouth shape takes to ease away once a line is over. */
@@ -113,9 +117,11 @@ export class LipSyncPlayer {
     if (fl > 1) fl = 1;
 
     let posed = false;
-    for (let i = 0; i < anim.nodes.length; i++) {
-      const node = anim.nodes[i];
-      const modelNode = model.nodes.get(node.name) ?? model.nodes.get(String(node.name).toLowerCase());
+    const bound = model.animationManager?.boundAnimation?.(anim).nodes;
+    const count = (bound ?? anim.nodes).length;
+    for (let i = 0; i < count; i++) {
+      const node = bound ? bound[i].source : anim.nodes[i];
+      const modelNode = bound ? bound[i].target : model.nodes.get(node.name) ?? model.nodes.get(String(node.name).toLowerCase());
       if (typeof modelNode == 'undefined') continue;
 
       anim._position.x = anim._position.y = anim._position.z = 0;

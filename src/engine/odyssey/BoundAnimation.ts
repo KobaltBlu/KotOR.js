@@ -47,7 +47,10 @@ export interface AnimatedChannel {
 }
 
 export interface BoundAnimationNode {
-  target: IAnimatedNode | undefined;
+  /** The clip's bone. */
+  source: OdysseyModelAnimationNode;
+  /** The node it moves. */
+  target: IAnimatedNode;
   /** Size of the clip's movements on this node ({@link IAnimatedModel.positionScaleFor}). */
   positionScale: number;
   controllers: BoundController[];
@@ -103,7 +106,7 @@ function isStock(controller: OdysseyController, prototype: OdysseyController): b
 }
 
 /**
- * Resolve anim nodes → model targets and assign dense cursor indexes.
+ * Pair a clip's bones with the nodes they move and assign dense cursor indexes.
  * Model-specific: targets belong to one IAnimatedModel instance.
  */
 export function bindAnimation(
@@ -117,16 +120,8 @@ export function bindAnimation(
     return { animation, nodes, controllerCount: 0, spans: new Float64Array(0) };
   }
 
-  for(let i = 0, nl = animation.nodes.length; i < nl; i++){
-    const node = animation.nodes[i] as OdysseyModelAnimationNode;
-    let target: IAnimatedNode | undefined;
-    if(typeof node.nodeNumber === "number" && node.nodeNumber >= 0){
-      target = model.nodesById?.[node.nodeNumber];
-    }
-    if(!target){
-      target = model.nodes.get(node.name);
-    }
-
+  const bind = (node: OdysseyModelAnimationNode, target: IAnimatedNode): void => {
+    if(!node.controllers?.size) return;
     const controllers: BoundController[] = [];
     if(node.controllers){
       for(const c of node.controllers){
@@ -176,14 +171,23 @@ export function bindAnimation(
       (kind === BoundControllerKind.TransformOri && isStock(controller, OrientationController.prototype)));
     const plainBlend = plainTransform && !target?.emitter;
     nodes.push({
+      source: node,
       target,
       controllers: plainTransform ? applied : controllers,
-      nodeIndex: i,
+      nodeIndex: nodes.length,
       positionScale: model.positionScaleFor?.(animation, target) ?? 1,
       plainTransform,
       plainBlend,
       spans: NO_SPANS,
     });
+  };
+  if(model.forEachClipTarget){
+    model.forEachClipTarget(animation, bind);
+  }else{
+    for(const node of animation.nodes as OdysseyModelAnimationNode[]){
+      const target = model.nodes.get(node.name);
+      if(target) bind(node, target);
+    }
   }
 
   const spans = new Float64Array(cursorIndex * SPAN_STRIDE);

@@ -14,7 +14,7 @@ import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimatio
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
-import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
+import type { IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { buildTestModelBuffers } from "@/tests/helpers/testOdysseyModel";
@@ -32,6 +32,14 @@ function node(name: string, nameIndex: number, extra: Record<string, unknown> = 
     name, nameIndex, nodeNumber: nameIndex, nodeType: OdysseyModelNodeType.Header,
     position: new Vector3(), quaternion: new Quaternion(), controllers: new Map(), children, ...extra,
   };
+}
+
+/** A clip's bones, one below the other, the last with the clip's keys. */
+function clipBones(controllers: Map<number, unknown>, ...names: string[]) {
+  const nodes = names.map((name, number) => node(name, number));
+  nodes.forEach((bone, i) => { bone.children = nodes.slice(i + 1, i + 2); });
+  nodes[nodes.length - 1].controllers = controllers;
+  return { rootNode: nodes[0], nodes };
 }
 
 /** root → bone (pivot at x=1) and a one-bone skin whose vertices follow it. */
@@ -297,23 +305,34 @@ describe("GpuOdysseyModel", () => {
     expect(body.attachHead(head)).toBe(false);
   });
 
-  it("keeps the head's copies of the headhook's ancestors out of its own clips", async () => {
-    // head: root → torso (a copy of the body's headhook ancestor) → neck.
-    const neck = node("neck", 2);
-    const torso = node("torso", 1, {}, [neck]);
-    const headMdl = {
-      rootNode: node("head", 0, {}, [torso]), names: ["head", "torso", "neck"], animations: [],
-      geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL" },
+  /** head: root → torso (a copy of the body's) → neck, where its clips start. */
+  function rootedHead() {
+    const neck = node("neck", 2, { nodePosition: 300 });
+    const torso = node("torso", 1, { nodePosition: 200 }, [neck]);
+    return {
+      rootNode: node("head", 0, { nodePosition: 100 }, [torso]), names: ["head", "torso", "neck"], animations: [],
+      geometryHeader: { modelName: "head" }, modelHeader: { superModelName: "NULL", animRootOffset: 300 },
     } as unknown as OdysseyModel;
+  }
+  const moved = (model: GpuOdysseyModel, rootNode: any): IAnimatedNode[] => {
+    const nodes: any[] = [];
+    const list = (bone: any): void => { nodes.push(bone); bone.children.forEach(list); };
+    list(rootNode);
+    const out: IAnimatedNode[] = [];
+    model.forEachClipTarget({ rootNode, nodes } as unknown as OdysseyModelAnimation, (_, target) => out.push(target));
+    return out;
+  };
+
+  it("keeps a head's bones above its animation root out of every clip", async () => {
     const body = await GpuOdysseyModel.create(bodyModel(), textures);
-    const head = await GpuOdysseyModel.create(headMdl, textures);
+    const head = await GpuOdysseyModel.create(rootedHead(), textures);
     body.attachHead(head);
-    const headTorso = head.nodes.get("torso")!;
-    expect(body.nodes.get("torso")).not.toBe(headTorso);
-    expect(head.appliesControllerKind(BoundControllerKind.TransformOri, headTorso)).toBe(false);
-    expect(head.appliesControllerKind(BoundControllerKind.TransformPos, headTorso)).toBe(false);
-    expect(head.appliesControllerKind(BoundControllerKind.TransformOri, head.nodes.get("neck"))).toBe(true);
-    expect(body.appliesControllerKind(BoundControllerKind.TransformOri, body.nodes.get("torso"))).toBe(true);
+    const neck = head.nodes.get("neck");
+    expect(moved(head, rootedHead().rootNode)).toEqual([neck]);
+    const byBody = moved(body, bodyModel().rootNode);
+    expect(byBody).toContain(body.nodes.get("torso"));
+    expect(byBody).toContain(neck);
+    expect(byBody).not.toContain(head.nodes.get("torso"));
   });
 
   it("composes head look onto the head's hturn_g after animation", async () => {
@@ -360,10 +379,10 @@ describe("GpuOdysseyModel", () => {
     const shut = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.4);
     head.animationMap.set("talk", {
       name: "talk", length: 1, _position: new Vector3(), _quaternion: new Quaternion(),
-      nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
+      ...clipBones(new Map([[OdysseyModelControllerType.Orientation, {
         type: OdysseyModelControllerType.Orientation,
         data: [{ time: 0, x: 0, y: 0, z: 0, w: 1 }, { time: 1, x: shut.x, y: shut.y, z: shut.z, w: shut.w }],
-      }]]) }],
+      }]]), "head", "hturn_g", "face"),
     } as unknown as OdysseyModelAnimation);
     const lip = new LIPObject(null as unknown as Uint8Array);
     lip.keyframes = [{ uuid: "a", time: 0, shape: 15 }, { uuid: "b", time: 1, shape: 15 }];
@@ -382,10 +401,10 @@ describe("GpuOdysseyModel", () => {
     const turned = (angle: number) => new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), angle);
     const talk = (shape: Quaternion) => ({
       name: "talk", length: 1, _position: new Vector3(), _quaternion: new Quaternion(),
-      nodes: [{ name: "face", controllers: new Map([[OdysseyModelControllerType.Orientation, {
+      ...clipBones(new Map([[OdysseyModelControllerType.Orientation, {
         type: OdysseyModelControllerType.Orientation,
         data: [{ time: 0, x: 0, y: 0, z: 0, w: 1 }, { time: 1, x: shape.x, y: shape.y, z: shape.z, w: shape.w }],
-      }]]) }],
+      }]]), "head", "hturn_g", "face"),
     } as unknown as OdysseyModelAnimation);
     head.animationMap.set("talk", talk(turned(0.4)));
     body.animationMap.set("talk", talk(turned(-0.7)));
@@ -440,7 +459,7 @@ describe("GpuOdysseyModel", () => {
     };
     const clip = {
       type: "OdysseyModelAnimation", name: "turn", length: 1, transition: 0, events: [],
-      nodes: [{ name: "bone", nodeNumber: 1, controllers: new Map([[OdysseyModelControllerType.Orientation, controller]]) }],
+      ...clipBones(new Map([[OdysseyModelControllerType.Orientation, controller]]), "root", "bone"),
       _position: new Vector3(), _quaternion: new Quaternion(),
     } as unknown as OdysseyModelAnimation;
     model.animationManager.updateAnimation(clip, model.animationManager.createAnimationState(), 0.016);
@@ -464,7 +483,7 @@ describe("GpuOdysseyModel", () => {
       };
       return {
         type: "OdysseyModelAnimation", name: "turn", length: 1, transition: 0, events: [],
-        nodes: [{ name: "bone", nodeNumber: 1, controllers: new Map([[OdysseyModelControllerType.Orientation, controller]]) }],
+        ...clipBones(new Map([[OdysseyModelControllerType.Orientation, controller]]), "root", "bone"),
         _position: new Vector3(), _quaternion: new Quaternion(),
       } as unknown as OdysseyModelAnimation;
     };
@@ -511,7 +530,7 @@ describe("GpuOdysseyModel", () => {
     };
     const clip = {
       type: "OdysseyModelAnimation", name: "turn", length: 1, transition: 0, events: [],
-      nodes: [{ name: "bone", nodeNumber: 1, controllers: new Map([[OdysseyModelControllerType.Orientation, controller]]) }],
+      ...clipBones(new Map([[OdysseyModelControllerType.Orientation, controller]]), "root", "bone"),
       _position: new Vector3(), _quaternion: new Quaternion(),
     } as unknown as OdysseyModelAnimation;
     const model = await GpuOdysseyModel.create(skinnedModel(), textures);

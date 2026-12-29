@@ -439,14 +439,9 @@ export class GpuPlaceableLightmaps {
     const transforms = [OdysseyModelControllerType.Position, OdysseyModelControllerType.Orientation, OdysseyModelControllerType.Scale];
     const roots = new Set<Node>();
     for (const animation of model.animations) {
-      for (const node of animation.nodes ?? []) {
-        const controllers = node.controllers;
-        if (!controllers) continue;
-        if (!transforms.some((type) => ((controllers.get(type)?.frameCount ?? 0) | 0) > 1)) continue;
-        const runtime = (typeof node.nodeNumber === 'number' ? model.nodesById[node.nodeNumber] : undefined)
-          ?? model.nodes.get((node.name ?? '').toLowerCase());
-        if (runtime) roots.add(runtime);
-      }
+      model.forEachClipTarget(animation, ({ controllers }, node) => {
+        if (transforms.some((type) => ((controllers?.get(type)?.frameCount ?? 0) | 0) > 1)) roots.add(node as unknown as Node);
+      });
     }
     for (const root of roots) root.traverse((child) => { if ((child as Mesh).isMesh) meshes!.add(child as Mesh); });
     this.animatedMeshes.set(model, meshes);

@@ -1165,10 +1165,9 @@ export class OdysseyModelAnimationManager {
     ensureStateFrameCursorArray(state, bound);
     const rate = typeof state.speed === "number" ? state.speed : 1;
     const discontinuity = isPlaybackDiscontinuity(state.elapsed, state.lastTime, rate);
-    // Match by name / nodeNumber against bound nodes
     for(let i = 0; i < bound.nodes.length; i++){
       const bn = bound.nodes[i];
-      const src = anim.nodes[i] as OdysseyModelAnimationNode;
+      const src = bn.source;
       if(src !== node && src?.name !== node.name && src?.nodeNumber !== node.nodeNumber){
         continue;
       }

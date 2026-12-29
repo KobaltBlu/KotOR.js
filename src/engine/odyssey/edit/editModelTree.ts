@@ -21,6 +21,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
 import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
 import { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
+import { animationNodeFor } from "@engine/odyssey/edit/editModelAnimation";
 import { isNodeName, setNodeRestOrientation, setNodeRestPosition } from "@engine/odyssey/edit/editModelNode";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 
@@ -333,6 +334,22 @@ export function reparentNode(model: OdysseyModel, node: OdysseyModelNode, parent
     parent.children.splice(Math.max(0, Math.min(at, parent.children.length)), 0, node);
     node.parent = parent;
   });
+  moveInAnimations(model, node, parent);
   setNodeRestPosition(node, position);
   setNodeRestOrientation(node, quaternion);
+}
+
+/** A clip moves a node only where its own tree has it, so it goes under the new parent there too. */
+function moveInAnimations(model: OdysseyModel, node: OdysseyModelNode, parent: OdysseyModelNode): void {
+  const name = String(node.name).toLowerCase();
+  for(const animation of model.animations ?? []){
+    const bone = animation.nodes.find((entry) => String(entry.name).toLowerCase() === name);
+    if(!bone) continue;
+    const to = animationNodeFor(model, animation, parent.name);
+    if(bone.parent === to) continue;
+    const from = bone.parent ?? animation.nodes.find((entry) => entry.children.includes(bone));
+    if(from) from.children = from.children.filter((child) => child !== bone);
+    to.children.push(bone);
+    bone.parent = to;
+  }
 }
