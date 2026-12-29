@@ -57,6 +57,8 @@ export const MESSAGE_CODECS = {
     /** The game files that both need, as `packNames` writes them. */
     files: bytes,
     playerName: text(MAX_NAME_BYTES),
+    /** Tells this player from others, whatever name they use. */
+    playerKey: text(64),
     /** From an earlier Welcome, to take the same place again after a dropped link. */
     rejoinToken: text(64),
   }),
@@ -64,6 +66,8 @@ export const MESSAGE_CODECS = {
   [MessageKind.Welcome]: struct({ playerId: u8, rejoinToken: text(64) }),
   [MessageKind.Refused]: struct({ reason: u8, detail: text(256) }),
   [MessageKind.Lobby]: struct({
+    /** The code to come back with after a lost link; empty when the game has none. */
+    invite: text(16),
     guestsMayPause: bool,
     /** A `HostStage`. */
     stage: u8,

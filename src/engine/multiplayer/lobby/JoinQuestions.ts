@@ -68,6 +68,6 @@ export class JoinQuestions {
     this.#yes = answered(request.approve);
     // The game reads <...> in its text as a token to fill in.
     const name = request.name.replace(/[<>]/g, '');
-    GameState.MenuManager.InGameConfirm.showYesNo(`${name} is trying to join your game.\n\nLet them in?`, this.#yes, answered(request.decline));
+    GameState.MenuManager.InGameConfirm.showYesNo(`${name} is trying to join your game.\n\nLet them in?`, this.#yes, answered(request.decline), { label: 'Block', act: answered(request.block) });
   }
 }

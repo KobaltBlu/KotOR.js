@@ -1,6 +1,7 @@
 import { describeDifference, unpackNames } from "@engine/multiplayer/game/gameFiles";
 import { Connection } from "@engine/multiplayer/session/Connection";
 import { HostStage } from "@engine/multiplayer/session/HostStage";
+import { randomToken } from "@engine/multiplayer/session/randomToken";
 import { RefusalReason } from "@engine/multiplayer/session/RefusalReason";
 import { MODS, PICTURE, SAVE, SnapshotSender } from "@engine/multiplayer/session/SnapshotTransfer";
 import type { Transport } from "@engine/multiplayer/transport/Transport";
@@ -27,11 +28,15 @@ export interface JoinRequest {
   name: string;
   approve(): void;
   decline(): void;
+  /** Declines, and turns them away from now on without asking. */
+  block(): void;
 }
 
 export interface Guest {
   id: number;
   name: string;
+  /** Stands for the player, whatever name they use. */
+  key: string;
   ready: boolean;
   creatureId: number;
   characters: number[];
@@ -52,6 +57,7 @@ export interface Guest {
 export interface HostEvents {
   joinRequest?(request: JoinRequest): void;
   joinRequestGone?(id: number): void;
+  playerBlocked?(name: string): void;
   /** Someone could not even ask to join. Without a name, their program is another version. */
   turnedAway?(name: string, why: string): void;
   lobbyChanged?(): void;
@@ -73,16 +79,14 @@ export interface HostEvents {
   movieAnswer?(guest: Guest, answer: MessageBody<MessageKind.MovieAnswer>): void;
 }
 
-function randomToken(): string {
-  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('');
-}
-
 /** The host's side: who is in, who may join, and which snapshot each guest has. */
 export class HostSession {
   guests: Guest[] = [];
   hostCreatureId = 0;
   hostReady = true;
   guestsMayPause = true;
+  /** Players who may not come in while this game is shared: their keys, and the names they had. */
+  readonly blocked = new Map<string, string>();
   /** The multiplayer mods as `packFiles` writes them, for guests to play with. */
   mods?: Uint8Array;
   /** Who this player plays or will play, for the lobby. */
@@ -93,7 +97,8 @@ export class HostSession {
 
   #stage = HostStage.Idle;
   #area = '';
-  #requests = new Map<number, { connection: Connection; name: string }>();
+  #invite = '';
+  #requests = new Map<number, { connection: Connection; name: string; key: string }>();
   #greeting = new Set<Connection>();
   #nextRequest = 1;
   #closed = false;
@@ -127,6 +132,12 @@ export class HostSession {
       art: clipText(campaign.art, 32), picture: picture ? ++this.#lastPicture : 0,
     };
     for(const guest of this.guests) this.#sendPicture(guest);
+    this.sendLobby();
+  }
+
+  /** The code this game goes by now. Those who are in need it to come back. */
+  setInvite(code: string): void {
+    this.#invite = clipText(code, 16);
     this.sendLobby();
   }
 
@@ -171,6 +182,8 @@ export class HostSession {
 
   #hello(connection: Connection, hello: MessageBody<MessageKind.Hello>): void {
     connection.onMessage = undefined;
+    // They read the same as after any no, and the host is not bothered.
+    if(this.blocked.has(hello.playerKey)) return this.#refuse(connection, RefusalReason.Declined);
     const name = hello.playerName.trim() || 'Player';
     if(hello.gameKey !== this.identity.gameKey){
       this.events.turnedAway?.(name, 'They have the other game open.');
@@ -198,12 +211,15 @@ export class HostSession {
 
     const id = this.#nextRequest++;
     connection.send(MessageKind.Asking, { hostName: this.hostName });
-    this.#requests.set(id, { connection, name });
+    this.#requests.set(id, { connection, name, key: hello.playerKey });
     connection.onClose = () => this.#dropRequest(id);
     this.events.joinRequest?.({
       id, name,
       approve: () => this.approve(id),
       decline: () => this.decline(id),
+      block: () => {
+        if(this.#requests.has(id)) this.block(hello.playerKey, name);
+      },
     });
   }
 
@@ -228,7 +244,7 @@ export class HostSession {
     let playerId = HOST_PLAYER_ID + 1;
     while(this.guests.some((g) => g.id === playerId)) playerId++;
     const guest: Guest = {
-      id: playerId, name: request.name, ready: false, creatureId: 0, characters: [],
+      id: playerId, name: request.name, key: request.key, ready: false, creatureId: 0, characters: [],
       rejoinToken: randomToken(), loadedSnapshot: 0, chatTimes: [], saves: [],
     };
     this.guests.push(guest);
@@ -240,6 +256,19 @@ export class HostSession {
     if(!request) return;
     this.#dropRequest(id);
     this.#refuse(request.connection, RefusalReason.Declined);
+  }
+
+  /** Keeps a player out until they are unblocked, and removes them if they are in. */
+  block(key: string, name: string): void {
+    this.blocked.set(key, name);
+    for(const [id, request] of [...this.#requests]) if(request.key === key) this.decline(id);
+    for(const guest of this.guests.filter((g) => g.key === key)) this.remove(guest.id);
+    this.events.playerBlocked?.(name);
+    this.events.lobbyChanged?.();
+  }
+
+  unblock(key: string): void {
+    if(this.blocked.delete(key)) this.events.lobbyChanged?.();
   }
 
   #attach(guest: Guest, connection: Connection): void {
@@ -284,7 +313,7 @@ export class HostSession {
   }
 
   sendLobby(): void {
-    const lobby = { guestsMayPause: this.guestsMayPause, stage: this.#stage, area: this.#area, players: this.players(), campaign: this.#campaign };
+    const lobby = { invite: this.#invite, guestsMayPause: this.guestsMayPause, stage: this.#stage, area: this.#area, players: this.players(), campaign: this.#campaign };
     for(const guest of this.guests) guest.connection?.send(MessageKind.Lobby, lobby);
     this.events.lobbyChanged?.();
   }

@@ -19,10 +19,10 @@ function setup(events: HostEvents = {}){
   const clock = { now: 0 };
   const requests: JoinRequest[] = [];
   const host = new HostSession(IDENTITY, 'Bastila', { joinRequest: (r) => requests.push(r), ...events }, () => clock.now);
-  const join = (guestEvents: GuestEvents = {}, options: { identity?: typeof IDENTITY; token?: string; name?: string } = {}) => {
+  const join = (guestEvents: GuestEvents = {}, options: { identity?: typeof IDENTITY; token?: string; name?: string; key?: string } = {}) => {
     const [hostEnd, guestEnd] = MemoryTransport.pair();
     host.accept(hostEnd);
-    const guest = new GuestSession(guestEnd, options.identity ?? IDENTITY, options.name ?? 'Carth', guestEvents, options.token, () => clock.now);
+    const guest = new GuestSession(guestEnd, options.identity ?? IDENTITY, { name: options.name ?? 'Carth', key: options.key ?? 'carth' }, guestEvents, options.token, () => clock.now);
     return { guest, guestEnd };
   };
   const admit = async (guestEvents: GuestEvents = {}) => {
@@ -63,6 +63,58 @@ describe('joining', () => {
     expect(requests).toHaveLength(0);
     expect(turnedAway).toHaveBeenCalledWith('Carth', expect.any(String));
     expect(refused).toHaveBeenCalledWith(reason, expect.any(String));
+  });
+
+  it('keeps a blocked player out under any name, without asking, until they are unblocked', async () => {
+    const turnedAway = jest.fn();
+    const { host, requests, join } = setup({ turnedAway });
+    join();
+    await settle();
+    requests.shift()!.block();
+    const refused = jest.fn();
+    join({ refused }, { name: 'Trask', identity: { ...IDENTITY, files: [] } });
+    await settle();
+    expect(requests).toHaveLength(0);
+    expect(turnedAway).not.toHaveBeenCalled();
+    expect(refused).toHaveBeenCalledWith(RefusalReason.Declined, '');
+    join({}, { key: 'someone else' });
+    await settle();
+    expect(requests).toHaveLength(1);
+    host.unblock('carth');
+    join();
+    await settle();
+    expect(requests).toHaveLength(2);
+  });
+
+  it('removes a player who is blocked during the game, and their way back', async () => {
+    const { host, requests, join, admit } = setup();
+    const { guest } = await admit();
+    host.block(host.guests[0].key, 'Carth');
+    expect(host.guests).toHaveLength(0);
+    join({}, { token: guest.rejoinToken });
+    await settle();
+    expect(host.guests).toHaveLength(0);
+    expect(requests).toHaveLength(0);
+  });
+
+  it('lets a declined player ask again', async () => {
+    const { requests, join } = setup();
+    join();
+    await settle();
+    requests.shift()!.decline();
+    join();
+    await settle();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('tells those who are in when the invite code changes', async () => {
+    const { host, admit } = setup();
+    host.setInvite('ABCD2345');
+    const { guest } = await admit();
+    expect(guest.lobby!.invite).toBe('ABCD2345');
+    host.setInvite('WXYZ6789');
+    await settle();
+    expect(guest.lobby!.invite).toBe('WXYZ6789');
   });
 
   it('tells a guest that the host is being asked', async () => {

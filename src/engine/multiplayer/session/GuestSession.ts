@@ -59,7 +59,7 @@ export class GuestSession {
   constructor(
     transport: Transport,
     identity: GameIdentity,
-    playerName: string,
+    player: { name: string; key: string },
     readonly events: GuestEvents = {},
     rejoinToken = '',
     now?: () => number,
@@ -71,7 +71,7 @@ export class GuestSession {
       this.events.closed?.(reason, isLost);
     };
     const { gameKey, files } = identity;
-    this.connection.send(MessageKind.Hello, { gameKey, files: packNames(files), playerName: clipText(playerName, MAX_NAME_BYTES), rejoinToken });
+    this.connection.send(MessageKind.Hello, { gameKey, files: packNames(files), playerName: clipText(player.name, MAX_NAME_BYTES), playerKey: player.key, rejoinToken });
   }
 
   get self(): PlayerEntry | undefined {

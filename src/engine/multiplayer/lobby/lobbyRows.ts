@@ -4,6 +4,7 @@ import { lobbyService, MAX_NAME, playerName, readServiceAddress, setLobbyService
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
 import { joinSteps } from "@engine/multiplayer/lobby/joinSteps";
 import { LINK_WORDS } from "@engine/multiplayer/lobby/linkState";
+import { listNames } from "@engine/multiplayer/shared/ConversationSeat";
 import { LanHost } from "@engine/multiplayer/transport/LanHost";
 import type { PlayerEntry } from "@engine/multiplayer/wire/messages";
 import { GameState } from "@engine/runtime/GameState";
@@ -82,10 +83,31 @@ function removeRow(player: PlayerEntry, onDone?: () => void): LobbyRow {
   });
 }
 
+function blockRow(player: PlayerEntry, onDone?: () => void): LobbyRow {
+  return row(`Block ${player.name}`, 'Sends them out of the game. They are turned away without asking you, until you stop hosting or unblock them here.', () => {
+    GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Remove ${player.name} from the game and block them?`), () => { Lobby.block(player.id); onDone?.(); });
+  });
+}
+
+/** What keeps others out, for the host. */
+function doorRows(): LobbyRow[] {
+  const session = MultiplayerManager.host?.session;
+  if(!session) return [];
+  return [
+    ...(Lobby.canRenewInvite ? [row('New Invite Code', 'Makes the old code stop working. Players who are in the game stay in it.', () => {
+      const away = Lobby.players.filter((p) => !p.connected).map((p) => p.name);
+      const warning = away.length ? `\n\n${listNames(away)} will need the new code to come back.` : '';
+      GameState.MenuManager.InGameConfirm.showConfirmString(plain(`Get a new invite code? The old one stops working.${warning}`), () => void Lobby.renewInvite());
+    })] : []),
+    ...[...session.blocked].map(([key, name]) => row(`Unblock ${name}`, 'They are turned away without asking you. Pick to let them ask again.', () => session.unblock(key))),
+  ];
+}
+
 function guestPage(screen: LobbyScreen, player: PlayerEntry): LobbyRow[] {
   return [
     row(`Plays: ${characterOf(player) || 'nobody'}`, 'To let them have a companion too, leave a place open on the party screen.'),
     removeRow(player, () => screen.openPlayer(undefined)),
+    blockRow(player, () => screen.openPlayer(undefined)),
   ];
 }
 
@@ -101,6 +123,7 @@ function hostRows(screen: LobbyScreen): LobbyRow[] {
     ...players,
     chatRow(screen),
     row(`Others may pause: ${mayPause ? 'Yes' : 'No'}`, 'Whether players other than you can pause the game.', () => Lobby.setGuestsMayPause(!mayPause)),
+    ...doorRows(),
     row('Stop Hosting', 'Ends the game for the other players. You can go on alone.', () => {
       GameState.MenuManager.InGameConfirm.showConfirmString('Stop hosting? The other players return to their main menu.', () => Lobby.leave());
     }),
@@ -136,7 +159,8 @@ export function settingsRows(): LobbyRow[] {
       session && (() => Lobby.setGuestsMayPause(!mayPause))),
     // The lobby itself shows the first.
     ...Lobby.invite.slice(1).map((invite) => row(`Copy Address: ${invite}`, 'Another address of this computer. Try it if the first one does not work.', () => void Lobby.copyInvite(invite))),
-    ...(session ? Lobby.players.filter((p) => !p.isHost).map((p) => removeRow(p)) : []),
+    ...(session ? Lobby.players.filter((p) => !p.isHost).flatMap((p) => [removeRow(p), blockRow(p)]) : []),
+    ...doorRows(),
     // In the game they are a step away already.
     ...(GameState.module ? [] : [row('Game Options', 'Graphics, sound and controls on this computer.', () => GameState.MenuManager.MainOptions.open())]),
   ];

@@ -1,6 +1,8 @@
+import { randomToken } from "@engine/multiplayer/session/randomToken";
 import { GameState } from "@engine/runtime/GameState";
 
 const NAME_KEY = 'Multiplayer.PlayerName';
+const KEY_KEY = 'Multiplayer.PlayerKey';
 const SERVICE_KEY = 'Multiplayer.LobbyService';
 /** Builds already out there use this address: the service behind it may move, the name may not. */
 export const DEFAULT_SERVICE = 'wss://lobby.swkotor.net';
@@ -21,6 +23,12 @@ export const playerName = (): string => read(NAME_KEY) || 'Player';
 /** A blank one leaves the name as it was. */
 export function setPlayerName(name: string): void {
   if(name.trim()) write(NAME_KEY, name.trim());
+}
+
+/** Made up once for this copy of the game. Hosts tell players apart by it; nobody gets to see it. */
+export function playerKey(): string {
+  if(!read(KEY_KEY)) write(KEY_KEY, randomToken());
+  return read(KEY_KEY);
 }
 
 /** Where invite codes come from. */

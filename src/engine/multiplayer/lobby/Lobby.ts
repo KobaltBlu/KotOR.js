@@ -1,10 +1,11 @@
+import type { HostGame } from "@engine/multiplayer/game/HostGame";
 import { MultiplayerManager } from "@engine/multiplayer/game/MultiplayerManager";
 import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { findInviteCode, readInviteCode, showInviteCode } from "@engine/multiplayer/lobby/inviteCode";
 import { copyText } from "@engine/multiplayer/lobby/clipboard";
 import { HostedLobby, joinHostedLobby } from "@engine/multiplayer/lobby/LobbyClient";
 import { addRecentChat, clearRecentChat } from "@engine/multiplayer/lobby/recentChat";
-import { lobbyService, playerName } from "@engine/multiplayer/lobby/lobbySettings";
+import { lobbyService, playerKey, playerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { onLeaveMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { hasMultiplayerMods } from "@engine/multiplayer/mods/multiplayerMods";
 import { LEFT_GAME } from "@engine/multiplayer/session/GuestSession";
@@ -87,6 +88,7 @@ export class Lobby {
   static #choice = 0;
   static #online?: HostedLobby;
   static #lan?: LanHost;
+  static #isRenewing = false;
   /** Raised to drop whatever is still being set up. */
   static #attempt = 0;
   static #questions?: JoinQuestions;
@@ -231,6 +233,7 @@ export class Lobby {
         chat: (id, text) => Lobby.#chatted(id, text),
         joinRequest: (request) => { Lobby.#notify(`${request.name} is trying to join.`); questions.add(request); },
         turnedAway: (name, why) => Lobby.#notify(`${name || 'Someone'} could not join. ${why}`),
+        playerBlocked: (name) => Lobby.#say(`${name} is blocked. You can undo this in the lobby's settings.`),
         joinRequestGone: (id) => questions.drop(id),
         guestJoined: (guest) => Lobby.#notify(`${guest.name} ${Lobby.#missing.delete(guest.id) ? 'is back' : 'joined'}.`),
         guestRemoved: (guest) => { Lobby.#missing.delete(guest.id); },
@@ -261,11 +264,48 @@ export class Lobby {
         Lobby.#lan = lan;
         Lobby.invite = lan.addresses;
       }else{
-        const online = await HostedLobby.open(lobbyService(), accept, (code) => { Lobby.invite = [showInviteCode(code)]; Lobby.#changed(); });
+        const online = await Lobby.#openOnline(host);
         if(!current()) return online.stop();
         Lobby.#online = online;
       }
     });
+  }
+
+  static #openOnline(host: HostGame): Promise<HostedLobby> {
+    return HostedLobby.open(lobbyService(), (transport) => host.session.accept(transport), (code) => {
+      if(MultiplayerManager.host !== host) return;
+      Lobby.invite = [showInviteCode(code)];
+      host.session.setInvite(code);
+    });
+  }
+
+  /** Only a game with an invite code can get another. */
+  static get canRenewInvite(): boolean {
+    return !!Lobby.#online;
+  }
+
+  /** Nobody can join with the old code any more. Those who are in stay, and are told the new one. */
+  static async renewInvite(): Promise<void> {
+    const { host } = MultiplayerManager;
+    const old = Lobby.#online;
+    if(!host || !old || Lobby.#isRenewing) return;
+    Lobby.#isRenewing = true;
+    try{
+      const online = await Lobby.#openOnline(host);
+      // Hosting may have stopped in the meantime.
+      if(Lobby.#online !== old) return online.stop();
+      Lobby.#online = online;
+      old.stop();
+      Lobby.#say(`The new invite code is ${Lobby.invite[0]}. The old one no longer works.`);
+    }catch(e){
+      if(Lobby.#online === old) Lobby.#tell(`${e instanceof Error ? e.message : String(e)}\n\nThe old invite code still works.`);
+    }finally{
+      Lobby.#isRenewing = false;
+    }
+  }
+
+  static #joinByCode(code: string): Promise<Transport> {
+    return joinHostedLobby(lobbyService(), code, () => Lobby.#reached(JoinStep.Connect));
   }
 
   /** `where` is an invite code or a computer on this network. */
@@ -276,7 +316,7 @@ export class Lobby {
       Lobby.#tell('That is neither an invite code nor a computer on your network.');
       return Promise.resolve();
     }
-    return Lobby.#connect({ hasCode: !!code, token: '', hostName: '', connect: () => code ? joinHostedLobby(lobbyService(), code, () => Lobby.#reached(JoinStep.Connect)) : SocketTransport.connect(address ?? '') });
+    return Lobby.#connect({ hasCode: !!code, token: '', hostName: '', connect: () => code ? Lobby.#joinByCode(code) : SocketTransport.connect(address ?? '') });
   }
 
   static async copyInvite(invite: string): Promise<void> {
@@ -316,7 +356,7 @@ export class Lobby {
     Lobby.#reached(JoinStep.Check);
     let refusal = '';
     const last = Lobby.#last = { ...game };
-    const guest = await MultiplayerManager.join(transport, playerName(), {
+    const guest = await MultiplayerManager.join(transport, { name: playerName(), key: playerKey() }, {
       asking: (hostName) => Lobby.#reached(JoinStep.Ask, hostName),
       welcomed: () => { last.token = MultiplayerManager.guest?.session.rejoinToken ?? ''; },
       refused: (reason, detail) => {
@@ -325,6 +365,8 @@ export class Lobby {
         last.token = '';
       },
       lobbyChanged: (lobby) => {
+        const { invite } = lobby;
+        if(last.hasCode && invite) last.connect = () => Lobby.#joinByCode(invite);
         last.hostName = lobby.players.find((p) => p.isHost)?.name ?? '';
         Lobby.joining = undefined;
         Lobby.#changed();
@@ -425,6 +467,12 @@ export class Lobby {
     const name = Lobby.players.find((p) => p.id === playerId)?.name;
     MultiplayerManager.host?.session.remove(playerId);
     if(name) Lobby.#say(`${name} was removed.`);
+  }
+
+  static block(playerId: number): void {
+    const session = MultiplayerManager.host?.session;
+    const guest = session?.guests.find((g) => g.id === playerId);
+    if(guest) session?.block(guest.key, guest.name);
   }
 
   static setGuestsMayPause(may: boolean): void {

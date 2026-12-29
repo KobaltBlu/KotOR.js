@@ -2,6 +2,8 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameEngineType } from "@core/enums/engine";
 import { GameMenu } from "@engine/gui";
 import type { GUIListBox, GUIButton, GUIControl } from "@engine/gui";
+import type { GFFObject } from "@core/resource/GFFObject";
+import { cloneGuiControl, findGuiControl, getGuiControlsField, getMaxGuiControlId, setGuiControlId, setGuiControlTag } from "@engine/gui/guiLayoutEdit";
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 
 /**
@@ -18,6 +20,8 @@ export class InGameConfirm extends GameMenu {
   LB_MESSAGE: GUIListBox;
   BTN_OK: GUIButton;
   BTN_CANCEL: GUIButton;
+  /** A third answer, for the few questions that have one. */
+  BTN_OTHER?: GUIButton;
 
   showCancel: boolean = false;
   showOk: boolean = false;
@@ -25,6 +29,7 @@ export class InGameConfirm extends GameMenu {
 
   onOk: () => void;
   onCancel: () => void;
+  private onOther?: () => void;
 
   /** What the buttons say by themselves, while they say Yes and No. */
   private usualLabels?: [ok: string, cancel: string];
@@ -44,8 +49,24 @@ export class InGameConfirm extends GameMenu {
     this.isOverlayGUI = true;
   }
 
+  protected onMenuGFFLoaded(gff: GFFObject): void {
+    const cancel = findGuiControl(gff, 'BTN_CANCEL');
+    const controls = getGuiControlsField(gff);
+    if(!cancel || !controls) return;
+    const other = cloneGuiControl(cancel);
+    setGuiControlTag(other, 'BTN_OTHER');
+    setGuiControlId(other, getMaxGuiControlId(gff) + 1);
+    controls.addChildStruct(other);
+  }
+
   async menuControlInitializer(skipInit: boolean = false) {
     await super.menuControlInitializer();
+    this.BTN_OTHER?.hide();
+    this.BTN_OTHER?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onOther?.();
+      this.close();
+    });
     if(skipInit) return;
     return new Promise<void>((resolve, reject) => {
       this.defaultExtent.width = this.tGuiPanel.extent.width;
@@ -189,11 +210,27 @@ export class InGameConfirm extends GameMenu {
   }
 
   /** The same box, for a question that is answered with yes or no. */
-  showYesNo(message: string, onYes: () => void, onNo: () => void) {
+  showYesNo(message: string, onYes: () => void, onNo: () => void, other?: { label: string; act: () => void }) {
     this.showConfirmString(message, onYes, onNo);
     this.usualLabels = [this.BTN_OK.text.text, this.BTN_CANCEL.text.text];
     this.BTN_OK.setText('Yes');
     this.BTN_CANCEL.setText('No');
+    if(other && this.BTN_OTHER) this.addOther(this.BTN_OTHER, other);
+  }
+
+  /** Makes room for a third button, as far below the second as that is below the first. */
+  private addOther(button: GUIButton, { label, act }: { label: string; act: () => void }): void {
+    const step = this.BTN_CANCEL.extent.top - this.BTN_OK.extent.top;
+    const { extent } = this.tGuiPanel;
+    this.onOther = act;
+    this._button_x = button;
+    button.setText(label);
+    extent.height = this.height = extent.height + step;
+    this.tGuiPanel.recalculate();
+    button.extent.top = this.BTN_CANCEL.extent.top + step;
+    button.show();
+    this.tGuiPanel.resizeControl();
+    this.recalculatePosition();
   }
 
   fromStringRef(strRef: number){
@@ -219,6 +256,8 @@ export class InGameConfirm extends GameMenu {
   }
 
   resizeModal(){
+    this.BTN_OTHER?.hide();
+    this.onOther = this._button_x = undefined;
     if(this.usualLabels){
       this.BTN_OK.setText(this.usualLabels[0]);
       this.BTN_CANCEL.setText(this.usualLabels[1]);

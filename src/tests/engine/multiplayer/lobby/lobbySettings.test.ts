@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "@jest/globals";
-import { DEFAULT_SERVICE, hasPlayerName, lobbyService, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
+import { DEFAULT_SERVICE, hasPlayerName, lobbyService, playerKey, playerName, readServiceAddress, setLobbyService, setPlayerName } from "@engine/multiplayer/lobby/lobbySettings";
 import { GameState } from "@engine/runtime/GameState";
 
 const config = GameState.iniConfig;
@@ -19,6 +19,16 @@ describe('playerName', () => {
     setPlayerName(' Alex ');
     setPlayerName('');
     expect(playerName()).toBe('Alex');
+  });
+});
+
+describe('playerKey', () => {
+  it('is made up once and then stays', () => {
+    useEmptySettings();
+    const key = playerKey();
+    expect(key).toMatch(/^[0-9a-f]{32}$/);
+    setPlayerName('Someone else');
+    expect(playerKey()).toBe(key);
   });
 });
 

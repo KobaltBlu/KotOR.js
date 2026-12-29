@@ -57,9 +57,9 @@ export class MultiplayerManager {
     MultiplayerManager.#stopListening = WindowTransport.listen(room, (link) => MultiplayerManager.host?.session.accept(link));
   }
 
-  static async join(transport: Transport, name: string, events: GuestGameEvents = {}, rejoinToken = ''): Promise<GuestGame> {
+  static async join(transport: Transport, player: { name: string; key: string }, events: GuestGameEvents = {}, rejoinToken = ''): Promise<GuestGame> {
     MultiplayerManager.stop();
-    const guest = new GuestGame(transport, await gameIdentity(), name, {
+    const guest = new GuestGame(transport, await gameIdentity(), player, {
       ...events,
       closed: (reason, isLost) => { MultiplayerManager.#clear(); events.closed?.(reason, isLost); },
     }, rejoinToken);
@@ -68,8 +68,8 @@ export class MultiplayerManager {
     return guest;
   }
 
-  static async joinWindow(room: string, name: string, events: GuestGameEvents = {}, rejoinToken = ''): Promise<GuestGame> {
-    return MultiplayerManager.join(await WindowTransport.connect(room), name, events, rejoinToken);
+  static async joinWindow(room: string, player: { name: string; key: string }, events: GuestGameEvents = {}, rejoinToken = ''): Promise<GuestGame> {
+    return MultiplayerManager.join(await WindowTransport.connect(room), player, events, rejoinToken);
   }
 
   static #clear(): void {

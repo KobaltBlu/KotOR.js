@@ -112,7 +112,7 @@ export class GuestGame {
   #moving = false;
 
   constructor(
-    transport: Transport, identity: GameIdentity, name: string, private events: GuestGameEvents = {}, rejoinToken = '',
+    transport: Transport, identity: GameIdentity, player: { name: string; key: string }, private events: GuestGameEvents = {}, rejoinToken = '',
     private now: () => number = () => performance.now() / 1000,
   ){
     setMultiplayerRole('guest', {
@@ -133,7 +133,7 @@ export class GuestGame {
       playerActions: (creature) => actionsOn(this.#playerActions, creature),
       actOnPlayer: (creature, action) => this.#send(makeOrder(OrderKind.PlayerAction, { target: creature.id, data: new TextEncoder().encode(action) })),
     });
-    this.session = new GuestSession(transport, identity, name, {
+    this.session = new GuestSession(transport, identity, player, {
       ...events,
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshotProgress: (progress) => { this.#isReceiving = true; events.snapshotProgress?.(progress); },
