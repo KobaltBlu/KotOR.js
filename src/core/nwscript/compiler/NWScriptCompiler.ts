@@ -107,6 +107,18 @@ const concatBuffers = (buffers: ByteArray[]) => {
  */
 export { digitByDigitFloat };
 
+/** A function's first instruction, counted from the start of the program. */
+export interface ScriptFunctionSite {
+  address: number;
+  name: string;
+}
+
+/** An engine call's instruction, and the line of the source it is on, from 1. */
+export interface ScriptCallSite {
+  address: number;
+  line: number;
+}
+
 export class NWScriptCompiler {
 
   program: CompilerProgramNode | null = null;
@@ -130,6 +142,9 @@ export class NWScriptCompiler {
   basePointerWriting: boolean;
   functionBlockStartOffset: any;
   errors: { type: string, message: string, statement: any, offender: any }[] = [];
+
+  /** Where the last compile put each function and each call to the engine. */
+  readonly sites: { functions: ScriptFunctionSite[]; calls: ScriptCallSite[] } = { functions: [], calls: [] };
 
   /** Deferred JSR displacements — patched after bytecode layout is finalized (opcode start byte → callee). */
   private jsrFixups: Array<{ jmpSite: number; callee: CompilerFunctionNode }> = [];
@@ -291,6 +306,8 @@ export class NWScriptCompiler {
     this.basePointerWriting = false;
     this._silent = false;
     this.freezeBytesWritten = false;
+    this.sites.functions = [];
+    this.sites.calls = [];
     this.jsrFixups = [];
     this.switchJzFixups = [];
     this.switchExitJmpFixups = [];
@@ -524,12 +541,14 @@ export class NWScriptCompiler {
       );
 
     funcMain.blockOffset = this.bytesWritten;
+    this.sites.functions.push({ address: this.bytesWritten, name: funcMain.name });
     buffers.push( this.compileFunction( funcMain ) );
 
     for(let i = 0; i < subroutines.length; i++){
       const global_function = subroutines[i] as CompilerFunctionNode;
       if(global_function.called){
         global_function.blockOffset = this.bytesWritten;
+        this.sites.functions.push({ address: this.bytesWritten, name: global_function.name });
         const funcBuffer = this.compileFunction( global_function );
         buffers.push( funcBuffer );
       }
@@ -1329,6 +1348,9 @@ export class NWScriptCompiler {
       if(statement.action_id >= 0)
       {
         const returnSize = this.getDataTypeStackLength(statement.function_reference.returntype);
+        if(!this.freezeBytesWritten && statement.source){
+          this.sites.calls.push({ address: this.bytesWritten, line: statement.source.first_line + 1 });
+        }
         buffers.push( this.writeACTION(0x00, statement.action_id, statement.arguments.length, returnSize, argumentsDataSize) );
       }
       /**

@@ -4,6 +4,7 @@ import { NWScriptDataType } from "@core/enums/nwscript/NWScriptDataType";
 import { INWScriptDefAction } from "@core/interface/nwscript/INWScriptDefAction";
 // import { GameObjectManager } from "@engine/managers/GameObjectManager";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
+import { scriptCommands } from "@engine/nwscript/scriptCommands";
 import { NWScriptTypes } from "@core/enums/nwscript/NWScriptTypes";
 import { NWScriptSubroutine } from "@engine/nwscript/NWScriptSubroutine";
 import { NWScriptStack } from "@engine/nwscript/NWScriptStack";
@@ -385,6 +386,7 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
 
   // A command that returns a value always runs; none of the refused ones do.
   if(action_definition.type === NWScriptDataType.VOID && refusesOrder(this.caller, action_definition.name, args)){
+    scriptCommands.listener?.(this, instruction, args, undefined, true);
     return;
   }
 
@@ -396,6 +398,7 @@ export const CALL_ACTION = function( this: NWScriptInstance, instruction: NWScri
       }
       this.stack.push( actionValue, action_definition.type );
     }
+    scriptCommands.listener?.(this, instruction, args, actionValue, false);
   }else{
     console.warn(`NWScript Action ${action_definition.name} not found`, action_definition);
   }
