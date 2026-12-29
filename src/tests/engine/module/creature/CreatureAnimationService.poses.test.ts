@@ -27,6 +27,7 @@ import { ModuleCreatureAnimState as S } from "@core/enums/module/ModuleCreatureA
 import { GameObjectType } from "@core/enums/module/GameObjectType";
 import { Creature } from "@engine/module/creature/Creature";
 import { CreatureAnimationService } from "@engine/module/creature/CreatureAnimationService";
+import { tickHeldMovement } from "@engine/controls/heldMovement";
 import { holdCorpsePose } from "@engine/module/creature/deathPose";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 
@@ -170,7 +171,7 @@ describe("held poses", () => {
     expect(through(S.PAUSE)).toEqual([getUp, stand]);
   });
 
-  it("changing stance doesn't cut getting up short, walking off does", () => {
+  it("neither changing stance nor walking off cuts getting up short", () => {
     pose(S.KNOCKED_DOWN);
     pose(S.READY);
     pose(S.PAUSE);
@@ -180,7 +181,48 @@ describe("held poses", () => {
     pose(S.KNOCKED_DOWN);
     pose(S.PAUSE);
     pose(S.WALKING);
+    expect(clip).toBe("getupdead");
+    clipEnds();
     expect(clip).toBe("walk");
+  });
+
+  it("someone moving the moment they are free still gets up once, at the usual speed", () => {
+    pose(S.KNOCKED_DOWN2);
+    const play = jest.spyOn(host.model, "playAnimation");
+    host.setAnimationState(S.READY);
+    host.setAnimationState(S.WALKING);
+    frames();
+    expect(play.mock.calls).toEqual([["getupdead1", false, 1]]);
+    pose(S.PAUSE);
+    expect(clip).toBe("getupdead1");
+    clipEnds();
+    expect(clip).toBe("pause1");
+    pose(S.KNOCKED_DOWN);
+    expect(through(S.WALKING)).toEqual(["getupdead", "walk"]);
+  });
+
+  it("steering out of a fight cuts getting up short", () => {
+    pose(S.KNOCKED_DOWN);
+    host.combatData.combatState = true;
+    pose(S.READY);
+    expect(clip).toBe("getupdead");
+    host.playerControl = { active: true };
+    pose(S.WALKING);
+    expect(clip).toBe("walk");
+  });
+
+  it("so does movement held long enough to cancel the character's orders", () => {
+    pose(S.KNOCKED_DOWN);
+    pose(S.PAUSE);
+    Object.assign(host, {
+      playerControl: { holdTime: 0 }, actionQueue: [{}], getCommadable: () => true, clearAllActions: () => {},
+    });
+    tickHeldMovement(host, true, 0.2);
+    frames();
+    expect(clip).toBe("getupdead");
+    tickHeldMovement(host, true, 0.2);
+    frames();
+    expect(clip).toBe("pause1");
   });
 
   it("asking again for the pose doesn't cut the kneel short, walking off does", () => {

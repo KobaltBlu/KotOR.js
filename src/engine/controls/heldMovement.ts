@@ -45,6 +45,8 @@ export function tickHeldMovement(creature: Creature, held: boolean, delta: numbe
   }else{
     creature.clearAllActions(true);
   }
+  // So does getting up from a knockdown.
+  creature.animationService?.cutGettingUpShort();
   Object.assign(ctrl, { axisForward, axisRight, walking, driveFlags, active: true, holdTime: 0 });
   // The cancelled walk may have moved the character already this frame, so the
   // player takes over on the next one.
