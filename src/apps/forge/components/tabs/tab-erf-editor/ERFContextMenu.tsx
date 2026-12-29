@@ -13,7 +13,7 @@ import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
 declare const dialog: any;
 
-const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
+const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['hak'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
 
 async function confirmExtractOverwrite(fileName: string, exists: boolean): Promise<boolean> {
   if (!exists || !forgeArchivesSettings.get().confirmExtractOverwrite) {

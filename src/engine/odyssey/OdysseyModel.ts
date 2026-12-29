@@ -58,6 +58,8 @@ export class OdysseyModel {
   /** Banner / optional geometry fields preserved when loading from {@link OdysseyModel.fromAscii}. */
   asciiCompressQuaternions?: number;
   asciiHeadLink?: number;
+  /** Whether a clip in the text moves a mesh's UVs row by row. */
+  asciiMovesUvs?: boolean;
   /** MDLedit `layoutposition` (beginmodelgeom). */
   asciiLayoutPosition?: { x: number; y: number; z: number };
   

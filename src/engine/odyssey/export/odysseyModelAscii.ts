@@ -172,9 +172,8 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
       sg = f.smoothingGroup !== undefined ? f.smoothingGroup : 1;
       materialIndex = f.materialIndex;
     }
-    const sgOut = sg === 0 ? 1 : sg;
     s += nl + "    ";
-    s += a + " " + b + " " + c + "  " + sgOut;
+    s += a + " " + b + " " + c + "  " + sg;
     if (mesh.MDXDataBitmap & OdysseyModelMDXFlag.UV1) {
       s += "  " + a + " " + b + " " + c;
     } else {

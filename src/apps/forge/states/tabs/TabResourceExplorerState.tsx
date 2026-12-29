@@ -12,7 +12,7 @@ import { groupGameSaveFolderFiles, isSaveGameSavFileName } from "@apps/forge/sav
 export class TabResourceExplorerState extends TabState {
 
   static Resources: FileBrowserNode[] = [];
-  static readonly ARCHIVE_RESOURCE_TYPES = new Set(['sav', 'mod', 'erf']);
+  static readonly ARCHIVE_RESOURCE_TYPES = new Set(['sav', 'mod', 'erf', 'hak']);
   resourceNodes: FileBrowserNode[] = [];
   tabName: string = `Game`;
 

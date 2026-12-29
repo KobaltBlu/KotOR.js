@@ -41,7 +41,7 @@
       "accept": {
         "application/x-kotor-resource": [
           ".2da", ".are", ".bic", ".dlg", ".dwk", ".erf", ".fac", ".gff", ".git", ".gui",
-          ".ifo", ".jrl", ".lip", ".lyt", ".mdl", ".mdx", ".mod", ".ncs", ".nss", ".pth",
+          ".hak", ".ifo", ".jrl", ".lip", ".lyt", ".mdl", ".mdx", ".mod", ".ncs", ".nss", ".pth",
           ".pwk", ".rim", ".sav", ".ssf", ".tlk", ".tpc", ".txi", ".utc", ".utd", ".ute",
           ".uti", ".utm", ".utp", ".uts", ".utt", ".utw", ".vis", ".wok"
         ]

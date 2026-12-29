@@ -171,6 +171,7 @@ export class MenuTopState {
               this.commandItem('forge.file.new.tlk', { label: '.TLK - Talk Table' }),
               { header: true, label: 'Archives' },
               this.commandItem('forge.file.new.erf', { label: '.ERF - Archive' }),
+              this.commandItem('forge.file.new.hak', { label: '.HAK - Hak Pak' }),
               this.commandItem('forge.file.new.mod', { label: '.MOD - Module Archive' }),
             ],
           },

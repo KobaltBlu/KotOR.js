@@ -1,5 +1,5 @@
 /**
- * Changing what is in an ERF, MOD, SAV or RIM archive: each change makes the
+ * Changing what is in an ERF, HAK, MOD, SAV or RIM archive: each change makes the
  * archive's new bytes, and those of the archives it is inside.
  *
  * @file archiveEdit.ts
@@ -66,6 +66,20 @@ export function buildArchive(like: BrowsableArchive, files: ArchiveFile[]): Uint
   const bytes = archive.getExportBuffer();
   new DataView(bytes.buffer, bytes.byteOffset).setUint32(DESCRIPTION_STRREF_OFFSET, (like.header.DescriptionStrRef ?? 0) >>> 0, true);
   return bytes;
+}
+
+/**
+ * An archive's bytes for a file with this extension. An ERF and a hak pak are
+ * alike but for the kind named at their start, and the games refuse one whose
+ * kind isn't its extension's.
+ */
+export function archiveBytesFor(bytes: Uint8Array, ext: string = ""): Uint8Array {
+  const kind = ext.replace(/^\./, "").toUpperCase();
+  const now = String.fromCharCode(...bytes.subarray(0, 4));
+  if (!["ERF", "HAK"].includes(kind) || now === `${kind} ` || now === "RIM ") return bytes;
+  const out = bytes.slice();
+  out.set(new TextEncoder().encode(`${kind} `));
+  return out;
 }
 
 export interface ArchiveLevel {

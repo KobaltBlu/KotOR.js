@@ -687,8 +687,16 @@ export function registerForgeCommands(): void {
     id: "forge.file.new.erf",
     title: "New Archive (.erf)",
     category: "File",
-    keywords: ["archive", "erf", "hak"],
+    keywords: ["archive", "erf"],
     run: () => addUntitled(TabERFEditorState, "new_archive", KotOR.ResourceTypes.erf),
+  });
+
+  registerCommand({
+    id: "forge.file.new.hak",
+    title: "New Hak Pak (.hak)",
+    category: "File",
+    keywords: ["archive", "hak", "hakpak", "erf"],
+    run: () => addUntitled(TabERFEditorState, "new_hak", KotOR.ResourceTypes.hak),
   });
 
   registerCommand({

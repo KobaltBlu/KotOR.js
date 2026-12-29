@@ -371,6 +371,7 @@ export const supportedFilePickerTypes: any[] = [
         ".git",
         ".gff",
         ".gui",
+        ".hak",
         ".ifo",
         ".jrl",
         ".lip",
@@ -536,6 +537,12 @@ export const supportedFilePickerTypes: any[] = [
     },
   },
   {
+    description: "Hak Pak",
+    accept: {
+      "application/octet-stream": [".hak"],
+    },
+  },
+  {
     description: "RIM File",
     accept: {
       "application/octet-stream": [".rim"],
@@ -631,7 +638,7 @@ export const supportedFileDialogTypes: any[] = [
   {
     name: 'All Supported Formats',
     extensions: [
-      '2da', 'are', 'bic', 'bik', 'dlg', 'dwk', 'erf', 'fac', 'git', 'gff', 'gui', 'ifo',
+      '2da', 'are', 'bic', 'bik', 'dlg', 'dwk', 'erf', 'fac', 'git', 'gff', 'gui', 'hak', 'ifo',
       'jpg', 'jpeg', 'jrl', 'lip', 'lyt', 'mdl', 'mdl.ascii', 'mdx', 'mod', 'mp3', 'ncs',
       'nss', 'phn', 'png', 'psd', 'pth', 'pwk', 'res', 'rim', 'sav', 'ssf', 'tlk', 'tga', 'tpc', 'txi',
       'txt', 'utc', 'utd', 'ute', 'uti', 'utm', 'utp', 'uts', 'utt', 'utw', 'vis', 'wav',
@@ -659,6 +666,7 @@ export const supportedFileDialogTypes: any[] = [
   {name: 'Video File', extensions: ['bik']},
   {name: 'MOD File', extensions: ['mod']},
   {name: 'ERF File', extensions: ['erf', 'sav']},
+  {name: 'Hak Pak', extensions: ['hak']},
   {name: 'RIM File', extensions: ['rim']},
   {name: 'Model File', extensions: ['mdl', 'mdl.ascii', 'mdx', 'wok', 'pwk', 'dwk']},
   {name: 'Module File', extensions: ['git', 'ifo']},
