@@ -3,6 +3,7 @@ import type { Ray } from "@math";
 import type { Node } from "@gpu/scene/Node";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import type { AnimMeshShape } from "@engine/odyssey/AnimMeshShape";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 
 /** A model faded to this opacity or less lets the mouse through. */
@@ -12,7 +13,7 @@ const _inverse = new Matrix4();
 const _from = new Vector3();
 const _dir = new Vector3();
 
-type PickNode = Node & { odysseyModelNode?: OdysseyModelNode; opacity?: number };
+type PickNode = Node & { odysseyModelNode?: OdysseyModelNode; animMesh?: AnimMeshShape; opacity?: number };
 
 /**
  * How far along `ray` a model is hit, or Infinity. As in both games the ray
@@ -30,7 +31,7 @@ export function rayHitModel(ray: Ray, model: Node, maxDistance = Infinity, skip?
   let hit = false;
   if(source && isPickable(source)){
     node.updateWorldMatrix(true, false);
-    const distance = rayHitMesh(ray, source as OdysseyModelNodeMesh, node.matrixWorld);
+    const distance = rayHitMesh(ray, source as OdysseyModelNodeMesh, node.matrixWorld, node.animMesh?.positions);
     if(distance < nearest){
       nearest = distance;
       hit = true;
@@ -53,15 +54,16 @@ function isPickable(source: OdysseyModelNode): boolean {
     && !(type & OdysseyModelNodeType.Saber);
 }
 
-/** Distance along the world ray to the nearest front face of one mesh. */
-function rayHitMesh(ray: Ray, mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4): number {
-  const vertices = mesh.vertices, faces = mesh.faceIndices, count = mesh.faceCount | 0;
+/** Distance along the world ray to the nearest front face of one mesh, in the shape an animated one is in now. */
+function rayHitMesh(ray: Ray, mesh: OdysseyModelNodeMesh, matrixWorld: Matrix4, shape?: Float32Array): number {
+  const vertices = shape ?? mesh.vertices, faces = mesh.faceIndices, count = mesh.faceCount | 0;
   if(!vertices?.length || !faces || !count) return Infinity;
   // The direction keeps the ray's scale, so distances stay in world units.
   _inverse.copy(matrixWorld).invert();
   _from.copy(ray.origin).applyMatrix4(_inverse);
   _dir.copy(ray.origin).add(ray.direction).applyMatrix4(_inverse).sub(_from);
-  const box = mesh.boundingBox;
+  // The stored box is around the mesh at rest.
+  const box = shape ? undefined : mesh.boundingBox;
   if(box?.min && box?.max && !crossesBox(_from, _dir, box.min, box.max)) return Infinity;
 
   const fx = _from.x, fy = _from.y, fz = _from.z, dx = _dir.x, dy = _dir.y, dz = _dir.z;

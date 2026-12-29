@@ -14,6 +14,7 @@ import { applyForgeTheme } from "@apps/forge/settings/forgeTheme";
 import { restoreGameDirectoryHandlesToProfiles } from "@core/filesystem/gameDirectoryAccess";
 import { installFilePickers } from "@apps/forge/helpers/BrowserFiles";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
+import { projectAssets } from "@apps/forge/helpers/projectAssets";
 
 TXILanguageService.initTXILanguage();
 
@@ -62,6 +63,7 @@ const loadReactApplication = () => {
   KotOR.BootTimeline.mark('page');
   // Forge may export binary models; keep source bytes for MDL passthrough.
   KotOR.MDLLoader.preserveSourceBinary = true;
+  KotOR.ResourceLoader.ProjectFiles = projectAssets;
   await KotOR.ConfigClient.Init(KotOR.configClientDefaults);
   await Launcher.InitProfiles();
   await restoreGameDirectoryHandlesToProfiles();

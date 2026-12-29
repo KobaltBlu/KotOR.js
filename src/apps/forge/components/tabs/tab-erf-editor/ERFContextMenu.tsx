@@ -1,26 +1,16 @@
-import { canPickFolders } from "@apps/forge/helpers/BrowserFiles";
 import { writeFileSafely } from "@core/filesystem/writeFileSafely";
-import { whileExporting } from "@apps/forge/helpers/runningExports";
-import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
+import { exportArchiveEntries } from "@apps/forge/helpers/exportArchiveEntries";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from 'react';
 import { ContextMenuItem } from "@apps/forge/components/common/ContextMenu";
 import * as KotOR from "@apps/forge/KotOR";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
-import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
 import { openArchive, archiveEntries, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
-import { ForgeFileSystem } from "@apps/forge/ForgeFileSystem";
 
 declare const dialog: any;
 
-const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
-
-async function confirmExtractOverwrite(fileName: string, exists: boolean): Promise<boolean> {
-  if (!exists || !forgeArchivesSettings.get().confirmExtractOverwrite) {
-    return true;
-  }
-  return askConfirm({ title: `Overwrite ${fileName}?`, message: "It already exists in that folder.", confirmLabel: "Overwrite", danger: true });
-}
+const exportAllResourceTypes = [KotOR.ResourceTypes['erf'], KotOR.ResourceTypes['hak'], KotOR.ResourceTypes['mod'], KotOR.ResourceTypes['sav'], KotOR.ResourceTypes['rim']];
 
 export interface ERFContextMenuProps {
   archive: BrowsableArchive;
@@ -96,70 +86,15 @@ export const createERFContextMenuItems = (props: ERFContextMenuProps): ContextMe
       {
         id: 'export-all-files',
         label: `${resource.resRef}: Export All Files`,
-        onClick: () => whileExporting(async () => {
-          const exportBufferArchive = await archive.getResourceBufferByResRef(resource.resRef, resource.resType);
+        onClick: async () => {
           try {
-            const erf = await openArchive(exportBufferArchive);
-            if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.ELECTRON){
-              const savePath = await dialog.showSaveDialog({
-                title: 'Choose export directory',
-                properties: ['openDirectory', 'createDirectory'],
-              });
-              if(!savePath || savePath.canceled || !savePath.filePath){
-                console.error('save path invalid');
-                return;
-              }
-              console.log('savePath', savePath.filePath);
-              const resources = archiveEntries(erf);
-              for(const key of resources){
-                const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
-                const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
-                const dest = savePath.filePath + '/' + fileName;
-                const exists = await ForgeFileSystem.pathExists(dest);
-                if(!(await confirmExtractOverwrite(fileName, exists))){
-                  continue;
-                }
-                await writeFileSafely(dest, exportBuffer);
-              }
-            }else if(KotOR.ApplicationProfile.ENV == KotOR.ApplicationEnvironment.BROWSER){
-              if(!canPickFolders()) return;
-              const directoryHandle = await window.showDirectoryPicker({
-                mode: 'readwrite',
-              });
-              if(!directoryHandle){
-                console.error('directory handle invalid');
-                return;
-              }
-              const resources = archiveEntries(erf);
-              for(const key of resources){
-                const exportBuffer = await erf.getResourceBufferByResRef(key.resRef, key.resType);
-                const fileName = key.resRef+'.'+KotOR.ResourceTypes.getKeyByValue(key.resType);
-                let exists = false;
-                try {
-                  await directoryHandle.getFileHandle(fileName);
-                  exists = true;
-                } catch {
-                  exists = false;
-                }
-                if(!(await confirmExtractOverwrite(fileName, exists))){
-                  continue;
-                }
-                const fileHandle = await directoryHandle.getFileHandle(fileName, { create: true });
-                if(!fileHandle){
-                  console.error('file handle invalid');
-                  continue;
-                }
-                const ws: FileSystemWritableFileStream = await fileHandle.createWritable();
-                await ws.write(exportBuffer as any);
-                await ws.close();
-              }
-            }
-          }catch(e: any){
-            if(e?.name === 'AbortError') return;
+            const inner = await openArchive(await archive.getResourceBufferByResRef(resource.resRef, resource.resType));
+            await exportArchiveEntries(inner, archiveEntries(inner), resource.resRef);
+          } catch (e: any) {
             console.error(e);
             notifyError(`${resource.resRef}: files were not exported. ${e?.message || e}`);
           }
-        })
+        }
       }
     ]);
   }

@@ -6,6 +6,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import { OdysseyModelNodeSaber } from "@engine/odyssey/OdysseyModelNodeSaber";
 import { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
+import { clipMeshes } from "@engine/odyssey/binary/clipMeshes";
 import { faceAdjacency, meshBounds, vertexNormals } from "@engine/odyssey/binary/deriveMeshGeometry";
 import { Color, Vector3 } from "@math";
 import {
@@ -100,6 +101,7 @@ export function prepareModelForBinary(model: OdysseyModel, game?: OdysseyModelEn
     node.children?.forEach(visit);
   };
   if(model.rootNode) visit(model.rootNode);
+  for(const animation of model.animations ?? []) clipMeshes(animation).forEach(visit);
 }
 
 /**

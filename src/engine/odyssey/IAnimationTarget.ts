@@ -1,3 +1,4 @@
+import type { AnimMeshShape } from "@engine/odyssey/AnimMeshShape";
 import type { AnimatedChannel } from "@engine/odyssey/BoundAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
@@ -127,6 +128,8 @@ export interface IAnimatedNode {
   /** Emitter / light attached to this node (render-layer objects controllers drive). */
   emitter?: IAnimatedEmitter;
   light?: IAnimatedLight;
+  /** The shape of an animated mesh, which clips sample into. */
+  animMesh?: AnimMeshShape;
   /** Last animated values other than transforms, by controller type. */
   animatedChannels?: Map<number, AnimatedChannel>;
 }

@@ -12,7 +12,8 @@ import {
   type ERFBrowserViewMode,
 } from "@apps/forge/components/tabs/tab-erf-editor/ERFBrowserTypes";
 import { archiveEntries, openArchive, type BrowsableArchive } from "@apps/forge/helpers/browsableArchive";
-import { archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
+import { archiveBytesFor, archiveNameFor, editArchive, sameEntry, type ArchiveFile, type ArchiveLevel } from "@apps/forge/helpers/archiveEdit";
+import { exportArchiveEntries } from "@apps/forge/helpers/exportArchiveEntries";
 import { askOverwrite } from "@apps/forge/helpers/askOverwrite";
 import { askText, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { forgeArchivesSettings } from "@apps/forge/settings/forgeEditorsSettings";
@@ -21,6 +22,7 @@ import * as KotOR from "@apps/forge/KotOR";
 
 const arfArchiveTypes = [
   KotOR.ResourceTypes["erf"],
+  KotOR.ResourceTypes["hak"],
   KotOR.ResourceTypes["mod"],
   KotOR.ResourceTypes["sav"],
   KotOR.ResourceTypes["rim"],
@@ -34,10 +36,14 @@ const ARCHIVE_DESCRIPTIONS: Record<string, string> = {
   rim: "Resource Image (RIM)",
 };
 
-/** An archive is saved as the kind it is: the games look for each by its extension. */
-function archiveSaveType(ext: string = ""): FilePickerAcceptType {
+/**
+ * An archive is saved as the kind it is: the games look for each by its
+ * extension. An ERF may be saved as a hak pak too, and the other way round.
+ */
+function archiveSaveTypes(ext: string = ""): FilePickerAcceptType[] {
   const kind = ext.toLowerCase() in ARCHIVE_DESCRIPTIONS ? ext.toLowerCase() : "erf";
-  return { description: ARCHIVE_DESCRIPTIONS[kind], accept: { "application/octet-stream": [`.${kind}`] } };
+  const kinds = kind === "erf" ? ["erf", "hak"] : kind === "hak" ? ["hak", "erf"] : [kind];
+  return kinds.map((k) => ({ description: ARCHIVE_DESCRIPTIONS[k], accept: { "application/octet-stream": [`.${k}`] } }));
 }
 
 export class TabERFEditorState extends TabState {
@@ -58,8 +64,23 @@ export class TabERFEditorState extends TabState {
   sortKey: ERFBrowserSortKey = "name";
   sortDir: ERFBrowserSortDir = "asc";
   filterQuery: string = "";
-  selectedNode: FileBrowserNode | undefined;
+  /** Every selected node of the open folder. */
+  private selection: ReadonlySet<FileBrowserNode> = new Set();
+  /** The selected node the keyboard moves from. */
+  private current: FileBrowserNode | undefined;
+  /** Where a range starts. */
+  private anchor: FileBrowserNode | undefined;
   browserGeneration: number = 0;
+
+  get selectedNode(): FileBrowserNode | undefined {
+    return this.current;
+  }
+
+  /** Select this node alone, or nothing. */
+  set selectedNode(node: FileBrowserNode | undefined) {
+    this.current = this.anchor = node;
+    this.selection = new Set(node ? [node] : []);
+  }
 
   constructor(options: BaseTabStateOptions = {}) {
     super(options);
@@ -68,7 +89,7 @@ export class TabERFEditorState extends TabState {
     this.sortKey = archives.sortKey;
     this.sortDir = archives.sortDir;
     this.setContentView(<TabERFEditor tab={this}></TabERFEditor>);
-    this.saveTypes = [archiveSaveType(this.file?.ext)];
+    this.saveTypes = archiveSaveTypes(this.file?.ext);
     this.openFile();
   }
 
@@ -95,23 +116,23 @@ export class TabERFEditorState extends TabState {
       const erf = this.erf = new KotOR.ERFObject();
       erf.inMemory = true;
       erf.buffer = new Uint8Array(0);
-      const isMod = file.reskey === KotOR.ResourceTypes.mod;
-      erf.header.fileType = isMod ? "MOD " : "ERF ";
+      const kind = file.reskey === KotOR.ResourceTypes.mod ? "mod" : file.reskey === KotOR.ResourceTypes.hak ? "hak" : "erf";
+      erf.header.fileType = `${kind.toUpperCase()} `;
       erf.header.fileVersion = "V1.0";
       erf.header.languageCount = 0;
       erf.header.localizedStringSize = 0;
       erf.header.entryCount = 0;
-      this.saveTypes = [archiveSaveType(file.ext)];
+      this.saveTypes = archiveSaveTypes(file.ext);
       this.root = new FileBrowserNode({
-        name: this.tabName || (isMod ? "MOD" : "ERF"),
+        name: this.tabName || kind.toUpperCase(),
         type: "group",
         data: {
           archive: this.erf,
           size: 0,
           offset: 0,
           resId: -1,
-          resType: isMod ? KotOR.ResourceTypes.mod : KotOR.ResourceTypes.erf,
-          typeLabel: isMod ? "mod" : "erf",
+          resType: KotOR.ResourceTypes[kind],
+          typeLabel: kind,
           isFolder: true,
         },
       });
@@ -129,7 +150,7 @@ export class TabERFEditorState extends TabState {
       this.erf = await openArchive(response.buffer);
       this.bytes = response.buffer;
       this.clearUndoHistory();
-      this.saveTypes = [archiveSaveType(this.erf instanceof KotOR.RIMObject ? "rim" : file.ext)];
+      this.saveTypes = archiveSaveTypes(this.erf instanceof KotOR.RIMObject ? "rim" : file.ext);
       this.root = await this.buildFileBrowser(this.erf);
       this.root.name = this.tabName || this.root.name;
       this.files = this.root.nodes;
@@ -141,12 +162,12 @@ export class TabERFEditorState extends TabState {
     return this.erf;
   }
 
-  async getExportBuffer(_resref?: string, _ext?: string): Promise<Uint8Array> {
+  async getExportBuffer(_resref?: string, ext?: string): Promise<Uint8Array> {
     await this.work;
     if (this.erf) {
-      return this.bytes;
+      return archiveBytesFor(this.bytes, ext);
     }
-    return super.getExportBuffer(_resref, _ext);
+    return super.getExportBuffer(_resref, ext);
   }
 
   async buildFileBrowser(archive: BrowsableArchive, parent?: FileBrowserNode) {
@@ -299,9 +320,20 @@ export class TabERFEditorState extends TabState {
     await this.edit(`Replace ${node.name}`, (files) => files.map((entry) => (sameEntry(entry, key) ? { ...entry, data } : entry)), node.name);
   }
 
-  async removeEntry(node: FileBrowserNode): Promise<void> {
-    const key = node.data?.resource;
-    if (key) await this.edit(`Remove ${node.name}`, (files) => files.filter((file) => !sameEntry(file, key)));
+  async removeEntries(nodes: FileBrowserNode[]): Promise<void> {
+    const keys = nodes.map((node) => node.data?.resource).filter(Boolean);
+    if (!keys.length) return;
+    await this.edit(
+      nodes.length === 1 ? `Remove ${nodes[0].name}` : `Remove ${nodes.length} files`,
+      (files) => files.filter((file) => !keys.some((key) => sameEntry(file, key))),
+    );
+  }
+
+  async exportEntries(nodes: FileBrowserNode[]): Promise<void> {
+    const archive = this.getCurrentArchive();
+    if (!archive) return;
+    const folder = (this.getCwd()?.name || this.tabName).replace(/\.[^.]*$/, "");
+    await exportArchiveEntries(archive, nodes.map((node) => node.data.resource).filter(Boolean), folder);
   }
 
   async renameEntry(node: FileBrowserNode): Promise<void> {
@@ -369,9 +401,36 @@ export class TabERFEditorState extends TabState {
     this.notifyBrowserChanged();
   }
 
-  selectNode(node: FileBrowserNode | undefined) {
-    this.selectedNode = node;
+  /** Select a node alone, add it or take it out, or select up to it from the last one picked. */
+  selectNode(node: FileBrowserNode | undefined, how: "only" | "toggle" | "range" = "only") {
+    const visible = this.getVisibleNodes();
+    const from = this.anchor ? visible.indexOf(this.anchor) : -1;
+    const to = node ? visible.indexOf(node) : -1;
+    if (how === "range" && from >= 0 && to >= 0) {
+      this.selection = new Set(visible.slice(Math.min(from, to), Math.max(from, to) + 1));
+      this.current = node;
+    } else if (how === "toggle" && node) {
+      const selection = new Set(this.selectedNodes);
+      if (!selection.delete(node)) selection.add(node);
+      this.selection = selection;
+      this.anchor = node;
+      this.current = selection.has(node) ? node : [...selection].pop();
+    } else {
+      this.selectedNode = node;
+    }
     this.notifyBrowserChanged();
+  }
+
+  selectAll() {
+    const visible = this.getVisibleNodes();
+    this.selection = new Set(visible);
+    if (!this.current || !this.selection.has(this.current)) this.current = this.anchor = visible[0];
+    this.notifyBrowserChanged();
+  }
+
+  /** The selected nodes in the order they are listed. Ones the filter hides don't count. */
+  get selectedNodes(): FileBrowserNode[] {
+    return this.getVisibleNodes().filter((node) => this.selection.has(node));
   }
 
   enterFolder(node: FileBrowserNode) {

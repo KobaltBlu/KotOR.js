@@ -612,7 +612,7 @@ export const TabSaveGameEditor = function (props: BaseTabProps) {
     if (!doc) {
       return <p className="tab-savegame-editor__muted">Loading…</p>;
     }
-    const erfLike = new Set(["sav", "erf", "mod"]);
+    const erfLike = new Set(["sav", "erf", "hak", "mod"]);
     return (
       <div className="tab-savegame-editor__pane">
         <h4 className="tab-savegame-editor__section-title">Save folder</h4>

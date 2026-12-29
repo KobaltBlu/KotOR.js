@@ -492,7 +492,10 @@ export async function collectTxiReferencedTextures(allTextures: Set<string>): Pr
 
 export async function fetchTextureBuffer(resref: string): Promise<{ filename: string; buffer: Uint8Array; txi?: Uint8Array } | undefined> {
   try {
-    const result = await KotOR.TextureLoader.tpcLoader.findTPC(resref);
+    // A TGA that is used in place of the texture pack's TPC is the one to export.
+    const result = await KotOR.TextureLoader.tpcLoader.prefersTPC(resref)
+      ? await KotOR.TextureLoader.tpcLoader.findTPC(resref)
+      : undefined;
     if (result?.buffer?.length) {
       return { filename: `${resref}.tpc`, buffer: result.buffer };
     }

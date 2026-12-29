@@ -1,6 +1,6 @@
 export * from "@engine/odyssey/OdysseyModel";
 export * from "@engine/odyssey/export/odysseyModelAscii";
-export { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
+export { isTextModel, parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 export { preprocessMdlAscii, tokenizeMdlAscii, MDLAsciiTokenStream, MDLAsciiParseError } from "@engine/odyssey/export/OdysseyModelAsciiTokenizer";
 export * from "@engine/odyssey/OdysseyModelNode";
 export * from "@engine/odyssey/OdysseyModelNodeMesh";
@@ -13,6 +13,8 @@ export * from "@engine/odyssey/IAnimationTarget";
 export * from "@engine/odyssey/AnimationPoseBuffer";
 export * from "@engine/odyssey/resolveFrameCursor";
 export * from "@engine/odyssey/OdysseyModelAnimationNode";
+export * from "@engine/odyssey/AnimMeshShape";
+export * from "@engine/odyssey/animMeshTracks";
 export * from "@engine/odyssey/OdysseyModelNodeAABB";
 export * from "@engine/odyssey/OdysseyModelNodeAnimMesh";
 export * from "@engine/odyssey/OdysseyModelNodeDangly";

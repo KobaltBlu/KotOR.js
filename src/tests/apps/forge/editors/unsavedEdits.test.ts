@@ -291,7 +291,7 @@ describe("saving", () => {
     }
   });
 
-  test.each(["erf", "mod", "sav"])("Save As offers .%s for an archive of that kind", (ext) => {
+  test.each(["erf", "hak", "mod", "sav"])("Save As offers .%s for an archive of that kind", (ext) => {
     const tab = bare("TabERFEditorState", ext, {});
     expect(tab.saveTypes[0].accept["application/octet-stream"]).toEqual([`.${ext}`]);
   });

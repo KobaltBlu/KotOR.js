@@ -9,6 +9,7 @@ import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnim
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { unpackTracks } from "@engine/odyssey/animMeshTracks";
 import { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
@@ -171,9 +172,8 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
       sg = f.smoothingGroup !== undefined ? f.smoothingGroup : 1;
       materialIndex = f.materialIndex;
     }
-    const sgOut = sg === 0 ? 1 : sg;
     s += nl + "    ";
-    s += a + " " + b + " " + c + "  " + sgOut;
+    s += a + " " + b + " " + c + "  " + sg;
     if (mesh.MDXDataBitmap & OdysseyModelMDXFlag.UV1) {
       s += "  " + a + " " + b + " " + c;
     } else {
@@ -294,8 +294,12 @@ function emitAnimMesh(mesh: OdysseyModelNodeAnimMesh, nl: string): string {
     s += nl + "  " + keyword + " " + list.length;
     for (const v of list) s += nl + "    " + prepareFloat(v[0]) + " " + prepareFloat(v[1]) + " " + prepareFloat(v[2]);
   };
-  rows("animverts", mesh.animVerts ?? []);
-  rows("animtverts", mesh.animTVerts ?? []);
+  // The authored rows go by the vertices the model was made with. Where the
+  // file split those into more, the rows are given for the vertices as they are.
+  const authored = (list: [number, number, number][], tracks: Float32Array, frames: number, width: 2 | 3) =>
+    !frames || list.length === tracks.length / width ? list : unpackTracks(tracks, frames, width);
+  rows("animverts", authored(mesh.animVerts, mesh.positionTracks, mesh.positionFrames, 3));
+  rows("animtverts", authored(mesh.animTVerts, mesh.uvTracks, mesh.uvFrames, 2));
   return s;
 }
 
@@ -584,8 +588,12 @@ function emitKeyedController(
 
 function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode, nl: string, opts: ExportOdysseyModelAsciiOptions): string {
   let s = "";
-  s += nl + "    node dummy " + anode.name;
+  s += nl + "    node " + (anode.animMesh ? "animmesh " : "dummy ") + anode.name;
   s += nl + "      parent " + (anode.parent ? anode.parent.name : "NULL");
+  if (anode.animMesh) {
+    if (anode.animMesh.vertices?.length) s += emitMeshAscii(anode.animMesh, model, nl + "    ");
+    s += emitAnimMesh(anode.animMesh, nl + "    ");
+  }
   const geo = geometryNodeForName(model, anode.name);
   for (const [, c] of anode.controllers) {
     s += emitKeyedController(c as OdysseyController & { data: IOdysseyControllerFrameGeneric[] }, geo, nl, opts);

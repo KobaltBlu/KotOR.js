@@ -8,6 +8,7 @@ import {
   MDX_SENTINEL_SKIN,
 } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import { clipMeshes } from "@engine/odyssey/binary/clipMeshes";
 
 type MDXMeshEntry = {
   mesh: OdysseyModelNodeMesh;
@@ -101,7 +102,10 @@ export class OdysseyModelBinaryMDXWriter {
     const nameOrder = (entry: MDXMeshEntry) =>
       typeof entry.mesh.nameIndex === "number" ? entry.mesh.nameIndex : Number.MAX_SAFE_INTEGER;
     nonSkin.sort((a, b) => nameOrder(a) - nameOrder(b));
-    return [...nonSkin, ...skin];
+    // The animated meshes of the clips have rows of their own.
+    const clips = (model.animations ?? []).flatMap((animation) => clipMeshes(animation))
+      .map((mesh): MDXMeshEntry => ({ mesh, isSkin: false }));
+    return [...nonSkin, ...skin, ...clips];
   }
 
   private static inferStride(mesh: OdysseyModelNodeMesh): number {

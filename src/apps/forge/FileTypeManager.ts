@@ -124,6 +124,7 @@ export class FileTypeManager {
         ForgeState.tabManager.addTab(new TabLIPEditorState({editorFile: res}));
       break;
       case 'erf':
+      case 'hak':
       case 'mod':
       case 'rim':
         ForgeState.tabManager.addTab(new TabERFEditorState({editorFile: res}));

@@ -19,6 +19,7 @@ type PathNode = Node & {
   controllers?: Map<number, { data: PathFrame[] }>;
   light?: unknown;
   emitter?: unknown;
+  animMesh?: unknown;
 };
 
 /** One part's path: a world box per key segment (or one box for a part that stays put). */
@@ -187,7 +188,8 @@ export class AnimatorPathCulling {
     target.traverse((child: Node) => {
       if (!ok) return;
       const n = child as PathNode;
-      if (n.light || n.emitter) { ok = false; return; }
+      // An animated mesh may reach farther than the shape it is in now.
+      if (n.light || n.emitter || n.animMesh) { ok = false; return; }
       if (child !== target && moving.has(child)) { ok = false; return; }
       if (!(child instanceof Mesh)) return;
       if (child.castShadow) { ok = false; return; }

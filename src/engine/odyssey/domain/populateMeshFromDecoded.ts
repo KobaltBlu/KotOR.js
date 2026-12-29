@@ -43,14 +43,11 @@ export type DecodedAnimMeshSamples = {
   samplePeriod?: number;
   animVerts?: [number, number, number][];
   animTVerts?: [number, number, number][];
-  dataPtr1Payload?: Float32Array;
-  dataPtr1?: number;
-  dataCount1?: number;
-  padding24?: number;
-  animVerticesPtr?: number;
-  animTexVerticesPtr?: number;
-  animVerticesCount?: number;
-  animTexVerticesCount?: number;
+  animNormals?: Float32Array;
+  positionFrames?: number;
+  positionTracks?: Float32Array;
+  uvFrames?: number;
+  uvTracks?: Float32Array;
 };
 
 /**
@@ -153,16 +150,11 @@ export function populateAnimMeshFromDecoded(
   if (decoded.samplePeriod !== undefined) node.samplePeriod = decoded.samplePeriod;
   if (decoded.animVerts) node.animVerts = decoded.animVerts;
   if (decoded.animTVerts) node.animTVerts = decoded.animTVerts;
-  if (decoded.dataPtr1 !== undefined) node.dataPtr1 = decoded.dataPtr1;
-  if (decoded.dataCount1 !== undefined) node.dataCount1 = decoded.dataCount1;
-  if (decoded.dataPtr1Payload !== undefined) node.dataPtr1Payload = decoded.dataPtr1Payload;
-  if (decoded.padding24 !== undefined) node.padding24 = decoded.padding24;
-  if (decoded.animVerticesPtr !== undefined) node.animVerticesPtr = decoded.animVerticesPtr;
-  if (decoded.animTexVerticesPtr !== undefined) node.animTexVerticesPtr = decoded.animTexVerticesPtr;
-  if (decoded.animVerticesCount !== undefined) node.animVerticesCount = decoded.animVerticesCount;
-  if (decoded.animTexVerticesCount !== undefined) {
-    node.animTexVerticesCount = decoded.animTexVerticesCount;
-  }
+  if (decoded.animNormals) node.animNormals = decoded.animNormals;
+  if (decoded.positionFrames !== undefined) node.positionFrames = decoded.positionFrames;
+  if (decoded.positionTracks) node.positionTracks = decoded.positionTracks;
+  if (decoded.uvFrames !== undefined) node.uvFrames = decoded.uvFrames;
+  if (decoded.uvTracks) node.uvTracks = decoded.uvTracks;
 }
 
 /**

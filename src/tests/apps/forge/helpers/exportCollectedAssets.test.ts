@@ -10,7 +10,7 @@ jest.mock("@apps/forge/states/modal/ModalExtractionProgressState", () => ({}));
 jest.mock("@apps/forge/helpers/BrowserFiles", () => ({ canPickFolders: () => true }));
 jest.mock("@apps/forge/KotOR", () => ({
   ResourceTypes: { tga: 3, txi: 2022 },
-  TextureLoader: { tpcLoader: { findTPC: async () => ({ buffer: new Uint8Array([7]) }) } },
+  TextureLoader: { tpcLoader: { prefersTPC: async () => true, findTPC: async () => ({ buffer: new Uint8Array([7]) }) } },
 }));
 
 import { exportCollectedAssets } from "@apps/forge/helpers/AssetExtraction";

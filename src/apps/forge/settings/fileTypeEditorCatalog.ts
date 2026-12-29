@@ -99,6 +99,7 @@ export const FILE_TYPE_EDITOR_GROUPS: FileTypeEditorGroup[] = [
     label: "Archives",
     entries: [
       { ext: "erf", label: "ERF archive", editors: ["native", "hex"] },
+      { ext: "hak", label: "Hak pak (HAK)", editors: ["native", "hex"] },
       { ext: "mod", label: "Module archive (MOD)", editors: ["native", "hex"] },
       { ext: "sav", label: "Save game / save archive (SAV)", editors: ["native", "hex"] },
     ],

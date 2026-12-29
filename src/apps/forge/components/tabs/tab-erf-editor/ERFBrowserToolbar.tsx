@@ -29,10 +29,20 @@ const VIEW_MODES: { id: ERFBrowserViewMode; icon: string; title: string }[] = [
 
 export function ERFBrowserToolbar(props: ERFBrowserToolbarProps) {
   const { tab } = props;
+  const selected = tab.selectedNodes;
+  const listed = tab.getVisibleNodes();
 
   return (
     <div className="erf-toolbar">
       <ForgeButton size="sm" onClick={props.onAddFiles}>Add Files...</ForgeButton>
+      <ForgeButton
+        size="sm"
+        variant="outline-secondary"
+        disabled={!listed.length}
+        onClick={() => void tab.exportEntries(selected.length ? selected : listed)}
+      >
+        {selected.length ? `Export Selected (${selected.length})...` : tab.filterQuery.trim() ? `Export Listed (${listed.length})...` : "Export All..."}
+      </ForgeButton>
       <ForgeInput
         className="erf-toolbar__filter"
         placeholder="Filter current folder…"

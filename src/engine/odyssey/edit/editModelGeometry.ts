@@ -16,6 +16,9 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyModelAABBNode";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { clipMeshes } from "@engine/odyssey/binary/clipMeshes";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { aabbSplitFlags } from "@engine/odyssey/export/odysseyModelAsciiParser";
 import { setNodeRestPosition } from "@engine/odyssey/edit/editModelNode";
@@ -228,14 +231,26 @@ export function recalculateNormals(mesh: OdysseyModelNodeMesh): void {
   refreshMeshData(mesh);
 }
 
-/** Scale the mesh about its own origin. A skin can't be: its bones place it. */
-export function scaleMesh(mesh: OdysseyModelNodeMesh, scale: Vec): void {
+/** Change every sampled position of an animated mesh: its own samples, and those `model`'s clips play on it. */
+function editSamples(mesh: OdysseyModelNodeMesh, model: OdysseyModel | undefined, change: (row: { [i: number]: number }, at: number) => void): void {
+  const name = String(mesh.name ?? '').toLowerCase();
+  const clips = (model?.animations ?? []).flatMap((clip) => clipMeshes(clip)).filter((m) => String(m.name ?? '').toLowerCase() === name);
+  for (const samples of [mesh, ...clips]) {
+    if (!(samples instanceof OdysseyModelNodeAnimMesh)) continue;
+    for (const row of samples.animVerts) change(row, 0);
+    for (let i = 0; i < samples.positionTracks.length; i += 3) change(samples.positionTracks, i);
+    if (samples !== mesh) for (let i = 0; i < (samples.vertices?.length ?? 0); i += 3) change(samples.vertices, i);
+  }
+}
+
+/** Scale the mesh about its own origin, with what `model`'s clips play on it. A skin can't be: its bones place it. */
+export function scaleMesh(mesh: OdysseyModelNodeMesh, scale: Vec, model?: OdysseyModel): void {
   if (isSkin(mesh)) throw new GeometryEditError("A skin's vertices are placed by its bones, so it can't be scaled here.");
   if (!scale.x || !scale.y || !scale.z) throw new GeometryEditError('A scale of zero would flatten the mesh.');
   const s = [scale.x, scale.y, scale.z];
   const v = mesh.vertices;
   for (let i = 0; i < v.length; i++) v[i] *= s[i % 3];
-  for (const row of (mesh as any).animVerts ?? []) for (let k = 0; k < 3; k++) row[k] *= s[k];
+  editSamples(mesh, model, (row, at) => { for (let k = 0; k < 3; k++) row[at + k] *= s[k]; });
   // Normals follow the inverse scale; tangents follow the scale.
   const rescale = (arr: ArrayLike<number> & { [i: number]: number } | undefined, by: (k: number) => number) => {
     if (!arr?.length) return;
@@ -263,9 +278,9 @@ export function scaleMesh(mesh: OdysseyModelNodeMesh, scale: Vec): void {
  * Move the mesh's pivot to the centre of its bounds: the vertices move one
  * way and the node the other, so nothing moves in the model, and the
  * node's children keep their places. Returns how far the pivot moved, in
- * the node's own space.
+ * the node's own space. What `model`'s clips play on the mesh moves with it.
  */
-export function centerMeshPivot(mesh: OdysseyModelNodeMesh): Vec {
+export function centerMeshPivot(mesh: OdysseyModelNodeMesh, model?: OdysseyModel): Vec {
   if (isSkin(mesh)) throw new GeometryEditError("A skin's vertices are placed by its bones, so its pivot can't move.");
   const box = new Box3();
   for (let i = 0; i < (mesh.verticesCount | 0); i++) box.expandByPoint(vertex(mesh, i));
@@ -273,7 +288,7 @@ export function centerMeshPivot(mesh: OdysseyModelNodeMesh): Vec {
   if (offset.lengthSq() < 1e-12) return { x: 0, y: 0, z: 0 };
   const v = mesh.vertices;
   for (let i = 0; i < v.length; i += 3) { v[i] -= offset.x; v[i + 1] -= offset.y; v[i + 2] -= offset.z; }
-  for (const row of (mesh as any).animVerts ?? []) { row[0] -= offset.x; row[1] -= offset.y; row[2] -= offset.z; }
+  editSamples(mesh, model, (row, at) => { row[at] -= offset.x; row[at + 1] -= offset.y; row[at + 2] -= offset.z; });
   // The node moves by the offset as its parent sees it: turned by the node's own rotation.
   const q = mesh.quaternion;
   const moved = offset.clone().applyQuaternion(new Quaternion(q.x, q.y, q.z, q.w));
