@@ -1,9 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
+import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameEffectDurationType } from '@core/enums/effects/GameEffectDurationType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
 import { EffectVisualEffect } from '@engine/effects/EffectVisualEffect';
 import type { SpellCastInstance } from '@engine/combat/SpellCastInstance';
+import type { CombatAttackData } from '@engine/combat/CombatAttackData';
+import type { Creature } from '@engine/module/creature/Creature';
 import type { GameObject } from '@engine/module/game-object/GameObject';
+import { HeardAs } from '@engine/multiplayer/multiplayerRole';
 import { decodeShared, SharedEvent } from '@engine/multiplayer/shared/sharedEvents';
 import { looksTopic, VisualSender } from '@engine/multiplayer/shared/VisualSender';
 import { Vector3 } from '@math';
@@ -68,5 +72,22 @@ describe('VisualSender', () => {
     const { sent, sender } = listen();
     sender.castStopped({} as SpellCastInstance);
     expect(sent).toHaveLength(0);
+  });
+
+  it('tells whom a shot was meant for and how it was turned', () => {
+    const { sent, sender } = listen();
+    const attack = {
+      weaponAttackType: 1, reaxnDelay: 200, reactObject: { id: 9 }, attackResult: AttackResult.DEFLECTED, deflectedTravelMs: 350,
+    } as unknown as CombatAttackData;
+    sender.bolt({ id: 7 } as Creature, attack, new Vector3(1, 2, 3));
+    expect(decodeShared(SharedEvent.Bolt, sent[0][1])).toMatchObject({ shooter: 7, defender: 9, result: AttackResult.DEFLECTED, onwardMs: 350 });
+  });
+
+  it('sends blows and sounds', () => {
+    const { sent, sender } = listen();
+    sender.hit({ id: 7 } as Creature, { reactObject: { id: 9 }, attackResult: AttackResult.CRITICAL_HIT, weaponAttackType: 2 } as unknown as CombatAttackData);
+    sender.sound(thing([]), HeardAs.Voice, 'laugh');
+    expect(decodeShared(SharedEvent.Hit, sent[0][1])).toEqual({ attacker: 7, target: 9, result: AttackResult.CRITICAL_HIT, weapon: 2 });
+    expect(decodeShared(SharedEvent.Sound, sent[1][1])).toEqual({ object: 7, heardAs: HeardAs.Voice, resref: 'laugh' });
   });
 });

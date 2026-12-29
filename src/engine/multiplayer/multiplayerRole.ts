@@ -137,12 +137,23 @@ export interface MovieHooks {
   notice(): string;
 }
 
+/** How a shared sound is played. Sent, so never reuse a number. */
+export enum HeardAs {
+  Blow = 0,
+  Voice = 1,
+  Script = 2,
+}
+
 export interface VisualHooks {
   /** An effect was put on something. */
   onObject(object: GameObject, effect: GameEffect): void;
   atPlace(effect: GameEffect, position: Vector3): void;
   groundMark(position: Vector3): void;
   bolt(shooter: Creature, attack: CombatAttackData, target: Vector3): void;
+  /** A melee blow landed. */
+  hit(attacker: Creature, attack: CombatAttackData): void;
+  /** Something made a sound that no animation makes by itself. */
+  sound(object: GameObject, heardAs: HeardAs, resRef: string): void;
   castStarted(cast: SpellCastInstance): void;
   castReleased(cast: SpellCastInstance, flightMs: number): void;
   castStopped(cast: SpellCastInstance): void;

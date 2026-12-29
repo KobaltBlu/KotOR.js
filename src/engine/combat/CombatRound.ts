@@ -40,7 +40,7 @@ import { getPathPersonalSpace } from "@engine/combat/attackRange";
 import {
   spawnGroundMark,
 } from "@engine/combat/rangedImpactVfx";
-import { playHitFlinch, playHitSparks } from "@engine/combat/hitSparks";
+import { showHit } from "@engine/combat/hitSparks";
 import { showsNumbersFor } from "@engine/combat/floatingNumbers";
 import { playSpecialAttackVisual } from "@engine/combat/specialAttackVisuals";
 import { hasVisualLos } from "@engine/pathfinding/visualLos";
@@ -1455,8 +1455,7 @@ export class CombatRound {
     if(!scripted){
       CombatRound.resolveOnHitVisuals(attack, owner);
     }
-    playHitSparks(attack, owner);
-    playHitFlinch(attack);
+    showHit(attack, owner);
 
     // Melee damage — floaty only for player attacker
     const showFloaty = CombatRound.shouldShowCombatFloaty(owner);

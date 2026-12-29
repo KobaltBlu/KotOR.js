@@ -11,6 +11,7 @@ import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import type { Door } from "@engine/module/door/Door";
+import { HeardAs, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import type { SWWeaponSound } from "@engine/rules/SWWeaponSound";
 
 /**
@@ -84,6 +85,7 @@ function play(attacker: Creature, resRef: string | undefined): void {
   if(!resRef || resRef === '****') return;
   attacker.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
   attacker.audioEmitter.playSoundFireAndForget(resRef);
+  sharedVisuals()?.sound(attacker, HeardAs.Blow, resRef);
 }
 
 function cryOut(attack: CombatAttackData): void {

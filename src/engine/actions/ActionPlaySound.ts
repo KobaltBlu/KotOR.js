@@ -1,6 +1,7 @@
 import { Action } from "@engine/actions/Action";
 import { ActionStatus } from "@core/enums/actions/ActionStatus";
 import { ActionType } from "@core/enums/actions/ActionType";
+import { HeardAs, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 
 /**
  * ActionPlaySound class.
@@ -29,6 +30,7 @@ export class ActionPlaySound extends Action {
 
     if(this.owner.audioEmitter){
       this.owner.audioEmitter.playSound(resRef);
+      sharedVisuals()?.sound(this.owner, HeardAs.Script, resRef);
     }
 
     return ActionStatus.COMPLETE;

@@ -46,6 +46,7 @@ import {
   resolveOverlayStopFlags,
   resolveOverlayStartFlags,
 } from '@engine/module/animation/resolvePlaybackMode';
+import { isMultiplayerGuest } from '@engine/multiplayer/multiplayerRole';
 import { LOOPING_OVERLAY_IDS } from '@engine/module/animation/setAnimationModeTables';
 import { appliedHeadLookPitch, applyHeadTrackingToHturn, headLookPitch, headWorldPitch, stripHeadTrackingFromHturn } from '@engine/module/creature/applyHeadTrackingToHturn';
 import { poseTransitionRows } from '@engine/module/animation/poseTransitions';
@@ -148,6 +149,11 @@ export class CreatureAnimationService {
     private readonly runtime: GameObjectRuntimeContext = getDefaultRuntimeContext(),
   ) {}
 
+  /** On a guest: a clip the host has started, which no line of a talk here can hold up. */
+  private isShownForHost(): boolean {
+    return isMultiplayerGuest() && !this.host.animationState.started && getDefaultRuntimeContext().getMode() !== EngineMode.DIALOG;
+  }
+
   updateAnimationState(){
 
     if(!(this.host.model instanceof GpuOdysseyModel))
@@ -185,6 +191,7 @@ export class CreatureAnimationService {
       !isForcePushRecovering(this.host) &&
       // Nor does it hold up a pose that starts with a fall, whose clip has the flag too.
       !this.host.animationState.next?.length &&
+      !this.isShownForHost() &&
       (
         ((getDefaultRuntimeContext().getMode() == EngineMode.DIALOG) && this.host.dialogAnimation) ||
         isDialogAnimation(this.host.animationState.animation)
@@ -463,7 +470,7 @@ export class CreatureAnimationService {
   private isHoldingFall(): boolean {
     const index = this.host.animationState.index;
     return (index == ModuleCreatureAnimState.KNOCKED_DOWN || index == ModuleCreatureAnimState.KNOCKED_DOWN2)
-      && this.host.isKnockedDown();
+      && (this.host.heldByHost || this.host.isKnockedDown());
   }
 
   /** On the way up from a knockdown, to stand or already moving off. */
@@ -503,6 +510,8 @@ export class CreatureAnimationService {
    * Also honor animations.2da pause flag on the current clip.
    */
   promoteIdleCombatAnimation(){
+    // The host has already picked the pose they are held in.
+    if(this.host.heldByHost) return;
     if(this.host.combatMode === CombatMode.COUNTERSPELL){
       if(
         this.host.animationState.index == ModuleCreatureAnimState.PAUSE ||

@@ -1,7 +1,7 @@
 import { guestLeaderOf } from "@engine/multiplayer/hero/followers";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { extendGuestTrails } from "@engine/pathfinding/followTrail";
-import { driveRemoteCreature, isRemotelyPlayed, openRemoteContainer, sharedPazaak } from "@engine/multiplayer/multiplayerRole";
+import { driveRemoteCreature, HeardAs, isRemotelyPlayed, openRemoteContainer, sharedPazaak, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import { getActiveSetStateType, isMobileSetState } from "@engine/effects/setStateEffect";
 import { HEARTBEAT_MIN_MS, resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import type { LogPart } from "@engine/combat/combatLog";
@@ -261,6 +261,11 @@ import { BODY_FALL_MAX_DISTANCE, BODY_FALL_MIN_DISTANCE, bodyFallSound } from "@
 import { darkSideFace } from "@engine/rules/SWHead";
 import { creatureTurnStep, turnStepDirection } from "@engine/movement/facing";
 
+
+/** Heard by one player alone, or played on each machine when the creature falls or hides. */
+const VOICES_NOT_SHARED: ReadonlySet<number> = new Set([
+  SSFType.SELECT_1, SSFType.SELECT_2, SSFType.SELECT_3, SSFType.DEAD, SSFType.STEALTH,
+]);
 
 /**
 * Creature class.
@@ -3226,7 +3231,7 @@ export class Creature extends GameObject {
   }
 
   isDebilitated(){
-    return this.combatService.isDebilitated();
+    return this.heldByHost || this.combatService.isDebilitated();
   }
 
   setCommadable(bCommandable = 0){
@@ -4860,10 +4865,13 @@ export class Creature extends GameObject {
     }
     const resref = this.ssf.GetSoundResRef(type).replace(/\0.*$/g,'');
     if(resref != ''){
-      if(this.audioEmitter){
-        this.audioEmitter.playVoiceLine(resref, this.getSoundSetPriorityGroup());
-      }
+      this.sayVoiceLine(resref);
+      if(!VOICES_NOT_SHARED.has(type)) sharedVisuals()?.sound(this, HeardAs.Voice, resref);
     }
+  }
+
+  sayVoiceLine(resRef: string){
+    this.audioEmitter?.playVoiceLine(resRef, this.getSoundSetPriorityGroup());
   }
 
   updateDestroyFade(delta: number = 0): void {

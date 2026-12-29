@@ -82,6 +82,10 @@ export enum SharedEvent {
   Tip = 40,
   /** The tutorial messages this guest has seen. */
   SeenTips = 41,
+  /** A melee blow landed. */
+  Hit = 42,
+  /** Something made a sound. */
+  Sound = 43,
 }
 
 export enum FadeKind {
@@ -147,7 +151,13 @@ export const SHARED_CODECS = {
   [SharedEvent.Flash]: struct({
     place: u8, object: u32, row: i32, hook: text(64), caster: u32, durationType: u8, seconds: f32, x: f32, y: f32, z: f32,
   }),
-  [SharedEvent.Bolt]: struct({ shooter: u32, offHand: bool, flightMs: f32, x: f32, y: f32, z: f32 }),
+  [SharedEvent.Bolt]: struct({
+    shooter: u32, offHand: bool, flightMs: f32, x: f32, y: f32, z: f32,
+    /** Whom it was meant for, how that went, and how long it flies on after they turn it. */
+    defender: u32, result: u8, onwardMs: f32,
+  }),
+  [SharedEvent.Hit]: struct({ attacker: u32, target: u32, result: u8, weapon: u8 }),
+  [SharedEvent.Sound]: struct({ object: u32, heardAs: u8, resref: text(32) }),
   [SharedEvent.Cast]: struct({
     serial: u32, caster: u32, target: u32, spell: i32, x: f32, y: f32, z: f32,
     conjureMs: f32, castMs: f32, path: i32, held: bool, landing: bool, models: list(text(32), 8),

@@ -1,7 +1,9 @@
+import { AudioPriorityGroup } from "@core/enums/audio/AudioPriorityGroup";
 import { GameEffectDurationType } from "@core/enums/effects/GameEffectDurationType";
 import { GameEffectType } from "@core/enums/effects/GameEffectType";
 import type { CombatAttackData } from "@engine/combat/CombatAttackData";
 import { spawnCombatProjectile } from "@engine/combat/CombatProjectile";
+import { playHitSparks } from "@engine/combat/hitSparks";
 import { spawnGroundMark } from "@engine/combat/rangedImpactVfx";
 import { SpellCastInstance } from "@engine/combat/SpellCastInstance";
 import type { GameEffect } from "@engine/effects/GameEffect";
@@ -9,6 +11,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { ownHero } from "@engine/multiplayer/hero/storyParty";
+import { HeardAs } from "@engine/multiplayer/multiplayerRole";
 import { FlashPlace } from "@engine/multiplayer/shared/sharedEvents";
 import type { SharedBody, SharedEvent } from "@engine/multiplayer/shared/sharedEvents";
 import EngineLocation from "@engine/runtime/EngineLocation";
@@ -118,13 +121,38 @@ export class VisualPlayer {
     module.addEffect(effect, new EngineLocation(body.x, body.y, body.z));
   }
 
-  bolt({ shooter, offHand, flightMs, x, y, z }: SharedBody<SharedEvent.Bolt>): void {
+  bolt({ shooter, offHand, flightMs, x, y, z, defender, result, onwardMs }: SharedBody<SharedEvent.Bolt>): void {
     const creature = object(shooter) as Creature | undefined;
     if(!creature) return;
-    spawnCombatProjectile(creature, {
+    const projectile = spawnCombatProjectile(creature, {
       rangedAttack: true, weaponAttackType: offHand ? 2 : 1, reaxnDelay: flightMs,
       rangedTargetX: x, rangedTargetY: y, rangedTargetZ: z,
+      reactObject: object(defender), attackResult: result, deflectedTravelMs: onwardMs,
     } as CombatAttackData);
+    if(!projectile) return;
+    // The host sends the defender's swing and the mark on the ground by themselves.
+    projectile.swingBy = undefined;
+    projectile.splat = undefined;
+  }
+
+  hit({ attacker, target, result, weapon }: SharedBody<SharedEvent.Hit>): void {
+    const creature = object(attacker) as Creature | undefined;
+    if(!creature) return;
+    // A flinch comes with the other animations.
+    playHitSparks({ reactObject: object(target), attackResult: result, weaponAttackType: weapon } as CombatAttackData, creature);
+  }
+
+  sound({ object: id, heardAs, resref }: SharedBody<SharedEvent.Sound>): void {
+    const source = object(id);
+    if(!source?.audioEmitter) return;
+    if(heardAs === HeardAs.Voice){
+      (source as Creature).sayVoiceLine?.(resref);
+    }else if(heardAs === HeardAs.Blow){
+      source.audioEmitter.setPriorityGroupId(AudioPriorityGroup.COMBAT);
+      source.audioEmitter.playSoundFireAndForget(resref);
+    }else{
+      source.audioEmitter.playSound(resref);
+    }
   }
 
   cast(body: SharedBody<SharedEvent.Cast>): void {

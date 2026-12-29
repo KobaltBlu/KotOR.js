@@ -22,6 +22,7 @@ jest.mock("@engine/runtime/context/defaultRuntimeContext", () => ({
 }));
 
 import "@engine/module/Trigger";
+import { setMultiplayerRole } from "@engine/multiplayer/multiplayerRole";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { ModuleCreatureAnimState as S } from "@core/enums/module/ModuleCreatureAnimState";
 import { GameObjectType } from "@core/enums/module/GameObjectType";
@@ -328,5 +329,51 @@ describe("a body swapped for another kind", () => {
     clipEnds();
     host.swapBody(false);
     expect(played).toEqual(["meditate"]);
+  });
+});
+
+describe("landing after being thrown", () => {
+  const land = () => {
+    host.animationState = { index: S.PRONE, animation: { ...TABLE_FALL, dialog: "1" }, started: false, speed: 1 };
+    played = [];
+    frames();
+    return played;
+  };
+  const TABLE_FALL = { name: "g1y1", looping: "0", fireforget: "1" };
+  afterEach(() => setMultiplayerRole("single"));
+
+  it("is shown on a guest, whom the host tells which clip to play", () => {
+    setMultiplayerRole("guest");
+    expect(land()).toEqual(["g1y1"]);
+  });
+
+  it("is left to the throw itself anywhere else", () => {
+    expect(land()).toEqual([]);
+  });
+});
+
+describe("someone the host says is held", () => {
+  it("keeps the pose the host picked, even in a fight", () => {
+    host.combatData.combatState = true;
+    pose(S.PAUSE);
+    host.heldByHost = true;
+    played = [];
+    host.animationService.promoteIdleCombatAnimation();
+    expect(host.animationState.index).toBe(S.PAUSE);
+    host.heldByHost = false;
+    host.animationService.promoteIdleCombatAnimation();
+    expect(host.animationState.index).toBe(S.READY);
+  });
+
+  it("stays down until the host lets them up", () => {
+    host.isKnockedDown = () => false;
+    host.isDebilitated = () => true;
+    host.heldByHost = true;
+    pose(S.KNOCKED_DOWN);
+    clipEnds();
+    expect(host.animationState.index).toBe(S.KNOCKED_DOWN);
+    host.heldByHost = false;
+    clipEnds();
+    expect(host.animationState.index).not.toBe(S.KNOCKED_DOWN);
   });
 });

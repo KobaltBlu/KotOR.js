@@ -7,6 +7,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimState";
 import { spawnWorldImpactVfx } from "@engine/combat/rangedImpactVfx";
+import { sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 
 /**
  * What a melee blow does to whatever it hits: sparks, and beasts and droids flinch.
@@ -66,6 +67,14 @@ export function playHitFlinch(attack: CombatAttackData): void {
   const creature = target as Creature;
   if(!creature.isSimpleCreature() || creature.isDebilitated()) return;
   creature.playOverlayAnimation(ModuleCreatureAnimState.DAMAGED);
+}
+
+/** What everyone sees of a melee blow that lands. */
+export function showHit(attack: CombatAttackData, attacker: Creature): void {
+  if(!attack.reactObject || !meleeBlowLanded(attack)) return;
+  sharedVisuals()?.hit(attacker, attack);
+  playHitSparks(attack, attacker);
+  playHitFlinch(attack);
 }
 
 /** A melee blow landed: sparks at a creature's impact node, or on a door. */

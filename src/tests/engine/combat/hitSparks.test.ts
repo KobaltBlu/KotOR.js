@@ -2,14 +2,15 @@
  * Sparks thrown off by a melee blow, both games.
  * @jest-environment node
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 const mockSpawn = jest.fn();
 jest.mock('@engine/combat/rangedImpactVfx', () => ({ spawnWorldImpactVfx: (...args: unknown[]) => mockSpawn(...args) }));
 
-import { hitSparkOrientation, playHitFlinch, playHitSparks } from '@engine/combat/hitSparks';
+import { hitSparkOrientation, playHitFlinch, playHitSparks, showHit } from '@engine/combat/hitSparks';
 import { AttackResult } from '@core/enums/combat/AttackResult';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { Vector3 } from '@math';
 
 const attacker: any = { position: new Vector3(0, 2, 0), context: 'ctx' };
@@ -90,5 +91,19 @@ describe('hitSparkOrientation', () => {
     expectClose(up(new Vector3(0, 2, 0)), [0, -s, c]);
     expectClose(up(new Vector3(2, 0, 0)), [-s, 0, c]);
     expectClose(up(new Vector3(-2, 0, 0)), [s, 0, c]);
+  });
+});
+
+describe('showHit', () => {
+  afterEach(() => setMultiplayerRole('single'));
+
+  it('tells guests of blows that land and of no others', () => {
+    const hit = jest.fn();
+    setMultiplayerRole('host', { visuals: { hit } as any });
+    showHit(blow({ attackResult: AttackResult.MISS }), attacker);
+    showHit(blow({ rangedAttack: true }), attacker);
+    expect(hit).not.toHaveBeenCalled();
+    showHit(blow({ reactObject: target(GameObjectType.Door) }), attacker);
+    expect(hit).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { GameEffectType } from '@core/enums/effects/GameEffectType';
 import type { GameEffect } from '@engine/effects/GameEffect';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
-import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { HeardAs, setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
 import { VisualPlayer } from '@engine/multiplayer/shared/VisualPlayer';
 import { GameState } from '@engine/runtime/GameState';
 
@@ -104,5 +104,23 @@ describe('a disguise a guest is shown', () => {
     wear(2, HOST_LOOKS);
     wear(3, UNIFORM);
     expect([worn(player), worn(standIn)]).toEqual([[HOST_LOOKS], [UNIFORM]]);
+  });
+});
+
+describe('a sound a guest is told of', () => {
+  it('is played the way the host played it', () => {
+    const played: string[] = [];
+    player.sayVoiceLine = (resref: string) => played.push(`voice ${resref}`);
+    player.audioEmitter = {
+      setPriorityGroupId(){},
+      playSound: (resref: string) => played.push(`script ${resref}`),
+      playSoundFireAndForget: (resref: string) => played.push(`blow ${resref}`),
+    };
+    const visuals = new VisualPlayer();
+    visuals.sound({ object: 2, heardAs: HeardAs.Voice, resref: 'a' });
+    visuals.sound({ object: 2, heardAs: HeardAs.Blow, resref: 'b' });
+    visuals.sound({ object: 2, heardAs: HeardAs.Script, resref: 'c' });
+    visuals.sound({ object: 99, heardAs: HeardAs.Script, resref: 'd' });
+    expect(played).toEqual(['voice a', 'blow b', 'script c']);
   });
 });
