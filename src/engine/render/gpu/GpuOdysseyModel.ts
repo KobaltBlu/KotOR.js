@@ -30,12 +30,14 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { BLENDED_ALPHA, type GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, followAnimMesh, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/gpuEditorMeshes";
 import type { OdysseyParticleEmitter } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { AnimMeshShape } from "@engine/odyssey/AnimMeshShape";
 
 /** Remove every item matching `test` from `list`, in place. */
 function removeWhere<T>(list: T[], test: (item: T) => boolean): void {
@@ -217,6 +219,7 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
   animatedMaterial?: GpuAnimatedMaterial;
   light?: GpuOdysseyLight;
   emitter?: OdysseyParticleEmitter;
+  animMesh?: AnimMeshShape;
   controllers?: Map<number, OdysseyController>;
   controllerHelpers: Record<string, any> = {};
   transitionState = { position: new Vector3(), quaternion: new Quaternion() };
@@ -1417,6 +1420,16 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         node.mesh = mesh;
       }
     }
+    if (source instanceof OdysseyModelNodeAnimMesh && source.vertices?.length) {
+      // Kept for one that is never drawn as well: the mouse still meets it.
+      node.animMesh = new AnimMeshShape(source);
+      if (node.mesh) {
+        // The stand-in for a mesh the game leaves undrawn has three vertices to a face.
+        const corners = isMesh ? undefined : source.indices?.length ? source.indices : source.faceIndices;
+        followAnimMesh(node.mesh, node.animMesh, source, corners);
+      }
+      if (node.shadowMesh) followAnimMesh(node.shadowMesh, node.animMesh, source);
+    }
     if ((type & OdysseyModelNodeType.AABB) && options.aabbMeshes) {
       const mesh = buildAabbMesh(source as unknown as AabbNodeFaces);
       if (mesh) {
@@ -1443,6 +1456,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** Take down what buildNodeContent made for `node`: its mesh (with its dangly, trail and skin bindings), emitter and light. */
   private clearNodeContent(node: GpuOdysseyNode): void {
     const mesh = node.mesh;
+    node.animMesh = undefined;
     removeWhere(this.shadowMeshes, (m) => m === mesh || m === node.shadowMesh);
     if (node.shadowMesh) node.remove(node.shadowMesh);
     node.shadowMesh = undefined;
@@ -1506,12 +1520,15 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (!source || !textures) return false;
     const previous = this.skins.find((s) => s.mesh === node.mesh);
     const hadSkin = !!previous;
+    const shape = node.animMesh;
     this.clearNodeContent(node);
     node.controllers = source.controllers;
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
     const pending: Promise<void>[] = [];
     const emitter = this.buildNodeContent(node, source, textures, pending, options);
+    // With the MDL node unchanged, an animated mesh stays in the shape it was in.
+    if (keepSkinBones && shape) node.animMesh?.copy(shape);
     if (emitter) {
       const reference = node.children.find((child) => ((child as GpuOdysseyNode).odysseyModelNode?.nodeType ?? 0) & OdysseyModelNodeType.Reference);
       this.emitters.push({ node, emitter, reference: (reference as GpuOdysseyNode | undefined) ?? null });

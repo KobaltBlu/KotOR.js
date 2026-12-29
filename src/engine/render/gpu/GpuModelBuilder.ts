@@ -9,6 +9,8 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import type { OdysseyModelNodeSkin } from "@engine/odyssey/OdysseyModelNodeSkin";
+import type { AnimMeshShape } from "@engine/odyssey/AnimMeshShape";
+import { startingShape } from "@engine/odyssey/animMeshTracks";
 import { BLENDED_ALPHA, type GpuTextureCache, type GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
 import { dirtSlot } from "@engine/managers/dirt/proceduralDirt";
 import odysseyStaticSource from "@engine/render/gpu/shaders/odysseyStatic.wgsl";
@@ -119,7 +121,7 @@ export function castsPartShadow(node: OdysseyModelNode): boolean {
 export function buildShadowMesh(node: OdysseyModelNodeMesh): Mesh | null {
   const geometry = new Geometry();
   geometry.name = node.name ?? '';
-  geometry.setAttribute('position', Float32Array.from(node.vertices), 3);
+  geometry.setAttribute('position', Float32Array.from(startingShape(node).vertices), 3);
   setOdysseyIndex(geometry, node, node.vertices.length / 3, true);
   const mesh = new Mesh(geometry, SHADOW_ONLY_MATERIAL);
   mesh.name = node.name ?? '';
@@ -179,10 +181,10 @@ function isStaticMesh(node: OdysseyModelNode): boolean {
 
 /** Interleave an MDL mesh's streams into one vertex array. */
 export function interleaveStaticVertices(node: Pick<OdysseyModelNodeMesh, 'vertices' | 'normals' | 'tvectors'>): Float32Array {
-  const positions = node.vertices;
+  const { vertices: positions, uvs } = startingShape(node);
   const count = Math.floor(positions.length / 3);
   const normals = node.normals?.length >= count * 3 ? node.normals : null;
-  const uv = node.tvectors?.[0]?.length >= count * 2 ? node.tvectors[0] : null;
+  const uv = uvs && uvs.length >= count * 2 ? uvs : null;
   const uv1 = node.tvectors?.[1]?.length >= count * 2 ? node.tvectors[1] : uv;
   const out = new Float32Array(count * FLOATS_PER_VERTEX);
   for (let i = 0; i < count; i++) {
@@ -193,6 +195,35 @@ export function interleaveStaticVertices(node: Pick<OdysseyModelNodeMesh, 'verti
     if (uv1) { out[o + 8] = uv1[i * 2]; out[o + 9] = uv1[i * 2 + 1]; }
   }
   return out;
+}
+
+/**
+ * Redraw a mesh in the shape of an animated one as it changes. Its vertices are
+ * the shape's, in the same order, or the ones `corners` names.
+ */
+export function followAnimMesh(mesh: Mesh, shape: AnimMeshShape, node: Pick<OdysseyModelNodeMesh, 'MDXDataBitmap'>, corners?: ArrayLike<number>): void {
+  const { geometry } = mesh;
+  const write = (name: string, values: Float32Array, width: number): void => {
+    const attribute = geometry.getAttribute(name);
+    if (!attribute) return;
+    const step = attribute.stride ? attribute.stride / 4 : width;
+    const at = (attribute.offset ?? 0) / 4;
+    const { array } = attribute;
+    const count = corners?.length ?? values.length / width;
+    for (let v = 0; v < count; v++) {
+      const from = (corners?.[v] ?? v) * width;
+      for (let c = 0; c < width; c++) array[v * step + at + c] = values[from + c];
+    }
+    geometry.markDataChanged(array);
+  };
+  // A mesh without a second UV set was given a copy of its first.
+  const ownSecond = !!(node.MDXDataBitmap & OdysseyModelMDXFlag.UV2);
+  shape.follow((positions, uvs) => {
+    if (positions) write('position', positions, 3);
+    if (!uvs) return;
+    write('uv', uvs, 2);
+    if (!ownSecond) write('uv1', uvs, 2);
+  });
 }
 
 /** Floats per vertex of the three directions a bump map is read along. */

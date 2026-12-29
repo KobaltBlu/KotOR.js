@@ -15,6 +15,7 @@ import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimation
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { packAnimMesh } from "@engine/odyssey/animMeshTracks";
 import { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import { OdysseyModelNodeLight } from "@engine/odyssey/OdysseyModelNodeLight";
@@ -431,7 +432,14 @@ function parseAabbPreorder(s: MDLAsciiTokenStream, faces: OdysseyFace3[]): IOdys
   return node;
 }
 
-function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MDLAsciiTokenStream): void {
+/**
+ * `field` is offered each line first, and returns whether it read it. `shape`
+ * is the mesh an animated one with no vertices of its own moves.
+ */
+function parseMeshBody(
+  model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MDLAsciiTokenStream,
+  field?: (word: string) => boolean, shape: OdysseyModelNodeMesh = mesh,
+): void {
   // Same empty typed buffers as binary mesh read before tverts/faces.
   initMeshGeometryDefaults(mesh);
 
@@ -446,6 +454,7 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MDLAs
     if (w === "newanim" || w === "donemodel" || w === "beginmodelgeom" || w === "endmodelgeom") {
       break;
     }
+    if (field?.(w)) continue;
 
     s.take();
 
@@ -609,6 +618,12 @@ function parseMeshBody(model: OdysseyModel, mesh: OdysseyModelNodeMesh, s: MDLAs
   mesh.MDXDataBitmap = mesh instanceof OdysseyModelNodeSaber ? 0 : mdxFlags;
   if (!mesh.diffuse) mesh.diffuse = new Color(1, 1, 1);
   if (!mesh.ambient) mesh.ambient = new Color(1, 1, 1);
+  if (mesh instanceof OdysseyModelNodeAnimMesh) {
+    const source = verts.length ? mesh : shape;
+    const count = (source.vertices?.length ?? 0) / 3;
+    mesh.verticesCount = count;
+    packAnimMesh(mesh, count, (source.tvectors?.[0]?.length ?? 0) / 2 || count);
+  }
 }
 
 function syncEmitterFlagsFromNFlags(em: OdysseyModelNodeEmitter): void {
@@ -884,34 +899,49 @@ function parseAnimationNode(
   parentAnim: OdysseyModelAnimationNode | undefined,
 ): OdysseyModelAnimationNode {
   s.expectWord("node");
-  s.expectWord("dummy");
+  const animated = s.peek()?.text.toLowerCase() === "animmesh";
+  if (animated) s.take();
+  else s.expectWord("dummy");
   const nodeName = cleanName(s.take().text);
   const an = new OdysseyModelAnimationNode(anim);
   an.name = nodeName;
   an.parent = parentAnim as OdysseyModelAnimationNode;
   const geo = model.nodes.get(nodeName);
 
-  while (!s.eof) {
-    const p = s.peek()!;
-    const w = p.text.toLowerCase();
-    if (w === "endnode") {
-      s.take();
-      break;
-    }
+  const readField = (w: string): boolean => {
     if (w === "node") {
       const child = parseAnimationNode(model, anim, s, an);
       an.children.push(child);
-      continue;
+      return true;
     }
+    if (w !== "parent" && !w.endsWith("key") && !w.includes("bezier")) return false;
     s.take();
     if (w === "parent") {
       (an as OdysseyModelAnimationNode & { _animParentName?: string })._animParentName = cleanName(s.take().text);
-    } else if (w.endsWith("key") || w.includes("bezier")) {
+    } else {
       const c = parseKeyedList(s, geo, geo?.nodeType ?? OdysseyModelNodeType.Header, w);
       if (c && (c as { type?: number }).type !== undefined) {
         an.controllers.set((c as { type: OdysseyModelControllerType }).type, c as any);
       }
     }
+    return true;
+  };
+
+  if (animated) {
+    const mesh = new OdysseyModelNodeAnimMesh(undefined as any);
+    mesh.name = nodeName;
+    mesh.setType(OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Anim);
+    an.setType(mesh.nodeType);
+    an.animMesh = mesh;
+    parseMeshBody(model, mesh, s, readField, geo instanceof OdysseyModelNodeMesh ? geo : mesh);
+  }
+  while (!s.eof) {
+    const w = s.peek()!.text.toLowerCase();
+    if (w === "endnode") {
+      s.take();
+      break;
+    }
+    if (!readField(w)) s.take();
   }
 
   return an;
@@ -929,6 +959,8 @@ function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   anim.functionPointer0 = FN_PTR_PC_K1_MODEL;
   anim.functionPointer1 = FN_PTR_PC_K1_MODEL;
 
+  // Listed one after another, each naming its parent, or nested.
+  const listed: OdysseyModelAnimationNode[] = [];
   while (!s.eof) {
     const p = s.peek()!;
     const w = p.text.toLowerCase();
@@ -939,8 +971,7 @@ function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
       break;
     }
     if (w === "node") {
-      anim.rootNode = parseAnimationNode(model, anim, s, undefined);
-      anim.nodes = flattenAnimNodes(anim.rootNode);
+      listed.push(parseAnimationNode(model, anim, s, undefined));
       continue;
     }
     s.take();
@@ -954,7 +985,7 @@ function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
     }
   }
 
-  resolveAnimParents(anim);
+  resolveAnimParents(anim, listed);
   model.animations.push(anim);
 }
 
@@ -1085,23 +1116,28 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   model.rootNode = root;
 }
 
-function resolveAnimParents(anim: OdysseyModelAnimation): void {
-  if (!anim.rootNode) return;
+/** Join a clip's listed nodes into one tree by the parents they name. */
+function resolveAnimParents(anim: OdysseyModelAnimation, listed: OdysseyModelAnimationNode[]): void {
+  if (!listed.length) return;
   const byName = new Map<string, OdysseyModelAnimationNode>();
-  function walk(n: OdysseyModelAnimationNode) {
-    byName.set(n.name, n);
-    for (const c of n.children) walk(c);
+  for (const n of listed.flatMap(flattenAnimNodes)) {
+    if (!byName.has(n.name)) byName.set(n.name, n);
   }
-  walk(anim.rootNode);
-  for (const n of byName.values()) {
-    const want = (n as OdysseyModelAnimationNode & { _animParentName?: string })._animParentName;
-    if (!want || want.toLowerCase() === "null") continue;
-    const p = byName.get(cleanName(want));
-    if (p) {
-      n.parent = p;
-      if (!p.children.includes(n)) p.children.push(n);
-    }
+  const parentOf = (n: OdysseyModelAnimationNode) => {
+    const want = cleanName((n as OdysseyModelAnimationNode & { _animParentName?: string })._animParentName ?? "null");
+    const p = want === "null" ? undefined : byName.get(want);
+    return p === n ? undefined : p;
+  };
+  const root = listed.find((n) => !parentOf(n)) ?? listed[0];
+  for (const n of listed) {
+    if (n === root) continue;
+    // One whose parent the clip doesn't list goes under the root.
+    const p = parentOf(n) ?? root;
+    n.parent = p;
+    p.children.push(n);
   }
+  anim.rootNode = root;
+  anim.nodes = flattenAnimNodes(root);
 }
 
 /**

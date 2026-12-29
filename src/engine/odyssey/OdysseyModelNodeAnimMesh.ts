@@ -10,8 +10,8 @@ import { populateAnimMeshFromDecoded } from "@engine/odyssey/domain/populateMesh
  * Animated mesh (AnimMesh, node type 0x00A1).
  *
  * Extends TriMesh with time-sampled vertex positions and texture coordinates.
- * Binary layout: 332-byte TriMesh extra + 56-byte AnimMesh extra (468 bytes total
- * beyond the 80-byte base node header).
+ * Binary layout: the TriMesh extra, then a 56-byte AnimMesh extra. A clip's
+ * node may be one too, and then its samples are the ones that clip plays.
  * 
  * @see <https://synchro.codeberg.page/rakata/api/rakata_formats/mdl/types/struct.MdlAnimMesh.html>
  */
@@ -25,22 +25,21 @@ export class OdysseyModelNodeAnimMesh extends OdysseyModelNodeMesh {
   /** Animated texture coordinates, 3 floats per entry. */
   animTVerts: [number, number, number][] = [];
 
-  /** Relocated when {@link dataCount1} is non-zero. */
-  dataPtr1: number = 0;
-  dataCount1: number = 0;
-  dataPtr1Payload: Float32Array | undefined;
+  /** Animated vertex normals, 3 floats per entry. Neither game draws with them. */
+  animNormals: Float32Array = new Float32Array(0);
 
-  /** Padding on disk. */
-  padding24: number = 0;
+  /** Frames in {@link positionTracks} and {@link uvTracks}. */
+  positionFrames: number = 0;
+  uvFrames: number = 0;
 
-  /** Runtime-only fields (zero on disk); preserved for round-trip fidelity. */
-  animVerticesPtr: number = 0;
-  animTexVerticesPtr: number = 0;
-  animVerticesCount: number = 0;
-  animTexVerticesCount: number = 0;
+  /** What the games play: each vertex's positions (3 floats a frame), vertex by vertex. See animMeshTracks. */
+  positionTracks: Float32Array = new Float32Array(0);
+  /** Each vertex's texture coordinates (2 floats a frame), vertex by vertex. */
+  uvTracks: Float32Array = new Float32Array(0);
 
   animVertsArrayDefinition: IOdysseyArrayDefinition;
   animTVertsArrayDefinition: IOdysseyArrayDefinition;
+  animNormalsArrayDefinition: IOdysseyArrayDefinition;
 
   constructor(parent: OdysseyModelNode) {
     super(parent);
@@ -60,37 +59,38 @@ export class OdysseyModelNodeAnimMesh extends OdysseyModelNodeMesh {
     const animVerts = this.readVec3Array(base, this.animVertsArrayDefinition);
     const animTVerts = this.readVec3Array(base, this.animTVertsArrayDefinition);
 
-    const dataPtr1 = this.odysseyModel.mdlReader.readUInt32();
-    const dataCount1 = this.odysseyModel.mdlReader.readUInt32();
+    this.animNormalsArrayDefinition = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
+    const animNormals = this.readFloats(base + this.animNormalsArrayDefinition.offset, this.animNormalsArrayDefinition.count * 3);
 
-    let dataPtr1Payload: Float32Array | undefined;
-    if (dataCount1 > 0 && dataPtr1 > 0) {
-      dataPtr1Payload = OdysseyModelUtility.ReadArrayFloats(
-        this.odysseyModel.mdlReader,
-        base + dataPtr1,
-        dataCount1,
-      );
-    }
-
-    const padding24 = this.odysseyModel.mdlReader.readUInt32();
-    const animVerticesPtr = this.odysseyModel.mdlReader.readUInt32();
-    const animTexVerticesPtr = this.odysseyModel.mdlReader.readUInt32();
-    const animVerticesCount = this.odysseyModel.mdlReader.readUInt32();
-    const animTexVerticesCount = this.odysseyModel.mdlReader.readUInt32();
+    const positionsAt = this.odysseyModel.mdlReader.readUInt32();
+    const uvsAt = this.odysseyModel.mdlReader.readUInt32();
+    let positionFrames = this.odysseyModel.mdlReader.readUInt32();
+    let uvFrames = this.odysseyModel.mdlReader.readUInt32();
+    const positionTracks = this.readFloats(base + positionsAt, positionFrames * this.verticesCount * 3);
+    const uvTracks = this.readFloats(base + uvsAt, uvFrames * this.verticesCount * 2);
+    if (!positionTracks.length) positionFrames = 0;
+    if (!uvTracks.length) uvFrames = 0;
 
     populateAnimMeshFromDecoded(this, {
       samplePeriod,
       animVerts,
       animTVerts,
-      dataPtr1,
-      dataCount1,
-      dataPtr1Payload,
-      padding24,
-      animVerticesPtr,
-      animTexVerticesPtr,
-      animVerticesCount,
-      animTexVerticesCount,
+      animNormals,
+      positionFrames,
+      positionTracks,
+      uvFrames,
+      uvTracks,
     });
+  }
+
+  /** A copy of `count` floats; none if the file ends before they do. */
+  private readFloats(at: number, count: number): Float32Array {
+    const reader = this.odysseyModel.mdlReader;
+    if (!count || at + count * 4 > reader.buffer.byteLength) {
+      if (count) console.warn(`${this.name}: animated mesh samples run past the end of the model`);
+      return new Float32Array(0);
+    }
+    return OdysseyModelUtility.ReadArrayFloats(reader, at, count).slice();
   }
 
   private readVec3Array(

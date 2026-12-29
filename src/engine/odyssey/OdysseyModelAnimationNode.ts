@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from "@math";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import type { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
 
 /**
  * OdysseyModelAnimationNode class.
@@ -18,6 +19,8 @@ export class OdysseyModelAnimationNode extends OdysseyModelNode {
   children: OdysseyModelAnimationNode[] = [];
   animation: OdysseyModelAnimation;
   sourceNodeUUID: string;
+  /** The mesh samples this clip plays, when the node is an animated mesh. */
+  animMesh?: OdysseyModelNodeAnimMesh;
 
   constructor(animation?: OdysseyModelAnimation){
     super(undefined);

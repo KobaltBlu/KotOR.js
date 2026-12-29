@@ -7,6 +7,7 @@ import type { IOdysseyModelAABBNode } from "@engine/interface/odyssey/IOdysseyMo
 import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
+import type { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimationNode";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
@@ -128,6 +129,17 @@ function sameFrames(a: IOdysseyControllerFrameGeneric[], b: IOdysseyControllerFr
   return true;
 }
 
+/** The model's name list, with any names only its clips' nodes have. */
+function namesOf(model: OdysseyModel): string[] {
+  const names = [...(model.names ?? [])];
+  const visit = (node: OdysseyModelAnimationNode) => {
+    if(node.nameIndex === undefined && !names.includes(node.name)) names.push(node.name);
+    node.children?.forEach(visit);
+  };
+  for(const animation of model.animations ?? []) if(animation.rootNode) visit(animation.rootNode);
+  return names;
+}
+
 /**
  * Writes an {@link OdysseyModel}'s MDL from its node graph. Blocks follow the
  * order the original tools used: the headers and name table, each
@@ -142,6 +154,7 @@ export class OdysseyModelBinaryMDLWriter {
   private buf = new MDLBuffer();
   /** Where each geometry node was written. */
   private written = new Map<OdysseyModelNode, number>();
+  private names: string[] = [];
   private readonly k2: boolean;
   private readonly meshSize: number;
 
@@ -197,7 +210,7 @@ export class OdysseyModelBinaryMDLWriter {
     buf.u32(header + 0xb0, this.mdxSize);
     buf.u32(header + 0xb4, mh.mdxOffset ?? 0);
 
-    const names = model.names ?? [];
+    const names = this.names = namesOf(model);
     const nameOffsets = buf.alloc(names.length * 4);
     buf.array(header + 0xb8, nameOffsets, names.length);
     names.forEach((name, i) => buf.u32(nameOffsets + i * 4, buf.string(name)));
@@ -272,12 +285,20 @@ export class OdysseyModelBinaryMDLWriter {
   private writeNode(node: OdysseyModelNode, rootAt: number, parentAt: number, animation: boolean, counter: { count: number }): number {
     const { buf } = this;
     counter.count++;
-    const type = animation ? OdysseyModelNodeType.Header : (node.nodeType ?? node.type);
-    const at = buf.alloc(MDL_NODE_HEADER_SIZE + (animation ? 0 : this.subheaderSize(type)));
+    // A clip's node holds only keys, unless it is an animated mesh.
+    const clipMesh = animation ? (node as OdysseyModelAnimationNode).animMesh : undefined;
+    const type = !animation ? (node.nodeType ?? node.type)
+      : clipMesh ? OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh | OdysseyModelNodeType.Anim
+      : OdysseyModelNodeType.Header;
+    const at = buf.alloc(MDL_NODE_HEADER_SIZE + this.subheaderSize(type));
     if(!animation) this.written.set(node, at);
     buf.u16(at + 0x00, type);
-    buf.u16(at + 0x02, node.nodeNumber ?? 0);
-    buf.u16(at + 0x04, node.nameIndex ?? 0);
+    // A model read from text has no numbers, nor its clips name indices. A
+    // clip's node finds the part it moves by number, so both take the name's.
+    const nameIndex = node.nameIndex ?? Math.max(0, this.names.indexOf(node.name));
+    const moved = animation ? this.model.nodes?.get(node.name) : undefined;
+    buf.u16(at + 0x02, node.nodeNumber ?? moved?.nodeNumber ?? nameIndex);
+    buf.u16(at + 0x04, nameIndex);
     buf.u16(at + 0x06, node.padding ?? 0);
     buf.u32(at + 0x08, rootAt);
     buf.u32(at + 0x0c, parentAt);
@@ -289,7 +310,7 @@ export class OdysseyModelBinaryMDLWriter {
     buf.f32(at + 0x24, node.quaternion.y);
     buf.f32(at + 0x28, node.quaternion.z);
 
-    if(!animation) this.writeSubheaders(node, type, at + MDL_NODE_HEADER_SIZE);
+    this.writeSubheaders(clipMesh ?? node, type, at + MDL_NODE_HEADER_SIZE);
 
     const children = node.children ?? [];
     const childrenAt = buf.alloc(children.length * 4);
@@ -552,27 +573,25 @@ export class OdysseyModelBinaryMDLWriter {
 
   private writeAnimMesh(mesh: OdysseyModelNodeAnimMesh, at: number){
     const { buf } = this;
-    const node = mesh as any;
-    buf.f32(at, node.samplePeriod ?? 0);
-    const writeVec3s = (list: [number, number, number][] | undefined, defAt: number) => {
-      const items = list ?? [];
-      const listAt = buf.alloc(items.length * 12);
-      items.forEach((v, i) => { buf.f32(listAt + i * 12, v[0]); buf.f32(listAt + i * 12 + 4, v[1]); buf.f32(listAt + i * 12 + 8, v[2]); });
-      buf.array(defAt, listAt, items.length);
-      return { at: listAt, count: items.length };
+    buf.f32(at, mesh.samplePeriod ?? 0);
+    const writeVec3s = (list: [number, number, number][], defAt: number, def: IOdysseyArrayDefinition | undefined) => {
+      const listAt = buf.alloc(list.length * 12);
+      list.forEach((v, i) => { buf.f32(listAt + i * 12, v[0]); buf.f32(listAt + i * 12 + 4, v[1]); buf.f32(listAt + i * 12 + 8, v[2]); });
+      buf.array(defAt, listAt, list.length, this.allocated(def, list.length));
     };
-    const verts = writeVec3s(node.animVerts, at + 4);
-    const tverts = writeVec3s(node.animTVerts, at + 16);
-    const payload: ArrayLike<number> = node.dataPtr1Payload ?? [];
-    const payloadAt = buf.alloc(payload.length * 4);
-    for(let i = 0; i < payload.length; i++) buf.f32(payloadAt + i * 4, payload[i]);
-    buf.u32(at + 28, payload.length ? payloadAt : 0);
-    buf.u32(at + 32, payload.length);
-    buf.u32(at + 36, node.padding24 ?? 0);
-    buf.u32(at + 40, verts.count ? verts.at : 0);
-    buf.u32(at + 44, tverts.count ? tverts.at : 0);
-    buf.u32(at + 48, verts.count);
-    buf.u32(at + 52, tverts.count);
+    const writeFloats = (values: Float32Array) => {
+      const valuesAt = buf.alloc(values.length * 4);
+      for(let i = 0; i < values.length; i++) buf.f32(valuesAt + i * 4, values[i]);
+      return valuesAt;
+    };
+    writeVec3s(mesh.animVerts, at + 4, mesh.animVertsArrayDefinition);
+    writeVec3s(mesh.animTVerts, at + 16, mesh.animTVertsArrayDefinition);
+    const normals = mesh.animNormals.length / 3;
+    buf.array(at + 28, writeFloats(mesh.animNormals), normals, this.allocated(mesh.animNormalsArrayDefinition, normals));
+    buf.u32(at + 40, mesh.positionFrames ? writeFloats(mesh.positionTracks) : 0);
+    buf.u32(at + 44, mesh.uvFrames ? writeFloats(mesh.uvTracks) : 0);
+    buf.u32(at + 48, mesh.positionFrames);
+    buf.u32(at + 52, mesh.uvFrames);
   }
 
   private writeDangly(dangly: OdysseyModelNodeDangly, at: number){

@@ -4,6 +4,7 @@ import type { OdysseyController } from "@engine/odyssey/controllers/OdysseyContr
 import { OrientationController } from "@engine/odyssey/controllers/OrientationController";
 import { PositionController } from "@engine/odyssey/controllers/PositionController";
 import type { IAnimatedModel, IAnimatedNode } from "@engine/odyssey/IAnimationTarget";
+import type { AnimMeshSamples } from "@engine/odyssey/AnimMeshShape";
 import type { AnimRun } from "@engine/odyssey/AnimRun";
 import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import {
@@ -54,6 +55,8 @@ export interface BoundAnimationNode {
   /** Size of the clip's movements, against the body it was made for (1: as keyed). */
   positionScale: number;
   controllers: BoundController[];
+  /** What the clip plays on the target's {@link IAnimatedNode.animMesh}. */
+  shape?: AnimMeshSamples;
   /** Dense index within BoundAnimation.nodes (pose buffer indexing). */
   nodeIndex: number;
   /**
@@ -121,7 +124,10 @@ export function bindAnimation(
   }
 
   const bind = (node: OdysseyModelAnimationNode, target: IAnimatedNode): void => {
-    if(!node.controllers?.size) return;
+    // A part held still (see appliesControllerKind) keeps its shape too.
+    const shape = target?.animMesh && (model.appliesControllerKind?.(BoundControllerKind.TransformPos, target) ?? true)
+      ? node.animMesh : undefined;
+    if(!node.controllers?.size && !shape) return;
     const controllers: BoundController[] = [];
     if(node.controllers){
       for(const c of node.controllers){
@@ -174,6 +180,7 @@ export function bindAnimation(
       source: node,
       target,
       controllers: plainTransform ? applied : controllers,
+      shape,
       nodeIndex: nodes.length,
       positionScale: animation.positionScale ?? 1,
       plainTransform,

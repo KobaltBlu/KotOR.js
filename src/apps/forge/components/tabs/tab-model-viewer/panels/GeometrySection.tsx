@@ -41,7 +41,7 @@ export const GeometrySection: React.FC<GeometrySectionProps> = ({ tab, modelNode
         <div className="button-group">
           {button('Center Pivot', skin
             ? "A skin's vertices are placed by its bones, so its pivot can't move"
-            : "Move the node's origin to the centre of its mesh, without moving the mesh or its children", () => { KotOR.centerMeshPivot(mesh); }, skin)}
+            : "Move the node's origin to the centre of its mesh, without moving the mesh or its children", () => { KotOR.centerMeshPivot(mesh, tab.odysseyModel); }, skin)}
         </div>
       </PropRow>
       {skin ? null : (
@@ -49,7 +49,7 @@ export const GeometrySection: React.FC<GeometrySectionProps> = ({ tab, modelNode
           label="Scale By"
           value={[1, 1, 1]}
           editable
-          onCommit={([x, y, z]) => { if (x !== 1 || y !== 1 || z !== 1) run('Scale mesh', () => KotOR.scaleMesh(mesh, { x, y, z })); }}
+          onCommit={([x, y, z]) => { if (x !== 1 || y !== 1 || z !== 1) run('Scale mesh', () => KotOR.scaleMesh(mesh, { x, y, z }, tab.odysseyModel)); }}
         />
       )}
       {aabb ? (

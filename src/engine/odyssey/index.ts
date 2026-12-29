@@ -13,6 +13,8 @@ export * from "@engine/odyssey/IAnimationTarget";
 export * from "@engine/odyssey/AnimationPoseBuffer";
 export * from "@engine/odyssey/resolveFrameCursor";
 export * from "@engine/odyssey/OdysseyModelAnimationNode";
+export * from "@engine/odyssey/AnimMeshShape";
+export * from "@engine/odyssey/animMeshTracks";
 export * from "@engine/odyssey/OdysseyModelNodeAABB";
 export * from "@engine/odyssey/OdysseyModelNodeAnimMesh";
 export * from "@engine/odyssey/OdysseyModelNodeDangly";
