@@ -220,6 +220,7 @@ export class MenuLevelUp extends GameMenu {
       this.manager.CharGenMain.closeLevelUp();
     }
     this.close();
+    LevelUpManager.rebuild?.left();
   }
 
   acceptLevelUp() {
@@ -233,6 +234,7 @@ export class MenuLevelUp extends GameMenu {
       this.manager.CharGenMain.closeLevelUp();
     }
     this.close();
+    if(LevelUpManager.rebuild) return;
     if(ok){
       GameState.MenuManager.MenuCharacter?.updateCharacterStats?.(creature);
     }

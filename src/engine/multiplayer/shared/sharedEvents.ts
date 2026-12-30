@@ -104,6 +104,8 @@ export enum SharedEvent {
   Datapad = 51,
   /** This player got or lost credits or an item. */
   BagNews = 52,
+  /** This player may start their character over, for credits. */
+  Respec = 53,
 }
 
 export enum FadeKind {
@@ -231,6 +233,7 @@ export const SHARED_CODECS = {
   [SharedEvent.MessageBox]: struct({ strRef: i32, icon: text(64) }),
   [SharedEvent.Datapad]: struct({ item }),
   [SharedEvent.BagNews]: struct({ update: u8, value: i32, name: text(256) }),
+  [SharedEvent.Respec]: struct({ fee: i32, hero: bytes }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

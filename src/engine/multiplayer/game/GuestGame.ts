@@ -13,6 +13,9 @@ import type { GameIdentity } from "@engine/multiplayer/session/HostSession";
 import { enterSavedHeroes } from "@engine/multiplayer/hero/guestHeroes";
 import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multiplayer/hero/jediTraining";
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
+import { packWork, RESPEC_CHOICES } from "@engine/multiplayer/orders/workOrders";
+import { RespecScreen } from "@engine/multiplayer/respec/RespecScreen";
+import { GFFObject } from "@core/resource/GFFObject";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
 import { useMods } from "@engine/multiplayer/mods/multiplayerMods";
 import { unzipFiles } from "@engine/multiplayer/snapshot/zippedFiles";
@@ -74,6 +77,7 @@ export class GuestGame {
   #pazaak = new GuestPazaak((order) => this.#send(order));
   #trade = new TradeScreen((order) => this.#send(order));
   #requests = new RequestScreen((order) => this.#send(order));
+  #respec = new RespecScreen((choices) => this.#send(makeOrder(OrderKind.Respec, { data: packWork(RESPEC_CHOICES, choices) })));
   #playerActions?: PlayerActions;
   #busy = false;
   /** What this player's own character is called, once it was made. */
@@ -162,6 +166,10 @@ export class GuestGame {
         }
         else if(type === SharedEvent.PlayerNews) this.#requests.tell(decodeShared(SharedEvent.PlayerNews, body));
         else if(type === SharedEvent.Request) this.#requests.show(decodeShared(SharedEvent.Request, body));
+        else if(type === SharedEvent.Respec){
+          const { fee, hero } = decodeShared(SharedEvent.Respec, body);
+          this.#respec.offer({ fee, file: new GFFObject(hero), companions: () => [] });
+        }
         else if(type === SharedEvent.PickWager) this.#requests.askWager(decodeShared(SharedEvent.PickWager, body));
         else if(type === SharedEvent.PazaakNews) this.#pazaak.news(decodeShared(SharedEvent.PazaakNews, body));
         else{
@@ -426,6 +434,7 @@ export class GuestGame {
       this.session.requestPause(paused);
     }
     this.#requests.update();
+    this.#respec.update();
     this.#trade.update();
     this.#tips.update();
     this.#announceCharacter();
@@ -540,6 +549,7 @@ export class GuestGame {
   }
 
   #end(): void {
+    this.#respec.stop();
     GameState.MenuManager.InGameWaitBox?.tell();
     GameState.MenuManager.InGameWaitScreen?.uncover();
     this.#movie.close();

@@ -122,6 +122,8 @@ export class CharGenManager {
   private static started = false;
   /** The name step is done; until then the character's random name is not shown. */
   static nameChosen: boolean = false;
+  /** Set while a multiplayer player builds a character of the game anew: no portrait or name to pick, and Play goes on to their next level. */
+  static rebuild?: { points: number; done(): void; left(): void };
 
   static ltrMaleName: LTRObject;
   static ltrFemaleName: LTRObject;
@@ -143,7 +145,7 @@ export class CharGenManager {
     CharGenManager.quickStep = CharGenQuickStep.PORTRAIT;
     CharGenManager.customStep = CharGenCustomStep.PORTRAIT;
     CharGenManager.nameChosen = false;
-    CharGenManager.availPoints = 30;
+    CharGenManager.availPoints = CharGenManager.rebuild?.points ?? 30;
     CharGenManager.str = 8;
     CharGenManager.dex = 8;
     CharGenManager.con = 8;
@@ -163,7 +165,8 @@ export class CharGenManager {
 
   static advanceCustomStep(fromStep: number) {
     if(CharGenManager.customStep <= fromStep){
-      CharGenManager.customStep = Math.min(fromStep + 1, CharGenCustomStep.PLAY);
+      const next = CharGenManager.rebuild && fromStep === CharGenCustomStep.FEATS ? CharGenCustomStep.PLAY : fromStep + 1;
+      CharGenManager.customStep = Math.min(next, CharGenCustomStep.PLAY);
     }
   }
 
@@ -196,6 +199,7 @@ export class CharGenManager {
   /** Play: in multiplayer, a guest's character goes to the host, and the host waits for theirs. */
   static finalizeAndStartGame() {
     if(!CharGenManager.selectedCreature) return;
+    if(CharGenManager.rebuild) return CharGenManager.rebuild.done();
     if(!holdsNewGame(() => CharGenManager.startNewGame())) CharGenManager.startNewGame();
   }
 

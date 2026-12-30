@@ -267,7 +267,8 @@ export class CharGenAbilities extends GameMenu {
         }
         // KotOR only takes the recommended scores while points are left.
         if(GameState.GameKey !== GameEngineType.TSL && GameState.CharGenManager.availPoints <= 0) return;
-        GameState.CharGenManager.availPoints = 0;
+        // The recommended scores use up what a new character has, not what the story added.
+        GameState.CharGenManager.availPoints = (GameState.CharGenManager.rebuild?.points ?? CHARGEN_ABILITY_POINTS) - CHARGEN_ABILITY_POINTS;
         if(this.creature?.classes?.[0]){
           const cls = this.creature.classes[0];
           GameState.CharGenManager.str = cls.str | 0;
@@ -459,7 +460,7 @@ export class CharGenAbilities extends GameMenu {
     for(const attr of ATTRIBUTES){
       this.setScore(attr, this.getCreatureBase(attr));
     }
-    GameState.CharGenManager.availPoints = CHARGEN_ABILITY_POINTS;
+    GameState.CharGenManager.availPoints = GameState.CharGenManager.rebuild?.points ?? CHARGEN_ABILITY_POINTS;
   }
 
   getAttributeCost(index = 0){
@@ -467,7 +468,7 @@ export class CharGenAbilities extends GameMenu {
   }
 
   reset(){
-    GameState.CharGenManager.availPoints = CHARGEN_ABILITY_POINTS;
+    GameState.CharGenManager.availPoints = GameState.CharGenManager.rebuild?.points ?? CHARGEN_ABILITY_POINTS;
     GameState.CharGenManager.str = 8;
     GameState.CharGenManager.dex = 8;
     GameState.CharGenManager.con = 8;

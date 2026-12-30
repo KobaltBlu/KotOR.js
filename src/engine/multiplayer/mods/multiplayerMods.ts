@@ -6,6 +6,7 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { bundledMods } from "@engine/multiplayer/mods/bundledMods";
 import { isMultiplayer } from "@engine/multiplayer/multiplayerRole";
 import { setPrivateThings } from "@engine/multiplayer/private-talks/privateThings";
+import { setCompanionTemplates } from "@engine/multiplayer/respec/companionStart";
 import { NWScript } from "@engine/nwscript/NWScript";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { GameState } from "@engine/runtime/GameState";
@@ -16,6 +17,8 @@ const SUFFIX = '_mp.mod';
 const FOR_ALL = 'global';
 /** A mod's list of what each player has for themselves. */
 const PRIVATE_LIST = 'mp_private';
+/** A mod's list of the templates that companions join with. */
+const COMPANION_LIST = 'mp_companions';
 
 /** Whether this file only counts in a multiplayer game. `name` is its path in the game's folder, in lower case. */
 export const isMultiplayerMod = (name: string): boolean => name.startsWith(`${FOLDER}/`) && name.endsWith(SUFFIX);
@@ -42,17 +45,20 @@ export const hasMultiplayerMods = (): boolean => mods.size > 0;
 
 /** Reads the lists of all mods, as players may carry their own things to other modules. */
 export async function readPrivateThings(): Promise<void> {
-  const lists: string[] = [];
+  const lists: Record<string, string[]> = { [PRIVATE_LIST]: [], [COMPANION_LIST]: [] };
   for(const [name, data] of isMultiplayer() ? mods : []){
     try{
       const archive = await new ERFObject(data).load();
-      if(!archive.getResource(PRIVATE_LIST, ResourceTypes.txt)) continue;
-      lists.push(new TextDecoder().decode(await archive.getResourceBufferByResRef(PRIVATE_LIST, ResourceTypes.txt)));
+      for(const list of Object.keys(lists)){
+        if(!archive.getResource(list, ResourceTypes.txt)) continue;
+        lists[list].push(new TextDecoder().decode(await archive.getResourceBufferByResRef(list, ResourceTypes.txt)));
+      }
     }catch(e){
-      console.error(`Could not read the list in ${name}`, e);
+      console.error(`Could not read the lists in ${name}`, e);
     }
   }
-  setPrivateThings(lists);
+  setPrivateThings(lists[PRIVATE_LIST]);
+  setCompanionTemplates(lists[COMPANION_LIST]);
 }
 
 /**

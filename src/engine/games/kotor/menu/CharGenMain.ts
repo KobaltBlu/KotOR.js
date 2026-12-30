@@ -201,6 +201,9 @@ export class CharGenMain extends GameMenu {
     }
   }
 
+  /** The new character in the view. */
+  private shownModel?: GpuOdysseyModel;
+
   /**
    * Build a disposable appearance clone for level-up 3D (SetAppearance on
    * a dedicated — never reparent the live party model).
@@ -273,6 +276,8 @@ export class CharGenMain extends GameMenu {
 
   show() {
     super.show();
+    // A character built anew has the view to themselves.
+    if(LevelUpManager.rebuild && this.shownModel) this._3dView.removeModel(this.shownModel);
     applyLevelUpTitle(this.MAIN_TITLE_LBL, this.levelUpMode);
     this.hideUnusedLabels();
     if(this.levelUpMode){
@@ -301,6 +306,7 @@ export class CharGenMain extends GameMenu {
     }
     creature.setContext(this._3dView);
     this._3dView.addModel(creature.model);
+    this.shownModel = creature.model;
     creature.model.rotation.z = -Math.PI / 2;
     this.updateCamera();
     this.updateAttributes();

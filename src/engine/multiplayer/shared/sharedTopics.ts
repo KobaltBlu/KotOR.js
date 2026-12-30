@@ -114,8 +114,8 @@ function growthTopic(creature: Creature): SharedTopic {
     key: `growth:${creature.id}`,
     kind: SharedEvent.Growth,
     mark: [
-      str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, aiState | 0, creature.feats.length,
-      ...creature.skills.map((s) => s?.rank ?? 0), ...creature.classes.map((c) => `${c.id}:${c.level}:${c.spells?.length ?? 0}`),
+      str, dex, con, int, wis, cha, hitPoints, forcePoints, skillPoints, goodEvil, aiState | 0, creature.feats.map((f) => f.id).join('+'),
+      ...creature.skills.map((s) => s?.rank ?? 0), ...creature.classes.map((c) => `${c.id}:${c.level}:${c.spells?.map((s) => s.id).join('+') ?? ''}`),
     ].join(),
     encode: () => encodeShared(SharedEvent.Growth, { creature: creature.id, data: creature.save().getExportBuffer() }),
   };

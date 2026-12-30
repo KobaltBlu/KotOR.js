@@ -13,10 +13,10 @@ import { getMaxSkillRank, getSkillPointCost, getSkillPointsForLevel } from "@eng
 import { GameState } from "@engine/runtime/GameState";
 import { TalentFeat } from "@engine/talents";
 
-const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+export const ABILITIES = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 const LOWEST_ABILITY = 8;
 const HIGHEST_ABILITY = 18;
-const ABILITY_POINTS = 30;
+export const ABILITY_POINTS = 30;
 /** The class screen lists the men first. */
 const FIRST_WOMAN = 3;
 
@@ -32,20 +32,20 @@ export function choicesOf(slot: number, creature: Creature): HeroChoices {
   };
 }
 
-function abilityCost(score: number): number {
+export function abilityCost(score: number): number {
   let cost = 0;
   for(let i = LOWEST_ABILITY; i < score; i++) cost += costToIncreaseAbility(i);
   return cost;
 }
 
-function takeAbilities(hero: Creature, scores: number[]): void {
+export function takeAbilities(hero: Creature, scores: number[], points = ABILITY_POINTS): void {
   if(scores.length !== ABILITIES.length || scores.some((s) => s < LOWEST_ABILITY || s > HIGHEST_ABILITY)) refuse('Those abilities are out of range');
   const isRecommended = ABILITIES.every((ability, i) => scores[i] === Number(hero.classes[0][ability]));
-  if(!isRecommended && scores.reduce((sum, s) => sum + abilityCost(s), 0) > ABILITY_POINTS) refuse('Too many ability points were spent');
+  if(!isRecommended && scores.reduce((sum, s) => sum + abilityCost(s), 0) > points) refuse('Too many ability points were spent');
   ABILITIES.forEach((ability, i) => { hero[ability] = scores[i]; });
 }
 
-function takeSkills(hero: Creature, ranks: number[]): void {
+export function takeSkills(hero: Creature, ranks: number[]): void {
   let points = getSkillPointsForLevel(hero, GameState.GameKey, 1);
   ranks.forEach((rank, skill) => {
     if(!rank) return;
@@ -58,7 +58,7 @@ function takeSkills(hero: Creature, ranks: number[]): void {
   hero.skillPoints = points;
 }
 
-function takeFeats(hero: Creature, feats: number[]): void {
+export function takeFeats(hero: Creature, feats: number[]): void {
   const { LevelUpManager, SWRuleSet } = GameState;
   const [cls] = hero.classes;
   const picks = [...new Set(feats)].filter((id) => !hero.getHasFeat(id));

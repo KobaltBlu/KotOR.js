@@ -630,6 +630,13 @@ export class MenuManager {
     }
   }
 
+  /** The steps of a new character. In a running game only multiplayer needs them. */
+  static async ensureCustomPanel(): Promise<void> {
+    MenuManager.CharGenCustomPanel ??= await MenuManager.GameMenuLoader(
+      GameState.GameKey == GameEngineType.TSL ? TSL.CharGenCustomPanel : KOTOR.CharGenCustomPanel
+    ) as KOTOR.CharGenCustomPanel;
+  }
+
   static #ingameMenusLoaded = false;
   static #talkNotice?: Promise<GameMenu>;
   /** Also needed before the first area: players in the lobby see the opening movie. */

@@ -1,6 +1,7 @@
 import { isMultiplayerGuest, mustPickPath, sendOrder } from "@engine/multiplayer/multiplayerRole";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import { LEVEL_CHOICES, packWork } from "@engine/multiplayer/orders/workOrders";
+import type { LevelChoices } from "@engine/multiplayer/orders/workOrders";
 import { GameEngineType } from "@core/enums/engine";
 import { GameState } from "@engine/runtime/GameState";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -38,6 +39,8 @@ export class LevelUpManager {
   static powersStepDone = false;
   /** Opened from the character screen in TSL: the first step's Back, and Cancel, leave without levelling. */
   static canCancel = false;
+  /** Set while a multiplayer player builds a character anew: the levels are taken on a copy, and nothing in the game changes. */
+  static rebuild?: { taken(level: LevelChoices): void; left(): void };
 
   static clear() {
     LevelUpManager.creature = null;
@@ -103,16 +106,16 @@ export class LevelUpManager {
     const draft = LevelUpManager.draft;
     if(!creature || !draft) return false;
     if(!LevelUpManager.canAccept()) return false;
-    if(isMultiplayerGuest()){
+    const choices = { ability: draft.attributeIndex, skills: [...draft.skillRankChanges], feats: [...draft.feats], powers: [...draft.spellsAdded] };
+    if(isMultiplayerGuest() && !LevelUpManager.rebuild){
       // The host raises the level and sends the character back.
-      sendOrder(makeOrder(OrderKind.LevelUp, { target: creature.id, data: packWork(LEVEL_CHOICES, {
-        ability: draft.attributeIndex, skills: draft.skillRankChanges, feats: draft.feats, powers: draft.spellsAdded,
-      }) }));
+      sendOrder(makeOrder(OrderKind.LevelUp, { target: creature.id, data: packWork(LEVEL_CHOICES, choices) }));
       LevelUpManager.clear();
       return true;
     }
     const ok = LevelUpManager.applyLevelUp(creature, draft);
     LevelUpManager.clear();
+    if(ok) LevelUpManager.rebuild?.taken(choices);
     return ok;
   }
 

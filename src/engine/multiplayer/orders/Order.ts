@@ -88,6 +88,8 @@ export enum OrderKind {
   Exit = 55,
   /** Ask the host to take the party to planet `value`, picked on the galaxy map this player has open. */
   Travel = 56,
+  /** Build this player's own character anew, as offered to them; `data` holds the choices. */
+  Respec = 57,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

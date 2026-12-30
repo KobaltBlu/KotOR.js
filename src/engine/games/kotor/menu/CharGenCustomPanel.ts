@@ -42,6 +42,9 @@ export class CharGenCustomPanel extends GameMenu {
   /** The "your settings will be lost" warning Cancel asks once a step is done. */
   protected cancelWarning: number | undefined = 48541;
 
+  /** What the last step says for a new character. */
+  private playText?: string;
+
   constructor(){
     super();
     this.gui_resref = 'custpnl';
@@ -61,6 +64,7 @@ export class CharGenCustomPanel extends GameMenu {
 
       this.BTN_CANCEL?.addEventListener('click', (e) => {
         e.stopPropagation();
+        if(GameState.CharGenManager.rebuild) return GameState.CharGenManager.rebuild.left();
         cancelCharacter(GameState.CharGenManager.customStep > CharGenCustomStep.PORTRAIT, this.cancelWarning);
       });
 
@@ -149,6 +153,10 @@ export class CharGenCustomPanel extends GameMenu {
    */
   stepBack() {
     const mgr = GameState.CharGenManager;
+    if(mgr.rebuild){
+      if(mgr.customStep <= CharGenCustomStep.ABILITIES) return mgr.rebuild.left();
+      if(mgr.customStep === CharGenCustomStep.PLAY) mgr.customStep = CharGenCustomStep.NAME;
+    }
     if(mgr.customStep <= CharGenCustomStep.PORTRAIT){
       clearCharacterAbilities();
       this.manager.CharGenMain.close();
@@ -181,6 +189,11 @@ export class CharGenCustomPanel extends GameMenu {
     const step = GameState.CharGenManager.customStep;
     styleCharGenSteps(this.stepSlots(), step);
     styleCharGenBack(this.BTN_BACK, step, true);
+    const { rebuild } = GameState.CharGenManager;
+    if(rebuild || this.playText !== undefined){
+      this.playText ??= this.BTN_STEPNAME6.text.text;
+      this.BTN_STEPNAME6.setText(rebuild ? 'Continue' : this.playText);
+    }
   }
 
   /** B steps back, like the Back button. */

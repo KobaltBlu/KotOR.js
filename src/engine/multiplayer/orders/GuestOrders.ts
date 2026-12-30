@@ -10,7 +10,8 @@ import { breakDownItem, CraftKind, craftItem } from "@engine/multiplayer/orders/
 import { trainHero } from "@engine/multiplayer/hero/jediTraining";
 import { raiseLevel } from "@engine/multiplayer/orders/raiseLevel";
 import { upgradeItem } from "@engine/multiplayer/orders/upgradeItem";
-import { LEVEL_CHOICES, unpackWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
+import { LEVEL_CHOICES, RESPEC_CHOICES, unpackWork, UPGRADE_CHOICES } from "@engine/multiplayer/orders/workOrders";
+import type { RespecChoices } from "@engine/multiplayer/orders/workOrders";
 import { withBag } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { isItem } from "@engine/module/guards/isItem";
@@ -66,6 +67,7 @@ interface Desk {
   playerAction(playerId: number, creature: number, action: string): void;
   trade(playerId: number, order: Order): void;
   answer(playerId: number, request: number, isYes: boolean): void;
+  respec(playerId: number, choices: RespecChoices): void;
   challenge(playerId: number, rival: number, wager: number): void;
   sawTip(playerId: number, id: number): void;
   /** Hands something from the bag in use to another player. */
@@ -173,6 +175,7 @@ export class GuestOrders {
       case OrderKind.PlayerAction: this.desk.playerAction(guest.id, order.target, new TextDecoder().decode(order.data)); return;
       case OrderKind.Trade: this.desk.trade(guest.id, order); return;
       case OrderKind.Answer: this.desk.answer(guest.id, order.item, order.value === 1); return;
+      case OrderKind.Respec: this.desk.respec(guest.id, unpackWork(RESPEC_CHOICES, order.data)); return;
       case OrderKind.Challenge: this.desk.challenge(guest.id, order.value, order.extra); return;
       case OrderKind.SawTip: this.desk.sawTip(guest.id, order.value); return;
       case OrderKind.Pazaak: this.desk.pazaak(guest.id, order); return;

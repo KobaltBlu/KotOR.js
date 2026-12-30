@@ -59,6 +59,8 @@ import { HostRequests } from "@engine/multiplayer/player-actions/HostRequests";
 import { actionsOn } from "@engine/multiplayer/player-actions/playerAction";
 import { PAZAAK_EVENT, TRADE_EVENT } from "@engine/multiplayer/player-actions/playerRequest";
 import type { PlayerNews } from "@engine/multiplayer/player-actions/playerRequest";
+import { HostRespec } from "@engine/multiplayer/respec/HostRespec";
+import { RespecScreen } from "@engine/multiplayer/respec/RespecScreen";
 import { RequestScreen } from "@engine/multiplayer/player-actions/RequestScreen";
 import { HostTrade } from "@engine/multiplayer/trade/HostTrade";
 import { TradeScreen } from "@engine/multiplayer/trade/TradeScreen";
@@ -178,6 +180,7 @@ export class HostGame {
     askToTravel: (playerId, planet) => this.#askToTravel(playerId, planet),
     pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
     play: (playerId, creature) => this.#play(playerId, creature),
+    respec: (playerId, choices) => this.#respec.take(playerId, choices),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
     pazaak: (playerId, order) => this.#pazaak.take(playerId, order),
     playerAction: (playerId, creature, action) => this.#playerActions.take(playerId, creature, action),
@@ -216,6 +219,19 @@ export class HostGame {
     if(order.kind === OrderKind.Challenge) this.#challenge(HOST_PLAYER_ID, order.value, order.extra);
     else this.#requests.answer(HOST_PLAYER_ID, order.item, order.value === 1);
   }));
+  /** The host's own choices when they start over. */
+  #respecScreen = new RespecScreen((choices, npcId) => this.#hand(() => this.#respec.take(HOST_PLAYER_ID, choices, npcId)));
+  #respec = new HostRespec({
+    ownerOf: (creature) => [HOST_PLAYER_ID, ...this.session.playing().map((g) => g.id)].find((player) => this.#charactersOf(player).some((c) => c.id === creature)),
+    heroOf: (playerId) => this.#heroOf(playerId),
+    isHost: (playerId) => playerId === HOST_PLAYER_ID,
+    tell: (playerId, words) => this.#tellPlayer(playerId, { words, received: false }),
+    offer: (playerId, offer) => {
+      const guest = this.session.playing().find((g) => g.id === playerId);
+      if(playerId === HOST_PLAYER_ID) this.#respecScreen.offer(offer);
+      else if(guest) this.session.sendEvent(guest, SharedEvent.Respec, encodeShared(SharedEvent.Respec, { fee: offer.fee, hero: offer.file.getExportBuffer() }));
+    },
+  });
   #tradeMark = '';
   #fade = new HostFade();
   #playerActions = new HostPlayerActions([
@@ -287,8 +303,8 @@ export class HostGame {
       ...events,
       guestJoined: (guest) => { this.#join(guest); events.guestJoined?.(guest); },
       guestLoaded: (guest) => { this.#loaded(guest); events.guestLoaded?.(guest); },
-      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#chose(guest.id); if(reason === LEFT_GAME) this.#walkedOut(guest); },
-      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#chose(guest.id); },
+      guestLeft: (guest, reason) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#respec.forget(guest.id); this.#orders.forget(guest.id); this.#refreshRemote(); this.#movie.playersChanged(); events.guestLeft?.(guest, reason); this.#chose(guest.id); if(reason === LEFT_GAME) this.#walkedOut(guest); },
+      guestRemoved: (guest) => { this.#pazaak.left(guest.id); this.#requests.left(guest.id); this.#trade.left(guest.id); this.#respec.forget(guest.id); this.#benchHero(guest.id); this.#seats.delete(guest.id); this.#refreshRemote(); events.guestRemoved?.(guest); this.#chose(guest.id); },
       heroMade: (guest, choices) => this.#takeHero(guest, choices),
       makingHero: (guest, open) => {
         const seat = this.#seats.get(guest.id);
@@ -371,7 +387,7 @@ export class HostGame {
       giveCredits: (amount, player) => this.#hand(() => this.#giveCredits(HOST_PLAYER_ID, amount, player)),
       playerActions: (creature) => actionsOn(this.#playerActions.listFor(HOST_PLAYER_ID), creature),
       actOnPlayer: (creature, action) => this.#hand(() => this.#playerActions.take(HOST_PLAYER_ID, creature.id, action)),
-      signalled: (from, to, event) => this.#playerActions.signalled(from.id, to.id, event),
+      signalled: (from, to, event) => this.#respec.signalled(from.id, to.id, event) || this.#playerActions.signalled(from.id, to.id, event),
       log: ({ list, words, speaker = '', color = 0, type = 0 }) => this.#tellAll(SharedEvent.Log, encodeShared(SharedEvent.Log, {
         list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0,
       })),
@@ -1208,6 +1224,7 @@ export class HostGame {
     }
     this.#requestScreen.show(this.#requests.lookFor(HOST_PLAYER_ID));
     this.#requestScreen.update();
+    this.#respecScreen.update();
     this.#tradeScreen.update();
   }
 
@@ -1348,6 +1365,7 @@ export class HostGame {
 
   close(reason?: string): void {
     this.#begin = undefined;
+    this.#respecScreen.stop();
     EventManager.RemoveListener('module.load', this.#loadBegins);
     GameState.MenuManager.InGameWaitBox?.tell();
     this.#arrival.end();
