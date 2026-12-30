@@ -245,6 +245,7 @@ describe('a module that names a hak', () => {
     G.PartyManager = { Player: undefined, CurrentMembers: [], NPCS: {} };
     G.GameObjectManager = { Reset(){}, reserveObjectId(){} };
     const cached: any[][] = [];
+    Module.openHaks = [];
     jest.spyOn(console, 'error').mockImplementation(() => {});
     jest.spyOn(ERFObject.prototype, 'load').mockImplementation(async function(this: any){ this.resources = resources; return this; });
     jest.spyOn(ResourceLoader, 'InitModuleCache').mockImplementation(async (archives: any) => { cached.push(archives); });
@@ -252,6 +253,7 @@ describe('a module that names a hak', () => {
     jest.spyOn(Module.prototype, 'setFromIFO').mockImplementation(function(this: any){ this.hak = 'extras'; });
     const own = { name: 'own' } as any;
     const error = await Module.LoadFromArchives([own], undefined, 'mine').then(() => undefined as any, (e) => e);
+    Module.openHaks = [];
     return { cached, own, error };
   };
 

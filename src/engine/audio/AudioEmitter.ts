@@ -121,6 +121,8 @@ export class AudioEmitter {
    */
   private streamWaveGeneration: number = 0;
   buffers: Map<string, AudioBuffer> = new Map<string, AudioBuffer>();
+  /** The same for sounds that are streamed: a sound of one name can be another file there. */
+  private streamBuffers: Map<string, AudioBuffer> = new Map<string, AudioBuffer>();
   channel: AudioEngineChannel = AudioEngineChannel.SFX;
   type: AudioEmitterType = AudioEmitterType.GLOBAL;
   interationCount: number = 0;
@@ -673,7 +675,7 @@ export class AudioEmitter {
 
     const resRef = this.sounds[soundIndex];
     try{
-      const data = await AudioLoader.LoadSound(resRef);
+      const data = await (this.isStreamed ? AudioLoader.LoadStreamSound(resRef) : AudioLoader.LoadSound(resRef));
       try{
         await this.addSound(resRef, data);
       }catch(e){
@@ -840,22 +842,29 @@ export class AudioEmitter {
     return ++AudioEmitter.creatureSoundCount;
   }
 
-  /** @param streamed - a creature's voice line. Files named c_, n_ or p_ are streamed too. */
-  async playSoundFireAndForget(resRef = '', streamed = false): Promise<AudioBufferSourceNode>{
+  /**
+   * @param streamed - a creature's voice line, or 'voice' for a spoken one, which has its own folders.
+   * Files named c_, n_ or p_ are streamed too when they have a place in the world.
+   */
+  async playSoundFireAndForget(resRef = '', streamed: boolean | 'voice' = false): Promise<AudioBufferSourceNode>{
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
     if(this.disabled){ return; }
-    const isStream = streamed || /^[cnp]_/i.test(resRef);
-    const creatureSound = isStream && !streamed && this.type === AudioEmitterType.POSITIONAL ? AudioEmitter.takeCreatureSound() : 0;
+    const isCreatureSound = !streamed && this.type === AudioEmitterType.POSITIONAL && /^[cnp]_/i.test(resRef);
+    const isStream = !!streamed || isCreatureSound;
+    const creatureSound = isCreatureSound ? AudioEmitter.takeCreatureSound() : 0;
     if(!this.isWithinListenerRange()){ return; }
     // PlaySourceOn3DVoice obstruction sample for oneshots.
     this.updateObstruction(true);
     const line = this.lineCount;
     try{
-      let buffer: AudioBuffer = (this.buffers.has(resRef)) ? this.buffers.get(resRef) : undefined;
+      const kept = isStream ? this.streamBuffers : this.buffers;
+      let buffer: AudioBuffer = kept.get(resRef);
       if(!buffer){
-        let data = await AudioLoader.LoadSound(resRef);
-        buffer = await this.addSound(resRef, data);
+        const data = await (streamed === 'voice' ? AudioLoader.LoadStreamWave(resRef.toLowerCase())
+          : isStream ? AudioLoader.LoadStreamSound(resRef)
+          : AudioLoader.LoadSound(resRef));
+        buffer = await this.addSound(resRef, data, kept);
       }
       if(line !== this.lineCount){ return; }
       if(creatureSound && creatureSound !== AudioEmitter.creatureSoundCount){ return; }
@@ -918,14 +927,14 @@ export class AudioEmitter {
   /** What the owner says in a one-liner: heard at the same level wherever it stands. */
   async playSpeech(resRef: string, priorityGroupId: number): Promise<AudioBufferSourceNode>{
     this.speechEmitter = this.lineEmitter(this.speechEmitter, AudioEmitterType.GLOBAL, priorityGroupId);
-    return this.speechEmitter.playLine(resRef);
+    return this.speechEmitter.playLine(resRef, 'voice');
   }
 
   /** Each new line cuts off the last. */
-  private playLine(resRef: string): Promise<AudioBufferSourceNode>{
+  private playLine(resRef: string, streamed: true | 'voice' = true): Promise<AudioBufferSourceNode>{
     this.lineCount++;
     this.stopAllFireAndForget();
-    return this.playSoundFireAndForget(resRef, true);
+    return this.playSoundFireAndForget(resRef, streamed);
   }
 
   private lineEmitter(current: AudioEmitter | undefined, type: AudioEmitterType, priorityGroupId: number): AudioEmitter {
@@ -1072,8 +1081,8 @@ export class AudioEmitter {
     };
 
     //attempt to load from the buffer cache
-    if(this.buffers.has(resRef)){
-      return begin(this.buffers.get(resRef));
+    if(this.streamBuffers.has(resRef)){
+      return begin(this.streamBuffers.get(resRef));
     }
     
     //load from disk
@@ -1083,7 +1092,7 @@ export class AudioEmitter {
         return;
       }
       try{
-        const buffer = await this.addSound(resRef, data);
+        const buffer = await this.addSound(resRef, data, this.streamBuffers);
         if(generation !== this.streamWaveGeneration){
           return;
         }
@@ -1336,7 +1345,7 @@ export class AudioEmitter {
     this.beginSource(this.currentSound, false, this.engine.audioCtx.currentTime + delay);
   }
 
-  async addSound(resRef: string, data: Uint8Array): Promise<AudioBuffer> {
+  async addSound(resRef: string, data: Uint8Array, kept: Map<string, AudioBuffer> = this.buffers): Promise<AudioBuffer> {
     if(!data){
       console.error('AudioEmitter.addSound: No audio data present');
       throw new Error('No audio data present');
@@ -1344,7 +1353,7 @@ export class AudioEmitter {
     
     try{
       const buffer: AudioBuffer = await this.engine.audioCtx.decodeAudioData(data.buffer as ArrayBuffer );
-      this.buffers.set(resRef, buffer);
+      kept.set(resRef, buffer);
       return buffer;
     }catch(e: any){
       console.error('AudioEmitter.addSound: Failed to decodeAudioData');
@@ -1418,6 +1427,7 @@ export class AudioEmitter {
 
   destroy(): void {
     this.buffers.clear();
+    this.streamBuffers.clear();
     this.interationCount = 0;
     this.isDestroyed = true;
     this.voiceEmitter?.destroy();

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: { SWRuleSet: { getPriorityGroupById: (): undefined => undefined }, module: undefined as unknown },
 }));
-jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)), LoadStreamWave: jest.fn(async () => new Uint8Array(1)) } }));
+jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)), LoadStreamSound: jest.fn(async () => new Uint8Array(1)), LoadStreamWave: jest.fn(async () => new Uint8Array(1)) } }));
 
 class FakeNode {
   outputs: unknown[] = [];

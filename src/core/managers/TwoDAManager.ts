@@ -87,7 +87,8 @@ export class LazyTwoDAMap extends Map<string, TwoDAObject> {
   #parse(resRef: string): TwoDAObject | undefined {
     const raw = this.#raw.get(resRef);
     this.#raw.delete(resRef);
-    // Override files win over the copy from the key table.
+    // Override files win over the copy from the key table, even one that can't be used.
+    if(ResourceLoader.OverrideFiles.get(ResourceTypes['2da'])?.has(resRef)) return undefined;
     const override = ResourceLoader.CacheScopes[CacheScope.OVERRIDE]?.get(ResourceTypes['2da'])?.get(resRef);
     const data = override || ResourceLoader.getPatchFile(ResourceTypes['2da'], resRef) || raw;
     if(!data) return undefined;
