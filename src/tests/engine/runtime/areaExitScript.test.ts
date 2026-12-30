@@ -35,7 +35,7 @@ describe('area OnExit', () => {
       PartyManager: { party: [player], Player: player },
       MenuManager: { LoadScreen: { setLoadBackground: async () => {} }, ClearMenus: () => {} },
       FadeOverlayManager: { FadeOut: () => {} },
-      VideoManager: { whenIdle: async () => {} },
+      VideoManager: { whenIdle: async () => {}, dropHeld: () => {} },
       isLoadingSave,
       loadingModule: false,
     });

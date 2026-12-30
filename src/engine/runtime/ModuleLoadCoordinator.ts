@@ -144,6 +144,7 @@ export class ModuleLoadCoordinator {
       // Destination ARE not loaded yet — fall back to load_<module> / loadscreens row / custom
       const loadBg = consumeAreaTransitionLoadBackground(name, 0);
       await GameState.MenuManager.LoadScreen.setLoadBackground(loadBg);
+      if(GameState.isLoadingSave) GameState.VideoManager.dropHeld();
       // A script's movies play out before the module change that follows them.
       await GameState.VideoManager.whenIdle();
       // Clear any leftover K2 hold so the load cover FadeOut is not blocked.

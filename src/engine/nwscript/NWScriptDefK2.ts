@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, shareDatapad, sharedMovies, shareMessageBox, shareScriptFade } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, shareDatapad, shareMessageBox, shareScriptFade } from "@engine/multiplayer/multiplayerRole";
 import { partySeenBy } from "@engine/multiplayer/hero/storyParty";
 import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
@@ -5684,7 +5684,6 @@ NWScriptDefK2.Actions = {
     defaults: [null, 0],
     action: async function(this: NWScriptInstance, args: [string, number]){
       console.log('PlayMovie', args[0], args[1]);
-      if(sharedMovies()?.holds?.(args[0])) return;
       // The second argument (nStreamingMusic) only keeps music playing; the
       // player can always skip a scripted movie, as in KotOR.
       await GameState.VideoManager.playScriptMovie(args[0], !!args[1]);
@@ -6449,7 +6448,7 @@ NWScriptDefK2.Actions = {
     args: [ NWScriptDataType.INTEGER ],
     defaults: [1],
     action: async function(this: NWScriptInstance, args: [number]){
-      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
+      await GameState.VideoManager.playScriptQueue(!!args[0]);
     }
   },
   808: {

@@ -1,4 +1,4 @@
-import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, shareClicksHeld, sharedMovies, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, shareClicksHeld, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -10170,7 +10170,6 @@ NWScriptDefK1.Actions = {
     args: [NWScriptDataType.STRING],
     action: async function(this: NWScriptInstance, args: [string]){
       console.log('PlayMovie', args[0]);
-      if(sharedMovies()?.holds?.(args[0])) return;
       await GameState.VideoManager.playScriptMovie(args[0]);
     }
   },
@@ -10239,8 +10238,14 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: function(this: NWScriptInstance, args: [number]){
-      if(GameState.MenuManager.hasGuiPauseMenu() || GameState.CutsceneManager.holdsScreens()) return;
+      if(GameState.CutsceneManager.holdsScreens()) return;
+      const user = remoteUserOf(this.caller);
+      if(!user && GameState.MenuManager.hasGuiPauseMenu()) return;
       Planetary.SetSelectedPlanet(args[0]);
+      if(user){
+        openRemoteScreen(user, { screen: RemoteScreen.GalaxyMap });
+        return;
+      }
       GameState.MenuManager.MenuGalaxyMap.open();
     }
   },
@@ -10592,8 +10597,8 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.INTEGER],
     action: async function(this: NWScriptInstance, args: [number]){
-      if(GameState.VideoManager.movieQueue.some((movie) => isEvilEnding(movie.name))) startEvilEndingMusic();
-      await GameState.VideoManager.playMovieQueue(undefined, !!args[0]);
+      const isEvil = GameState.VideoManager.movieQueue.some((movie) => isEvilEnding(movie.name));
+      await GameState.VideoManager.playScriptQueue(!!args[0], isEvil ? startEvilEndingMusic : undefined);
     }
   },
   771:{

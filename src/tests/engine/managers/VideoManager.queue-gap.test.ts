@@ -5,7 +5,7 @@
  * next one loads draws black instead of a GUI frame with the cursor on it.
  * The last movie in the queue hands the previous mode back.
  */
-import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 jest.mock("@engine/video/BIKObject", () => ({ BIKObject: class { stop() {} dispose() {} async play() {} } }));
 jest.mock("@engine/audio/AudioEngine", () => ({ AudioEngine: { SetSoundMode: (...args: unknown[]) => soundMode(...args), engines: [] as unknown[] } }));
@@ -18,6 +18,7 @@ jest.mock("@engine/runtime/EngineModeController", () => ({ EngineModeController:
 
 import { VideoManager } from "@engine/managers/VideoManager";
 import { GameState } from "@engine/runtime/GameState";
+import { setMultiplayerRole } from "@engine/multiplayer/multiplayerRole";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 
 describe("VideoManager between queued movies", () => {
@@ -67,6 +68,48 @@ describe("VideoManager between queued movies", () => {
     await Promise.resolve();
     expect(seen).toEqual(["a", "b", "c"]);
     expect(done).toBe(true);
+  });
+
+  describe("while a player is still loading the area", () => {
+    let holds: boolean;
+    const music = jest.fn();
+    beforeEach(() => {
+      holds = true;
+      music.mockClear();
+      setMultiplayerRole("host", { movies: { holds: () => holds, started: () => {}, ended: () => undefined, skip: () => false, notice: () => "" } });
+      VideoManager.queueMovie("a", true);
+      VideoManager.queueMovie("b", true);
+      void VideoManager.playScriptQueue(true, music);
+      void VideoManager.playScriptMovie("c");
+    });
+    afterEach(() => setMultiplayerRole("single"));
+
+    it("holds a script's movies, and what comes after them, and then plays them all in order", async () => {
+      let done = false;
+      void VideoManager.whenIdle().then(() => { done = true; });
+      await Promise.resolve();
+      expect([VideoManager.isMoviePlaying(), done]).toEqual([false, false]);
+      expect(music).not.toHaveBeenCalled();
+      holds = false;
+      expect(VideoManager.playHeld()).toBe(true);
+      expect(music).toHaveBeenCalledTimes(1);
+      const seen: string[] = [];
+      while(VideoManager.currentMovie){
+        seen.push(VideoManager.currentMovie.name);
+        VideoManager.skipMovie();
+        await Promise.resolve();
+      }
+      await Promise.resolve();
+      expect([seen, done]).toEqual([["a", "b", "c"], true]);
+      expect(VideoManager.playHeld()).toBe(false);
+    });
+
+    it("forgets them when the area is gone, so nothing waits for them", async () => {
+      VideoManager.dropHeld();
+      await VideoManager.whenIdle();
+      expect(VideoManager.playHeld()).toBe(false);
+      expect(VideoManager.isMoviePlaying()).toBe(false);
+    });
   });
 
   it("keeps the music for a script's movie only when asked", () => {

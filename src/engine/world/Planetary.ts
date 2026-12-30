@@ -151,6 +151,24 @@ export class Planetary {
     return !!Planetary.planets[index]?.selectable;
   }
 
+  /** Available planets in bits 0..15 and selectable ones in bits 16..31. */
+  static GetMask(): number {
+    let mask = 0;
+    for(let i = 0; i < 16; i++){
+      const planet = Planetary.planets[i];
+      if(planet?.enabled) mask |= 1 << i;
+      if(planet?.selectable) mask |= 1 << (i + 16);
+    }
+    return mask >>> 0;
+  }
+
+  static SetMask(mask: number){
+    for(let i = 0; i < 16; i++){
+      Planetary.SetPlanetAvailable(i, !!(mask & (1 << i)));
+      Planetary.SetPlanetSelectable(i, !!(mask & (1 << (i + 16))));
+    }
+  }
+
   static SaveStruct(){
     let struct = new GFFStruct();
 
@@ -158,20 +176,7 @@ export class Planetary {
     const planetCount = 16;
     struct.addField( new GFFField(GFFDataType.DWORD, 'GlxyMapNumPnts') ).setValue(planetCount);
 
-    // packs available in bits 0..15 and selectable in bits 16..31
-    let planetMask = 0;
-    for(let i = 0; i < planetCount; i++){
-      const planet = Planetary.planets[i];
-      if(!planet) continue;
-      if(planet.enabled){
-        planetMask |= 1 << i;
-      }
-      if(planet.selectable){
-        planetMask |= 1 << (i + 16);
-      }
-    }
-    planetMask = planetMask >>> 0;
-    struct.addField( new GFFField(GFFDataType.DWORD, 'GlxyMapPlntMsk') ).setValue(planetMask);
+    struct.addField( new GFFField(GFFDataType.DWORD, 'GlxyMapPlntMsk') ).setValue(Planetary.GetMask());
     struct.addField( new GFFField(GFFDataType.INT, 'GlxyMapSelPnt') ).setValue(Planetary.selectedIndex);
 
     return struct;

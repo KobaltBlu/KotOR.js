@@ -25,7 +25,7 @@ it('closes the load screen and goes to the main menu', async () => {
   const QuitToMainMenu = jest.fn();
   const order: string[] = [];
   const VideoManager = {
-    movieQueue: [] as string[], whenIdle: async () => {},
+    movieQueue: [] as string[], whenIdle: async () => {}, dropHeld: () => {},
     queueMovie(name: string){ this.movieQueue.push(name); },
     playMovieQueue(){ order.push(`play ${this.movieQueue.splice(0)}`); },
   };

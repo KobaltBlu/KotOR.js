@@ -86,6 +86,8 @@ export enum OrderKind {
   SawTip = 54,
   /** Go through `target`, an open door to another area. The character stops at it, so the host can't tell from where they stand. */
   Exit = 55,
+  /** Ask the host to take the party to planet `value`, picked on the galaxy map this player has open. */
+  Travel = 56,
 }
 
 /** One instruction. Which fields matter depends on the kind; the rest stay 0. */

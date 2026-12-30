@@ -26,6 +26,7 @@ interface MovieBatch {
   /** Skipping goes on to the next movie, rather than past all of them. */
   separateSkips: boolean;
   onComplete?: Function;
+  onStart?: () => void;
 }
 
 /**
@@ -61,6 +62,8 @@ export class VideoManager {
   private static batches: MovieBatch[] = [];
   private static batch?: MovieBatch;
   private static idleWaiters: (() => void)[] = [];
+  /** The batches wait for players who are still on their way here. */
+  private static isGathering: boolean = false;
 
   /** The frame being shown: YUV planes the renderer uploads, fitted to the screen at the video's aspect. */
   static readonly movieFrame: MovieFrame = {
@@ -230,6 +233,11 @@ export class VideoManager {
       return;
     }
     if (sharedMovies()?.skip()) return;
+    this.passMovie();
+  }
+
+  /** What a skip leads to: the next movie, or the end of all that play together. */
+  static passMovie(): void {
     if (this.batch && !this.batch.separateSkips) this.batch.movies = [];
     this.endMovie();
   }
@@ -251,7 +259,10 @@ export class VideoManager {
 
   static async playNextMovie(): Promise<boolean> {
     for (;;) {
-      if (!this.batch) this.batch = this.batches.shift();
+      if (!this.batch) {
+        this.batch = this.batches.shift();
+        this.batch?.onStart?.();
+      }
       const batch = this.batch;
       if (!batch) {
         this.isPlaying = false;
@@ -282,13 +293,46 @@ export class VideoManager {
     await this.startBatch({ movies: this.movieQueue.splice(0), separateSkips, onComplete });
   }
 
+  /** A script's PlayMovieQueue. `music` starts along with the movies. */
+  static async playScriptQueue(separateSkips: boolean, music?: () => void): Promise<void> {
+    const batch: MovieBatch = { movies: this.movieQueue.splice(0), separateSkips };
+    if (this.holdsBatch(batch, music)) return;
+    music?.();
+    await this.startBatch(batch);
+  }
+
   /**
    * A script's PlayMovie. The games hold the script until the movie ends, so
    * several in a row play one after the other.
    */
   static async playScriptMovie(movieName: string, keepMusic: boolean = false): Promise<void> {
     if (!movieName || this.moviesDisabled()) return;
-    await this.startBatch({ movies: [{ name: movieName, skippable: true }], separateSkips: true, keepMusic });
+    const batch: MovieBatch = { movies: [{ name: movieName, skippable: true }], separateSkips: true, keepMusic };
+    if (!this.holdsBatch(batch)) await this.startBatch(batch);
+  }
+
+  /** In multiplayer nobody misses the movies that greet them in a new area. */
+  private static holdsBatch(batch: MovieBatch, onStart?: () => void): boolean {
+    if (!batch.movies.length || !sharedMovies()?.holds?.()) return false;
+    this.isGathering = true;
+    this.batches.push({ ...batch, onStart });
+    return true;
+  }
+
+  /** Everyone is here. Returns whether a movie begins now. */
+  static playHeld(): boolean {
+    if (!this.isGathering) return false;
+    this.isGathering = false;
+    void this.playNextMovie();
+    return this.isPlaying;
+  }
+
+  /** The area they belong to is gone. */
+  static dropHeld(): void {
+    if (!this.isGathering) return;
+    this.isGathering = false;
+    this.batches = [];
+    this.settleIdle();
   }
 
   private static async startBatch(batch: MovieBatch): Promise<void> {

@@ -15,6 +15,7 @@ import { withBag } from "@engine/multiplayer/bags/guestBags";
 import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import { isItem } from "@engine/module/guards/isItem";
 import { RemoteScreen } from "@engine/multiplayer/multiplayerRole";
+import { Planetary } from "@engine/world/Planetary";
 import type { RemoteScreenRequest } from "@engine/multiplayer/multiplayerRole";
 import { buyFromStore, sellToStore, StoreBuySellFlag } from "@engine/items/storeTrade";
 import type { Store } from "@engine/module/Store";
@@ -59,6 +60,7 @@ interface Desk {
   pazaak(playerId: number, order: Order): void;
   askToSave(guest: Guest): void;
   askToLeave(playerId: number): void;
+  askToTravel(playerId: number, planet: number): void;
   pickCompanion(playerId: number, npcId: number): void;
   play(playerId: number, creature: number): void;
   playerAction(playerId: number, creature: number, action: string): void;
@@ -121,6 +123,7 @@ export class GuestOrders {
       // The one item to work on may be new to them.
       stock: (store?.inventory ?? [target].filter(isItem)).map((item) => shareItem(item as Item, known)),
       endless: (store?.inventory ?? []).filter((item) => item.isInfinite()).map((item) => item.id),
+      planets: request.screen === RemoteScreen.GalaxyMap ? Planetary.GetMask() : 0, planet: Planetary.selectedIndex ?? -1,
     }));
   }
 
@@ -244,6 +247,10 @@ export class GuestOrders {
         else breakDownItem(creature, kind, carried());
         return true;
       }
+      case OrderKind.Travel:
+        if(request?.screen !== RemoteScreen.GalaxyMap) throw new OrderRefused('You are not at a galaxy map');
+        this.desk.askToTravel(guest.id, order.value);
+        return true;
       default: return false;
     }
   }

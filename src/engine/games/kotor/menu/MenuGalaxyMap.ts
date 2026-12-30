@@ -1,3 +1,4 @@
+import { askHostToTravel } from "@engine/multiplayer/multiplayerRole";
 import { GameState } from "@engine/runtime/GameState";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
 import { GameModels } from "@engine/render/gpu/GameModels";
@@ -160,10 +161,15 @@ export class MenuGalaxyMap extends GameMenu {
    * checks whether the party is already there or locked out.
    */
   onAccept(){
+    if(!askHostToTravel(Planetary.selectedIndex)) this.travel();
+    this.close();
+  }
+
+  /** Take the party to the selected planet. */
+  travel(){
     if(this.script instanceof NWScriptInstance){
       this.script.run(undefined);
     }
-    this.close();
   }
 
   /** Select the clicked planet and show it. */

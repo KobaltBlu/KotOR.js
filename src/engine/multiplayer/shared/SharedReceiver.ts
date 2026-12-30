@@ -10,6 +10,7 @@ import type { Item } from "@engine/module/Item";
 import type { Store } from "@engine/module/Store";
 import { ownHero } from "@engine/multiplayer/hero/storyParty";
 import { RemoteScreen, showGift } from "@engine/multiplayer/multiplayerRole";
+import { Planetary } from "@engine/world/Planetary";
 import { makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
 import type { Order } from "@engine/multiplayer/orders/Order";
 import type { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
@@ -415,6 +416,12 @@ export class SharedReceiver {
       menu.setBonusMarkUp(body.markUp);
       menu.setBonusMarkDown(body.markDown);
       menu.open();
+      return;
+    }
+    if(body.screen === RemoteScreen.GalaxyMap){
+      Planetary.SetMask(body.planets);
+      Planetary.SetSelectedPlanet(body.planet);
+      MenuManager.MenuGalaxyMap.open();
       return;
     }
     if(body.screen === RemoteScreen.LevelUp){

@@ -36,6 +36,7 @@ import { HostMovie } from "@engine/multiplayer/movies/HostMovie";
 import { HOST_PLAYER_ID, HostSession } from "@engine/multiplayer/session/HostSession";
 import type { GameIdentity, Guest, HostEvents } from "@engine/multiplayer/session/HostSession";
 import type { Item } from "@engine/module/Item";
+import { Planetary } from "@engine/world/Planetary";
 import { isStandInLeading } from "@engine/multiplayer/hero/standIn";
 import { heroEntered, welcomeHero } from "@engine/multiplayer/mods/heroScripts";
 import { readModScript } from "@engine/multiplayer/mods/multiplayerMods";
@@ -174,6 +175,7 @@ export class HostGame {
     giveCredits: (from, amount, to) => this.#giveCredits(from, amount, to),
     askToSave: (guest) => this.#askToSave(guest),
     askToLeave: (playerId) => this.#askToLeave(playerId),
+    askToTravel: (playerId, planet) => this.#askToTravel(playerId, planet),
     pickCompanion: (playerId, npcId) => this.#pickCompanion(playerId, npcId),
     play: (playerId, creature) => this.#play(playerId, creature),
     talk: (playerId, move, reply) => this.#conversation.move(playerId, move, reply),
@@ -939,6 +941,22 @@ export class HostGame {
       refused: `${host} doesn't want to leave yet.`,
       obstacle: () => words(MenuMap.whyNoReturn()).replace(/\.\s*$/, ''),
       agreed: () => MenuMap.returnToEbonHawk(),
+    });
+  }
+
+  /** The party goes together, so the host has a say in where a guest wants to fly. */
+  #askToTravel(playerId: number, index: number): void {
+    const planet = Planetary.GetPlanetByIndex(index);
+    if(!planet?.enabled || !planet.selectable) throw new OrderRefused('The ship can\'t go there');
+    const [guest, host] = [playerId, HOST_PLAYER_ID].map((player) => this.#nameOf(player));
+    this.#requests.ask(playerId, HOST_PLAYER_ID, {
+      what: 'leave', asked: `You asked ${host} to go to ${planet.getName()}.`,
+      question: `${guest} wants to travel to ${planet.getName()}.\n\nGo there now?`,
+      refused: `${host} doesn't want to go there now.`,
+      agreed: () => {
+        Planetary.SetSelectedPlanet(index);
+        GameState.MenuManager.MenuGalaxyMap.travel();
+      },
     });
   }
 

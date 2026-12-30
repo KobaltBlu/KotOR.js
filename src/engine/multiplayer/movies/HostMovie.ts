@@ -30,29 +30,27 @@ export class HostMovie implements MovieHooks {
   #goOn?: () => void;
   #timer?: ReturnType<typeof setTimeout>;
 
-  /** What a script asked for while the others were still loading. */
-  #held?: { name: string; module: Module | undefined };
+  /** The area whose movies wait, as the others were still loading it. */
+  #heldIn?: Module;
 
   constructor(private cinema: Cinema){}
 
-  holds(name: string): boolean {
-    // One at a time, as when they play at once: the first one asked for.
+  holds(): boolean {
     const { module } = GameState;
-    if(this.#held?.module === module) return true;
+    if(this.#heldIn && this.#heldIn === module) return true;
     if(!this.cinema.isGathering()) return false;
-    this.#held = { name, module };
+    this.#heldIn = module;
     return true;
   }
 
   /** Everyone is there. Returns whether a movie begins now. */
   release(): boolean {
-    const held = this.#held;
-    this.#held = undefined;
-    // It belongs to the area that asked for it.
-    if(!held || held.module !== GameState.module) return false;
-    const { name } = held;
-    GameState.VideoManager.playMovie(name, true).catch((e: unknown) => console.error('Could not play the movie', name, e));
-    return true;
+    const heldIn = this.#heldIn;
+    this.#heldIn = undefined;
+    if(!heldIn) return false;
+    if(heldIn === GameState.module) return GameState.VideoManager.playHeld();
+    GameState.VideoManager.dropHeld();
+    return false;
   }
 
   started(name: string, skippable: boolean): void {
@@ -124,7 +122,7 @@ export class HostMovie implements MovieHooks {
     this.cinema.tell({ ...movie, playing: false });
     this.cinema.over();
     if(goOn) goOn();
-    else GameState.VideoManager.endMovie();
+    else GameState.VideoManager.passMovie();
   }
 
   /** The game is no longer shared: the host watches on alone. */

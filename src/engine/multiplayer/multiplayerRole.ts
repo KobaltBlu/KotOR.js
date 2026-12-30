@@ -27,6 +27,7 @@ export enum RemoteScreen {
   Workbench = 2,
   Chemicals = 3,
   LevelUp = 4,
+  GalaxyMap = 5,
 }
 
 export interface RemoteScreenRequest {
@@ -132,8 +133,8 @@ export interface MultiplayerHooks {
 
 /** A movie that all players watch at the same time. */
 export interface MovieHooks {
-  /** A script wants this one played. True when that has to wait until everyone is in the area. */
-  holds?(name: string): boolean;
+  /** A script wants movies played. True when that has to wait until everyone is in the area. */
+  holds?(): boolean;
   /** This machine began to play one. */
   started(name: string, skippable: boolean): void;
   /** This machine's is at its end. Resolves when the others are done too; undefined when nobody else watches. */
@@ -298,6 +299,13 @@ export function askHostToSave(): boolean {
 export function askHostToLeave(): boolean {
   if(role !== 'guest') return false;
   sendOrder(makeOrder(OrderKind.AskToLeave));
+  return true;
+}
+
+/** True on a guest: the host is asked to take the party to the planet picked on the galaxy map. */
+export function askHostToTravel(planet: number): boolean {
+  if(role !== 'guest') return false;
+  sendOrder(makeOrder(OrderKind.Travel, { value: planet }));
   return true;
 }
 

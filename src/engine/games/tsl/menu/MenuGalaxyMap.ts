@@ -6,7 +6,6 @@ import { LBL_3DView } from "@engine/gui";
 import type { GUILabel, GUIButton } from "@engine/gui";
 import { MenuGalaxyMap as K1_MenuGalaxyMap } from "@engine/games/kotor/menu/MenuGalaxyMap";
 import { Planetary } from "@engine/world/Planetary";
-import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { OdysseyModel } from "@engine/odyssey";
 import { MDLLoader, TextureLoader } from "@engine/loaders";
@@ -128,10 +127,7 @@ export class MenuGalaxyMap extends K1_MenuGalaxyMap {
       return;
     }
 
-    if(this.script instanceof NWScriptInstance){
-      this.script.run(undefined);
-    }
-    this.close();
+    super.onAccept();
   }
 
 }

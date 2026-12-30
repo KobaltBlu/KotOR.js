@@ -160,6 +160,8 @@ export const SHARED_CODECS = {
     stock: list(item, 1024),
     /** Items in it that never run out. */
     endless: list(u32, 1024),
+    /** Which planets are on the galaxy map and can be picked, as a save has them, and the one picked. */
+    planets: u32, planet: i32,
   }),
   [SharedEvent.Growth]: struct({ creature: u32, data: bytes }),
   [SharedEvent.Looks]: struct({

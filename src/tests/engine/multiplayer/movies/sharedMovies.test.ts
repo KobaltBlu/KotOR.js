@@ -9,6 +9,9 @@ const NAMES = ['Ben', 'Anna', 'Cleo'];
 class Machine {
   playing = '';
   endMovie = jest.fn(() => { this.playing = ''; });
+  passMovie = this.endMovie;
+  playHeld = jest.fn(() => true);
+  dropHeld = jest.fn();
   isMoviePlaying = () => !!this.playing;
   playMovie = jest.fn(async (name: string, _skippable?: boolean) => { this.playing = name; });
   use<T>(work: () => T): T {
@@ -60,31 +63,34 @@ afterEach(() => { jest.useRealTimers(); });
 describe('a movie that a script plays on arrival', () => {
   const release = () => machines[0].use(() => host.release());
 
-  it('waits until everyone is there, and only the first one asked for plays', () => {
+  it('waits until everyone is there', () => {
     isGathering = true;
-    expect([host.holds('01a'), host.holds('01b')]).toEqual([true, true]);
+    expect(host.holds()).toBe(true);
     isGathering = false;
+    // Another one from the same script still belongs behind the first.
+    expect(host.holds()).toBe(true);
     expect(release()).toBe(true);
-    expect(machines[0].playMovie).toHaveBeenCalledWith('01a', true);
+    expect(machines[0].playHeld).toHaveBeenCalledTimes(1);
     expect(release()).toBe(false);
   });
 
   it('plays at once when nobody is on the way', () => {
-    expect(host.holds('01a')).toBe(false);
+    expect(host.holds()).toBe(false);
   });
 
   it('is forgotten when the host is elsewhere by then', () => {
     isGathering = true;
-    host.holds('01a');
+    host.holds();
     (GameState as any).module = {};
     expect(release()).toBe(false);
+    expect(machines[0].dropHeld).toHaveBeenCalled();
   });
 
   it('plays for the host alone when the shared game ends', () => {
     isGathering = true;
-    host.holds('01a');
+    host.holds();
     machines[0].use(() => host.close());
-    expect(machines[0].playMovie).toHaveBeenCalledWith('01a', true);
+    expect(machines[0].playHeld).toHaveBeenCalled();
   });
 });
 
