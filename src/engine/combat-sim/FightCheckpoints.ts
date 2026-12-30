@@ -15,6 +15,7 @@ export interface FightCheckpoint {
   at: number;
   /** Creatures the scenario sets up that had not appeared yet. */
   waitingFor: string[];
+  hasSecondHero: boolean;
 }
 
 /** More than this, and the oldest goes. */
@@ -39,7 +40,7 @@ export class FightCheckpoints {
     return `${Utility.PadInt(id, 6)} - Game${id - 1}`;
   }
 
-  async save(at: number, waitingFor: string[]): Promise<void> {
+  async save(at: number, waitingFor: string[], hasSecondHero: boolean): Promise<void> {
     const id = this.#nextId++;
     const name = this.#folder(id);
     const directory = await SaveGame.ensureSlotFolder(name);
@@ -49,7 +50,7 @@ export class FightCheckpoints {
     if (!save.SAVEGAME.hasResource(GameState.module.filename.toLowerCase(), ResourceTypes.sav)) {
       throw new Error('The fight could not be kept.');
     }
-    this.#list = [...this.#list, { id, at, waitingFor: [...waitingFor] }];
+    this.#list = [...this.#list, { id, at, waitingFor: [...waitingFor], hasSecondHero }];
     if (this.#list.length > MOST) {
       const [oldest, ...rest] = this.#list;
       this.#list = rest;

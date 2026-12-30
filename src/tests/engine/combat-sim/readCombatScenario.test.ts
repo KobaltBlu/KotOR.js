@@ -84,9 +84,11 @@ describe('reading a scenario', () => {
     for (const i of [0, 1, 2]) expect(problems.join('\n')).toContain(`casts[${i}]:`);
   });
 
-  it('plays one hero so far', () => {
-    expect(read({ ...minimal, heroes: [minimal.heroes[0], minimal.heroes[0]] }).problems).toEqual([
-      'heroes: only one hero can be played so far.',
+  it('has room for two heroes', () => {
+    const [hero] = minimal.heroes;
+    expect(read({ ...minimal, heroes: [hero, { ...hero, at: 'far_side' }] }).value!.heroes[1].at).toBe('far_side');
+    expect(read({ ...minimal, heroes: [hero, hero, hero] }).problems).toEqual([
+      'heroes: a fight has two heroes at most.',
     ]);
   });
 

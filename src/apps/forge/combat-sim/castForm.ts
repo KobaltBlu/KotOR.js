@@ -34,15 +34,19 @@ export function nameOfPower(id: number): string {
   return (spell && powerName(spell)) || `Power ${id}`;
 }
 
-/** One of a scenario's casts as a form, for the people there are. `hero` is the first of them. */
+/** One of a scenario's casts as a form, for the people there are. "hero" and "hero2" are its heroes. */
 export function findCast(
   cast: KotOR.ScenarioCast, people: readonly KotOR.CombatSimPerson[],
 ): { form?: Omit<CastForm, 'saves' | 'quiet'>; problem?: string } {
-  const find = (tag: string) => (tag.toLowerCase() === 'hero' ? people[0]
-    : people.find((person) => person.tag.toLowerCase() === tag.toLowerCase()))?.id;
+  const heroes: Record<string, number> = { hero: 1, hero1: 1, hero2: 2 };
+  const find = (tag: string) => {
+    const wanted = tag.toLowerCase();
+    return people.find((person) => (heroes[wanted] ? person.hero === heroes[wanted] : person.tag.toLowerCase() === wanted))?.id;
+  };
   const by = find(cast.by);
   const at = find(cast.at);
   const missing = [by === undefined && cast.by, at === undefined && cast.at].filter(Boolean);
+  if (missing.some((tag) => String(tag).toLowerCase() === 'hero2')) return { problem: 'This one needs the second hero, who is not in the fight.' };
   if (missing.length) return { problem: `Nobody near the hero has the tag ${missing.map((tag) => `"${tag}"`).join(' or ')}.` };
   const power = cast.power === undefined ? -1 : KotOR.findTalentRow(
     KotOR.GameState.SWRuleSet.spells.map((spell) => spell && { label: spell.label, getName: () => powerName(spell) }), cast.power,

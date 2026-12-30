@@ -36,6 +36,27 @@ function Fighters({ title, fighters }: { title: string; fighters: KotOR.CombatSi
   );
 }
 
+const ORDERS: { order: KotOR.HeroOrder; label: string; title: string }[] = [
+  { order: 'attack', label: 'Attack', title: 'Fight the foe you fight or have picked, or the nearest one' },
+  { order: 'flank', label: 'Go Behind Foe', title: 'Run to the other side of that foe and fight it from there' },
+  { order: 'stay', label: 'Stay', title: 'Stop, and do nothing more' },
+];
+
+/** Nobody plays the second hero, so they are told what to do here. */
+function SecondHeroOrders({ tab, disabled }: { tab: TabCombatSimState; disabled: boolean }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id}>
+      <h3 id={id}>Second Hero</h3>
+      <div className="tab-combat-sim__orders">
+        {ORDERS.map(({ order, label, title }) => (
+          <ForgeButton key={order} size="sm" title={title} disabled={disabled} onClick={() => tab.orderSecondHero(order)}>{label}</ForgeButton>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 const PHASES: Record<KotOR.CombatSimPhase, string> = {
   loading: 'Loading',
   fighting: 'Running',
@@ -71,11 +92,14 @@ export function TabCombatSim(props: BaseTabProps) {
     return () => clearInterval(timer);
   }, [tab, running]);
 
-  const { scenario, build, problems } = tab.loaded;
+  const { scenario, builds, problems } = tab.loaded;
   const { session, busy } = tab;
   const status = running ? session?.status() : undefined;
   const live = !!status && !busy && status.phase !== 'left';
-  const hero = build && build.classes.map((entry) => `${entry.class} ${entry.levels}`).join(' / ');
+  const heroes = builds?.slice(0, tab.solo ? 1 : undefined).map(({ name, classes }) => {
+    const levels = classes.map((entry) => `${entry.class} ${entry.levels}`).join(' / ');
+    return name ? `${name}, ${levels}` : levels;
+  });
 
   return (
     <div className="tab-combat-sim">
@@ -83,6 +107,21 @@ export function TabCombatSim(props: BaseTabProps) {
         <ForgeButton variant="primary" disabled={!!busy || !!problems.length} onClick={() => void tab.startFight()}>
           {running ? 'Restart Fight' : 'Start Fight'}
         </ForgeButton>
+        {(scenario?.heroes.length ?? 1) > 1 && !tab.lacksSecondHero && (
+          <>
+            <label htmlFor={`${id}-heroes`}>Heroes</label>
+            <ForgeSelect
+              id={`${id}-heroes`}
+              value={tab.solo ? 1 : 2}
+              disabled={!!busy}
+              title="How many heroes the next start has"
+              onChange={(e) => tab.setSolo(e.target.value === '1')}
+            >
+              <option value={1}>1</option>
+              <option value={2}>2</option>
+            </ForgeSelect>
+          </>
+        )}
         {running && (
           <>
             <ForgeButton disabled={!live} onClick={() => tab.togglePause()}>{status?.paused ? 'Resume' : 'Pause'}</ForgeButton>
@@ -126,7 +165,7 @@ export function TabCombatSim(props: BaseTabProps) {
                 <>
                   <h2>{scenario.name ?? scenario.module}</h2>
                   <p>
-                    {build?.name ? `${build.name}, ` : ''}{hero}, in {scenario.module}.
+                    {heroes?.join('; ')}, in {scenario.module}.
                     {scenario.scripts.length > 0 && ` Scripts from ${scenario.scripts.join(', ')}.`}
                   </p>
                 </>
@@ -139,6 +178,13 @@ export function TabCombatSim(props: BaseTabProps) {
           {tab.outOfDate && (
             <p className="tab-combat-sim__message is-warning">The scenario was saved since this fight began. Restart the fight to use it.</p>
           )}
+          {tab.lacksSecondHero && (
+            <p className="tab-combat-sim__message is-warning">This scenario has two heroes. The second one needs multiplayer, so only the first one plays.</p>
+          )}
+          {live && !tab.hasHeroesChosen && (
+            <p className="tab-combat-sim__message is-warning">Restart the fight to play it with {tab.solo ? 'one hero' : 'two heroes'}.</p>
+          )}
+          {live && session?.hasSecondHero && <SecondHeroOrders tab={tab} disabled={status.phase !== 'fighting' || !!session.casting} />}
           {live && <CastPanel tab={tab} />}
           {live && <MakePanel tab={tab} />}
           {running && <CheckpointList tab={tab} />}

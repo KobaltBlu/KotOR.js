@@ -14,6 +14,8 @@ interface CreatureState {
   creature: Creature;
   position: Vector3;
   facing: number;
+  /** What full health is worked out from, which a script can change. */
+  baseHealth: number;
   health: number;
   force: number;
   booleans: boolean[];
@@ -47,6 +49,7 @@ export class StageState {
       creature,
       position: new Vector3().copy(creature.position),
       facing: creature.rotation.z,
+      baseHealth: creature.hitPoints,
       health: creature.getOwnHP(),
       force: creature.getFP(),
       booleans: [...creature._locals.Booleans],
@@ -102,6 +105,7 @@ function restoreCreature(state: CreatureState): void {
   }
   creature.damageList = [];
   creature.cancelCombat();
+  creature.hitPoints = state.baseHealth;
   creature.setHP(state.health);
   creature.setFP(state.force);
   creature._locals.Booleans = [...state.booleans];

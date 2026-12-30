@@ -67,7 +67,8 @@ const EDIT_SETTLE_MS = 250;
 /** Plays a scenario file's fight, and puts scripts into it as they are saved. */
 export class TabCombatSimState extends TabState {
 
-  loaded: LoadedScenario = { problems: [] };
+  loaded: LoadedScenario = { heroPaths: [], problems: [] };
+  #solo = false;
   session?: KotOR.CombatSimSession;
   /** What is being waited for, or undefined. */
   busy?: string;
@@ -133,12 +134,12 @@ export class TabCombatSimState extends TabState {
     return !!this.session && this.session.phase !== 'stopped';
   }
 
-  /** Read the scenario and its hero again, as saved. */
+  /** Read the scenario and its heroes again, as saved. */
   async reload(): Promise<void> {
     const path = this.scenarioPath;
     this.loaded = path
       ? await loadScenario(path)
-      : { problems: ['Scenario files have to be in the open project.'] };
+      : { heroPaths: [], problems: ['Scenario files have to be in the open project.'] };
     const folders = JSON.stringify(this.loaded.scenario?.scripts ?? []);
     if (folders !== this.#scriptFolders) {
       this.#scriptFolders = folders;
@@ -584,8 +585,10 @@ export class TabCombatSimState extends TabState {
     this.#wait('Reading the scenario');
     try {
       await this.reload();
-      const { scenario, build, problems } = this.loaded;
-      if (!scenario || !build || problems.length) return;
+      const { problems } = this.loaded;
+      if (!this.loaded.scenario || !this.loaded.builds || problems.length) return;
+      const scenario = this.solo ? { ...this.loaded.scenario, heroes: this.loaded.scenario.heroes.slice(0, 1) } : this.loaded.scenario;
+      const builds = this.loaded.builds.slice(0, scenario.heroes.length);
       const refusal = this.#refusal();
       if (refusal) {
         this.#say('problem', refusal);
@@ -605,9 +608,9 @@ export class TabCombatSimState extends TabState {
       const { scripts } = compiled;
       const tables = await this.workshop.tables.read();
       if (this.session && this.running) {
-        await this.session.restart({ scenario, build, scripts, tables });
+        await this.session.restart({ scenario, builds, scripts, tables });
       } else {
-        this.session = await KotOR.CombatSimSession.start(this.host, { scenario, build, scripts, tables });
+        this.session = await KotOR.CombatSimSession.start(this.host, { scenario, builds, scripts, tables });
       }
       if (this.isDestroyed) {
         this.stopFight();
@@ -670,6 +673,32 @@ export class TabCombatSimState extends TabState {
     this.session?.setPaused(!this.session.paused);
   }
 
+  /** Whether the scenario has a second hero who can't play, as that needs multiplayer. */
+  get lacksSecondHero(): boolean {
+    return (this.loaded.scenario?.heroes.length ?? 1) > 1 && !KotOR.hasSecondHeroSeat();
+  }
+
+  /** Whether the next start leaves out the second hero, if the scenario has one. */
+  get solo(): boolean {
+    return this.#solo || !KotOR.hasSecondHeroSeat();
+  }
+
+  /** Leave out the second hero, or have them back, from the next start on. */
+  setSolo(solo: boolean): void {
+    this.#solo = solo;
+    this.#changed();
+  }
+
+  /** Whether the running fight has as many heroes as were chosen for the next. */
+  get hasHeroesChosen(): boolean {
+    if (!this.running || (this.loaded.scenario?.heroes.length ?? 1) < 2) return true;
+    return this.session!.hasSecondHero !== this.solo;
+  }
+
+  orderSecondHero(order: KotOR.HeroOrder): void {
+    void this.#orSay(async () => this.session?.orderSecondHero(order));
+  }
+
   /** The scenario's text, in the text editor. */
   editScenario(): void {
     ForgeState.tabManager.addTab(new TabTextEditorState({ editorFile: new EditorFile({ path: this.file.path, useProjectFileSystem: true }) }));
@@ -687,7 +716,7 @@ export class TabCombatSimState extends TabState {
 
   #fileSaved(saved: string): void {
     const path = normalizeProjectRel(saved).toLowerCase();
-    if ([this.scenarioPath, this.loaded.heroPath].some((own) => own?.toLowerCase() === path)) {
+    if ([this.scenarioPath, ...this.loaded.heroPaths].some((own) => own?.toLowerCase() === path)) {
       this.outOfDate = this.running;
       void this.reload();
       return;

@@ -62,11 +62,13 @@ export class ScenarioStart {
     return [...this.#waiting.values()];
   }
 
-  /** Before the first tick: the hero and the scenario's own foes. */
+  /** Before the first tick: the heroes and the scenario's own foes. */
   async populate(): Promise<void> {
-    const hero = GameState.PartyManager.party[0];
-    const [start] = this.scenario.heroes;
-    if (hero && (start.at || start.position || start.offset || start.facing !== undefined)) this.#stand(hero, start, 'The hero');
+    const { party } = GameState.PartyManager;
+    this.scenario.heroes.forEach((start, i) => {
+      const hero = party[i];
+      if (hero && (start.at || start.position || start.offset || start.facing !== undefined)) this.#stand(hero, start, i ? 'The second hero' : 'The hero');
+    });
     for (const foe of this.scenario.foes) await this.#addFoe(foe);
     this.applyToArrivals();
   }

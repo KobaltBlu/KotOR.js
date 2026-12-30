@@ -39,6 +39,9 @@ export interface ScenarioHero extends ScenarioSpot {
   build: HeroBuild | string;
 }
 
+/** What a hero nobody plays can be told to do: `flank` takes them past the foe, across from the first hero. */
+export type HeroOrder = 'attack' | 'flank' | 'stay';
+
 /** A creature to add. Without `at` or `position` it stands by the hero. */
 export interface ScenarioFoe extends ScenarioSpot {
   /** Blueprint of the creature to add. */
@@ -58,7 +61,7 @@ export type FoeArrangement = 'line' | 'ring' | 'group';
 /** A power or a piece of script to play on its own. */
 export interface ScenarioCast {
   name?: string;
-  /** Tags of who does it and who it is aimed at, or "hero". */
+  /** Tags of who does it and who it is aimed at, "hero" or "hero2". */
   by: string;
   at: string;
   /** A power by name or number. */
@@ -91,6 +94,7 @@ export interface CombatScenario {
   module: string;
   /** Script folders laid over the module, from the project's folder. Later ones win. */
   scripts: string[];
+  /** The one that is played, and the other player's in a fight for two. */
   heroes: ScenarioHero[];
   foes: ScenarioFoe[];
   start: ScenarioStartState;

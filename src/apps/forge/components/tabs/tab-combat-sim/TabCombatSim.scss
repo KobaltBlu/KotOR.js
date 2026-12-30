@@ -121,6 +121,12 @@
     }
   }
 
+  &__orders {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
   &__name {
     overflow: hidden;
     text-overflow: ellipsis;

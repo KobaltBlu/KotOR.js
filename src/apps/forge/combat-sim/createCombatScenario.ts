@@ -32,6 +32,7 @@ export function starterScenario(game: 'k1' | 'k2'): string {
       }
       // They start at the module's entrance. "at": the tag of anything in the module starts them there.
     }
+    // A second one here is the other player's hero. They only play where the game has multiplayer.
   ],
 
   // Creatures to add, by the hero unless "at" says otherwise. "offset" is in metres.
@@ -47,7 +48,7 @@ export function starterScenario(game: 'k1' | 'k2'): string {
     "remove": []
   },
 
-  // Moves to play on their own once the fight is running. "by" and "at" are tags, or "hero".
+  // Moves to play on their own once the fight is running. "by" and "at" are tags, "hero" or "hero2".
   // For part of a script, give "script" and "call" in place of "power": { "script": "name", "call": "Function()" }.
   "casts": [
     { "name": "Force Push", "by": "hero", "at": "${foe}", "power": "Force Push", "apart": 6 }

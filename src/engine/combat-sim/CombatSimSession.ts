@@ -1,8 +1,9 @@
-import type { CombatScenario, HeroBuild } from "@engine/combat-sim/CombatScenario";
+import type { CombatScenario, HeroBuild, HeroOrder } from "@engine/combat-sim/CombatScenario";
 import type { CastOrder, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CastRecorder } from "@engine/combat-sim/CastRecorder";
 import { FightCheckpoints, type FightCheckpoint } from "@engine/combat-sim/FightCheckpoints";
 import { GameTables, type TableFiles } from "@engine/combat-sim/GameTables";
+import { secondHeroSeat } from "@engine/combat-sim/SecondHeroSeat";
 import { StageState } from "@engine/combat-sim/StageState";
 import { buildHero } from "@engine/combat-sim/buildHero";
 import { ScenarioStart, setScenarioGlobals } from "@engine/combat-sim/ScenarioStart";
@@ -49,6 +50,8 @@ export interface CombatSimPerson {
   tag: string;
   /** To the hero. */
   hostile: boolean;
+  /** Which of the fight's heroes this is, from 1. */
+  hero?: number;
 }
 
 interface RunningCast {
@@ -83,7 +86,8 @@ export interface CombatSimStatus {
 
 export interface CombatSimOptions {
   scenario: CombatScenario;
-  build: HeroBuild;
+  /** One for each of the scenario's heroes. */
+  builds: readonly HeroBuild[];
   /** Compiled scripts by name, laid over the module. */
   scripts: ReadonlyMap<string, Uint8Array>;
   /** Tables to use in place of the game's. */
@@ -114,9 +118,11 @@ export class CombatSimSession {
   #phase: CombatSimPhase = 'loading';
   #speed = 1;
   #scenario: CombatScenario;
-  #build: HeroBuild;
+  #builds: readonly HeroBuild[];
   #scripts: Map<string, Uint8Array>;
-  #hero: { build: string; template: Uint8Array; notes: string[] } | null = null;
+  /** What came of each build, by its text. */
+  readonly #built = new Map<string, { template: Uint8Array; notes: string[] }>();
+  readonly #second = secondHeroSeat();
   /** Scripts that came while the module was loading. */
   readonly #late = new Map<string, Uint8Array>();
   #start: ScenarioStart | null = null;
@@ -131,9 +137,9 @@ export class CombatSimSession {
   #clockOffset = 0;
   #before: { playerTemplate: GFFObject; actualPlayerTemplate: GFFObject; skipAutoSave: boolean; saves: SaveGame[] };
 
-  private constructor({ scenario, build, scripts }: CombatSimOptions){
+  private constructor({ scenario, builds, scripts }: CombatSimOptions){
     this.#scenario = scenario;
-    this.#build = build;
+    this.#builds = builds;
     this.#scripts = new Map(scripts);
     const { PlayerTemplate, ActualPlayerTemplate } = GameState.PartyManager ?? {};
     this.#before = {
@@ -190,7 +196,7 @@ export class CombatSimSession {
       CombatSimSession.checkGame(changed.scenario);
       this.#scenario = changed.scenario;
     }
-    if (changed.build) this.#build = changed.build;
+    if (changed.builds) this.#builds = changed.builds;
     if (changed.scripts) this.#scripts = new Map(changed.scripts);
     if (changed.tables) this.#tables.lay(changed.tables);
     await this.#load();
@@ -207,7 +213,7 @@ export class CombatSimSession {
     if (!this.#playable || this.#phase !== 'fighting') throw new Error('There is no fight to keep.');
     if (this.#cast) throw new Error('Wait for the cast to end first.');
     if (GameState.Mode !== EngineMode.INGAME) throw new Error('This has to wait until the conversation is over.');
-    await this.#checkpoints.save(this.#elapsed, this.#start?.waitingFor ?? []);
+    await this.#checkpoints.save(this.#elapsed, this.#start?.waitingFor ?? [], this.hasSecondHero);
     this.onChange?.();
   }
 
@@ -215,8 +221,11 @@ export class CombatSimSession {
   async loadCheckpoint(checkpoint: FightCheckpoint): Promise<void> {
     if (this.#phase === 'loading' || this.#phase === 'stopped' || GameState.loadingModule) return;
     this.#clear();
+    this.#second.expect(checkpoint.hasSecondHero);
     try {
       await this.#checkpoints.load(checkpoint, this.#scripts);
+      // Without an area the fight was stopped meanwhile.
+      if (checkpoint.hasSecondHero && GameState.module?.area) await this.#second.comeBack();
       if (this.phase === 'stopped') return;
       this.#module = GameState.module;
       this.#start = new ScenarioStart(this.#scenario, checkpoint.waitingFor);
@@ -248,9 +257,11 @@ export class CombatSimSession {
     this.#clockOffset = 0;
     try {
       ModuleLoadCoordinator.skipAutoSave = true;
-      const hero = await this.#builtHero();
       const scenario = this.#scenario;
-      this.notes = [...hero.notes];
+      this.#second.expect(this.#builds.length > 1);
+      const hero = await this.#builtHero(this.#builds[0]);
+      const other = this.#builds[1] && await this.#builtHero(this.#builds[1]);
+      this.notes = [...new Set([...hero.notes, ...other?.notes ?? []])];
       await CurrentGame.InitGameInProgressFolder(true);
       const archives = await this.#archives();
 
@@ -265,11 +276,16 @@ export class CombatSimSession {
       const start = new ScenarioStart(scenario);
       this.#start = start;
       await ForgePreviewHost.LoadModuleFromArchives(archives, null, scenario.module, async () => {
-        this.#carryItems();
+        this.#carryItems(this.#builds[0]);
+        if (other) {
+          await this.#second.enter(other.template);
+          this.#second.forTheirBag(() => this.#carryItems(this.#builds[1]));
+        }
         await start.populate();
-        const player = GameState.PartyManager.Player;
-        player?.setHP(player.getMaxHP());
-        player?.setFP(player.getMaxFP());
+        for (const member of [GameState.PartyManager.Player, this.#second.creature]) {
+          member?.setHP(member.getMaxHP());
+          member?.setFP(member.getMaxFP());
+        }
       });
       this.#module = GameState.module;
       this.notes.push(...start.notes.splice(0));
@@ -285,13 +301,15 @@ export class CombatSimSession {
     }
   }
 
-  async #builtHero() {
-    const build = JSON.stringify(this.#build);
-    if (this.#hero?.build !== build) {
-      const { template, notes } = await buildHero(this.#build);
-      this.#hero = { build, template: template.getExportBuffer(), notes };
+  async #builtHero(build: HeroBuild) {
+    const text = JSON.stringify(build);
+    let built = this.#built.get(text);
+    if (!built) {
+      const { template, notes } = await buildHero(build);
+      built = { template: template.getExportBuffer(), notes };
+      this.#built.set(text, built);
     }
-    return this.#hero;
+    return built;
   }
 
   /** The module's own archives, with the scenario's scripts in one that comes first. */
@@ -308,11 +326,11 @@ export class CombatSimSession {
     return [overlay, ...archives];
   }
 
-  #carryItems(): void {
-    for (const [resref, count] of Object.entries(this.#build.items)) {
+  #carryItems(build: HeroBuild): void {
+    for (const [resref, count] of Object.entries(build.items)) {
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes.uti, resref);
       if (!buffer) {
-        this.notes.push(`There is no item "${resref}" for the hero to carry.`);
+        this.notes.push(`There is no item "${resref}" for ${build.name ?? 'the hero'} to carry.`);
         continue;
       }
       for (let i = 0; i < count; i++) InventoryManager.addItem(new GFFObject(buffer), true);
@@ -365,12 +383,27 @@ export class CombatSimSession {
     this.#ticked();
   }
 
+  get hasSecondHero(): boolean { return !!this.#second.creature; }
+
+  /** Has the second hero do something with the foe that the first one fights or looks at, or else the nearest. */
+  orderSecondHero(order: HeroOrder): void {
+    if (!this.#playable || this.#phase !== 'fighting') return;
+    const [leader]: Creature[] = GameState.PartyManager.party;
+    const foes = this.#near().filter((creature) => creature.isHostile(leader) && !creature.isDead());
+    const looked = [leader?.combatData.lastAttackTarget, GameState.CursorManager.selectedObject];
+    const nearest = foes.slice().sort((a, b) => a.position.distanceTo(leader.position) - b.position.distanceTo(leader.position))[0];
+    const problem = this.#second.order(order, foes.find((foe) => looked.includes(foe)) ?? nearest);
+    if (problem) throw new Error(problem);
+  }
+
   /** The party and everyone near it. */
   people(): CombatSimPerson[] {
     const [leader]: Creature[] = GameState.PartyManager.party;
+    const heroes = [leader, this.#second.creature];
     return this.#near().map((creature) => ({
       id: creature.id, name: String(creature.getName() || creature.getTag() || ''), tag: creature.getTag() || '',
       hostile: creature !== leader && creature.isHostile(leader),
+      hero: heroes.indexOf(creature) + 1 || undefined,
     }));
   }
 
@@ -399,6 +432,7 @@ export class CombatSimSession {
     this.stopCast();
     this.#stage ??= StageState.take();
     if (!this.#standing.size) this.#standing = StageState.standing();
+    this.#second.stop();
     const gone = this.#stage.restore(this.#standing);
     GameState.timeScale = Math.min(1, this.#speed);
     if (gone.length) this.notes.push(`${gone.join(', ')} can't be brought back. Restart the fight for that.`);
@@ -463,6 +497,7 @@ export class CombatSimSession {
   /** After each step of the game. */
   #ticked(): void {
     this.#start?.applyToArrivals();
+    this.#second.tick();
     if (!this.#stage && this.#phase === 'fighting' && !this.#start?.waitingFor.length) this.setStage();
     if (!this.#cast) return;
     // The game pauses by itself for its player's sake; here it would only cut the cast in two.
@@ -553,6 +588,7 @@ export class CombatSimSession {
       GameState.GlobalVariableManager.Init();
       GameState.PartyManager.ResetForNewGame();
     }
+    this.#second.leave();
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.#tables.restore();
     ForgePreviewHost.clearForgePreviewViewport();

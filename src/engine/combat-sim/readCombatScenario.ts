@@ -277,7 +277,7 @@ export function readCombatScenario(text: string): ScenarioRead<CombatScenario> {
     if (fields.module === undefined) reader.problem('module', 'this is needed: the module the fight is in.');
     const heroes = reader.list(fields.heroes, 'heroes').map((hero, i) => reader.hero(hero, `heroes[${i}]`));
     if (!heroes.length) reader.problem('heroes', 'the fight needs a hero.');
-    if (heroes.length > 1) reader.problem('heroes', 'only one hero can be played so far.');
+    if (heroes.length > 2) reader.problem('heroes', 'a fight has two heroes at most.');
     return {
       name: reader.text(fields.name, 'name'),
       game: reader.choice(fields.game, 'game', ['k1', 'k2'] as const) ?? 'k1',
