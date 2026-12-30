@@ -2,12 +2,10 @@ import type { PadControlGlyph } from "@engine/gui/GameMenu";
 import { GameState } from "@engine/runtime/GameState";
 import { GameMenu, GUIControl } from "@engine/gui";
 import type { GUILabel, GUIButton, GUICheckBox } from "@engine/gui";
-import { KEYManager } from "@core/managers/KEYManager";
 import { TextureLoader } from "@engine/loaders";
 import { Creature } from "@engine/module/creature/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
-import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { guiTextPalette, type GUIRGB } from "@engine/gui/guiTextPalette";
 
 const TLK_REMOVE = 38456;
@@ -463,7 +461,8 @@ export class MenuPartySelection extends GameMenu {
    * TSL overrides with 3D scene.
    */
   protected async updatePreview(npcId: number, creature: Creature){
-    const base = creature.getPortraitResRef() || GameState.PartyManager.GetPortraitByIndex(npcId);
+    // Built from the plain portrait: the darker ones have no large version.
+    const base = creature.getPlainPortraitResRef() || GameState.PartyManager.GetPortraitByIndex(npcId);
     if(!base){
       this.LBL_3D.hide();
       return;
@@ -471,9 +470,10 @@ export class MenuPartySelection extends GameMenu {
     let resref = base + '3';
     if(creature.goodEvil < 50){
       const evilRef = resref + 'e';
-      if(this.textureExists(evilRef)){
+      if(await TextureLoader.tpcLoader.hasTexture(evilRef)){
         resref = evilRef;
       }
+      if(this.selectedNPC !== npcId) return;
     }
     if(this.LBL_3D.getFillTextureName() != resref){
       await this.LBL_3D.setFillTextureName(resref);
@@ -485,19 +485,6 @@ export class MenuPartySelection extends GameMenu {
 
   protected clearPreview(){
     // K1 portrait label — nothing to destroy
-  }
-
-  protected textureExists(resRef: string): boolean {
-    try {
-      const key = KEYManager.Key;
-      if(!key) return false;
-      return !!(
-        key.getFileKey(resRef, ResourceTypes['tpc']) ||
-        key.getFileKey(resRef, ResourceTypes['tga'])
-      );
-    }catch(e){
-      return false;
-    }
   }
 
   protected getNPCCreatureForInfo(npcId: number): Creature | null {
