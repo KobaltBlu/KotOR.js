@@ -130,7 +130,7 @@ describe('applyDecrementUses', () => {
     expect(r.useable).toBe(1);
   });
 
-  it('destroys medical items on final charge burn (engine !bVar5 path)', () => {
+  it('destroys medical items on final charge burn', () => {
     const r = applyDecrementUses({
       costValue: 6,
       charges: 1,

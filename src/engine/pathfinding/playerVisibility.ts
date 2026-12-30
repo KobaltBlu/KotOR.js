@@ -77,7 +77,7 @@ export function countPlayerVisibility(
     const dy = point.y - mp.y;
     const dz = point.z - mp.z;
     const distSq = dx * dx + dy * dy + dz * dz;
-    // : fVar1 < 900.0 (strict)
+    // Exactly 30 m away is already out of range
     if(!(distSq < COUNT_VISIBLE_RANGE_SQ)) continue;
 
     _from.set(mp.x, mp.y, mp.z + COUNT_VISIBLE_EYE_Z);
