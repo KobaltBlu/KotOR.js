@@ -1,5 +1,6 @@
 import type {
-  CombatScenario, HeroAbility, HeroBuild, HeroSlot, ScenarioCast, ScenarioFoe, ScenarioHero, ScenarioSpot, ScenarioStartState,
+  CombatScenario, HeroAbility, HeroBuild, HeroSlot, HeroDriverKind, ScenarioCast, ScenarioChecks, ScenarioFoe,
+  ScenarioHero, ScenarioMove, ScenarioSpot, ScenarioStartState,
 } from "@engine/combat-sim/CombatScenario";
 
 export interface ScenarioRead<T> {
@@ -13,6 +14,7 @@ type Fields = Record<string, unknown>;
 
 const ABILITIES: HeroAbility[] = ['str', 'dex', 'con', 'int', 'wis', 'cha'];
 const SLOTS: HeroSlot[] = ['head', 'armor', 'gloves', 'righthand', 'lefthand', 'leftarm', 'rightarm', 'implant', 'belt'];
+const DRIVERS: HeroDriverKind[] = ['fight', 'careful', 'clumsy'];
 const SPOT_KEYS = ['at', 'position', 'offset', 'facing'];
 const RESREF = /^[a-z0-9_-]{1,16}$/i;
 
@@ -172,12 +174,12 @@ class Reader {
   }
 
   hero(value: unknown, where: string): ScenarioHero {
-    const fields = this.object(value, where, ['build', ...SPOT_KEYS]);
+    const fields = this.object(value, where, ['build', 'driver', ...SPOT_KEYS]);
     if (fields.build === undefined) this.problem(where, 'the hero needs a "build": a file, or the build itself.');
     const build = typeof fields.build === 'string'
       ? this.text(fields.build, `${where}.build`) ?? ''
       : this.build(fields.build, `${where}.build`);
-    return { build, ...this.spot(fields, where) };
+    return { build, driver: this.choice(fields.driver, `${where}.driver`, DRIVERS), ...this.spot(fields, where) };
   }
 
   foe(value: unknown, where: string): ScenarioFoe {
@@ -210,6 +212,43 @@ class Reader {
       script: this.resref(fields.script, `${where}.script`),
       call: this.text(fields.call, `${where}.call`),
       apart: this.number(fields.apart, `${where}.apart`, 0.5, 40),
+    };
+  }
+
+  move(value: unknown, where: string): ScenarioMove {
+    const fields = this.object(value, where, ['by', 'visual', 'marker', 'lasts', 'answer', 'reach']);
+    const { visual } = fields;
+    if ((visual === undefined) === (fields.marker === undefined)) this.problem(where, 'give a "visual" or a "marker" to know it by.');
+    if (visual !== undefined && typeof visual !== 'string' && !Number.isInteger(visual)) {
+      this.problem(`${where}.visual`, 'this should be a name or a row number.');
+    }
+    if (fields.answer === undefined || fields.reach === undefined) this.problem(where, '"answer" and "reach" are both needed.');
+    return {
+      by: this.text(fields.by, `${where}.by`),
+      visual: visual as string | number | undefined,
+      marker: this.text(fields.marker, `${where}.marker`),
+      lasts: this.number(fields.lasts, `${where}.lasts`, 0.1, 60),
+      answer: this.choice(fields.answer, `${where}.answer`, ['away', 'close', 'stop', 'hurt'] as const) ?? 'away',
+      reach: this.number(fields.reach, `${where}.reach`, 0.5, 40) ?? 1,
+    };
+  }
+
+  /** The least and the most of something. */
+  range(value: unknown, where: string, max: number): [number, number] | undefined {
+    const range = this.numbers(value, where, 2) as [number, number] | undefined;
+    if (!range || (range[0] >= 0 && range[1] <= max && range[0] <= range[1])) return range;
+    this.problem(where, `this should be the least and the most, from 0 to ${max}.`);
+    return undefined;
+  }
+
+  checks(value: unknown, where: string): ScenarioChecks {
+    const fields = this.object(value, where, ['helplessSeconds', 'idleSeconds', 'fightSeconds', 'wins']);
+    return {
+      helplessSeconds: this.number(fields.helplessSeconds, `${where}.helplessSeconds`, 0, 600),
+      idleSeconds: this.number(fields.idleSeconds, `${where}.idleSeconds`, 0, 600),
+      fightSeconds: this.range(fields.fightSeconds, `${where}.fightSeconds`, 600),
+      wins: fields.wins === undefined ? undefined
+        : this.each(this.object(fields.wins, `${where}.wins`, DRIVERS), `${where}.wins`, (entry, place) => this.range(entry, place, 100)),
     };
   }
 
@@ -272,7 +311,7 @@ function readFile<T>(text: string, read: (reader: Reader, value: unknown) => T):
 /** Reads a scenario file: JSON, which may have comments in it. */
 export function readCombatScenario(text: string): ScenarioRead<CombatScenario> {
   return readFile(text, (reader, value) => {
-    const fields = reader.object(value, 'scenario', ['name', 'game', 'module', 'scripts', 'heroes', 'foes', 'start', 'casts']);
+    const fields = reader.object(value, 'scenario', ['name', 'game', 'module', 'scripts', 'heroes', 'foes', 'start', 'casts', 'moves', 'checks', 'longest']);
     if (fields.game === undefined) reader.problem('game', 'this is needed: "k1" or "k2".');
     if (fields.module === undefined) reader.problem('module', 'this is needed: the module the fight is in.');
     const heroes = reader.list(fields.heroes, 'heroes').map((hero, i) => reader.hero(hero, `heroes[${i}]`));
@@ -287,6 +326,9 @@ export function readCombatScenario(text: string): ScenarioRead<CombatScenario> {
       foes: reader.list(fields.foes, 'foes').map((foe, i) => reader.foe(foe, `foes[${i}]`)),
       start: reader.start(fields.start, 'start'),
       casts: reader.list(fields.casts, 'casts').map((cast, i) => reader.cast(cast, `casts[${i}]`)),
+      moves: reader.each(fields.moves, 'moves', (move, where) => reader.move(move, where)),
+      checks: reader.checks(fields.checks, 'checks'),
+      longest: reader.number(fields.longest, 'longest', 1, 600) ?? 180,
     };
   });
 }

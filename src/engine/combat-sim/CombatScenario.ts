@@ -34,9 +34,17 @@ export interface HeroBuild {
   items: Record<string, number>;
 }
 
+/**
+ * Who plays a hero instead of a person. `fight` only fights and heals. `careful` also
+ * answers the foe's moves, and `clumsy` does so late and not every time.
+ */
+export type HeroDriverKind = 'fight' | 'careful' | 'clumsy';
+
 export interface ScenarioHero extends ScenarioSpot {
   /** The build itself, or the file it is in, from the scenario's folder. */
   build: HeroBuild | string;
+  /** Left out, a person plays them. */
+  driver?: HeroDriverKind;
 }
 
 /** What a hero nobody plays can be told to do: `flank` takes them past the foe, across from the first hero. */
@@ -73,6 +81,37 @@ export interface ScenarioCast {
   apart?: number;
 }
 
+/** Something a foe does now and then, told by what can be seen of it, and what a hero does about it. */
+export interface ScenarioMove {
+  /** Tag of who makes it. Any foe when left out. */
+  by?: string;
+  /** Row or name in visualeffects.2da: shown on the foe, or a beam from it to the hero it is meant for. */
+  visual?: string | number;
+  /** Or tag or blueprint of what it puts on the floor. The middle of them all is the middle of the move. */
+  marker?: string;
+  /** Seconds from the first sign to the end. As long as the sign shows when left out. */
+  lasts?: number;
+  /**
+   * `away`: get out of its reach. `close`: get within it. `stop`: stun the foe, or else get away.
+   * `hurt`: stun the foe, or else go on hitting it.
+   */
+  answer: 'away' | 'close' | 'stop' | 'hurt';
+  /** Metres. */
+  reach: number;
+}
+
+/** What a report holds the fights against. */
+export interface ScenarioChecks {
+  /** The longest a hero may be unable to act in one go. */
+  helplessSeconds?: number;
+  /** The longest a foe may do nothing in one go. */
+  idleSeconds?: number;
+  /** The least and most that a fight takes. */
+  fightSeconds?: [number, number];
+  /** The least and most percent of fights won, for each way of playing. */
+  wins?: Partial<Record<HeroDriverKind, [number, number]>>;
+}
+
 /** How the fight stands when it begins. Creatures are named by tag. */
 export interface ScenarioStartState {
   place: Record<string, ScenarioSpot>;
@@ -99,4 +138,9 @@ export interface CombatScenario {
   foes: ScenarioFoe[];
   start: ScenarioStartState;
   casts: ScenarioCast[];
+  /** By name. */
+  moves: Record<string, ScenarioMove>;
+  checks: ScenarioChecks;
+  /** Seconds after which a fight in a report is given up. */
+  longest: number;
 }

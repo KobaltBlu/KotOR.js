@@ -61,6 +61,18 @@ export interface TunedLine {
   moved: boolean;
 }
 
+/** The most of one kind in a report. */
+const MAX_FIGHTS = 500;
+
+/** What a report covers. */
+export interface ReportForm {
+  /** Fights of each kind. */
+  runs: number;
+  seed: number;
+  drivers: KotOR.HeroDriverKind[];
+  heroes: 'one' | 'two' | 'both';
+}
+
 /** Changed values are compiled together once they have been still for this long. */
 const EDIT_SETTLE_MS = 250;
 
@@ -79,6 +91,15 @@ export class TabCombatSimState extends TabState {
   /** Where the game is drawn. The view sets it. */
   host: HTMLElement | null = null;
   onChange?: () => void;
+
+  reportForm: ReportForm = { runs: 20, seed: 1, drivers: ['fight', 'careful'], heroes: 'both' };
+  /** The last one that was run. */
+  report?: KotOR.FightReport;
+  /** How far the one being run is. */
+  reporting?: { done: number; of: number };
+  #reportStop?: AbortController;
+  /** Something the fight uses was saved while the report ran. */
+  #savedMeanwhile = false;
 
   form: CastForm = { kind: 'power', power: -1, script: '', call: '', apart: '', saves: 'roll', quiet: true };
   /** Casts again each time one ends, from the scripts as saved by then. */
@@ -307,8 +328,15 @@ export class TabCombatSimState extends TabState {
     });
   }
 
+  /** Every fight of a report has the same scripts and tables, so what is saved meanwhile waits. */
+  #heldForReport(): boolean {
+    if (this.#reportStop) this.#savedMeanwhile = true;
+    return !!this.#reportStop;
+  }
+
   /** Use the project's tables as they are saved now. */
   async #takeTables(): Promise<void> {
+    if (this.#heldForReport()) return;
     if (this.session && this.running) this.session.setTables(await this.workshop.tables.read());
   }
 
@@ -578,28 +606,103 @@ export class TabCombatSimState extends TabState {
     }
   }
 
-  /** Begin the fight, or begin it again, from the files as they are saved now. */
-  async startFight(): Promise<void> {
-    if (this.busy || !this.host) return;
+  setReportForm(change: Partial<ReportForm>): void {
+    const form = { ...this.reportForm, ...change };
+    const whole = (value: number, min: number, max: number) => Math.min(max, Math.max(min, Math.round(value)));
+    this.reportForm = { ...form, runs: whole(form.runs, 1, MAX_FIGHTS), seed: whole(form.seed, 0, 2 ** 31) };
+    this.#changed();
+  }
+
+  /** How many heroes the fights of a report have, for each kind. */
+  get reportHeroes(): number[] {
+    if ((this.loaded.scenario?.heroes.length ?? 1) < 2 || this.lacksSecondHero) return [1];
+    return { one: [1], two: [2], both: [1, 2] }[this.reportForm.heroes];
+  }
+
+  /** Fight it many times over without showing it, from the files as they are saved now. */
+  async runReport(onProgress?: (done: number, of: number) => void): Promise<KotOR.FightReport | undefined> {
+    const { runs, seed, drivers } = this.reportForm;
+    const fight = await this.startFight(false);
+    const { session } = this;
+    if (!fight || !session) return undefined;
+    if (this.lacksSecondHero) {
+      this.#say(this.reportForm.heroes === 'two' ? 'problem' : 'warning', 'The second hero needs multiplayer, so only fights with one hero can be played.');
+      if (this.reportForm.heroes === 'two') return undefined;
+    }
+    const stop = new AbortController();
+    this.#reportStop = stop;
+    this.report = undefined;
+    this.#wait('Fighting');
+    try {
+      this.report = await KotOR.runReport(session, fight, {
+        runs, seed, drivers, heroes: this.reportHeroes, signal: stop.signal,
+        onProgress: (done, of) => {
+          this.reporting = { done, of };
+          onProgress?.(done, of);
+          this.#changed();
+        },
+      });
+      return this.report;
+    } catch (e) {
+      console.error('TabCombatSimState.runReport', e);
+      this.#say('problem', `The report was stopped: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    } finally {
+      this.#reportStop = undefined;
+      this.reporting = undefined;
+      // Everyone in the last fight is someone new.
+      if (this.running) this.#chooseCast(fight.scenario);
+      this.#wait(undefined);
+      if (this.#savedMeanwhile) {
+        this.#savedMeanwhile = false;
+        void this.#orSay(() => this.#takeTables());
+        void this.#swapScripts();
+      }
+    }
+  }
+
+  /** What is done so far is still reported. */
+  stopReport(): void {
+    this.#reportStop?.abort();
+  }
+
+  closeReport(): void {
+    this.report = undefined;
+    this.#changed();
+  }
+
+  copyReport(): void {
+    const { report } = this;
+    if (!report) return;
+    void this.#orSay(async () => {
+      await navigator.clipboard.writeText(KotOR.reportText(report));
+      this.#say('info', 'The report was copied as text.');
+    });
+  }
+
+  /** Begin the fight, or begin it again, from the files as they are saved now. Returns what it was made from, unless it could not begin. */
+  async startFight(solo = this.solo): Promise<Omit<KotOR.CombatSimOptions, 'tables'> | undefined> {
+    if (this.busy || !this.host) return undefined;
     this.messages = [];
     this.#wait('Reading the scenario');
     try {
       await this.reload();
+      const isAlone = solo || this.lacksSecondHero;
       const { problems } = this.loaded;
-      if (!this.loaded.scenario || !this.loaded.builds || problems.length) return;
-      const scenario = this.solo ? { ...this.loaded.scenario, heroes: this.loaded.scenario.heroes.slice(0, 1) } : this.loaded.scenario;
+      if (!this.loaded.scenario || !this.loaded.builds || problems.length) return undefined;
+      const scenario = isAlone ? { ...this.loaded.scenario, heroes: this.loaded.scenario.heroes.slice(0, 1) } : this.loaded.scenario;
       const builds = this.loaded.builds.slice(0, scenario.heroes.length);
       const refusal = this.#refusal();
       if (refusal) {
         this.#say('problem', refusal);
-        return;
+        return undefined;
       }
 
       this.#wait('Compiling scripts');
       const compiled = await this.#compile();
       if (compiled.problems.length) {
         this.#say('problem', ...compiled.problems);
-        return;
+        return undefined;
       }
 
       this.#wait('Loading the fight');
@@ -614,7 +717,7 @@ export class TabCombatSimState extends TabState {
       }
       if (this.isDestroyed) {
         this.stopFight();
-        return;
+        return undefined;
       }
       this.session.onChange = () => this.#changed();
       this.session.onCastEnd = () => this.#castEnded();
@@ -626,10 +729,12 @@ export class TabCombatSimState extends TabState {
         this.#say('warning', `The game's Override folder has its own ${hidden.join(', ')}, which the game plays instead of yours.`);
       }
       if (!this.visible) this.#hidden();
+      return { scenario, builds, scripts };
     } catch (e) {
       console.error('TabCombatSimState.startFight', e);
       if (!this.running) projectAssets.paused = false;
       this.#say('problem', e instanceof Error ? e.message : String(e));
+      return undefined;
     } finally {
       this.#wait(undefined);
     }
@@ -655,6 +760,7 @@ export class TabCombatSimState extends TabState {
   }
 
   stopFight(): void {
+    this.stopReport();
     if (!this.session) return;
     clearTimeout(this.#repeating);
     this.repeat = false;
@@ -732,6 +838,7 @@ export class TabCombatSimState extends TabState {
 
   /** Put the scripts that changed into the fight. */
   async #swapScripts(quietly = false): Promise<void> {
+    if (this.#heldForReport()) return;
     const { session } = this;
     try {
       const { changed, problems } = await this.#compile();

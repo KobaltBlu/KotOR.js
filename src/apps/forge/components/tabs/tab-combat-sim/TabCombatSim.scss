@@ -73,8 +73,10 @@
     }
   }
 
+  // Over the game, which draws on while a report runs.
   &__idle {
     position: absolute;
+    z-index: 1;
     inset: 0;
     display: flex;
     flex-direction: column;
@@ -603,6 +605,122 @@
       background: var(--forge-bg-active);
       color: var(--forge-text-bright);
     }
+  }
+}
+
+.report-panel {
+  &__fields {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+  }
+
+  form {
+    display: grid;
+    gap: 8px;
+  }
+
+  form > button {
+    justify-self: start;
+  }
+
+  label {
+    margin: 0;
+  }
+
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    margin: 0;
+    font-size: inherit;
+  }
+
+  &__check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 0;
+    cursor: pointer;
+  }
+
+  .forge-select,
+  .forge-input {
+    width: 100%;
+  }
+}
+
+.report-view {
+  display: flex;
+  flex: 0 0 45%;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--forge-border);
+  font-variant-numeric: tabular-nums;
+
+  h3 {
+    margin: 0;
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+  }
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+    padding: 6px 10px;
+  }
+
+  &__copy {
+    margin-left: auto;
+  }
+
+  &__body {
+    flex: 1;
+    min-height: 0;
+    padding: 0 10px 10px;
+    overflow: auto;
+  }
+
+  &__checks {
+    li {
+      padding: 2px 0;
+    }
+
+    .is-passed strong {
+      color: var(--forge-success);
+    }
+
+    .is-failed strong {
+      color: var(--forge-danger-text);
+    }
+  }
+
+  table {
+    margin-top: 10px;
+    border-collapse: collapse;
+  }
+
+  th,
+  td {
+    padding: 3px 16px 3px 0;
+    border-bottom: 1px solid var(--forge-border-subtle);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  th[scope="row"] {
+    font-weight: 400;
+  }
+
+  th[scope="rowgroup"] {
+    padding-top: 10px;
   }
 }
 

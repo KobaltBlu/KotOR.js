@@ -1,10 +1,15 @@
-import type { CombatScenario, HeroBuild, HeroOrder } from "@engine/combat-sim/CombatScenario";
+import type { CombatScenario, HeroBuild, HeroDriverKind, HeroOrder } from "@engine/combat-sim/CombatScenario";
 import type { CastOrder, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CastRecorder } from "@engine/combat-sim/CastRecorder";
 import { FightCheckpoints, type FightCheckpoint } from "@engine/combat-sim/FightCheckpoints";
+import type { FightOutcome, FightResult } from "@engine/combat-sim/FightReport";
+import { FightTally } from "@engine/combat-sim/FightTally";
 import { GameTables, type TableFiles } from "@engine/combat-sim/GameTables";
+import { HeroDriver } from "@engine/combat-sim/HeroDriver";
+import { MoveWatch } from "@engine/combat-sim/MoveWatch";
 import { secondHeroSeat } from "@engine/combat-sim/SecondHeroSeat";
 import { StageState } from "@engine/combat-sim/StageState";
+import { SteadySteps } from "@engine/combat-sim/SteadySteps";
 import { buildHero } from "@engine/combat-sim/buildHero";
 import { ScenarioStart, setScenarioGlobals } from "@engine/combat-sim/ScenarioStart";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -27,6 +32,7 @@ import { NWScript } from "@engine/nwscript/NWScript";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { standCreatedCreature } from "@engine/nwscript/createObject";
 import { ForgePreviewHost } from "@engine/preview/ForgePreviewHost";
+import { flushWorldRoots } from "@engine/render/worldMatrix";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
 import { EngineModeController } from "@engine/runtime/EngineModeController";
 import { GameLoop } from "@engine/runtime/GameLoop";
@@ -42,6 +48,18 @@ const STEP_SECONDS = 1 / 60;
 
 /** Foes further from the leader than this, in metres, are not part of the fight. */
 const FOE_RANGE = 40;
+
+/** Steps between two breaks for the page, when a fight is played out unseen. */
+const STEPS_AT_ONCE = 10;
+/** Game seconds that things have to stay settled for the fight to be over. */
+const OVER_AFTER = 1;
+
+export interface PlayOutOptions {
+  seed: number;
+  /** One for each hero. */
+  drivers: readonly HeroDriverKind[];
+  signal?: AbortSignal;
+}
 
 /** Someone who can cast, or be aimed at. */
 export interface CombatSimPerson {
@@ -123,6 +141,14 @@ export class CombatSimSession {
   /** What came of each build, by its text. */
   readonly #built = new Map<string, { template: Uint8Array; notes: string[] }>();
   readonly #second = secondHeroSeat();
+  /** Who plays each hero, when it is not a person. */
+  #kinds: (HeroDriverKind | undefined)[] = [];
+  #drivers: HeroDriver[] = [];
+  #moves: MoveWatch | null = null;
+  /** The hostile creatures that have taken part. */
+  readonly #fighting = new Set<Creature>();
+  /** Played out unseen just now. */
+  #isPlayingOut = false;
   /** Scripts that came while the module was loading. */
   readonly #late = new Map<string, Uint8Array>();
   #start: ScenarioStart | null = null;
@@ -141,6 +167,7 @@ export class CombatSimSession {
     this.#scenario = scenario;
     this.#builds = builds;
     this.#scripts = new Map(scripts);
+    this.#kinds = scenario.heroes.map(({ driver }) => driver);
     const { PlayerTemplate, ActualPlayerTemplate } = GameState.PartyManager ?? {};
     this.#before = {
       playerTemplate: PlayerTemplate,
@@ -231,6 +258,7 @@ export class CombatSimSession {
       this.#start = new ScenarioStart(this.#scenario, checkpoint.waitingFor);
       this.#clockOffset = checkpoint.at - GameState.time;
       GameState.timeScale = Math.min(1, this.#speed);
+      this.#takeSeats();
       this.#setPhase('fighting');
       this.swapScripts(this.#late);
       this.#late.clear();
@@ -290,6 +318,8 @@ export class CombatSimSession {
       this.#module = GameState.module;
       this.notes.push(...start.notes.splice(0));
       GameState.timeScale = Math.min(1, this.#speed);
+      this.#takeSeats();
+      this.notes.push(...this.#moves?.notes ?? []);
       this.#setPhase('fighting');
       this.swapScripts(this.#late);
       this.#late.clear();
@@ -384,6 +414,117 @@ export class CombatSimSession {
   }
 
   get hasSecondHero(): boolean { return !!this.#second.creature; }
+
+  /** Who plays each hero, when it is not a person. */
+  get drivers(): readonly (HeroDriverKind | undefined)[] { return this.#kinds; }
+
+  /** Let someone else play a hero, counted from 0, or give them back to a person. They stay with a restart. */
+  setDriver(hero: number, kind: HeroDriverKind | undefined): void {
+    this.#kinds = [0, 1].map((i) => (i === hero ? kind : this.#kinds[i]));
+    if (this.#playable) this.#seat();
+    this.onChange?.();
+  }
+
+  /** The fight begins, or goes on from a checkpoint. */
+  #takeSeats(): void {
+    this.#fighting.clear();
+    this.#moves = new MoveWatch(this.#scenario.moves);
+    this.#seat();
+  }
+
+  #seat(): void {
+    const seats = [() => GameState.PartyManager.party[0] as Creature | undefined, () => this.#second.creature];
+    this.#drivers = seats.flatMap((hero, i) => {
+      const kind = this.#kinds[i];
+      return kind && this.#moves ? [new HeroDriver(kind, hero, this.#moves)] : [];
+    });
+  }
+
+  get #heroes(): Creature[] {
+    return [GameState.PartyManager.party[0] as Creature | undefined, this.#second.creature].filter((hero): hero is Creature => !!hero);
+  }
+
+  /** Hostile creatures near that are up, those that have joined the fight first. */
+  #foesUp(): Creature[] {
+    const [leader] = this.#heroes;
+    if (!leader) return [];
+    const named = this.#scenario.start.hostile.map((tag) => tag.toLowerCase());
+    const up = this.#near().filter((creature) => creature !== leader && !creature.isDead() && creature.isHostile(leader));
+    for (const creature of up) {
+      if (creature.combatData.combatState || named.includes((creature.getTag() || '').toLowerCase())) this.#fighting.add(creature);
+    }
+    return [...up.filter((creature) => this.#fighting.has(creature)), ...up.filter((creature) => !this.#fighting.has(creature))];
+  }
+
+  /**
+   * Play the fight to its end without showing it, as fast as it goes. What
+   * chance and the clock do comes from the seed. Undefined when it was called off.
+   */
+  async playOut({ seed, drivers, signal }: PlayOutOptions): Promise<FightResult | undefined> {
+    if (!this.#playable || this.#phase !== 'fighting' || this.#isPlayingOut) throw new Error('The fight has to be running first.');
+    this.stopCast();
+    const kinds = this.#kinds;
+    const { holdTick } = GameLoop;
+    this.#kinds = [...drivers];
+    this.#takeSeats();
+    const moves = this.#moves!;
+    const tally = new FightTally(this.#heroes, moves);
+    const steps = new SteadySteps(seed, STEP_SECONDS);
+    const begun = this.#elapsed;
+    let settledAt = 0;
+    let outcome: FightOutcome | undefined;
+    this.#isPlayingOut = true;
+    GameLoop.holdTick = () => true;
+    try {
+      for (let i = 1; !outcome; i++) {
+        steps.run(() => this.#stepUnseen());
+        if (GameState.module !== this.#module) {
+          outcome = 'left';
+          break;
+        }
+        const seconds = this.#elapsed - begun;
+        const foes = this.#foesUp().filter((creature) => this.#fighting.has(creature));
+        tally.tick(this.#elapsed, foes);
+        const isDown = this.#heroes.every((hero) => hero.isDead());
+        // Someone who only just fell, or a foe not turned hostile yet, does not end it.
+        if (!isDown && (foes.length || !this.#fighting.size || this.#start?.waitingFor.length)) settledAt = seconds;
+        // A foe that gives up starts talking, and has lost by then.
+        if (GameState.Mode !== EngineMode.INGAME) outcome = foes.length || !this.#fighting.size ? 'talk' : 'won';
+        else if (this.phase === 'over') outcome = 'lost';
+        else if (seconds - settledAt >= OVER_AFTER) outcome = isDown ? 'lost' : 'won';
+        else if (seconds >= this.#scenario.longest) outcome = 'too long';
+        if (i % STEPS_AT_ONCE === 0) await nextTask();
+        if (signal?.aborted || this.phase === 'stopped') return undefined;
+      }
+      return tally.result(seed, outcome, this.#elapsed - begun);
+    } finally {
+      tally.stop();
+      this.#isPlayingOut = false;
+      this.#kinds = kinds;
+      GameLoop.holdTick = holdTick;
+      // Its times were the fight's own, which the page's clock is behind.
+      AutoPauseManager.ClearEnemySighted();
+      if (this.#playable) {
+        this.#seat();
+        this.setPaused(true);
+      }
+    }
+  }
+
+  /** What the game's own loop does with a frame, but for the drawing. */
+  #stepUnseen(): void {
+    if (this.paused) AutoPauseManager.Unpause();
+    for (const box of [...GameState.MenuManager.activeModals]) box.close();
+    if (this.#phase === 'fighting') GameState.timeScale = 1;
+    GameState.delta = STEP_SECONDS;
+    GameState.deltaTime += STEP_SECONDS;
+    GameState.deltaTimeFixed += STEP_SECONDS;
+    GameLoop.updateRealTime(STEP_SECONDS);
+    if (GameState.Mode === EngineMode.INGAME) GameLoop.UpdateIngame(STEP_SECONDS);
+    if (GameState.module !== this.#module) return;
+    flushWorldRoots();
+    this.#ticked();
+  }
 
   /** Has the second hero do something with the foe that the first one fights or looks at, or else the nearest. */
   orderSecondHero(order: HeroOrder): void {
@@ -498,6 +639,7 @@ export class CombatSimSession {
   #ticked(): void {
     this.#start?.applyToArrivals();
     this.#second.tick();
+    if (this.#phase === 'fighting') this.#drive();
     if (!this.#stage && this.#phase === 'fighting' && !this.#start?.waitingFor.length) this.setStage();
     if (!this.#cast) return;
     // The game pauses by itself for its player's sake; here it would only cut the cast in two.
@@ -508,6 +650,15 @@ export class CombatSimSession {
     AutoPauseManager.SetPausedByCombat(true);
     this.onChange?.();
     this.onCastEnd?.();
+  }
+
+  #drive(): void {
+    // Without anyone to play, or with everyone keeping still for a cast, there is nothing to look out for.
+    if (!this.#moves || this.#cast || !(this.#drivers.length || this.#isPlayingOut)) return;
+    const foes = this.#foesUp();
+    const heroes = this.#heroes;
+    this.#moves.tick(this.#elapsed, foes, heroes);
+    for (const driver of this.#drivers) driver.tick(this.#elapsed, foes, heroes);
   }
 
   /** 1 is the game's own speed. Faster runs more steps of the same size, so the fight plays the same. */
@@ -608,6 +759,18 @@ export class CombatSimSession {
     CombatSimSession.current = null;
     this.onChange?.();
   }
+}
+
+/** Lets the page do what it has waiting. A timer would wait longer than that. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(0);
+  });
 }
 
 /** As a script's ActionCastSpellAtObject does for one that need not know the power or pay for it. */

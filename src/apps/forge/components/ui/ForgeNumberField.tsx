@@ -19,6 +19,8 @@ export function formatNumberForField(value: number): string {
 }
 
 export interface ForgeNumberFieldProps {
+  /** For a label's htmlFor. */
+  id?: string;
   value: number;
   /** Called with each complete number typed; incomplete input is kept but not applied. */
   onCommit: (value: number) => void;
@@ -26,6 +28,7 @@ export interface ForgeNumberFieldProps {
   className?: string;
   title?: string;
   min?: number;
+  max?: number;
   disabled?: boolean;
   'aria-label'?: string;
   /** The id of a datalist of numbers to pick from. */
@@ -45,9 +48,11 @@ export const ForgeNumberField = function(props: ForgeNumberFieldProps){
   const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
+      id={props.id}
       type="number"
       step={step}
       min={props.min}
+      max={props.max}
       list={props.list}
       disabled={props.disabled}
       aria-label={props['aria-label']}

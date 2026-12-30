@@ -63,6 +63,33 @@ describe('reading a scenario', () => {
     ]) expect(all).toContain(place);
   });
 
+  it('reads who plays a hero, the foe\'s moves and what a report asks for', () => {
+    const { value, problems } = read({
+      ...minimal,
+      heroes: [{ ...minimal.heroes[0], driver: 'careful' }],
+      moves: { Sweep: { by: 'malak', visual: 2044, answer: 'away', reach: 4 }, Storm: { marker: 'invisible009', lasts: 4.3, answer: 'hurt', reach: 5.5 } },
+      checks: { idleSeconds: 5, fightSeconds: [30, 120], wins: { careful: [60, 100] } },
+      longest: 90,
+    });
+    expect(problems).toEqual([]);
+    expect(value).toMatchObject({
+      heroes: [{ driver: 'careful' }], longest: 90,
+      moves: { Sweep: { by: 'malak', visual: 2044, answer: 'away', reach: 4 }, Storm: { marker: 'invisible009', lasts: 4.3 } },
+      checks: { idleSeconds: 5, fightSeconds: [30, 120], wins: { careful: [60, 100] } },
+    });
+    expect(read(minimal).value).toMatchObject({ moves: {}, checks: {}, longest: 180 });
+  });
+
+  it('tells what is wrong with moves and checks', () => {
+    const all = read({
+      ...minimal,
+      heroes: [{ ...minimal.heroes[0], driver: 'brave' }],
+      moves: { Sweep: { answer: 'duck', reach: 4 }, Wave: { visual: 'A', marker: 'b' } },
+      checks: { wins: { careful: [80, 60], nobody: [0, 1] } },
+    }).problems.join('\n');
+    for (const place of ['heroes[0].driver', 'moves.Sweep.answer', 'moves.Sweep:', 'moves.Wave:', 'checks.wins.careful', '"nobody"']) expect(all).toContain(place);
+  });
+
   it('reads powers and script calls to play on their own', () => {
     const { value, problems } = read({
       ...minimal,

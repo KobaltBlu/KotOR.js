@@ -52,7 +52,19 @@ export function starterScenario(game: 'k1' | 'k2'): string {
   // For part of a script, give "script" and "call" in place of "power": { "script": "name", "call": "Function()" }.
   "casts": [
     { "name": "Force Push", "by": "hero", "at": "${foe}", "power": "Force Push", "apart": 6 }
-  ]
+  ],
+
+  // The foe's moves a hero can do something about, for reports and heroes that play themselves. A move is known by the
+  // "visual" it shows (a name in visualeffects.2da) or the "marker" it puts on the floor (a blueprint or tag).
+  // "answer" is "away", "close", "stop" (stun it, or else get away) or "hurt" (stun it, or else hit on), and "reach" is in metres:
+  // "Sweep": { "by": "boss", "visual": "VFX_DUR_SHIELD_GREEN_01", "answer": "away", "reach": 4 }
+  "moves": {},
+
+  // What a report holds the fights against. "wins" is in percent. There are also "helplessSeconds" and "fightSeconds".
+  "checks": {
+    "idleSeconds": 10,
+    "wins": { "fight": [50, 100] }
+  }
 }
 `;
 }

@@ -1,10 +1,13 @@
 import React, { useEffect, useId, useReducer, useRef } from "react";
 import type * as KotOR from "@apps/forge/KotOR";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
-import { ForgeButton, ForgeSelect } from "@apps/forge/components/ui";
+import { ForgeButton, ForgeProgress, ForgeSelect } from "@apps/forge/components/ui";
 import { CastPanel } from "@apps/forge/components/tabs/tab-combat-sim/CastPanel";
 import { MakePanel } from "@apps/forge/components/tabs/tab-combat-sim/MakePanel";
 import { CheckpointList } from "@apps/forge/components/tabs/tab-combat-sim/CheckpointList";
+import { PlayedBy } from "@apps/forge/components/tabs/tab-combat-sim/PlayedBy";
+import { ReportPanel } from "@apps/forge/components/tabs/tab-combat-sim/ReportPanel";
+import { ReportView } from "@apps/forge/components/tabs/tab-combat-sim/ReportView";
 import { TuningPanel } from "@apps/forge/components/tabs/tab-combat-sim/TuningPanel";
 import { CastTimeline } from "@apps/forge/components/tabs/tab-combat-sim/CastTimeline";
 import type { TabCombatSimState } from "@apps/forge/states/tabs/TabCombatSimState";
@@ -154,6 +157,14 @@ export function TabCombatSim(props: BaseTabProps) {
 
       <div className="tab-combat-sim__body">
         <div className="tab-combat-sim__game" ref={hostRef}>
+          {tab.reporting && (
+            <div className="tab-combat-sim__idle">
+              <h2>Fighting without showing it</h2>
+              <p>{tab.reporting.done} of {tab.reporting.of} fights are over.</p>
+              <ForgeProgress value={tab.reporting.done * 100 / tab.reporting.of} aria-label="Fights that are over" />
+              <div><ForgeButton onClick={() => tab.stopReport()}>Stop Report</ForgeButton></div>
+            </div>
+          )}
           {!running && !busy && (
             <div className="tab-combat-sim__idle">
               {problems.length ? (
@@ -184,10 +195,12 @@ export function TabCombatSim(props: BaseTabProps) {
           {live && !tab.hasHeroesChosen && (
             <p className="tab-combat-sim__message is-warning">Restart the fight to play it with {tab.solo ? 'one hero' : 'two heroes'}.</p>
           )}
-          {live && session?.hasSecondHero && <SecondHeroOrders tab={tab} disabled={status.phase !== 'fighting' || !!session.casting} />}
+          {live && <PlayedBy tab={tab} />}
+          {live && session?.hasSecondHero && !session.drivers[1] && <SecondHeroOrders tab={tab} disabled={status.phase !== 'fighting' || !!session.casting} />}
           {live && <CastPanel tab={tab} />}
           {live && <MakePanel tab={tab} />}
           {running && <CheckpointList tab={tab} />}
+          {scenario && <ReportPanel tab={tab} />}
           <TuningPanel tab={tab} />
           {running && problems.map((problem) => <p key={problem} className="tab-combat-sim__message is-problem">{problem}</p>)}
           {status && <Fighters title="Party" fighters={status.heroes} />}
@@ -208,7 +221,8 @@ export function TabCombatSim(props: BaseTabProps) {
           )}
         </aside>
       </div>
-      {live && session?.castRecord && <CastTimeline tab={tab} record={session.castRecord} />}
+      {tab.report && <ReportView tab={tab} report={tab.report} />}
+      {live && !tab.report && session?.castRecord && <CastTimeline tab={tab} record={session.castRecord} />}
     </div>
   );
 }
