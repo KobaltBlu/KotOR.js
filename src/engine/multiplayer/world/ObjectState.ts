@@ -3,6 +3,9 @@ export enum ReplicaKind {
   Creature = 1,
   Door = 2,
   Placeable = 3,
+  Mine = 4,
+  /** An item lying on the ground. */
+  Item = 5,
 }
 
 /** Bits of ObjectState.flags. */
@@ -18,6 +21,27 @@ export enum ReplicaFlag {
   Protected = 1 << 6,
   /** Stunned, held or knocked down: this creature can't do anything. */
   Helpless = 1 << 7,
+  /** A placeable that players can use. */
+  Useable = 1 << 8,
+  /** Scripts keep it from harm. */
+  Plot = 1 << 9,
+  /** A door or placeable with a mine on it. */
+  Trapped = 1 << 10,
+  /** The party has spotted the mine. */
+  TrapKnown = 1 << 11,
+  /** Someone has marked the mine for the others. */
+  TrapMarked = 1 << 12,
+  /** A script keeps it from being drawn (TSL). */
+  Unseen = 1 << 13,
+  /** A script keeps this creature from turning its head in a conversation. */
+  HeadLocked = 1 << 14,
+}
+
+/** The pose of a mine. Sent, so never renumber one. */
+export enum MinePose {
+  Set = 0,
+  Blown = 1,
+  Disarmed = 2,
 }
 
 /** Everything about one object that changes as the game runs and that a player can see. */
@@ -45,11 +69,13 @@ export interface ObjectState {
   target: number;
   /** The side a creature is on. */
   faction: number;
+  /** Row of appearance.2da a creature has when it wears no disguise. */
+  appearance: number;
 }
 
 export function emptyObjectState(kind: ReplicaKind): ObjectState {
   return {
     kind, x: 0, y: 0, z: 0, facing: 0, hp: 0, maxHp: 0, fp: 0, maxFp: 0, flags: 0, pose: 0,
-    clip: '', clipSerial: 0, clipSpeed: 1, overlay: '', overlaySerial: 0, target: 0, faction: 0,
+    clip: '', clipSerial: 0, clipSpeed: 1, overlay: '', overlaySerial: 0, target: 0, faction: 0, appearance: 0,
   };
 }

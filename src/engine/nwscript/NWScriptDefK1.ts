@@ -1,4 +1,4 @@
-import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, sharedMovies, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, shareClicksHeld, sharedMovies, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -10472,7 +10472,9 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.VOID,
     args: [NWScriptDataType.FLOAT],
     action: function(this: NWScriptInstance, args: [number]){
-      if(args[0] > 0) GameState.noClickTimer = args[0];
+      if(!(args[0] > 0)) return;
+      GameState.noClickTimer = args[0];
+      shareClicksHeld(args[0]);
     }
   },
   760:{

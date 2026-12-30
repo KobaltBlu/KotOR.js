@@ -23,6 +23,8 @@ import { FadeFollower } from "@engine/multiplayer/shared/ScriptFade";
 import { showRestricted, showTokens } from "@engine/multiplayer/shared/scriptState";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
 import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
+import { showRooms, showVideoEffect } from "@engine/multiplayer/shared/sharedScenery";
+import { SoundFollower } from "@engine/multiplayer/shared/sharedSounds";
 import { showLog } from "@engine/multiplayer/shared/sharedLog";
 import { showEffects } from "@engine/multiplayer/shared/shownEffects";
 import { VisualPlayer } from "@engine/multiplayer/shared/VisualPlayer";
@@ -45,6 +47,7 @@ export class SharedReceiver {
   readonly dialog: DialogFollower;
   #visuals = new VisualPlayer();
   #fade = new FadeFollower();
+  #sounds = new SoundFollower();
   #items = new Map<number, Item>();
   /** What each party member wore when the host last spoke, slot to item id. */
   #gear = new Map<number, GearMap>();
@@ -179,6 +182,21 @@ export class SharedReceiver {
       case SharedEvent.BarkLine: GameState.MenuManager.InGameBark.barkFromStringRef(decodeShared(SharedEvent.BarkLine, data).strRef); return;
       case SharedEvent.Tokens: showTokens(decodeShared(SharedEvent.Tokens, data)); return;
       case SharedEvent.Restricted: showRestricted(decodeShared(SharedEvent.Restricted, data)); return;
+      case SharedEvent.AreaSound: void this.#sounds.showArea(decodeShared(SharedEvent.AreaSound, data)); return;
+      case SharedEvent.SoundObjects: this.#sounds.showObjects(decodeShared(SharedEvent.SoundObjects, data)); return;
+      case SharedEvent.Rooms: showRooms(decodeShared(SharedEvent.Rooms, data)); return;
+      case SharedEvent.VideoEffect: showVideoEffect(decodeShared(SharedEvent.VideoEffect, data)); return;
+      case SharedEvent.NoClicks: GameState.noClickTimer = decodeShared(SharedEvent.NoClicks, data).seconds; return;
+      case SharedEvent.MessageBox: {
+        const { strRef, icon } = decodeShared(SharedEvent.MessageBox, data);
+        GameState.MenuManager.InGameConfirm?.fromStringRef(strRef, undefined, icon);
+        return;
+      }
+      case SharedEvent.Datapad: {
+        const [datapad] = this.show([decodeShared(SharedEvent.Datapad, data).item]);
+        if(datapad) GameState.MenuManager.MenuDatapad?.openDatapad(datapad);
+        return;
+      }
       case SharedEvent.Fade: this.#fade.show(decodeShared(SharedEvent.Fade, data));
     }
   }

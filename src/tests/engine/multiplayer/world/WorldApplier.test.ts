@@ -4,7 +4,7 @@ import { GFFObject } from '@core/resource/GFFObject';
 import { EngineMode } from '@engine/enums/engine/EngineMode';
 import { FIRST_HERO_NUMBER } from '@engine/multiplayer/hero/storyParty';
 import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
-import { emptyObjectState, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
+import { emptyObjectState, MinePose, ReplicaFlag, ReplicaKind } from '@engine/multiplayer/world/ObjectState';
 import type { ObjectState } from '@engine/multiplayer/world/ObjectState';
 import { WorldApplier } from '@engine/multiplayer/world/WorldApplier';
 import { WorldView } from '@engine/multiplayer/world/WorldView';
@@ -185,5 +185,54 @@ describe('WorldApplier', () => {
     for(const batch of host.update({ states: all, template: () => template }, now, { x: 0, y: 0 })) guest.receive(now, batch);
     state.module = undefined;
     expect(made.map((object) => object.rotation.z)).toEqual([2]);
+  });
+
+  it('gives a creature the most vitality a script set on the host, but leaves the party its own', () => {
+    const rakghoul: any = Object.assign(new FakeCreature(9, -1), { hitPoints: 12, getMaxHP: () => rakghoul.hitPoints });
+    Object.defineProperty(rakghoul, 'maxHp', { get: () => rakghoul.hitPoints });
+    Object.assign(player, { hitPoints: 12 });
+    (GameState as any).GameObjectManager = { GetClientObjectById: (id: number) => id === 9 ? rakghoul : player };
+    tell({ [PLAYER]: { hp: 5, maxHp: 90 }, [HERO]: {}, 9: { hp: 60, maxHp: 80 } });
+    expect([rakghoul.getMaxHP(), rakghoul.getHP()]).toEqual([80, 60]);
+    expect((player as any).hitPoints).toBe(12);
+  });
+
+  describe('things in the area', () => {
+    const show = (id: number, kind: ReplicaKind, state: Partial<ObjectState>) => {
+      now += 1;
+      const states = new Map([[id, { ...emptyObjectState(kind), ...state }]]);
+      for(const batch of host.update({ states, template: () => new Uint8Array() }, now, { x: 0, y: 0 })) guest.receive(now, batch);
+    };
+
+    it('keeps a placeable where the host has it, and as usable', () => {
+      const crate = {
+        position: { x: 1, y: 1, z: 0 }, rotation: { z: Math.PI }, useable: true, plot: true, animStateInfo: { currentAnimState: 0 },
+        setPosition: jest.fn(), setFacing: jest.fn(), setHP: jest.fn(), setLocked: jest.fn(),
+      };
+      (GameState as any).GameObjectManager = { GetClientObjectById: () => crate };
+      host = new WorldView([[5, ReplicaKind.Placeable]]);
+      // The same way round, a whole turn further.
+      show(5, ReplicaKind.Placeable, { x: 1, y: 1, facing: -Math.PI, hp: 3 });
+      expect(crate.setPosition).not.toHaveBeenCalled();
+      expect(crate.setFacing).not.toHaveBeenCalled();
+      expect(crate).toMatchObject({ useable: false, plot: false });
+      show(5, ReplicaKind.Placeable, { x: 4, y: 1, facing: 1, hp: 3, flags: ReplicaFlag.Useable });
+      expect(crate.setPosition).toHaveBeenCalledWith(4, 1, 0);
+      expect(crate.setFacing).toHaveBeenCalledWith(1, true);
+      expect(crate.useable).toBe(true);
+    });
+
+    it('lights a mine up once it is spotted, and ends it the way it ended on the host', () => {
+      const mine = { trapDetected: false, detonate: jest.fn(), shutDown: jest.fn() };
+      (GameState as any).GameObjectManager = { GetClientObjectById: () => mine };
+      host = new WorldView([[6, ReplicaKind.Mine]]);
+      show(6, ReplicaKind.Mine, { x: 1 });
+      expect(mine.trapDetected).toBe(false);
+      show(6, ReplicaKind.Mine, { x: 1, flags: ReplicaFlag.TrapKnown });
+      expect(mine.trapDetected).toBe(true);
+      expect(mine.detonate).not.toHaveBeenCalled();
+      show(6, ReplicaKind.Mine, { x: 1, flags: ReplicaFlag.TrapKnown, pose: MinePose.Blown });
+      expect([mine.detonate.mock.calls.length, mine.shutDown.mock.calls.length]).toEqual([1, 0]);
+    });
   });
 });

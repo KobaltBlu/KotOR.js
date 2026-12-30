@@ -1,3 +1,4 @@
+import { CameraMode } from "@core/enums/dialog/CameraMode";
 import { CutsceneMode } from "@core/enums/dialog/CutsceneMode";
 import { DLGConversationType } from "@core/enums/dialog/DLGConversationType";
 import { DLGObject } from "@engine/dialog/DLGObject";
@@ -87,6 +88,8 @@ export class DialogFollower {
       this.#waiting = false;
       cutscene.showEntry(entry, true);
     }
+    const { cameraState } = cutscene;
+    if(body.camera >= 0 && (cameraState.mode !== CameraMode.PLACEABLE || cameraState.cameraID !== body.camera)) cutscene.setPlaceableCamera(body.camera);
     if(body.waiting && !this.#waiting){
       this.#waiting = true;
       const replies = body.replies.map((i) => dialog.getReplyByIndex(i)).filter((r): r is DLGNode => !!r);

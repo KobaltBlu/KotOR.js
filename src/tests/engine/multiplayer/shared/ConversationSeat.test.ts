@@ -7,7 +7,7 @@ const voter = (player: number, picked = false) => ({ player, picked });
 
 const body = (changes: Partial<DialogBody> = {}): DialogBody => ({
   open: true, conversation: 1, resref: 'talk', owner: 50, listener: 10, speaker: 0, line: 1, entry: 0, waiting: true, replies: [0, 1],
-  voting: false, seconds: 0, voters: [], skips: [], leaves: [], costly: [], payer: 0, ...changes,
+  voting: false, seconds: 0, voters: [], skips: [], leaves: [], costly: [], payer: 0, camera: -1, ...changes,
 });
 
 function sit(self: number) {

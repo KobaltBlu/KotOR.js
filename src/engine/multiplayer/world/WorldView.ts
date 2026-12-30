@@ -17,6 +17,9 @@ export interface WorldSource {
   template(id: number): Uint8Array | undefined;
 }
 
+/** What a guest has been told of a new object: nothing, so all its flags are sent even when none is set. */
+const untold = (kind: ReplicaKind): ObjectState => ({ ...emptyObjectState(kind), flags: 0xffff });
+
 interface Known {
   sent: ObjectState;
   due: number;
@@ -32,7 +35,7 @@ export class WorldView {
   /** `present`: the objects in the snapshot the guest loaded. */
   constructor(present: Iterable<[number, ReplicaKind]>){
     // An empty state differs from a real one everywhere it matters, so the first update carries it all.
-    for(const [id, kind] of present) this.#known.set(id, { sent: emptyObjectState(kind), due: 0 });
+    for(const [id, kind] of present) this.#known.set(id, { sent: untold(kind), due: 0 });
   }
 
   /** What to send now, split into messages. */
@@ -49,7 +52,7 @@ export class WorldView {
         const template = source.template(id);
         if(!template) continue;
         out.create(id, state.kind, template);
-        known = { sent: emptyObjectState(state.kind), due: 0 };
+        known = { sent: untold(state.kind), due: 0 };
         this.#known.set(id, known);
       }
       // A death is always worth telling at once.

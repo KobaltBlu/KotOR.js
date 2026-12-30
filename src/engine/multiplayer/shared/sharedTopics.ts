@@ -24,10 +24,10 @@ export function gearIn(creature: Creature, slot: keyof typeof ModuleCreatureArmo
 /** Everything about an item except how many there are. */
 export function itemMark(item: Item): string {
   const parts = Object.values(item.upgradeItems ?? {}).map((part) => (part as Item | undefined)?.getTag?.() ?? '').join();
-  return `${item.charges | 0}/${item.upgrades | 0}/${item.properties?.length ?? 0}/${parts}`;
+  return `${item.nonEquippable ? 'fixed/' : ''}${item.charges | 0}/${item.upgrades | 0}/${item.properties?.length ?? 0}/${parts}`;
 }
 
-function itemFile(item: Item): Uint8Array {
+export function itemFile(item: Item): Uint8Array {
   const gff = new GFFObject();
   gff.FileType = 'UTI ';
   gff.RootNode = item.save();

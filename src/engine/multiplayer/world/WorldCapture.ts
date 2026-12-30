@@ -1,9 +1,12 @@
+import { ModuleTriggerType } from "@core/enums/module/ModuleTriggerType";
+import { isItem } from "@engine/module/guards/isItem";
+import { itemFile } from "@engine/multiplayer/shared/sharedTopics";
 import { isWalkPose } from "@engine/multiplayer/world/walkPose";
 import type { Area } from "@engine/module/area/Area";
 import type { Creature } from "@engine/module/creature/Creature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { heldItems } from "@engine/multiplayer/world/heldItems";
-import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
+import { emptyObjectState, MinePose, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import type { WorldSource } from "@engine/multiplayer/world/WorldView";
 
@@ -31,12 +34,19 @@ export class WorldCapture implements WorldSource {
     for(const creature of area.creatures) if(creature) this.#creature(creature);
     for(const door of area.doors) if(door) this.#add(door, ReplicaKind.Door, door.alsoOpenState);
     for(const placeable of area.placeables){
-      if(placeable) this.#add(placeable, ReplicaKind.Placeable, placeable.animStateInfo.currentAnimState);
+      const state = placeable && this.#add(placeable, ReplicaKind.Placeable, placeable.animStateInfo.currentAnimState);
+      if(state && placeable.useable) state.flags |= ReplicaFlag.Useable;
     }
+    for(const trigger of area.triggers){
+      if(trigger?.type !== ModuleTriggerType.TRAP || !trigger.id) continue;
+      this.#add(trigger, ReplicaKind.Mine, !trigger.spent ? MinePose.Set : trigger.trapTriggered ? MinePose.Blown : MinePose.Disarmed);
+    }
+    for(const item of area.items) if(item?.id && item.placedInWorld) this.#add(item, ReplicaKind.Item, 0);
   }
 
   template(id: number): Uint8Array | undefined {
-    return (this.#objects.get(id) as Saveable | undefined)?.save().getExportBuffer();
+    const object = this.#objects.get(id);
+    return isItem(object) ? itemFile(object) : (object as Saveable | undefined)?.save().getExportBuffer();
   }
 
   #add(object: GameObject & { locked?: boolean }, kind: ReplicaKind, pose: number): ObjectState | undefined {
@@ -49,6 +59,11 @@ export class WorldCapture implements WorldSource {
     state.hp = object.getHP() | 0;
     state.pose = pose | 0;
     if(object.locked) state.flags |= ReplicaFlag.Locked;
+    if(object.plot) state.flags |= ReplicaFlag.Plot;
+    if(object.trapFlag) state.flags |= ReplicaFlag.Trapped;
+    if(object.trapDetected) state.flags |= ReplicaFlag.TrapKnown;
+    if(object.trapFlagged) state.flags |= ReplicaFlag.TrapMarked;
+    if(object.enableRendering === false) state.flags |= ReplicaFlag.Unseen;
     this.states.set(object.id, state);
     this.#objects.set(object.id, object);
     return state;
@@ -67,6 +82,8 @@ export class WorldCapture implements WorldSource {
     if(creature.isDebilitated()) state.flags |= ReplicaFlag.Helpless;
     if(creature.willDestroy) state.flags |= ReplicaFlag.Destroying;
     if(heldItems(creature).some((item) => item.poweredDesired)) state.flags |= ReplicaFlag.Powered;
+    if(creature.headLockedInDialog) state.flags |= ReplicaFlag.HeadLocked;
+    state.appearance = (creature.pm_IsDisguised ? creature.pm_Appearance : creature.appearance) & 0xffff;
     state.faction = (creature.faction?.id ?? creature.factionId) >>> 0;
     state.target = creature.combatRound?.attackTarget?.id ?? 0;
 

@@ -3,11 +3,15 @@ import { createPlayerCamRelativeState } from "@engine/controls/playerCamRelative
 import type { Creature } from "@engine/module/creature/Creature";
 import type { Door } from "@engine/module/door/Door";
 import type { GameObject } from "@engine/module/game-object/GameObject";
+import { isItem } from "@engine/module/guards/isItem";
+import { layItemOnGround } from "@engine/module/groundItem";
+import type { Item } from "@engine/module/Item";
 import type { Placeable } from "@engine/module/Placeable";
+import type { Trigger } from "@engine/module/Trigger";
 import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { isGuestHero, ownHero } from "@engine/multiplayer/hero/storyParty";
 import { heldItems } from "@engine/multiplayer/world/heldItems";
-import { emptyObjectState, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
+import { emptyObjectState, MinePose, ReplicaFlag, ReplicaKind } from "@engine/multiplayer/world/ObjectState";
 import type { ObjectState } from "@engine/multiplayer/world/ObjectState";
 import { hasField, readFields } from "@engine/multiplayer/world/objectStateDelta";
 import { DISPLAY_DELAY, ReplicaMotion } from "@engine/multiplayer/world/ReplicaMotion";
@@ -19,6 +23,9 @@ import type { Vector3 } from "@math";
 
 /** Seconds the guest's own movement wins over the host's updates after the keys are let go. */
 const OWN_MOVE_GRACE = 0.4;
+/** A placeable this near to where the host has it, or turned this nearly the same way, is left be. */
+const PLACE_TOLERANCE = 0.02;
+const TURN_TOLERANCE = 0.0005;
 /** Metres a creature moves before its room is looked up again. */
 const ROOM_CHECK_STEP = 0.5;
 
@@ -60,7 +67,13 @@ export class WorldApplier {
         this.#replicas.delete(id);
         this.#roomCheckedAt.delete(id);
         const object = GameState.GameObjectManager.GetClientObjectById(id);
-        if(object && !object.destroyed) object.destroy();
+        if(!object || object.destroyed) return;
+        if(isItem(object)){
+          // By now its number may belong to one in someone's bag.
+          if(!object.placedInWorld) return;
+          object.area?.detachObject(object);
+        }
+        object.destroy();
       },
     });
   }
@@ -87,16 +100,39 @@ export class WorldApplier {
     if(object){
       if(replica.kind === ReplicaKind.Creature) this.#creature(object as Creature, replica, mask);
       else if(replica.kind === ReplicaKind.Door) this.#door(object as Door, replica, mask);
-      else this.#placeable(object as Placeable, state, mask);
+      else if(replica.kind === ReplicaKind.Placeable) this.#placeable(object as Placeable, state, mask);
+      else if(replica.kind === ReplicaKind.Mine) this.#mine(object as Trigger, state, mask);
+      else this.#item(object as Item, state);
+      if(hasField(mask, 'flags')) this.#flags(object, state.flags);
     }
     replica.known = true;
   }
 
+  #flags(object: GameObject, flags: number): void {
+    object.plot = !!(flags & ReplicaFlag.Plot);
+    object.trapFlag = !!(flags & ReplicaFlag.Trapped);
+    object.trapDetected = !!(flags & ReplicaFlag.TrapKnown);
+    object.trapFlagged = !!(flags & ReplicaFlag.TrapMarked);
+    object.enableRendering = !(flags & ReplicaFlag.Unseen);
+  }
+
+  #appearance(creature: Creature, appearance: number): void {
+    if(creature.pm_IsDisguised){
+      creature.pm_Appearance = appearance;
+    }else if(creature.appearance !== appearance && GameState.AppearanceManager.GetCreatureAppearanceById(appearance)){
+      creature.setAppearance(appearance);
+      void creature.loadModel();
+    }
+  }
+
   #creature(creature: Creature, { state }: Replica, mask: number): void {
+    if(hasField(mask, 'appearance')) this.#appearance(creature, state.appearance);
     this.#matchVitals(creature, state);
     if(hasField(mask, 'flags')){
       creature.combatData.combatState = !!(state.flags & ReplicaFlag.Combat);
       creature.setStealthMode(!!(state.flags & ReplicaFlag.Stealth));
+      creature.headLockedInDialog = !!(state.flags & ReplicaFlag.HeadLocked);
+      if(creature.headLockedInDialog) creature.lookAt(undefined);
       creature.heldByHost = !!(state.flags & ReplicaFlag.Helpless);
       // Any running start is lost.
       if(creature.heldByHost) creature.playerControl = createPlayerCamRelativeState();
@@ -151,11 +187,33 @@ export class WorldApplier {
   }
 
   #placeable(placeable: Placeable, state: ObjectState, mask: number): void {
+    const { position, rotation } = placeable;
+    if(Math.hypot(position.x - state.x, position.y - state.y, position.z - state.z) > PLACE_TOLERANCE) placeable.setPosition(state.x, state.y, state.z);
+    if(1 - Math.cos(rotation.z - state.facing) > TURN_TOLERANCE) placeable.setFacing(state.facing, true);
     if(hasField(mask, 'hp')) placeable.setHP(state.hp);
-    if(hasField(mask, 'flags')) placeable.setLocked(!!(state.flags & ReplicaFlag.Locked));
+    if(hasField(mask, 'flags')){
+      placeable.setLocked(!!(state.flags & ReplicaFlag.Locked));
+      placeable.useable = !!(state.flags & ReplicaFlag.Useable);
+    }
     if(hasField(mask, 'pose') && placeable.animStateInfo.currentAnimState !== state.pose){
       placeable.setAnimationState(state.pose);
     }
+  }
+
+  #mine(mine: Trigger, state: ObjectState, mask: number): void {
+    if(!hasField(mask, 'pose')) return;
+    if(state.pose === MinePose.Blown) mine.detonate();
+    else if(state.pose === MinePose.Disarmed) mine.shutDown();
+  }
+
+  #item(item: Item, { x, y, z, facing }: ObjectState): void {
+    // Its number may already belong to one in someone's bag.
+    if(!item.placedInWorld) return;
+    item.position.set(x, y, z);
+    // Its model turns it by these once it has loaded.
+    item.xOrientation = -Math.sin(facing);
+    item.yOrientation = Math.cos(facing);
+    item.rotation.z = facing;
   }
 
   #create(id: number, kind: ReplicaKind, template: Uint8Array): void {
@@ -163,8 +221,22 @@ export class WorldApplier {
     const area = GameState.module?.area;
     // It may have been made while the snapshot was being taken.
     if(!area || GameState.GameObjectManager.GetClientObjectById(id)) return;
-    const { Creature, Door, Placeable } = GameState.Module.Area;
+    const { Creature, Door, Placeable, Trigger, Item } = GameState.Module.Area;
     const gff = new GFFObject(template);
+    if(kind === ReplicaKind.Mine){
+      const mine = new Trigger(gff);
+      mine.id = id;
+      mine.load();
+      area.attachObject(mine);
+      return;
+    }
+    if(kind === ReplicaKind.Item){
+      const item = new Item(gff);
+      item.id = id;
+      item.load();
+      void layItemOnGround(item, area);
+      return;
+    }
     const object: Creature | Door | Placeable =
       kind === ReplicaKind.Creature ? new Creature(gff) : kind === ReplicaKind.Door ? new Door(gff) : new Placeable(gff);
     object.id = id;
@@ -219,8 +291,14 @@ export class WorldApplier {
     if(hero) this.drive(hero, 0);
   }
 
+  /** Their maximum comes with their levels and gear. */
+  #isInParty(creature: Creature): boolean {
+    return GameState.PartyManager.party.includes(creature) || isGuestHero(creature);
+  }
+
   /** Levels and gear change the maximum these are counted from, and may arrive later than they do. */
-  #matchVitals(creature: Creature, { hp, fp, flags }: ObjectState): void {
+  #matchVitals(creature: Creature, { hp, maxHp, fp, flags }: ObjectState): void {
+    if(maxHp > 0 && !this.#isInParty(creature)) creature.hitPoints += maxHp - creature.getMaxHP();
     creature.min1HP = !!(flags & ReplicaFlag.Protected);
     if((creature.getHP() | 0) !== hp) creature.setHP(hp);
     if((creature.getFP() | 0) !== fp) creature.setFP(fp);

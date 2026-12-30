@@ -63,10 +63,12 @@ import { HostTrade } from "@engine/multiplayer/trade/HostTrade";
 import { TradeScreen } from "@engine/multiplayer/trade/TradeScreen";
 import { HostConversation } from "@engine/multiplayer/shared/HostConversation";
 import { QueueSerials } from "@engine/multiplayer/shared/QueueSerials";
-import { commonTopics, queueTopic, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
+import { commonTopics, queueTopic, shareItem, stockTopic } from "@engine/multiplayer/shared/sharedTopics";
 import type { SharedTopic } from "@engine/multiplayer/shared/SharedView";
 import { HostFade } from "@engine/multiplayer/shared/ScriptFade";
 import { restrictedTopic, tokensTopic } from "@engine/multiplayer/shared/scriptState";
+import { roomsTopic, videoEffectTopic } from "@engine/multiplayer/shared/sharedScenery";
+import { areaSoundTopic, soundObjectsTopic } from "@engine/multiplayer/shared/sharedSounds";
 import { MOST_TIPS, tipsTopic } from "@engine/multiplayer/shared/TutorialTips";
 import { VisualSender } from "@engine/multiplayer/shared/VisualSender";
 import { partyTopics, standInTopic } from "@engine/multiplayer/shared/partyTopics";
@@ -330,6 +332,12 @@ export class HostGame {
         this.#shareTokens();
         this.#tellAll(SharedEvent.BarkLine, encodeShared(SharedEvent.BarkLine, { strRef }));
       },
+      clicksHeld: (seconds) => this.#tellAll(SharedEvent.NoClicks, encodeShared(SharedEvent.NoClicks, { seconds })),
+      messageBox: (strRef, icon) => {
+        this.#shareTokens();
+        this.#tellAll(SharedEvent.MessageBox, encodeShared(SharedEvent.MessageBox, { strRef, icon: clipText(icon, 64) }));
+      },
+      datapad: (item) => this.#tellAll(SharedEvent.Datapad, encodeShared(SharedEvent.Datapad, { item: shareItem(item, new Map()) })),
       scriptFaded: () => this.#fade.follow(),
       areaLeft: leaveArea,
       tip: (id) => this.#shareTip(id),
@@ -1207,7 +1215,7 @@ export class HostGame {
   }
 
   #topics(): SharedTopic[] {
-    return [...commonTopics(), ...tokensTopic(), ...restrictedTopic(), this.#fade.topic(), this.#conversation.topic()];
+    return [...commonTopics(), ...tokensTopic(), ...restrictedTopic(), ...areaSoundTopic(), ...soundObjectsTopic(), ...roomsTopic(), ...videoEffectTopic(), this.#fade.topic(), this.#conversation.topic()];
   }
 
   #converse(now: number): void {

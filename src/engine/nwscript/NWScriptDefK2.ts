@@ -1,4 +1,4 @@
-import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, sharedMovies, shareScriptFade } from "@engine/multiplayer/multiplayerRole";
+import { isRemotelyPlayed, openRemoteScreen, RemoteScreen, remoteUserOf, shareDatapad, sharedMovies, shareMessageBox, shareScriptFade } from "@engine/multiplayer/multiplayerRole";
 import { partySeenBy } from "@engine/multiplayer/hero/storyParty";
 import { resetHeartbeatTimer } from "@engine/module/creature/creatureHeartbeat";
 import { ScriptHook } from "@core/enums";
@@ -7123,6 +7123,7 @@ NWScriptDefK2.Actions = {
     defaults: [null, ''],
     action: function(this: NWScriptInstance, args: [number, string]){
       const confirm = GameState.MenuManager?.InGameConfirm;
+      shareMessageBox(args[0] | 0, args[1] ?? '');
       if(confirm?.showScriptMessage){
         confirm.showScriptMessage(args[0] | 0, args[1] ?? '');
         return;
@@ -7147,6 +7148,7 @@ NWScriptDefK2.Actions = {
       if(!menu){
         return;
       }
+      shareDatapad(args[0] as Item);
       menu.openDatapad(args[0] as Item);
     }
   },

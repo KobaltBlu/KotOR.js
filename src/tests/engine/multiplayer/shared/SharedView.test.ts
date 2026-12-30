@@ -36,7 +36,7 @@ describe('shared events', () => {
   it('survive the trip', () => {
     const dialog = {
       open: true, conversation: 3, resref: 'dan13_zhar', owner: 5, listener: 6, speaker: 6, line: 2, entry: 14, waiting: true, replies: [3, 9],
-      voting: true, seconds: 12, voters: [{ player: 1, picked: true }], skips: [0], leaves: [1], costly: [1], payer: -1,
+      voting: true, seconds: 12, voters: [{ player: 1, picked: true }], skips: [0], leaves: [1], costly: [1], payer: -1, camera: 22,
     };
     expect(decodeShared(SharedEvent.Dialog, encodeShared(SharedEvent.Dialog, dialog))).toEqual(dialog);
     const stock = { gold: 500, chemicals: 0, components: 0, items: [{ id: 9, stack: 3, data: new Uint8Array([1, 2]) }] };

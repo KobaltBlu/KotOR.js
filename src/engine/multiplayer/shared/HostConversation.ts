@@ -1,3 +1,4 @@
+import { CameraMode } from "@core/enums/dialog/CameraMode";
 import { ConversationState } from "@core/enums/dialog/ConversationState";
 import type { DLGNode } from "@engine/dialog/DLGNode";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -152,7 +153,7 @@ export class HostConversation {
   }
 
   body(): DialogBody {
-    const { dialog, currentEntry, lastDialogEntry, conversationEpoch, owner, listener, currentReplies, privateOwner } = GameState.CutsceneManager;
+    const { dialog, currentEntry, lastDialogEntry, conversationEpoch, owner, listener, currentReplies, privateOwner, cameraState } = GameState.CutsceneManager;
     const open = this.isOpen;
     const waiting = this.#isWaiting;
     const vote = waiting ? this.#vote : undefined;
@@ -175,6 +176,7 @@ export class HostConversation {
       leaves: open ? [...this.#leaves] : [],
       costly: this.#payersOnly(),
       payer: this.payer() ?? -1,
+      camera: open && cameraState.mode === CameraMode.PLACEABLE ? cameraState.cameraID ?? -1 : -1,
     };
   }
 

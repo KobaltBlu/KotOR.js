@@ -73,6 +73,12 @@ export interface MultiplayerHooks {
   bark?(entry: DLGNode, screenX: number, screenY: number): void;
   /** Host: a script put a line of the talk table on screen. */
   barkLine?(strRef: number): void;
+  /** Host: a script keeps players from using things for a moment. */
+  clicksHeld?(seconds: number): void;
+  /** Host: a script opened a message box. */
+  messageBox?(strRef: number, icon: string): void;
+  /** Host: a script shows what a datapad says. */
+  datapad?(item: Item): void;
   /** Host: a script faded the screen, or has it stay as it is. */
   scriptFaded?(): void;
   /** Host: the party is on its way to another area, and this one is still as it was. */
@@ -431,6 +437,18 @@ export function shareBark(entry: DLGNode, screenX: number, screenY: number): voi
 
 export function shareBarkLine(strRef: number): void {
   if(role === 'host') hooks.barkLine?.(strRef);
+}
+
+export function shareClicksHeld(seconds: number): void {
+  if(role === 'host') hooks.clicksHeld?.(seconds);
+}
+
+export function shareMessageBox(strRef: number, icon: string): void {
+  if(role === 'host') hooks.messageBox?.(strRef, icon);
+}
+
+export function shareDatapad(item: Item): void {
+  if(role === 'host') hooks.datapad?.(item);
 }
 
 export function shareScriptFade(): void {

@@ -88,6 +88,20 @@ export enum SharedEvent {
   Sound = 43,
   /** Damage, healing or a miss, for the text that floats over a fight. */
   Float = 44,
+  /** The area's music and background sound. */
+  AreaSound = 45,
+  /** The sound objects in the area. */
+  SoundObjects = 46,
+  /** The animations scripts have started on rooms. */
+  Rooms = 47,
+  /** The full-screen look a script has switched on. */
+  VideoEffect = 48,
+  /** A script keeps players from using things for a moment. */
+  NoClicks = 49,
+  /** A script's message box (TSL). */
+  MessageBox = 50,
+  /** A script shows what a datapad says (TSL). */
+  Datapad = 51,
 }
 
 export enum FadeKind {
@@ -137,6 +151,8 @@ export const SHARED_CODECS = {
     skips: list(u8, 16), leaves: list(u8, 16),
     /** The replies on offer that cost credits, and the only player who can pick those; -1 when they have left. */
     costly: list(u8, 256), payer: i32,
+    /** The area camera the scene is seen from, which a script may have picked; -1 for none. */
+    camera: i32,
   }),
   [SharedEvent.Bark]: struct({ resref: text(32), entry: i32, screenX: i32, screenY: i32 }),
   [SharedEvent.Screen]: struct({
@@ -187,7 +203,7 @@ export const SHARED_CODECS = {
   [SharedEvent.PickWager]: WAGER_PROMPT,
   [SharedEvent.Effects]: struct({ creature: u32, effects: list(struct({ id: u32, type: u8, spell: i32, numbers: list(i32, 8) }), 256) }),
   [SharedEvent.Area]: struct({
-    isClosed: bool, offersReturn: bool, returnName: i32, returnQuestion: i32,
+    isClosed: bool, hasNoMap: bool, hasNoTransit: bool, offersReturn: bool, returnName: i32, returnQuestion: i32,
     notes: list(struct({ id: u32, isOn: bool }), 1024), explored: bytes,
   }),
   [SharedEvent.Log]: struct({ list: u8, speaker: text(256), words: text(), color: u32, type: u32 }),
@@ -200,6 +216,16 @@ export const SHARED_CODECS = {
   [SharedEvent.BarkLine]: struct({ strRef: i32 }),
   [SharedEvent.Tip]: struct({ id: i32 }),
   [SharedEvent.SeenTips]: struct({ ids: list(i32, 1024) }),
+  [SharedEvent.AreaSound]: struct({
+    music: bool, battle: bool, ambient: bool, musicDay: i32, musicNight: i32, musicBattle: i32, ambientDay: i32, ambientNight: i32,
+  }),
+  /** `plays` goes up each time one is played, and starts over at 65536. */
+  [SharedEvent.SoundObjects]: struct({ sounds: list(struct({ id: u32, isOn: bool, plays: u16, volume: u8, x: f32, y: f32, z: f32 }), 4096) }),
+  [SharedEvent.Rooms]: struct({ rooms: list(struct({ name: text(64), clips: list(u16, 64) }), 1024) }),
+  [SharedEvent.VideoEffect]: struct({ row: i32 }),
+  [SharedEvent.NoClicks]: struct({ seconds: f32 }),
+  [SharedEvent.MessageBox]: struct({ strRef: i32, icon: text(64) }),
+  [SharedEvent.Datapad]: struct({ item }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

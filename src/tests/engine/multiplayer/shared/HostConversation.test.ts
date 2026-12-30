@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { CameraMode } from '@core/enums/dialog/CameraMode';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
 import { TalkMove } from '@engine/multiplayer/shared/ConversationSeat';
 import { HostConversation, PRIVATE_PATIENCE } from '@engine/multiplayer/shared/HostConversation';
@@ -22,7 +23,7 @@ beforeEach(() => {
   cutscene = {
     active: true, conversationEpoch: 1, owner: shopkeeper, listener: luke, paused: false,
     dialog: { resref: 'talk', entryList: entries, replyList: replies },
-    currentEntry: undefined, lastDialogEntry: entries[0], currentReplies: replies, state: ConversationState.WAITING_FOR_PC_CHOICE,
+    currentEntry: undefined, lastDialogEntry: entries[0], currentReplies: replies, state: ConversationState.WAITING_FOR_PC_CHOICE, cameraState: { mode: CameraMode.DIALOG },
     onReplySelect: jest.fn(), playerSkipEntry: jest.fn(), endConversation: jest.fn(),
   };
   (GameState as any).CutsceneManager = cutscene;
@@ -214,5 +215,14 @@ describe('HostConversation', () => {
     talk.update(0.1);
     const topic = talk.topic();
     expect(decodeShared(SharedEvent.Dialog, topic.encode(new Map(), new Set()))).toMatchObject({ ...talk.body(), seconds: expect.any(Number) });
+  });
+
+  it('tells which area camera the scene is seen from, also when a script picked it mid-line', () => {
+    speaking();
+    expect(talk.body().camera).toBe(-1);
+    const before = talk.topic().mark;
+    cutscene.cameraState = { mode: CameraMode.PLACEABLE, cameraID: 22 };
+    expect(talk.body().camera).toBe(22);
+    expect(talk.topic().mark).not.toBe(before);
   });
 });

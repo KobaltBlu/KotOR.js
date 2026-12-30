@@ -701,6 +701,11 @@ export class Area extends GameObject {
       for(let i = 0; i < this.areaOfEffects.length; i++){
         this.areaOfEffects[i]?.update(delta);
       }
+    }else{
+      // Nothing walks into a trigger here, but mines are seen and heard.
+      for(const trigger of this.triggers.slice()){
+        if(trigger?.type === ModuleTriggerType.TRAP) trigger.update(delta);
+      }
     }
 
     for(let i = 0; i < this.doors.length; i++){

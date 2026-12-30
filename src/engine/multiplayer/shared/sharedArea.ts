@@ -16,10 +16,10 @@ function explored({ fogAlphaPixelData: fog }: AreaMap): Uint8Array {
 export function areaTopic(): SharedTopic[] {
   const { area } = GameState.module ?? {};
   if(!area?.areaMap) return [];
-  const { ShowReturnToEbonHawk, ReturnStrRef, ReturnQueryStrRef } = GameState.PartyManager;
+  const { ShowReturnToEbonHawk, ReturnStrRef, ReturnQueryStrRef, DisableMap } = GameState.PartyManager;
   const notes = (area.areaMap.mapNotes as Waypoint[]).map(({ id, mapNoteEnabled }) => ({ id, isOn: !!mapNoteEnabled }));
   const rest = {
-    isClosed: !!area.unescapable, offersReturn: !!ShowReturnToEbonHawk, returnName: ReturnStrRef | 0, returnQuestion: ReturnQueryStrRef | 0, notes,
+    isClosed: !!area.unescapable, hasNoMap: !!DisableMap, hasNoTransit: !!area.disableTransit, offersReturn: !!ShowReturnToEbonHawk, returnName: ReturnStrRef | 0, returnQuestion: ReturnQueryStrRef | 0, notes,
   };
   return [{
     key: 'area',
@@ -34,8 +34,9 @@ export function showArea(body: SharedBody<SharedEvent.Area>): void {
   const { area } = GameState.module ?? {};
   if(!area?.areaMap) return;
   area.unescapable = body.isClosed;
+  area.disableTransit = body.hasNoTransit;
   Object.assign(GameState.PartyManager, {
-    ShowReturnToEbonHawk: body.offersReturn, ReturnStrRef: body.returnName, ReturnQueryStrRef: body.returnQuestion,
+    ShowReturnToEbonHawk: body.offersReturn, ReturnStrRef: body.returnName, ReturnQueryStrRef: body.returnQuestion, DisableMap: body.hasNoMap,
   });
   const notes = new Map(body.notes.map(({ id, isOn }) => [id, isOn]));
   for(const note of area.areaMap.mapNotes as Waypoint[]) note.mapNoteEnabled = notes.get(note.id) ?? note.mapNoteEnabled;

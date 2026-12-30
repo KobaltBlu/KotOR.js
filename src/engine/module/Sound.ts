@@ -286,6 +286,9 @@ export class Sound extends GameObject {
   /** Its loop has started since it was placed or last switched on by a script. */
   private loopPlayed: boolean = false;
 
+  /** How often it was told to play, which tells one play of a short sound from the next. */
+  plays: number = 0;
+
   /** The height the sound was placed at. */
   private startingHeight: number = 0;
 
@@ -318,6 +321,7 @@ export class Sound extends GameObject {
   }
 
   start(): Sound {
+    this.plays++;
     // Play sets Active = 1 before starting the source.
     this.active = true;
     // One that is playing carries on.
