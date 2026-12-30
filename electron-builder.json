@@ -1,5 +1,7 @@
 {
   "appId": "com.kotor.js",
+  "productName": "KotOR.js",
+  "executableName": "kotor-js",
   "asar": true,
   "directories": {
     "output": "release/${version}",

@@ -41,7 +41,7 @@ jobs:
       - name: Build
         run: npm run build:electron
 
-      # Packages are unsigned.
+      # Packages are unsigned here; the Release workflow signs them.
       - name: Package
         run: npx electron-builder build --publish never
         env:

@@ -59,7 +59,7 @@ jobs:
       - name: Test Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
-      # Packages are unsigned.
+      # Packages are unsigned here; the Release workflow signs them.
       - name: Package
         run: npx tauri build --target ${{ env.TARGET }}
 

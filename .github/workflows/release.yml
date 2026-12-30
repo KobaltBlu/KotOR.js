@@ -3,11 +3,21 @@ name: Release
 # Publishing a release on the GitHub Releases page ships everything at once:
 #   - deploys the web build of the release tag to production
 #   - builds the Electron and Tauri desktop apps for Windows
-#   - attaches the Windows binaries to that release
+#   - has SignPath sign the Windows binaries, which waits for a person to
+#     approve the request on signpath.io
+#   - attaches the signed binaries to that release
 # Only Windows binaries are shipped; macOS and Linux users build from source.
 # Pre-releases build and attach the desktop apps but skip the production
 # deploy. Running it by hand with a tag does the same for an existing
 # release, for example to retry a failed run.
+#
+# Signing needs the SIGNPATH_API_TOKEN secret: the API token of a SignPath CI
+# user who is a submitter on both signing policies named below.
+# .signpath/artifact-configuration.xml is a copy of the configuration set in
+# the SignPath project; changing it here does not change it there.
+#
+# To try signing without releasing, run by hand with test_signing on. That
+# uses the test certificate, deploys nothing and attaches nothing.
 #
 # The individual workflows (Webpack PROD, Electron, Tauri) still run on
 # their own from the Actions tab.
@@ -17,16 +27,27 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to build and attach to (e.g. v3.3.0)
+        description: Release tag to build and attach to (e.g. v3.3.0); any branch or tag when test_signing is on
         required: true
         type: string
       deploy_web:
         description: Deploy the web build to production
         type: boolean
         default: true
+      test_signing:
+        description: Only build and sign with the test certificate; deploy and attach nothing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+# Identifiers from signpath.io; none of them are secret.
+env:
+  SIGNPATH_ORGANIZATION: 8495c0c2-027b-4af1-9610-d8a202a4b439
+  SIGNPATH_PROJECT: f95e2d50-0b80-4f63-9688-55c6a4732898
+  SIGNPATH_TEST_POLICY: 8c77b47f-6af7-4c01-84ad-8d8e9b714a25
+  SIGNPATH_RELEASE_POLICY: 4a981ad5-c46d-4c6b-85a4-3b3049a6d36a
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag }}
@@ -38,7 +59,18 @@ jobs:
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
       deploy_web: ${{ steps.tag.outputs.deploy_web }}
+      version: ${{ steps.version.outputs.version }}
     steps:
+      # Without this, a missing token only shows up after both builds.
+      - name: Signing is set up
+        env:
+          HAS_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::Code signing is not set up: the SIGNPATH_API_TOKEN secret is missing."
+            exit 1
+          fi
+
       - name: Resolve tag
         id: tag
         env:
@@ -46,6 +78,7 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ github.event.release.prerelease }}
           INPUT_DEPLOY: ${{ inputs.deploy_web }}
+          TEST_SIGNING: ${{ inputs.test_signing }}
         run: |
           if [ "${{ github.event_name }}" = "release" ]; then
             echo "tag=$EVENT_TAG" >> "$GITHUB_OUTPUT"
@@ -54,12 +87,14 @@ jobs:
             echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
             deploy="$INPUT_DEPLOY"
           fi
+          [ "$TEST_SIGNING" = "true" ] && deploy=false
           echo "deploy_web=$deploy" >> "$GITHUB_OUTPUT"
 
       # A manual run builds an existing release; it does not create the tag.
       # Without this, checkout retries a fetch of the missing ref three times
       # and fails with a bare git exit code.
       - name: Tag exists
+        if: ${{ !inputs.test_signing }}
         env:
           TAG: ${{ steps.tag.outputs.tag }}
           GH_TOKEN: ${{ github.token }}
@@ -76,6 +111,7 @@ jobs:
       # Package file names come from package.json, so a tag that disagrees
       # with it would attach mislabelled builds.
       - name: Tag matches package.json version
+        if: ${{ !inputs.test_signing }}
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
@@ -84,6 +120,10 @@ jobs:
             echo "::error::Tag $TAG does not match package.json version $version"
             exit 1
           fi
+
+      - name: Read version
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
   web:
     needs: check
@@ -105,11 +145,16 @@ jobs:
     with:
       ref: ${{ needs.check.outputs.tag }}
 
-  attach:
+  sign:
     needs: [check, electron, tauri]
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
+    # Covers the wait for approval below; six hours is GitHub's limit.
+    timeout-minutes: 330
     permissions:
-      contents: write
+      actions: read
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - name: Download packages
         uses: actions/download-artifact@v4
@@ -120,16 +165,101 @@ jobs:
       # Tauri's bare Windows binary is always KotOR.js.exe; give it a
       # versioned name so it sits clearly beside the installers.
       - name: Collect files
-        env:
-          TAG: ${{ needs.check.outputs.tag }}
+        shell: pwsh
         run: |
-          mkdir upload
-          find packages -type f -name '*.exe' | while read -r f; do
-            name=$(basename "$f")
-            [ "$name" = "KotOR.js.exe" ] && name="KotOR.js_${TAG#v}_x64-tauri-portable.exe"
-            cp "$f" "upload/$name"
-          done
-          ls -l upload
+          New-Item -ItemType Directory unsigned | Out-Null
+          Get-ChildItem packages -Recurse -Filter *.exe | ForEach-Object {
+            $name = $_.Name
+            if ($name -eq 'KotOR.js.exe') { $name = "KotOR.js_${env:VERSION}_x64-tauri-portable.exe" }
+            Copy-Item $_.FullName "unsigned/$name"
+          }
+
+      # SignPath rejects files whose product name or version differ, but only
+      # after the request is submitted.
+      - name: Check product name and version
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem unsigned -Filter *.exe)
+          $failed = $files.Count -ne 3
+          if ($failed) { Write-Output "::error::Expected 3 packages, found $($files.Count)" }
+          foreach ($file in $files) {
+            $info = $file.VersionInfo
+            Write-Output "$($file.Name): $($info.ProductName) $($info.ProductVersion)"
+            if ("$($info.ProductName)".Trim() -cne 'KotOR.js' -or "$($info.ProductVersion)".Trim() -ne $env:VERSION) {
+              Write-Output "::error::$($file.Name) must have product name KotOR.js and version $env:VERSION"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Upload unsigned packages
+        id: unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-unsigned
+          path: unsigned/*.exe
+          if-no-files-found: error
+
+      # Release requests wait here until an approver accepts them on
+      # signpath.io. If the wait runs out, re-run the failed jobs.
+      - name: Sign
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ env.SIGNPATH_ORGANIZATION }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ inputs.test_signing && env.SIGNPATH_TEST_POLICY || env.SIGNPATH_RELEASE_POLICY }}
+          github-artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.check.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 18000
+          output-artifact-directory: signed
+
+      # The test certificate is not trusted by the runner, so a test run only
+      # checks that each file carries an intact signature.
+      - name: Verify signatures
+        shell: pwsh
+        env:
+          TEST_SIGNING: ${{ inputs.test_signing }}
+        run: |
+          $files = @(Get-ChildItem signed -Recurse -Filter *.exe)
+          $failed = $files.Count -ne 3
+          if ($failed) { Write-Output "::error::Expected 3 signed packages, found $($files.Count)" }
+          foreach ($file in $files) {
+            $signature = Get-AuthenticodeSignature $file.FullName
+            Write-Output "$($file.Name): $($signature.Status) $($signature.SignerCertificate.Subject)"
+            $ok = if ($env:TEST_SIGNING -eq 'true') {
+              $signature.SignerCertificate -and $signature.Status -notin 'NotSigned', 'HashMismatch'
+            } else {
+              $signature.Status -eq 'Valid'
+            }
+            if (-not $ok) {
+              Write-Output "::error::$($file.Name) is not correctly signed: $($signature.Status)"
+              $failed = $true
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Upload signed packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-signed
+          path: signed/**/*.exe
+          if-no-files-found: error
+
+  attach:
+    needs: [check, sign]
+    if: ${{ !inputs.test_signing }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download signed packages
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-signed
+          path: upload
 
       - name: Attach to release
         env:
