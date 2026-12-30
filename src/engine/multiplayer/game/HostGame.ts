@@ -47,7 +47,7 @@ import { NO_HERO } from "@engine/multiplayer/session/campaignInfo";
 import { GuestOrders } from "@engine/multiplayer/orders/GuestOrders";
 import { makeGuestSave } from "@engine/multiplayer/guest-saves/guestSave";
 import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
-import { packSave } from "@engine/multiplayer/guest-saves/packSave";
+import { zipFiles } from "@engine/multiplayer/snapshot/zippedFiles";
 import { HostPazaak } from "@engine/multiplayer/pazaak/HostPazaak";
 import { OrderKind } from "@engine/multiplayer/orders/Order";
 import { OrderRefused } from "@engine/multiplayer/orders/OrderRefused";
@@ -869,7 +869,7 @@ export class HostGame {
       void makeGuestSave(files, {
         hero: placeOf(hero), heroName: heroName(hero), heroPortrait: portrait, hostName: this.session.hostName, hostPortrait,
         origin: `${campaignId()} ${slot}`, title: SLOT_TITLES[slot] ?? name,
-      }).then(packSave).then((data) => this.session.sendSave(guest, data))
+      }).then(zipFiles).then((data) => this.session.sendSave(guest, data))
         .catch((e: unknown) => console.error('Could not make a save for a guest', e));
     }
   }

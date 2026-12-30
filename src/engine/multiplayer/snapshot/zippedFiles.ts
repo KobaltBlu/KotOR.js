@@ -1,16 +1,16 @@
 import { packFiles, unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
-import type { SaveFiles } from "@engine/multiplayer/guest-saves/guestSave";
 import { ProtocolError } from "@engine/multiplayer/wire/ProtocolError";
 
 /** Late in the game a save is tens of megabytes, unpacked. */
 const MOST_BYTES = 512 * 1024 * 1024;
 
-export async function packSave(files: SaveFiles): Promise<Uint8Array> {
+/** For what is sent while people wait or play: saves and mods get many times smaller. */
+export async function zipFiles(files: ReadonlyMap<string, Uint8Array>): Promise<Uint8Array> {
   const packed = new Blob([packFiles(files) as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'));
   return new Uint8Array(await new Response(packed).arrayBuffer());
 }
 
-export async function unpackSave(data: Uint8Array): Promise<SaveFiles> {
+export async function unzipFiles(data: Uint8Array): Promise<Map<string, Uint8Array>> {
   const reader = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('gzip')).getReader();
   const parts: BlobPart[] = [];
   let size = 0;
@@ -18,7 +18,7 @@ export async function unpackSave(data: Uint8Array): Promise<SaveFiles> {
     size += next.value.length;
     if(size > MOST_BYTES){
       void reader.cancel();
-      throw new ProtocolError('The save is too large');
+      throw new ProtocolError('The files are too large');
     }
     parts.push(next.value as BlobPart);
   }

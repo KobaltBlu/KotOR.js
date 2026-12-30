@@ -87,7 +87,7 @@ export class HostSession {
   guestsMayPause = true;
   /** Players who may not come in while this game is shared: their keys, and the names they had. */
   readonly blocked = new Map<string, string>();
-  /** The multiplayer mods as `packFiles` writes them, for guests to play with. */
+  /** The multiplayer mods as `zipFiles` writes them, for guests to play with. */
   mods?: Uint8Array;
   /** Who this player plays or will play, for the lobby. */
   lookOf: (playerId: number) => HeroLook = () => NO_HERO;

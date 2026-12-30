@@ -15,13 +15,12 @@ import { isAwaitingTraining, isNewJedi, isTaughtInPerson } from "@engine/multipl
 import { pathRows } from "@engine/multiplayer/hero/pathRows";
 import { choicesOf } from "@engine/multiplayer/hero/makeHero";
 import { useMods } from "@engine/multiplayer/mods/multiplayerMods";
-import { unpackFiles } from "@engine/multiplayer/snapshot/snapshotPack";
+import { unzipFiles } from "@engine/multiplayer/snapshot/zippedFiles";
 import { GuestPazaak } from "@engine/multiplayer/pazaak/GuestPazaak";
 import { WatchingEye } from "@engine/multiplayer/game/WatchingEye";
 import { isGuestHero, ownHero } from "@engine/multiplayer/hero/storyParty";
 import { GameplayCapture } from "@engine/render/GameplayCapture";
 import { PICTURE_FILE } from "@engine/multiplayer/guest-saves/multiplayerFile";
-import { unpackSave } from "@engine/multiplayer/guest-saves/packSave";
 import { storeSave } from "@engine/multiplayer/guest-saves/storeSave";
 import { OrderCollector } from "@engine/multiplayer/orders/OrderCollector";
 import { encodeOrder, makeOrder, OrderKind } from "@engine/multiplayer/orders/Order";
@@ -92,6 +91,8 @@ export class GuestGame {
   /** The last change of menus; a game that loads meanwhile would end up behind them. */
   #menus: Promise<unknown> = Promise.resolve();
   #keeping = Promise.resolve();
+  /** Settled once the host's mods are in use; their game can't be loaded before. */
+  #mods = Promise.resolve();
   /** What this player may do in the host's conversation. */
   #seat = new ConversationSeat(conversationTable(() => this.session.lobby?.players ?? [], () => this.session.self?.id ?? -1, () => this.now()));
   /** Name of the party member this player has; null until the first is known. */
@@ -139,7 +140,7 @@ export class GuestGame {
       lobbyChanged: (lobby) => { if(this.session.loadedSnapshot) this.#takeCharacter(); events.lobbyChanged?.(lobby); },
       snapshotProgress: (progress) => { this.#isReceiving = true; events.snapshotProgress?.(progress); },
       snapshot: (id, data) => { this.#loading = { id, data }; void this.#load(); events.snapshot?.(id, data); },
-      mods: (data) => useMods(unpackFiles(data)),
+      mods: (data) => { this.#mods = this.#takeMods(data); },
       save: (data) => { void this.#keepSave(data); },
       heroAsked: (reason) => { this.#loading = undefined; this.heroName = ''; this.#asked = reason; events.heroAsked?.(reason); },
       movie: (movie) => this.#movie.receive(movie),
@@ -185,9 +186,19 @@ export class GuestGame {
     }, rejoinToken);
   }
 
+  async #takeMods(data: Uint8Array): Promise<void> {
+    try{
+      const files = await unzipFiles(data);
+      if(!this.session.connection.closed) useMods(files);
+    }catch(e){
+      console.error('Could not read the host\'s multiplayer mods', e);
+      this.session.close('Could not read the host\'s multiplayer mods');
+    }
+  }
+
   /** One at a time, as two could pick the same slot. */
   #keepSave(data: Uint8Array): Promise<void> {
-    return this.#keeping = this.#keeping.then(() => unpackSave(data)).then(async (files) => {
+    return this.#keeping = this.#keeping.then(() => unzipFiles(data)).then(async (files) => {
       const picture = await this.#picture();
       if(picture) files.set(PICTURE_FILE, picture);
       await storeSave(files);
@@ -327,7 +338,8 @@ export class GuestGame {
         this.#applier = new WorldApplier();
         this.#collector = new OrderCollector();
         this.#askedStealth = undefined;
-        await this.#menus;
+        await Promise.all([this.#menus, this.#mods]);
+        if(this.session.connection.closed) return;
         const before = GameState.module;
         await loadSnapshot(data);
         await this.#untilPlaying(before);

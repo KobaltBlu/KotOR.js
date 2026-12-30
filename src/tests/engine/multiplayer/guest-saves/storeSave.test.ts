@@ -5,7 +5,7 @@ import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { GFFObject } from '@core/resource/GFFObject';
 import type { SaveFiles } from '@engine/multiplayer/guest-saves/guestSave';
 import { newMultiplayerFile, setField, setText } from '@engine/multiplayer/guest-saves/multiplayerFile';
-import { packSave, unpackSave } from '@engine/multiplayer/guest-saves/packSave';
+import { unzipFiles, zipFiles } from '@engine/multiplayer/snapshot/zippedFiles';
 import { storeSave } from '@engine/multiplayer/guest-saves/storeSave';
 import { SaveGame } from '@engine/save/SaveGame';
 
@@ -83,7 +83,7 @@ describe('a guest\'s copy of a save', () => {
 
   it('comes out of its package as it went in', async () => {
     const files = saveFrom('game 0');
-    const back = await unpackSave(await packSave(files));
+    const back = await unzipFiles(await zipFiles(files));
     expect([...back].map(([name, data]) => [name, [...data]])).toEqual([...files].map(([name, data]) => [name, [...data]]));
   });
 });
