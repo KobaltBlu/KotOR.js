@@ -101,8 +101,27 @@ export class ResourceLoader {
 
   static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['dds'], ResourceTypes['4pc'], ResourceTypes['tga']];
 
-  /** Override files known by name but not read yet: resType -> resref -> path. */
+  /**
+   * Override files known by name but not read yet: resType -> resref -> path.
+   * An empty or unreadable one stays here. It still counts as the file, so it
+   * hides every other copy and the resource can't be loaded.
+   */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();
+  static #badOverrideFiles: Set<string> = new Set();
+
+  /** Say once that a file in Override can't be used. */
+  static reportBadOverrideFile(file: string, reason?: unknown): void {
+    if(ResourceLoader.#badOverrideFiles.has(file)) return;
+    ResourceLoader.#badOverrideFiles.add(file);
+    console.warn(
+      `${file} ${reason ? "can't be read" : 'is empty'}. It hides the game's own copy, so nothing loads in its place. `
+      + 'Remove it from Override to get the original back.', ...(reason ? [reason] : []));
+  }
+
+  /** In Override, but not read yet or not usable. */
+  private static hasUnreadOverrideFile(resId: number, resRef: string): boolean {
+    return !!ResourceLoader.OverrideFiles.get(resId)?.has(resRef);
+  }
 
   /** patch.erf and the like, first one first: their files come after Override and before everything else. */
   static PatchArchives: ERFObject[] = [];
@@ -145,9 +164,13 @@ export class ResourceLoader {
     try{
       data = await GameFileSystem.readFile(file);
     }catch(e){
-      console.error('ResourceLoader: failed to read override file', file, e);
+      ResourceLoader.reportBadOverrideFile(file, e);
+      return undefined;
     }
-    if(!data?.length) return undefined;
+    if(!data?.length){
+      ResourceLoader.reportBadOverrideFile(file);
+      return undefined;
+    }
     if(!ResourceLoader.PictureTypes.includes(resId)){
       ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
       ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
@@ -365,6 +388,9 @@ export class ResourceLoader {
     if(data){
       return data;
     }
+    if(ResourceLoader.hasUnreadOverrideFile(resId, resRef)){
+      throw new ResourceNotFoundError(resId, resRef);
+    }
 
     if(ResourceLoader.PictureTypes.includes(resId)){
       data = await ResourceLoader.readPatchPicture(resId, resRef);
@@ -435,6 +461,7 @@ export class ResourceLoader {
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }
+    if(ResourceLoader.hasUnreadOverrideFile(resId, resRef)) return null;
 
     const patched = ResourceLoader.getPatchFile(resId, resRef);
     if(patched) return patched;
