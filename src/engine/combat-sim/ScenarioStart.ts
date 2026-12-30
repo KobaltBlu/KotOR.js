@@ -1,5 +1,6 @@
 import type { CombatScenario, ScenarioFoe, ScenarioSpot } from "@engine/combat-sim/CombatScenario";
 import { arrangeSpots } from "@engine/combat-sim/arrangeSpots";
+import { ModuleCreatureArmorSlot } from "@core/enums/module/ModuleCreatureArmorSlot";
 import { StandardFaction } from "@core/enums/nwscript/StandardFaction";
 import { GFFObject } from "@core/resource/GFFObject";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
@@ -53,8 +54,8 @@ export class ScenarioStart {
 
   /** `arriving` are the tags still to come, for a fight that is already under way. */
   constructor(private readonly scenario: CombatScenario, arriving?: readonly string[]){
-    const { place, health, localBooleans, localNumbers, hostile, remove } = scenario.start;
-    const tags = [place, health, localBooleans, localNumbers].flatMap((entry) => Object.keys(entry)).concat(hostile, remove);
+    const { place, health, localBooleans, localNumbers, hostile, armed, remove } = scenario.start;
+    const tags = [place, health, localBooleans, localNumbers].flatMap((entry) => Object.keys(entry)).concat(hostile, armed, remove);
     this.#waiting = new Map((arriving ?? tags).map((tag) => [tag.toLowerCase(), tag]));
   }
 
@@ -87,7 +88,7 @@ export class ScenarioStart {
 
   #apply(creature: Creature): void {
     const tag = creature.getTag();
-    const { place, health, localBooleans, localNumbers, hostile, remove } = this.scenario.start;
+    const { place, health, localBooleans, localNumbers, hostile, armed, remove } = this.scenario.start;
     if (remove.some((name) => same(name, tag))) {
       creature.destroy();
       return;
@@ -104,8 +105,18 @@ export class ScenarioStart {
     }
     const spot = byTag(place, tag);
     if (spot) this.#stand(creature, spot, tag);
+    if (armed.some((name) => same(name, tag))) this.#arm(creature);
     const percent = byTag(health, tag);
     if (percent !== undefined) creature.setHP(Math.max(1, Math.round(creature.getMaxHP() * percent / 100)));
+  }
+
+  /** At once, since an order to draw can get lost when the fight breaks out. */
+  #arm(creature: Creature): void {
+    const { equipmentService: hands, equipment } = creature;
+    const melee = hands.findMostDamagingMelee();
+    const weapon = melee?.item ?? hands.findMostDamagingRanged();
+    if (!weapon) this.notes.push(`${creature.getTag()} has no weapon to draw.`);
+    else if (!Object.values(equipment).includes(weapon)) void creature.equipItem(melee?.slot ?? ModuleCreatureArmorSlot.RIGHTHAND, weapon);
   }
 
   /** The point and direction a spot means, or undefined when what it names is not in the module. */

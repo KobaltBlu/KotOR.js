@@ -7,6 +7,11 @@ jest.mock('@engine/pathfinding/openWalkLocation', () => ({
     return true;
   },
 }));
+let wallAt = Infinity;
+jest.mock('@engine/pathfinding/walkLineClear', () => ({
+  WalkLineHitCode: { Ok: 1, Creature: 2, Fail: 3 },
+  hasWalkLineClear: (_area: unknown, from: { x: number }, to: { x: number }) => ({ code: from.x < wallAt && to.x >= wallAt ? 3 : 1 }),
+}));
 jest.mock('@engine/combat/itemForPower', () => ({ listItemPowers: (hero: { carried: unknown[] }) => hero.carried }));
 jest.mock('@engine/runtime/EngineLocation', () => ({ __esModule: true, default: class { constructor(public x: number, public y: number){} } }));
 jest.mock('@engine/talents', () => ({ TalentSpell: class { constructor(private readonly id: number){} useTalentOnObject(on: unknown){ used.push({ power: this.id, on }); } } }));
@@ -51,7 +56,7 @@ function fight(kind: HeroDriverKind, hero: Someone, foes: Someone[], heroes = [h
 }
 
 describe('a hero that plays itself', () => {
-  beforeEach(() => { used.length = 0; jest.spyOn(Math, 'random').mockReturnValue(0.5); });
+  beforeEach(() => { used.length = 0; wallAt = Infinity; jest.spyOn(Math, 'random').mockReturnValue(0.5); });
   afterEach(() => { jest.restoreAllMocks(); });
 
   it('fights the nearest foe, and orders it once', () => {
@@ -103,6 +108,18 @@ describe('a hero that plays itself', () => {
     active.length = 0;
     tick(3);
     expect(hero.orders.at(-1)).toEqual({ attack: foe });
+  });
+
+  it('does not step out through a wall', () => {
+    const [hero, foe] = [someone(1), someone(0)];
+    const { begin, tick } = fight('careful', hero, [foe]);
+    wallAt = 2;
+    begin({ reach: 4 });
+    tick(0);
+    tick(1);
+    const { walk } = hero.orders.at(-1)!;
+    expect(walk!.x).toBeLessThan(2);
+    expect(Math.hypot(walk!.x, walk!.y)).toBeGreaterThan(4);
   });
 
   it('gets clear of a second move that begins while it is clear of the first', () => {
@@ -180,6 +197,23 @@ describe('a hero that plays itself', () => {
     hero.carried = [];
     tick(7);
     expect(used).toEqual([{ power: HEAL, on: hero }]);
+  });
+
+  it('gives up on a way that is blocked, and does not try it again', () => {
+    const [first, second, foe] = [someone(-2), someone(-2, 1), someone(0)];
+    const { tick } = fight('careful', second, [foe], [first, second]);
+    tick(0);
+    expect(second.orders).toHaveLength(1);
+    expect(second.orders[0]).toHaveProperty('walk');
+    // Getting there, only slowly.
+    for (const at of [0.5, 1, 1.5, 2]) {
+      second.position.x += 0.4;
+      tick(at);
+    }
+    expect(second.orders).toHaveLength(1);
+    for (let at = 2.25; at <= 12; at += 0.25) tick(at);
+    expect(second.orders).toHaveLength(2);
+    expect(second.orders[1]).toEqual({ attack: foe });
   });
 
   it('goes round the foe as the second of two, once the first is there', () => {

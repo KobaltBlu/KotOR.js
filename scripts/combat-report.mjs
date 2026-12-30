@@ -100,8 +100,11 @@ async function main() {
     const address = new URL(app ?? `${server.url}/forge/`);
     address.searchParams.set('key', key);
     await page.send('Page.enable');
-    // The built Forge's offline worker would sit between the page and every read of the game's files.
-    const source = `delete Navigator.prototype.serviceWorker;\n${fs.readFileSync(path.join(HERE, 'lib/readOnlyFolders.page.js'), 'utf8')}`;
+    // The built Forge's offline worker would sit between the page and every read of the game's files. The
+    // console keeps all it is given, and with it the areas of fights long over.
+    const source = `delete Navigator.prototype.serviceWorker;
+for (const kind of ['log', 'info', 'debug', 'warn', 'error']) console[kind] = () => {};
+${fs.readFileSync(path.join(HERE, 'lib/readOnlyFolders.page.js'), 'utf8')}`;
     await page.send('Page.addScriptToEvaluateOnNewDocument', { source });
     await page.send('Page.navigate', { url: address.href });
     console.error('Starting Forge');

@@ -17,7 +17,7 @@ describe('reading a scenario', () => {
       scripts: [],
       foes: [],
       heroes: [{ build: { gender: 'male', classes: [{ class: 'Soldier', levels: 4 }], feats: [], powers: [], items: {} } }],
-      start: { place: {}, health: {}, hostile: [], remove: [] },
+      start: { place: {}, health: {}, hostile: [], armed: [], remove: [] },
     });
   });
 
@@ -29,10 +29,12 @@ describe('reading a scenario', () => {
         health: { darthmalak: 25 },
         localBooleans: { darthmalak: { 11: true } },
         globals: { LEV_MALAK: true, K_LEVEL: -5, NAME: 'x' },
+        armed: ['darthmalak'],
       },
     });
     expect(problems).toEqual([]);
     expect(value!.start.place).toEqual({ darthmalak: { at: 'malak_wp' }, bastila: { position: [1, 2, 3], facing: 90 } });
+    expect(value!.start.armed).toEqual(['darthmalak']);
     expect(value!.start.localBooleans).toEqual({ darthmalak: { 11: true } });
     expect(value!.start.globals).toEqual({ LEV_MALAK: true, K_LEVEL: -5, NAME: 'x' });
   });

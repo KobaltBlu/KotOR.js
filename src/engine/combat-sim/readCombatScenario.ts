@@ -273,7 +273,7 @@ class Reader {
 
   start(value: unknown, where: string): ScenarioStartState {
     const fields = this.object(value, where, [
-      'place', 'health', 'localBooleans', 'localNumbers', 'globals', 'hostile', 'remove',
+      'place', 'health', 'localBooleans', 'localNumbers', 'globals', 'hostile', 'armed', 'remove',
     ]);
     return {
       place: this.each(fields.place, `${where}.place`, (entry, place) => {
@@ -291,6 +291,7 @@ class Reader {
         return this.whole(entry, place, -128, 127);
       }),
       hostile: this.texts(fields.hostile, `${where}.hostile`),
+      armed: this.texts(fields.armed, `${where}.armed`),
       remove: this.texts(fields.remove, `${where}.remove`),
     };
   }

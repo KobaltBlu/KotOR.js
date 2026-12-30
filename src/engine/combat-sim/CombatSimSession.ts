@@ -293,6 +293,9 @@ export class CombatSimSession {
       await CurrentGame.InitGameInProgressFolder(true);
       const archives = await this.#archives();
 
+      // The heroes go with their area, so it goes before the party is forgotten.
+      if (GameState.module) ModuleLoadCoordinator.UnloadModule();
+      this.#disposeModule();
       GameState.GlobalVariableManager.Init();
       seedNewGameGlobals();
       this.notes.push(...setScenarioGlobals(scenario.start.globals));
@@ -716,6 +719,16 @@ export class CombatSimSession {
     };
   }
 
+  #disposeModule(): void {
+    try {
+      GameState.module?.dispose();
+    } catch (e) {
+      console.error('CombatSimSession', e);
+    }
+    GameState.module = undefined as unknown as Module;
+    this.#module = null;
+  }
+
   /** End the fight and leave the page as it was before it. */
   stop(): void {
     if (this.#phase === 'stopped') return;
@@ -725,13 +738,7 @@ export class CombatSimSession {
     this.#phase = 'stopped';
     GameStateEvents.removeEventListener('afterUpdate', this.#afterUpdate);
     GameOverManager.onGameEnd = null;
-    try {
-      GameState.module?.dispose();
-    } catch (e) {
-      console.error('CombatSimSession.stop', e);
-    }
-    GameState.module = undefined as unknown as Module;
-    this.#module = null;
+    this.#disposeModule();
     if (GameState.Ready) {
       ModuleLoadCoordinator.UnloadModule();
       EngineModeController.SetEngineMode(EngineMode.LOADING);

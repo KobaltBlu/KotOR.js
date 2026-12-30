@@ -41,10 +41,12 @@ export function starterScenario(game: 'k1' | 'k2'): string {
   ],
 
   // How things stand when the fight begins. Creatures are named by tag.
+  // "armed" ones have their weapon drawn, as a scene before the fight may have seen to.
   "start": {
     "globals": {},
     "health": {},
     "hostile": [],
+    "armed": [],
     "remove": []
   },
 

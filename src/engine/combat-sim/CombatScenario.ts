@@ -123,6 +123,8 @@ export interface ScenarioStartState {
   /** Story variables. */
   globals: Record<string, boolean | number | string>;
   hostile: string[];
+  /** These have their weapon drawn, for a fight that a scene before it would have made ready. */
+  armed: string[];
   remove: string[];
 }
 

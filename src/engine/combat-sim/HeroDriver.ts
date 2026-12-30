@@ -6,6 +6,7 @@ import { CombatActionType } from "@core/enums/combat/CombatActionType";
 import { listItemPowers } from "@engine/combat/itemForPower";
 import type { Creature } from "@engine/module/creature/Creature";
 import { findOpenWalkLocation } from "@engine/pathfinding/openWalkLocation";
+import { hasWalkLineClear, WalkLineHitCode } from "@engine/pathfinding/walkLineClear";
 import EngineLocation from "@engine/runtime/EngineLocation";
 import { GameState } from "@engine/runtime/GameState";
 import { TalentSpell } from "@engine/talents";
@@ -37,6 +38,9 @@ const IDLE = 1.5;
 const FLANK_EVERY = 4;
 /** Metres to spare outside of a move's reach. */
 const SPARE = 1.25;
+/** Seconds of walking without getting anywhere before it gives up, and the metres that count as getting somewhere. */
+const STUCK_AFTER = 1;
+const STEP = 0.3;
 /** Directions to look for a way out in. */
 const WAYS_OUT = 16;
 
@@ -61,6 +65,10 @@ export class HeroDriver {
   #busySince = 0;
   /** How many dangers it is running from. */
   #fleeing = 0;
+  /** On the way to `to`, and last seen getting nearer at `from`. */
+  #walk: { to: Vector3; from: Vector3; since: number } | undefined;
+  /** Where something was in the way. */
+  readonly #blocked: Vector3[] = [];
 
   constructor(
     readonly kind: HeroDriverKind,
@@ -81,6 +89,7 @@ export class HeroDriver {
       return;
     }
     if (hero.actionQueue.length || hero.combatRound?.roundStarted) this.#busySince = at;
+    this.#giveUp(hero, at);
     if (this.#answer(hero, at)) return;
     if (at < this.#nextLook) return;
     this.#nextLook = at + LOOK_EVERY;
@@ -132,9 +141,9 @@ export class HeroDriver {
     if (this.#isWalking(hero) && this.#fleeing === dangers.length) return true;
     const isClear = (spot: Vector3) => dangers.every(({ center, move }) => flat(spot, center) >= move.reach);
     const ways = near.flatMap(({ center, move }) => waysOut(hero, center, move.reach + SPARE));
-    const [way] = ways.filter(isClear).sort((a, b) => flat(a, hero.position) - flat(b, hero.position));
+    const [way] = ways.filter((spot) => isClear(spot) && this.#canWalkTo(hero, spot)).sort((a, b) => flat(a, hero.position) - flat(b, hero.position));
     if (!way) return false;
-    this.#walk(hero, way);
+    this.#go(hero, way);
     this.#fleeing = dangers.length;
     return true;
   }
@@ -145,8 +154,8 @@ export class HeroDriver {
     if (this.#isWalking(hero) && !this.#foe) return true;
     const side = new Vector3().subVectors(hero.position, center).setZ(0).normalize().multiplyScalar(Math.min(1.5, move.reach / 2));
     const spot = new Vector3();
-    if (!findOpenWalkLocation(foe.area, side.add(center), spot, { radius: 1, owner: hero })) return false;
-    this.#walk(hero, spot);
+    if (!findOpenWalkLocation(foe.area, side.add(center), spot, { radius: 1, owner: hero }) || !this.#canWalkTo(hero, spot)) return false;
+    this.#go(hero, spot);
     return true;
   }
 
@@ -183,20 +192,45 @@ export class HeroDriver {
     if (flat(first.position, foe.position) > 5) return false;
     this.#nextFlank = at + FLANK_EVERY;
     const spot = farSide(first, foe, hero);
-    if (!spot) return false;
-    this.#walk(hero, spot);
+    if (!spot || !this.#canWalkTo(hero, spot)) return false;
+    this.#go(hero, spot);
     return true;
   }
 
   #letGo(hero: Creature): void {
     this.#fleeing = 0;
     this.#foe = undefined;
+    this.#walk = undefined;
     hero.clearAllActions(true);
     hero.cancelCombat();
   }
 
-  #walk(hero: Creature, to: Vector3): void {
+  /** Someone who can't get through does something else. */
+  #giveUp(hero: Creature, at: number): void {
+    const walk = this.#walk;
+    if (!walk) return;
+    if (!this.#isWalking(hero)) {
+      this.#walk = undefined;
+    } else if (walk.since < 0 || flat(hero.position, walk.from) > STEP) {
+      walk.from.copy(hero.position);
+      walk.since = at;
+    } else if (at - walk.since >= STUCK_AFTER) {
+      this.#blocked.push(walk.to);
+      if (this.#blocked.length > WAYS_OUT / 2) this.#blocked.shift();
+      this.#letGo(hero);
+    }
+  }
+
+  /** Straight there, past no wall or closed door. Others may stand in the way, and are walked round. */
+  #canWalkTo(hero: Creature, spot: Vector3): boolean {
+    if (this.#blocked.some((each) => flat(each, spot) < 1)) return false;
+    const { code } = hasWalkLineClear(hero.area, hero.position, spot, { owner: hero, checkCreatures: false });
+    return code === WalkLineHitCode.Ok || code === WalkLineHitCode.Creature;
+  }
+
+  #go(hero: Creature, to: Vector3): void {
     this.#letGo(hero);
+    this.#walk = { to: to.clone(), from: new Vector3().copy(hero.position), since: -1 };
     hero.moveToLocation(new EngineLocation(to.x, to.y, to.z, 0, 0, 0, hero.area), true);
   }
 

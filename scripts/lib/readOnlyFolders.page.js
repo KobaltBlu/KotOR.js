@@ -12,7 +12,8 @@
   const blocks = new Map();
 
   async function load(url, start, end){
-    const response = await fetch(`${url}&start=${start}&end=${end}`);
+    // The browser's cache makes a read wait, up to 20 seconds, while it is busy with another of the same place.
+    const response = await fetch(`${url}&start=${start}&end=${end}`, { cache: 'no-store' });
     if (!response.ok) throw notFound(url);
     return response.arrayBuffer();
   }
