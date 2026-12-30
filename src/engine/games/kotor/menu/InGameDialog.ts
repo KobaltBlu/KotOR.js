@@ -86,7 +86,7 @@ export class InGameDialog extends GameMenu {
     // A reply that wraps takes the lines it needs, whatever the row in the layout is.
     this.LB_REPLIES.forceVariableItemHeight = true;
     this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-      if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
+      if (index < 0) return;
       GameState.CutsceneManager.selectReplyAtIndex(index, false);
     }
 
@@ -283,9 +283,7 @@ export class InGameDialog extends GameMenu {
   triggerControllerAPress() {
     if(!this.LB_REPLIES.isVisible()){
       const cutscene = GameState.CutsceneManager;
-      if(cutscene?.active && cutscene.isListening){
-        cutscene.playerSkipEntry(cutscene.currentEntry);
-      }
+      if(!cutscene?.isAcceptHeld()) cutscene?.playerSkip();
       return;
     }
     if (!this.LB_REPLIES.selectedItem || GameState.CutsceneManager.isAcceptHeld()) return;

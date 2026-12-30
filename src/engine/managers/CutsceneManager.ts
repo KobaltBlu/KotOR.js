@@ -71,7 +71,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 /** SendDialogEntryNode AnimList retry window (0x5dc = 1500ms). */
 export const DIALOG_PARTICIPANT_RETRY_MS = 0x5dc;
 
-/** How long clicks and Enter are ignored after a line starts or ends. */
+/** How long Enter and the pad are ignored after a line starts or ends. */
 const ACCEPT_HOLD_MS = 750;
 
 export interface DialogParticipantReadyActor {
@@ -175,7 +175,10 @@ export class CutsceneManager {
    */
   static replySelectLocked: boolean = false;
 
-  /** Clicks and Enter do nothing until this time (performance.now), so one press can't skip two lines. */
+  /**
+   * Enter and the pad's accept do nothing until this time (performance.now), so
+   * one press can't skip two lines. Mouse clicks never wait.
+   */
   static acceptHeldUntil: number = 0;
 
   static holdAccept(){
@@ -1075,11 +1078,33 @@ export class CutsceneManager {
   }
 
   /**
+   * Whether the player may skip what is being said now: the line, or the pause
+   * a blank reply makes before the next one.
+   */
+  static isLineSkippable(): boolean {
+    if(this.dialog?.skippable === false) { return false; }
+    const node = this.pendingReplyWait?.reply ?? this.currentEntry;
+    return !!node && node.skippable !== false;
+  }
+
+  /** Skip the line being spoken, or cut short the pause of a blank reply. */
+  static playerSkip(): void {
+    if(!this.active || !this.isListening) { return; }
+    const wait = this.pendingReplyWait;
+    if(!wait) {
+      this.playerSkipEntry(this.currentEntry);
+      return;
+    }
+    if(this.paused || !this.isLineSkippable() || this.isWaitingForBars()) { return; }
+    this.pendingReplyWait = undefined;
+    this.showEntry(wait.entry);
+  }
+
+  /**
    * Handle the player skipping a dialog entry
    * @param currentEntry - The entry to skip
    */
   static playerSkipEntry(currentEntry: DLGNode) {
-    if(this.isAcceptHeld()) { return; }
     if(!this.currentEntry) { return; }
     if(this.paused) { return; }
     // Root Skippable gates all entry skips; NodeUnskippable still applies per node
@@ -2659,6 +2684,15 @@ export class CutsceneManager {
     }
   }
 
+  /** Leave a computer's live feed for its interface while the PC chooses. True when there was one to leave. */
+  static returnToComputer(): boolean {
+    if(!this.active || this.state != ConversationState.WAITING_FOR_PC_CHOICE || !this.computerCameraPanel) return false;
+    this.computerCameraPanel = false;
+    this.clearVideoEffect();
+    this.syncComputerPanels(true);
+    return true;
+  }
+
   /**
    * Enter / accept: skip the line being spoken; while the PC chooses, leave a
    * computer live feed for the interface (its replies are there), else pick
@@ -2667,17 +2701,12 @@ export class CutsceneManager {
   static playerAccept(): void {
     if(!this.active || this.isAcceptHeld()) return;
     if(this.isListening){
-      this.playerSkipEntry(this.currentEntry);
+      this.playerSkip();
       return;
     }
     if(this.state != ConversationState.WAITING_FOR_PC_CHOICE) return;
     if(this.dialog?.getConversationType() == DLGConversationType.COMPUTER){
-      if(this.computerCameraPanel){
-        this.computerCameraPanel = false;
-        this.clearVideoEffect();
-        this.syncComputerPanels(true);
-        return;
-      }
+      if(this.returnToComputer()) return;
       GameState.MenuManager.InGameComputer.acceptHighlightedReply();
     }else{
       GameState.MenuManager.InGameDialog.triggerControllerAPress();
