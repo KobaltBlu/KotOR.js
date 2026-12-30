@@ -11,7 +11,7 @@ import { IPTPazaakCard } from "@core/interface/minigames/IPTPazaakCard";
 import { IPazaakTable } from "@core/interface/minigames/IPazaakTable";
 import { Creature } from "@engine/module/creature/Creature";
 import { bagOf } from "@engine/multiplayer/bags/guestBags";
-import { sharedPazaak } from "@engine/multiplayer/multiplayerRole";
+import { sharedPazaak, tellBagOwner } from "@engine/multiplayer/multiplayerRole";
 import { PazaakMove } from "@engine/multiplayer/pazaak/PazaakHooks";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { PazaakConfig as PazaakConfig_TSL } from "@engine/games/tsl/minigames/pazaakConfig";
@@ -678,7 +678,7 @@ export class PazaakManager {
     const winnings = pazaakWinnings(this.Won, wager, player.getGold());
     if(winnings !== 0){
       player.addGold(winnings, false);
-      if(!bagOf(player)) GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
+      if(!tellBagOwner(bagOf(player), StatusUpdate.CREDITS, winnings)) GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, winnings);
     }
   }
 

@@ -8,7 +8,7 @@ import { ProtocolError, VersionError } from "@engine/multiplayer/wire/ProtocolEr
  * changes, or two builds would no longer understand the same thing by one.
  * It stays the first thing in every message, so that any build can tell.
  */
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 /** "KJ" */
 const MAGIC = 0x4a4b;

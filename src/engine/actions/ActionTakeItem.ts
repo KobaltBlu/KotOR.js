@@ -7,6 +7,7 @@ import {
   holdsItem,
   isPartyCreature,
   releaseItemFromOwner,
+  bagUsedBy,
   showGiveTakeStatus,
   UPDATE_STATUS_ITEM_TAKEN,
 } from "@engine/actions/itemTransfer";
@@ -75,6 +76,7 @@ export class ActionTakeItem extends Action {
     }
 
     const sourceWasParty = isPartyCreature(oTakeFrom);
+    const bag = sourceWasParty ? bagUsedBy(findItemHolder(oItem) ?? oTakeFrom) : undefined;
     const transfer = releaseItemFromOwner(findItemHolder(oItem) ?? oTakeFrom, oItem, -1);
     if (!transfer) {
       return ActionStatus.ERROR;
@@ -86,7 +88,7 @@ export class ActionTakeItem extends Action {
     });
 
     if (ok && bDisplayStatus && sourceWasParty) {
-      showGiveTakeStatus(UPDATE_STATUS_ITEM_TAKEN);
+      showGiveTakeStatus(UPDATE_STATUS_ITEM_TAKEN, undefined, bag);
     }
 
     return ok ? ActionStatus.COMPLETE : ActionStatus.ERROR;

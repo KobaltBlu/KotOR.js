@@ -6,6 +6,7 @@ import { StatusRow, StatusSummaryState, StatusUpdate } from "@engine/rules/Statu
 import { isCreature } from "@engine/module/guards/isCreature";
 import type { GameObject } from "@engine/module/game-object/GameObject";
 import { GameEngineType } from "@core/enums/engine";
+import { isMultiplayerGuest } from "@engine/multiplayer/multiplayerRole";
 
 /** Seconds the game must be free (no conversation, menu or popup) before the summary opens. */
 const SHOW_DELAY = 0.25;
@@ -132,6 +133,8 @@ export class StatusSummaryManager {
 
   /** After the summary: the alignment movie and the level-up prompt scripts. */
   private static afterSummary(){
+    // Scripts run on the host's machine only.
+    if(isMultiplayerGuest()) return;
     this.runScript('k_align_movie');
     this.levelUpPrompt();
   }

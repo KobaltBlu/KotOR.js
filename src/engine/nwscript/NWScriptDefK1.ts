@@ -1,4 +1,4 @@
-import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, shareClicksHeld, shareScriptFade, tellCredits } from "@engine/multiplayer/multiplayerRole";
+import { isGuestsOwn, openRemoteScreen, RemoteScreen, remoteUserOf, shareBarkLine, shareClicksHeld, shareScriptFade, tellBagOwner, tellCredits } from "@engine/multiplayer/multiplayerRole";
 import { bagOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
 import { privateSpeaker } from "@engine/multiplayer/private-talks/privateTalk";
 import { heroOf, isGuestHero, isHeroArriving, partySeenBy, storyParty, walkerSeenBy } from "@engine/multiplayer/hero/storyParty";
@@ -666,11 +666,12 @@ NWScriptDefK1.Actions = {
         if(isGuestHero(args[1])){
           const held = withBagOf(args[1], () => GameState.InventoryManager.acquireItem(item));
           if(held) notifyModuleItemAcquired(held, args[1]);
+          if(!args[3]) tellBagOwner(bagOf(args[1]), StatusUpdate.ITEM_RECEIVED, 0, item.getName?.() ?? '');
         }else if(GameState.PartyManager.party.indexOf(args[1] as any) > -1){
           const held = GameState.InventoryManager.acquireItem(item);
           if(held) notifyModuleItemAcquired(held, args[1]);
-          // TSL's bHideMessage keeps the item off the Status Summary, and so does a guest being the one who got it.
-          if(!args[3] && !openBag()){
+          // TSL's bHideMessage keeps the item off the Status Summary.
+          if(!args[3] && !tellBagOwner(openBag(), StatusUpdate.ITEM_RECEIVED, 0, item.getName?.() ?? '')){
             GameState.StatusSummaryManager?.AddItemReceived(item.getName?.() ?? '');
           }
         }else{
@@ -4843,7 +4844,7 @@ NWScriptDefK1.Actions = {
       const amount = args[1] | 0;
       if(isCreature(args[0]) && amount > 0){
         args[0].addGold(amount);
-        if(args[0].isPartyMember() && !bagOf(args[0])){
+        if(args[0].isPartyMember() && !tellBagOwner(bagOf(args[0]), StatusUpdate.CREDITS, amount)){
           GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, amount);
         }
       }
@@ -6543,7 +6544,7 @@ NWScriptDefK1.Actions = {
       if(amount <= 0) return;
 
       args[1].removeGold(amount);
-      if(args[1].isPartyMember() && !bagOf(args[1])){
+      if(args[1].isPartyMember() && !tellBagOwner(bagOf(args[1]), StatusUpdate.CREDITS, -amount)){
         GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, -amount);
       }
       if(args[2]) return;

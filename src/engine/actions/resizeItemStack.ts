@@ -2,6 +2,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { GameState } from "@engine/runtime/GameState";
 import type { Item } from "@engine/module/Item";
 import {
+  bagUsedBy,
   findItemHolder,
   isPartyCreature,
   showGiveTakeStatus,
@@ -32,5 +33,5 @@ export function resizeItemStack(item: Item, size: number): void {
   if(holder && holder === GameState.PartyManager.Player){
     GameState.FeedbackMessageManager?.AddStrRef(gained ? TLK_ACQUIRED_ITEM : TLK_LOST_ITEM, [name]);
   }
-  showGiveTakeStatus(gained ? UPDATE_STATUS_ITEM_GIVEN : UPDATE_STATUS_ITEM_TAKEN, tsl ? name : undefined);
+  showGiveTakeStatus(gained ? UPDATE_STATUS_ITEM_GIVEN : UPDATE_STATUS_ITEM_TAKEN, tsl ? name : undefined, isPartyCreature(holder) ? bagUsedBy(holder) : undefined);
 }

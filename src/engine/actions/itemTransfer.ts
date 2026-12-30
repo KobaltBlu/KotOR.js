@@ -4,7 +4,9 @@ import { SignalEventType } from "@core/enums/events/SignalEventType";
 import { GameState } from "@engine/runtime/GameState";
 import { StatusUpdate } from "@engine/rules/StatusSummary";
 import type { Item } from "@engine/module/Item";
-import { carrierOf, withBagOf } from "@engine/multiplayer/bags/guestBags";
+import { bagOf, carrierOf, openBag, withBagOf } from "@engine/multiplayer/bags/guestBags";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
+import { tellBagOwner } from "@engine/multiplayer/multiplayerRole";
 import { isGuestHero } from "@engine/multiplayer/hero/storyParty";
 import { logCreditsChange } from "@engine/items/creditsLog";
 import type { GameObject } from "@engine/module/game-object/GameObject";
@@ -108,7 +110,13 @@ export function removePazaakCardFromParty(item: Item): void {
   manager?.RemoveCard(manager.CardFromModelVariation(item.getModelVariation()), item.getStackSize());
 }
 
-export function showGiveTakeStatus(updateStatusId: number, itemName?: string): void {
+/** The guest's bag that a party member gives from and takes into; undefined when it is the host's. */
+export function bagUsedBy(owner: GameObject | undefined): Bag | undefined {
+  return isGuestHero(owner) ? bagOf(owner) : openBag();
+}
+
+export function showGiveTakeStatus(updateStatusId: number, itemName?: string, bag?: Bag): void {
+  if (tellBagOwner(bag, updateStatusId, 0, itemName)) return;
   if (updateStatusId === UPDATE_STATUS_ITEM_GIVEN && itemName) {
     GameState.StatusSummaryManager?.AddItemReceived(itemName);
   } else {
@@ -147,7 +155,7 @@ export function acquireItem(
   if (!addAsItem && isCreditsItem(item)) {
     const amount = item.getStackSize?.() ?? 1;
     addGoldToOwner(target, amount);
-    if (options.displayStatus && isPartyCreature(target)) {
+    if (options.displayStatus && isPartyCreature(target) && !tellBagOwner(bagOf(target), StatusUpdate.CREDITS, amount)) {
       GameState.StatusSummaryManager?.UpdateStatus(StatusUpdate.CREDITS, amount);
       GameState.UINotificationManager?.EnableUINotificationIconType?.(
         UIIconTimerType.CREDITS_RECEIVED,
@@ -158,7 +166,7 @@ export function acquireItem(
 
   let held: Item | undefined = item;
   if (isPartyCreature(target)) {
-    held = GameState.InventoryManager.acquireItem(item);
+    held = asGuestHero(target, () => GameState.InventoryManager.acquireItem(item));
   } else if (
     isCreature(target) ||
     isPlaceable(target) ||
@@ -175,7 +183,7 @@ export function acquireItem(
   }
 
   if (options.displayStatus && isPartyCreature(target)) {
-    showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN, item.getName?.() ?? '');
+    showGiveTakeStatus(options.statusId ?? UPDATE_STATUS_ITEM_GIVEN, item.getName?.() ?? '', bagUsedBy(target));
   }
   if (held) notifyModuleItemAcquired(held, target);
   return true;

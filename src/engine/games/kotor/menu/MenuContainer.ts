@@ -27,6 +27,8 @@ const STR_TARGET_INVENTORY_EMPTY = 119906;
 const STR_SWITCH_TO = 47884;
 /** TLK: "Get Items" */
 const STR_GET_ITEMS = 38542;
+/** Only with other players can things be taken one at a time. */
+const TAKE_HINT = 'Double-click takes one item, Get Items takes all.';
 /** TLK: K1 "Give Item" / K2 "Give Items" */
 const STR_GIVE_ITEMS = 38543;
 
@@ -214,6 +216,7 @@ export class MenuContainer extends GameMenu {
       }
       return GameState.TLKManager.GetStringById(STR_CONTAINER_EMPTY).Value;
     }
+    if(isMultiplayer()) return TAKE_HINT;
     return GameState.TLKManager.GetStringById(STR_CONTAINER_INVENTORY).Value;
   }
 

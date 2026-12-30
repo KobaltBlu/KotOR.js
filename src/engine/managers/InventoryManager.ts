@@ -206,7 +206,7 @@ export class InventoryManager {
       const held = GameState.PartyManager.Gold;
       GameState.PartyManager.AddGold(item.getStackSize());
       logCreditsChange(GameState.PartyManager.getCurrentPlayer?.(), GameState.PartyManager.Gold - held);
-      GameState.UINotificationManager.EnableUINotificationIconType(UIIconTimerType.CREDITS_RECEIVED);
+      InventoryManager.#showIcon(UIIconTimerType.CREDITS_RECEIVED);
     }else if(item.getBaseItemId() == BaseItemType.PAZAAK_CARD){
       GameState.PazaakManager.AddCard(
         GameState.PazaakManager.CardFromModelVariation(item.getModelVariation()),

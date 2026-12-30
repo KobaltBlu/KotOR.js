@@ -102,6 +102,8 @@ export enum SharedEvent {
   MessageBox = 50,
   /** A script shows what a datapad says (TSL). */
   Datapad = 51,
+  /** This player got or lost credits or an item. */
+  BagNews = 52,
 }
 
 export enum FadeKind {
@@ -228,6 +230,7 @@ export const SHARED_CODECS = {
   [SharedEvent.NoClicks]: struct({ seconds: f32 }),
   [SharedEvent.MessageBox]: struct({ strRef: i32, icon: text(64) }),
   [SharedEvent.Datapad]: struct({ item }),
+  [SharedEvent.BagNews]: struct({ update: u8, value: i32, name: text(256) }),
   [SharedEvent.Away]: struct({ reason: u8 }),
   [SharedEvent.Reputation]: struct({ sides: list(struct({ id: u32, towards: list(u8, 256) }), 256) }),
 } satisfies Record<SharedEvent, Codec<any>>;

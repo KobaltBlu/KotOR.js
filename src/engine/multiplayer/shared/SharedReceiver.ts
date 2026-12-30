@@ -23,6 +23,7 @@ import { followParty, followRoster } from "@engine/multiplayer/shared/followPart
 import { FadeFollower } from "@engine/multiplayer/shared/ScriptFade";
 import { showRestricted, showTokens } from "@engine/multiplayer/shared/scriptState";
 import { showArea } from "@engine/multiplayer/shared/sharedArea";
+import { showBagNews } from "@engine/multiplayer/shared/bagNews";
 import { showInfluence, showInfluenceChange } from "@engine/multiplayer/shared/sharedInfluence";
 import { showRooms, showVideoEffect } from "@engine/multiplayer/shared/sharedScenery";
 import { SoundFollower } from "@engine/multiplayer/shared/sharedSounds";
@@ -160,6 +161,7 @@ export class SharedReceiver {
       case SharedEvent.Float: this.#visuals.float(decodeShared(SharedEvent.Float, data)); return;
       case SharedEvent.Cast: this.#visuals.cast(decodeShared(SharedEvent.Cast, data)); return;
       case SharedEvent.CastChange: this.#visuals.castChange(decodeShared(SharedEvent.CastChange, data)); return;
+      case SharedEvent.BagNews: showBagNews(decodeShared(SharedEvent.BagNews, data)); return;
       case SharedEvent.Gift: {
         const { from, item } = decodeShared(SharedEvent.Gift, data);
         showGift(from, item);

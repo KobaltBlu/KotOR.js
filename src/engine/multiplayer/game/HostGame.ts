@@ -376,6 +376,10 @@ export class HostGame {
         list, words: clipText(words, 4096), speaker: clipText(speaker, 256), color: color >>> 0, type: type >>> 0,
       })),
       influence: (npcId, isGain) => this.#tellAll(SharedEvent.InfluenceChange, encodeShared(SharedEvent.InfluenceChange, { npcId, isGain })),
+      gained: (bag, { update, value, name }) => {
+        const guest = this.session.playing().find((g) => this.#seats.get(g.id)?.hero?.bag === bag);
+        if(guest) this.session.sendEvent(guest, SharedEvent.BagNews, encodeShared(SharedEvent.BagNews, { update, value, name: clipText(name, 256) }));
+      },
       visuals: new VisualSender((kind, data) => this.#tellAll(kind, data)),
     });
     EventManager.AddListener('module.load', this.#loadBegins);

@@ -4,6 +4,8 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { UIIconTimerType } from "@engine/enums/engine/UIIconTimerType";
 import type { Item } from "@engine/module/Item";
 import type { DLGNode } from "@engine/dialog/DLGNode";
+import type { StatusUpdate } from "@engine/rules/StatusSummary";
+import type { Bag } from "@engine/multiplayer/bags/guestBags";
 import type { GameEffect } from "@engine/effects/GameEffect";
 import type { Vector3 } from "@math";
 import type { Creature } from "@engine/module/creature/Creature";
@@ -120,6 +122,8 @@ export interface MultiplayerHooks {
   log?(line: LogLine): void;
   /** Host: a companion was swayed, which players are told of. */
   influence?(npcId: number, isGain: boolean): void;
+  /** Host: the guest with this bag got or lost something. */
+  gained?(bag: Bag, news: BagNews): void;
   /** Host: things that are seen but are not objects. */
   visuals?: VisualHooks;
   pazaak?: PazaakHooks;
@@ -129,6 +133,13 @@ export interface MultiplayerHooks {
   partyPicked?(goOn?: () => void): boolean;
   /** A guest's character walked into the way out. `goOn` takes everyone there. */
   exit?(creature: Creature, exit: GameObject, goOn: () => void): void;
+}
+
+/** Something for the status summary of the player it belongs to. `name` is empty when it has none. */
+export interface BagNews {
+  update: StatusUpdate;
+  value: number;
+  name: string;
 }
 
 /** A movie that all players watch at the same time. */
@@ -437,6 +448,15 @@ export function shareLog(line: LogLine): void {
 
 export function shareInfluenceChange(npcId: number, isGain: boolean): void {
   if(role === 'host') hooks.influence?.(npcId, isGain);
+}
+
+/** What went in or out of a guest's bag is news for them, not for the host. True when it was a guest's. */
+export function tellBagOwner(bag: Bag | undefined, update: StatusUpdate, value = 0, name = ''): boolean {
+  if(!bag) return false;
+  const state = GameState.StatusSummaryManager?.state;
+  if(state && state.suppressed > 0) state.suppressed--;
+  else if(role === 'host') hooks.gained?.(bag, { update, value, name });
+  return true;
 }
 
 export function shareBark(entry: DLGNode, screenX: number, screenY: number): void {
