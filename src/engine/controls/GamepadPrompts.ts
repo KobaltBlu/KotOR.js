@@ -16,6 +16,8 @@ export interface GamepadPromptContext {
   menuHasTabs?: boolean;
   /** Dialog is showing a reply list. */
   dialogHasReplies?: boolean;
+  /** The line being spoken can't be skipped. */
+  dialogUnskippable?: boolean;
 }
 
 /** Button hints for the current screen. Only lists buttons that do something there. */
@@ -49,12 +51,13 @@ export function computePrompts(ctx: GamepadPromptContext): GamepadPrompt[] {
       return prompts;
     }
     case 'dialog':
-      return ctx.dialogHasReplies
-        ? [
+      if(ctx.dialogHasReplies){
+        return [
           { button: 'dpad_vertical', label: 'Choose' },
           { button: 'a', label: 'Reply' },
-        ]
-        : [{ button: 'a', label: 'Skip' }];
+        ];
+      }
+      return ctx.dialogUnskippable ? [] : [{ button: 'a', label: 'Skip' }];
     case 'movie':
       return [{ button: 'y', label: 'Skip' }];
     case 'minigame':

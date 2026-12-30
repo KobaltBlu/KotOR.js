@@ -365,6 +365,32 @@ describe('computer live feed', () => {
     skip.mockRestore();
   });
 
+  test('a click on the live feed returns to the interface, but not when its press skipped the line', () => {
+    let click = () => {};
+    const feed = new InGameComputerCam();
+    feed.LBL_RETURN = { addEventListener: (_event: string, handler: () => void) => { click = handler; } } as any;
+    (feed as any).bindReturnClick();
+    MM.InGameComputer = computer;
+    (GameState as any).CutsceneManager = CutsceneManager;
+    CutsceneManager.active = true;
+    CutsceneManager.dialog = { getConversationType: () => 1 } as any;
+    CutsceneManager.state = ConversationState.WAITING_FOR_PC_CHOICE;
+    CutsceneManager.computerCameraPanel = true;
+    CutsceneManager.holdAccept();
+
+    CutsceneManager.isListening = true;
+    click();
+    CutsceneManager.isListening = false;
+    CutsceneManager.replySelectLocked = true;
+    click();
+    expect(CutsceneManager.computerCameraPanel).toBe(true);
+
+    CutsceneManager.replySelectLocked = false;
+    click();
+    expect(CutsceneManager.computerCameraPanel).toBe(false);
+    CutsceneManager.acceptHeldUntil = 0;
+  });
+
   test('Enter on the live feed while the PC chooses returns to the interface without picking a reply', () => {
     const accept = jest.fn();
     MM.InGameComputer = Object.assign(computer, { acceptHighlightedReply: accept });

@@ -59,7 +59,10 @@ export class InGameComputerCam extends GameMenu {
   protected bindReturnClick() {
     if(!this.LBL_RETURN){ return; }
     this.LBL_RETURN.addEventListener('click', () => {
-      GameState.CutsceneManager?.playerAccept();
+      // The press that skipped the line must not also leave the feed when it is let go.
+      const cutscene = GameState.CutsceneManager;
+      if(!cutscene || cutscene.isListening || cutscene.replySelectLocked) return;
+      cutscene.returnToComputer();
     });
   }
 

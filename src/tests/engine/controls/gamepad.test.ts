@@ -216,6 +216,12 @@ describe('prompts', () => {
     expect(computePrompts({ screen: 'dialog', dialogHasReplies: true }).map((p) => p.button)).toEqual(['dpad_vertical', 'a']);
   });
 
+  it('offers no skip on a line that cannot be skipped', () => {
+    expect(computePrompts({ screen: 'dialog', dialogUnskippable: true })).toEqual([]);
+    expect(computePrompts({ screen: 'dialog', dialogHasReplies: true, dialogUnskippable: true }).map((p) => p.button))
+      .toEqual(['dpad_vertical', 'a']);
+  });
+
   it('has nothing for unknown screens', () => {
     expect(computePrompts({ screen: 'none' })).toEqual([]);
   });
