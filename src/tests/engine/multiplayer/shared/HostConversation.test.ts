@@ -209,6 +209,36 @@ describe('HostConversation', () => {
     });
   });
 
+  it('counts a computer\'s pages, whose choices are there at once', () => {
+    const [first, second] = [{ name: 'menu' }, { name: 'functions' }];
+    const page = (entry: any) => Object.assign(cutscene, { currentEntry: undefined, lastDialogEntry: entry, currentReplies: [...replies] });
+    cutscene.dialog.entryList = [first, second];
+    page(first);
+    talk.update(0.1);
+    const lines = [talk.body().line];
+    // On to another page, and then to one that leads back to itself.
+    for(const entry of [second, second, first]){
+      talk.move(HOST, TalkMove.Reply, 0);
+      page(entry);
+      talk.update(0.1);
+      expect(talk.body()).toMatchObject({ entry: cutscene.dialog.entryList.indexOf(entry), voters: [{ picked: false }, { picked: false }] });
+      lines.push(talk.body().line);
+      talk.update(0.1);
+      expect(talk.body().line).toBe(lines[lines.length - 1]);
+    }
+    expect(lines.map((line) => line - lines[0])).toEqual([0, 1, 2, 3]);
+  });
+
+  it('counts a line once, from its first word to its choices', () => {
+    speaking();
+    talk.update(0.1);
+    const { line } = talk.body();
+    Object.assign(cutscene, { currentEntry: undefined, currentReplies: [...replies], state: ConversationState.WAITING_FOR_PC_CHOICE });
+    talk.update(0.1);
+    talk.update(0.1);
+    expect(talk.body().line).toBe(line);
+  });
+
   it('sends the whole state of the vote', () => {
     talk.update(0.1);
     talk.move(GUEST, TalkMove.Reply, 1);

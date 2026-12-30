@@ -18,6 +18,9 @@ export const PRIVATE_PATIENCE = 180;
 export class HostConversation {
   #line = 0;
   #entry?: DLGNode;
+  #shown?: DLGNode;
+  /** The choices last seen on offer. */
+  #offered?: readonly DLGNode[];
   #epoch = -1;
   #vote?: ReplyVote;
   #skips = new Set<number>();
@@ -79,11 +82,26 @@ export class HostConversation {
     }
   }
 
+  /** A computer offers its choices at once, so its lines can come and go between two frames. */
+  #hasNewLine(): boolean {
+    const { currentEntry, lastDialogEntry, currentReplies } = GameState.CutsceneManager;
+    if(currentEntry) return currentEntry !== this.#entry;
+    if(!lastDialogEntry) return false;
+    return lastDialogEntry !== this.#shown || (!!this.#offered && this.#isWaiting && currentReplies !== this.#offered);
+  }
+
+  #noteLine(): void {
+    const { currentEntry, lastDialogEntry, currentReplies } = GameState.CutsceneManager;
+    this.#entry = currentEntry;
+    this.#shown = currentEntry ?? lastDialogEntry;
+    this.#offered = this.#isWaiting ? currentReplies : undefined;
+  }
+
   /** Call every frame. `delta` is 0 while the game is paused. */
   update(delta: number): void {
     const cutscene = GameState.CutsceneManager;
-    const { currentEntry, conversationEpoch } = cutscene;
-    if(conversationEpoch !== this.#epoch || (currentEntry && currentEntry !== this.#entry)){
+    const { conversationEpoch } = cutscene;
+    if(conversationEpoch !== this.#epoch || this.#hasNewLine()){
       this.#line++;
       this.#skips.clear();
       this.#leaves.clear();
@@ -92,7 +110,7 @@ export class HostConversation {
       this.#waited = 0;
     }
     this.#epoch = conversationEpoch;
-    this.#entry = currentEntry;
+    this.#noteLine();
     if(!this.isOpen) return;
     const players = this.#voices();
     const isPrivate = !!cutscene.privateOwner;
