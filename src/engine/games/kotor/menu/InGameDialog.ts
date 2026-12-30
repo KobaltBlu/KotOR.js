@@ -192,13 +192,13 @@ export class InGameDialog extends GameMenu {
 
     // Wrap the line to its new width first: its height decides the rest.
     this.LBL_MESSAGE.setTextAlignment(GUIControlAlignment.HorizontalCenter | vertical);
-    this.LBL_MESSAGE.extent.width = dialogPanelRect(width, height, 0, isTSL).width / this.scale;
+    this.LBL_MESSAGE.extent.width = dialogPanelRect(width, height, 0, isTSL, this.scale).width / this.scale;
     const text = this.LBL_MESSAGE.getText();
     this.LBL_MESSAGE.updateTextGeometry(text);
     const textHeight = text ? this.LBL_MESSAGE.textSize.y * this.scale : 0;
 
     if (isListening) {
-      const panel = dialogPanelRect(width, height, textHeight, isTSL);
+      const panel = dialogPanelRect(width, height, textHeight, isTSL, this.scale);
       this.placeControl(this.LBL_MESSAGE, panel);
       this.placeReplyList(panel);
       this.bottomBarHeight = height - panel.top;
@@ -218,7 +218,7 @@ export class InGameDialog extends GameMenu {
       left: panel.left,
       top: panel.top,
       width: panel.width,
-      height: dialogReplyListHeight(this.replyListHeight, (list.protoItem?.guiFont?.height ?? 0) * this.scale),
+      height: dialogReplyListHeight(this.replyListHeight, (list.protoItem?.guiFont?.height ?? 0) * this.scale, this.scale),
     });
     // New rows are made, wrapped and measured at the template's width.
     list.protoItem?.control.getFieldByLabel('EXTENT')?.getChildStructs()[0]

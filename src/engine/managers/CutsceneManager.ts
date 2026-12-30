@@ -1071,7 +1071,7 @@ export class CutsceneManager {
       (GameState.MenuManager.InGameComputer as { updateTextPosition?: (force?: boolean) => void })
         .updateTextPosition?.(true);
     }else{
-      GameState.MenuManager.InGameDialog.updateTextPosition();
+      GameState.MenuManager.InGameDialog.updateTextPosition(true);
     }
     const entryIndex = this.dialog.getNextEntryIndex(entryLinks);
     return this.dialog.getEntryByIndex(entryIndex);
