@@ -45,7 +45,7 @@ permissions:
 # Identifiers from signpath.io; none of them are secret.
 env:
   SIGNPATH_ORGANIZATION: 8495c0c2-027b-4af1-9610-d8a202a4b439
-  SIGNPATH_PROJECT: f95e2d50-0b80-4f63-9688-55c6a4732898
+  SIGNPATH_PROJECT: KotOR.js
   SIGNPATH_TEST_POLICY: test-signing
   SIGNPATH_RELEASE_POLICY: release-signing
 
