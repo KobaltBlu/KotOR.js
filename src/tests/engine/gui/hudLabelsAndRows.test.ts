@@ -46,20 +46,21 @@ it("TSL's reticle on objects is at its smallest from 10 m", () => {
   expect(sizes('object')).toEqual([64, 61, 58, 45]);
 });
 
-it('a new floating text pushes the older ones on that object up, and the sixth takes the first off', () => {
+it('a new floating text pushes the older ones on that object up a line, and the fifth takes the first off', () => {
   state.group = { effects: { add(){} } };
   const area = Object.create(Area.prototype) as any;
   area.textSprites = [];
   const text = (owner: any): any => Object.assign(Object.create(TextSprite3D.prototype) as any, {
     owner, raises: 0, expired: false, position: new Vector3(0, 0, 1), container: new Node(),
+    text: { rise: 42 }, guiFont: { height: 20 },
   });
   const a = {}, b = {};
   const first = text(a), other = text(b);
   area.attachTextSprite3D(first);
   area.attachTextSprite3D(other);
-  for(let i = 0; i < 5; i++) area.attachTextSprite3D(text(a));
-  expect(first.position.z).toBeCloseTo(1.5);
-  expect([other.position.z, first.expired]).toEqual([1, false]);
+  for(let i = 0; i < 4; i++) area.attachTextSprite3D(text(a));
+  expect([first.text.rise, first.expired]).toEqual([122, false]);
+  expect([other.text.rise, other.expired]).toEqual([42, false]);
   area.attachTextSprite3D(text(a));
   expect(first.expired).toBe(true);
 });
