@@ -189,7 +189,8 @@ export class SharedReceiver {
       case SharedEvent.NoClicks: GameState.noClickTimer = decodeShared(SharedEvent.NoClicks, data).seconds; return;
       case SharedEvent.MessageBox: {
         const { strRef, icon } = decodeShared(SharedEvent.MessageBox, data);
-        GameState.MenuManager.InGameConfirm?.fromStringRef(strRef, undefined, icon);
+        // The box can't be sized around a line that is missing from this game's texts.
+        if(GameState.TLKManager.GetStringById(strRef)?.Value) GameState.MenuManager.InGameConfirm?.fromStringRef(strRef, undefined, icon);
         return;
       }
       case SharedEvent.Datapad: {
