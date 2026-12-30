@@ -12,6 +12,7 @@ import { ERFObject } from '@core/resource/ERFObject';
 import { RIMObject } from '@core/resource/RIMObject';
 import { ResourceLoader } from '@core/loaders/ResourceLoader';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
+import { KEYManager } from '@core/managers/KEYManager';
 import { CacheScope } from '@core/enums/resource/CacheScope';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 
@@ -37,9 +38,9 @@ describe('module archives', () => {
 
   it('come from the .rim files when there is no .mod', async () => {
     arrange({});
-    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc']);
+    expect(await archives()).toEqual(['rim', 'rim_s', 'loc', 'lips']);
     GameState.GameKey = GameEngineType.TSL;
-    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc', 'dlg']);
+    expect(await archives()).toEqual(['rim', 'rim_s', 'dlg', 'loc', 'lips']);
   });
 
   it('come from the .rim files when the .mod is looked for on disk and is not there', async () => {
@@ -47,22 +48,22 @@ describe('module archives', () => {
     (Module.GetModuleMod as any).mockRestore();
     const missing = Object.assign(new Error('no such file'), { code: 'ENOENT' });
     const open = jest.spyOn(GameFileSystem, 'open').mockRejectedValue(missing);
-    expect(await archives()).toEqual(['rim', 'rim_s', 'lips', 'loc']);
+    expect(await archives()).toEqual(['rim', 'rim_s', 'loc', 'lips']);
     expect(open.mock.calls.map((call) => String(call[0]).replace(/\\/g, '/'))).toEqual(['modules/danm13.mod']);
   });
 
   it('come from the .mod alone when there is one, in both games', async () => {
     arrange({ mod: true });
-    expect(await archives()).toEqual(['mod', 'lips', 'loc']);
+    expect(await archives()).toEqual(['mod', 'loc', 'lips']);
     GameState.GameKey = GameEngineType.TSL;
-    expect(await archives()).toEqual(['mod', 'lips', 'loc']);
+    expect(await archives()).toEqual(['mod', 'loc', 'lips']);
   });
 
-  it('put the saved state before either', async () => {
+  it('put the saved state before a .mod but behind a _s.rim', async () => {
     arrange({ saved: true });
-    expect(await archives()).toEqual(['sav', 'rim_s', 'lips', 'loc']);
+    expect(await archives()).toEqual(['rim_s', 'sav', 'loc', 'lips']);
     arrange({ saved: true, mod: true });
-    expect(await archives()).toEqual(['sav', 'mod', 'lips', 'loc']);
+    expect(await archives()).toEqual(['sav', 'mod', 'loc', 'lips']);
   });
 
   it("keep the first archive's copy, however slowly it reads", async () => {
@@ -79,5 +80,79 @@ describe('module archives', () => {
     expect(cached()).toBe('first');
     await ResourceLoader.InitModuleCache([first(0), second(20)]);
     expect(cached()).toBe('first');
+  });
+});
+
+describe("a module's .hak", () => {
+  const { git, tga, utc, ncs } = ResourceTypes;
+  const fill = (archive: any, files: [string, number][], content: string) => {
+    for(const [resRef, type] of files) archive.addResource(resRef, type, new TextEncoder().encode(content));
+    return archive;
+  };
+  const erf = (path: string, files: [string, number][]) => fill(Object.assign(new ERFObject(), { resource_path: path }), files, path);
+  const rim = (files: [string, number][]) => {
+    const archive = new RIMObject();
+    const resources = files.map(([resRef, resType]) => ({ resRef, resType }));
+    return Object.assign(archive, {
+      resources, getResourceBuffer: async () => new TextEncoder().encode('rim'),
+      hasResource: (resRef: string, type: number) => resources.some((r) => r.resRef === resRef && r.resType === type),
+    });
+  };
+  const found = async (type: number, resRef: string) => {
+    const data = await ResourceLoader.loadResource(type, resRef).catch((): undefined => undefined);
+    return data && new TextDecoder().decode(data);
+  };
+  const everything: [string, number][] = [['m13aa', git], ['guard', utc], ['wall', tga], ['door', ncs]];
+  let key: any;
+
+  beforeEach(() => {
+    ResourceLoader.InitCache();
+    ResourceLoader.clearCache();
+    Module.openHaks = [];
+    key = KEYManager.Key;
+    KEYManager.Key = { getFileKey: (): undefined => undefined } as any;
+  });
+  afterEach(async () => {
+    jest.restoreAllMocks();
+    await ResourceLoader.InitModuleCache([]);
+    Module.openHaks = [];
+    KEYManager.Key = key;
+  });
+  const open = async (name: string, files: [string, number][], archives: any[]) => {
+    jest.spyOn(Module, 'GetModuleHak').mockResolvedValue(erf(name, files));
+    await Module.openHak(name, archives);
+  };
+
+  it("replaces the module's files, but not what the area is built from while it loads", async () => {
+    await open('hak', [...everything, ['extra', utc]], [erf('mod', everything)]);
+    expect(await found(tga, 'wall')).toBe('hak');
+    expect(await found(ncs, 'door')).toBe('hak');
+    expect(await found(git, 'm13aa')).toBe('mod');
+    expect(await found(utc, 'guard')).toBe('mod');
+    expect(await found(utc, 'extra')).toBeUndefined();
+
+    ResourceLoader.releaseHeldFiles();
+    expect(await found(utc, 'guard')).toBe('hak');
+    expect(await found(utc, 'extra')).toBe('hak');
+    expect(await found(git, 'm13aa')).toBe('hak');
+  });
+
+  it('comes behind the .rim files', async () => {
+    await open('hak', everything, [rim([['wall', tga]]), erf('sav', everything)]);
+    ResourceLoader.releaseHeldFiles();
+    expect(await found(tga, 'wall')).toBe('rim');
+    expect(await found(utc, 'guard')).toBe('hak');
+  });
+
+  it('stays open behind the files of later modules', async () => {
+    await open('hak', [...everything, ['extra', utc]], [erf('mod', everything)]);
+    await ResourceLoader.InitModuleCache([erf('next', everything), ...Module.openHaks]);
+    expect(await found(tga, 'wall')).toBe('next');
+    expect(await found(utc, 'extra')).toBe('hak');
+
+    await open('HAK', [...everything, ['extra', utc]], [erf('next', everything)]);
+    expect(Module.openHaks).toHaveLength(1);
+    expect(await found(tga, 'wall')).toBe('next');
+    expect(await found(utc, 'extra')).toBe('HAK');
   });
 });

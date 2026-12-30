@@ -86,6 +86,11 @@ export class ResourceLoader {
   };
   static ModuleArchives: (RIMObject | ERFObject)[] = [];
 
+  /** One module archive whose files of some types don't count yet. */
+  static HeldBack: { archive: RIMObject | ERFObject, types: ReadonlySet<number> } | undefined;
+  /** What each module archive holds, kept only while something is held back. */
+  static #moduleEntries: { archive: RIMObject | ERFObject, entries: [number, string, Uint8Array][] }[] = [];
+
   /** Resource types read synchronously at runtime (loadCachedResource), so kept in memory. */
   static readonly TemplateTypes: number[] = [
     ResourceTypes['ncs'], ResourceTypes['utc'], ResourceTypes['uti'],
@@ -162,7 +167,7 @@ export class ResourceLoader {
     if(ResourceLoader.ProjectFiles?.has(resId, resRef)) return ResourceSource.PROJECT;
     if(ResourceLoader.hasOverrideFile(resId, resRef)) return ResourceSource.OVERRIDE;
     if(ResourceLoader.PatchArchives.some((archive) => archive.hasResource(resRef, resId))) return ResourceSource.ERF;
-    const archive = ResourceLoader.ModuleArchives.find((archive) => archive.hasResource(resRef, resId));
+    const archive = ResourceLoader.ModuleArchives.find((archive) => !ResourceLoader.isHeldBack(archive, resId) && archive.hasResource(resRef, resId));
     if(archive) return isRIMArchive(archive) ? ResourceSource.RIM : ResourceSource.ERF;
     return KEYManager.Key?.getFileKey(resRef, resId) ? ResourceSource.KEY : ResourceSource.NONE;
   }
@@ -260,15 +265,19 @@ export class ResourceLoader {
     }));
   }
 
-  /** Cache what the module's archives hold; of two resources alike, the first is kept. */
-  static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
+  /**
+   * Cache what the module's archives hold; of two resources alike, the first is kept.
+   * @param heldBack files that only count once releaseHeldFiles is called.
+   */
+  static async InitModuleCache(archives: (RIMObject|ERFObject)[], heldBack?: typeof ResourceLoader.HeldBack){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
+    this.HeldBack = heldBack;
+    this.#moduleEntries = [];
 
     let start = Date.now();
     console.log(`InitModuleCache: Start`);
 
-    const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
     const loaded = await Promise.all(archives.map(async (archive) => {
       const entries: [number, string, Uint8Array][] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
@@ -286,16 +295,40 @@ export class ResourceLoader {
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
-      return entries;
+      return { archive, entries };
     }));
-    for(const [resType, resRef, buffer] of loaded.flat()){
-      const byRef = scope.get(resType);
-      if(byRef && !byRef.has(resRef)) byRef.set(resRef, buffer);
-    }
+    ResourceLoader.#fillModuleCache(loaded);
+    if(heldBack) this.#moduleEntries = loaded;
 
     let end = Date.now();
     console.log(`InitModuleCache: End - ${((end-start)/1000)}s`);
 
+  }
+
+  static #fillModuleCache(loaded: { archive: RIMObject | ERFObject, entries: [number, string, Uint8Array][] }[]): void {
+    const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
+    for(const { archive, entries } of loaded){
+      for(const [resType, resRef, buffer] of entries){
+        if(ResourceLoader.isHeldBack(archive, resType)) continue;
+        const byRef = scope.get(resType);
+        if(byRef && !byRef.has(resRef)) byRef.set(resRef, buffer);
+      }
+    }
+  }
+
+  static isHeldBack(archive: RIMObject | ERFObject, resId: number): boolean {
+    const held = ResourceLoader.HeldBack;
+    return !!held && held.archive === archive && held.types.has(resId);
+  }
+
+  /** From now on every file of the module's archives counts. */
+  static releaseHeldFiles(): void {
+    if(!ResourceLoader.HeldBack) return;
+    ResourceLoader.HeldBack = undefined;
+    const loaded = ResourceLoader.#moduleEntries;
+    ResourceLoader.#moduleEntries = [];
+    ResourceLoader.ClearCache(CacheScope.MODULE);
+    ResourceLoader.#fillModuleCache(loaded);
   }
 
   static ClearCache(scope: CacheScope){
@@ -487,6 +520,7 @@ export class ResourceLoader {
 
     for(let i = 0; i < archiveCount; i++){
       const archive = this.ModuleArchives[i];
+      if(ResourceLoader.isHeldBack(archive, resId)){ continue; }
       if(isRIMArchive(archive) || archive instanceof RIMObject){
         if(!archive.hasResource(resRef, resId)){ continue; }
         const data = await archive.getResourceBufferByResRef(resRef, resId);
