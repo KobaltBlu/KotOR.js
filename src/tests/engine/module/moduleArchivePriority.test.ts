@@ -91,7 +91,7 @@ describe("a module's .hak", () => {
   };
   const erf = (path: string, files: [string, number][]) => fill(Object.assign(new ERFObject(), { resource_path: path }), files, path);
   const rim = (files: [string, number][]) => {
-    const archive = new RIMObject();
+    const archive = new RIMObject(new Uint8Array());
     const resources = files.map(([resRef, resType]) => ({ resRef, resType }));
     return Object.assign(archive, {
       resources, getResourceBuffer: async () => new TextEncoder().encode('rim'),
