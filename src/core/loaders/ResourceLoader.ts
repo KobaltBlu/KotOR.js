@@ -411,15 +411,18 @@ export class ResourceLoader {
     // return data;
     // }
 
+    // Sounds are big, and what plays them keeps them.
+    const keep = resId !== ResourceTypes['wav'];
+
     data = await this.searchKeyTable(resId, resRef);
     if(data){
-      ResourceLoader.setCache(null, resId, resRef, data);
+      if(keep) ResourceLoader.setCache(null, resId, resRef, data);
       return data;
     }
 
     data = await this.searchModuleArchives(resId, resRef);
     if(data){
-      ResourceLoader.setCache(null, resId, resRef, data);
+      if(keep) ResourceLoader.setCache(null, resId, resRef, data);
       return data;
     }
 
