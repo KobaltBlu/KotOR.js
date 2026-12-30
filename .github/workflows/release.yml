@@ -88,6 +88,9 @@ jobs:
   web:
     needs: check
     if: needs.check.outputs.deploy_web == 'true'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/webpack-prod.yml
     with:
       ref: ${{ needs.check.outputs.tag }}
