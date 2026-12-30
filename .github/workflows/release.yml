@@ -46,8 +46,8 @@ permissions:
 env:
   SIGNPATH_ORGANIZATION: 8495c0c2-027b-4af1-9610-d8a202a4b439
   SIGNPATH_PROJECT: f95e2d50-0b80-4f63-9688-55c6a4732898
-  SIGNPATH_TEST_POLICY: 8c77b47f-6af7-4c01-84ad-8d8e9b714a25
-  SIGNPATH_RELEASE_POLICY: 4a981ad5-c46d-4c6b-85a4-3b3049a6d36a
+  SIGNPATH_TEST_POLICY: test-signing
+  SIGNPATH_RELEASE_POLICY: release-signing
 
 concurrency:
   group: release-${{ github.event.release.tag_name || inputs.tag }}
