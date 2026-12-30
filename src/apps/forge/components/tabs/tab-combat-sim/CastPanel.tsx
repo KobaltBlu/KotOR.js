@@ -1,4 +1,5 @@
 import React, { useId, useMemo } from "react";
+import * as KotOR from "@apps/forge/KotOR";
 import { castablePowers, type CastForm } from "@apps/forge/combat-sim/castForm";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import type { TabCombatSimState } from "@apps/forge/states/tabs/TabCombatSimState";
@@ -6,7 +7,8 @@ import type { TabCombatSimState } from "@apps/forge/states/tabs/TabCombatSimStat
 /** Chooses a power or a piece of script, and plays it. */
 export function CastPanel({ tab }: { tab: TabCombatSimState }) {
   const id = useId();
-  const powers = useMemo(castablePowers, []);
+  // A new list when a power was added or renamed.
+  const powers = useMemo(castablePowers, [KotOR.GameState.SWRuleSet.spells, KotOR.TLKManager.TLKStrings]);
   const { form, session } = tab;
   const people = session?.people() ?? [];
   const casts = tab.loaded.scenario?.casts ?? [];

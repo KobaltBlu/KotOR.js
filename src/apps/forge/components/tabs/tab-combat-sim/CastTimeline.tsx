@@ -272,10 +272,15 @@ export function CastTimeline({ tab, record }: { tab: TabCombatSimState; record: 
 
   const { commands, pieces } = record;
   const nameOf = (piece: KotOR.CastPiece): string => {
-    if (piece.wait !== undefined && piece.begins === undefined) {
-      return byPiece.get(piece.id)?.at(-1)?.name ?? piece.script;
-    }
     const sites = tab.sites.get(piece.script);
+    if (piece.wait !== undefined && piece.begins === undefined) {
+      const own = byPiece.get(piece.id) ?? [];
+      const last = own.at(-1);
+      // What it was given is worked out first, then it goes into the function that was left for later.
+      const depth = Math.min(...own.map(({ from }) => from.length));
+      const inside = sites && last && last.from.length > depth ? functionAt(sites, last.from[depth + 1] ?? last.address) : undefined;
+      return inside ?? last?.name ?? piece.script;
+    }
     const inside = sites && piece.begins !== undefined ? functionAt(sites, piece.begins) : undefined;
     // The script's own start says less than the script's name does.
     return !inside || inside === 'main' ? piece.script : inside;

@@ -4,6 +4,11 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { findCast, nameOfPower, type CastForm } from "@apps/forge/combat-sim/castForm";
 import { gameScriptSites } from "@apps/forge/combat-sim/gameScriptSites";
+import { MoveWorkshop, type NewMove, type StepTarget } from "@apps/forge/combat-sim/MoveWorkshop";
+import { editorsOf, mustBeSaved } from "@apps/forge/combat-sim/editorsOf";
+import { POWERS_FILE, TEXT_FILE, write, type PowerChange } from "@apps/forge/combat-sim/ProjectTables";
+import { scriptParts } from "@apps/forge/combat-sim/scriptParts";
+import { NEAR_HELPER, STEP_FORMS, type ScriptStep } from "@apps/forge/combat-sim/scriptSteps";
 import { openScriptLine } from "@apps/forge/combat-sim/openScriptLine";
 import { loadScenario, type LoadedScenario } from "@apps/forge/combat-sim/loadScenario";
 import { ScenarioScripts } from "@apps/forge/combat-sim/ScenarioScripts";
@@ -12,7 +17,7 @@ import { numberIn, writeNumber } from "@apps/forge/combat-sim/sourceValues";
 import { readGameNames, tunedValuesAt, type GameNames, type TunedValue } from "@apps/forge/combat-sim/tunedValues";
 import { TabCombatSim } from "@apps/forge/components/tabs/tab-combat-sim/TabCombatSim";
 import { editorFileProjectRelativePath, normalizeProjectRel } from "@apps/forge/helpers/editorFileProjectPath";
-import { decodeGameText } from "@apps/forge/helpers/gameText";
+import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
 import { functionAt, type NssSite, type NssSites } from "@apps/forge/helpers/nssSource";
 import { projectAssets } from "@apps/forge/helpers/projectAssets";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
@@ -29,6 +34,11 @@ const MAX_MESSAGES = 50;
 const REPEAT_MS = 700;
 /** How long an area stays on the ground while the cast is running, in seconds. */
 const REACH_SECONDS = 1;
+
+const metresIn = (typed: string): number | undefined => (typed.trim() && Number(typed) > 0 ? Number(typed) : undefined);
+
+/** Who a cast is for until someone is chosen: an enemy when there is one. */
+const aimedFirst = (people: readonly KotOR.CombatSimPerson[]): number | undefined => (people.find((person) => person.hostile) ?? people[1] ?? people[0])?.id;
 
 export interface CombatSimMessage {
   id: number;
@@ -81,10 +91,12 @@ export class TabCombatSimState extends TabState {
   castName = '';
   /** Sources of the scripts in the recorded cast. None for the ones whose lines can't be told. */
   readonly sites = new Map<string, NssSites | undefined>();
+  #functions?: { source: string; names: string[] };
   /** The script file the cast's own call was made in. */
   #castScript = '';
   #repeating?: ReturnType<typeof setTimeout>;
 
+  readonly workshop = new MoveWorkshop(() => this.#scripts);
   #scripts = new ScenarioScripts([]);
   #scriptFolders = '[]';
   #stopListening: () => void;
@@ -162,6 +174,143 @@ export class TabCombatSimState extends TabState {
     await this.cast();
   }
 
+  /** The script a new step would go in, when nothing is picked out. */
+  get #stepFile(): string {
+    if (this.form.kind === 'script') return this.form.script.toLowerCase();
+    return String(KotOR.GameState.SWRuleSet.spells[this.form.power]?.impactscript ?? '').toLowerCase();
+  }
+
+  /** The functions of that script a step can go in, in the order they are written. */
+  stepFunctions(): string[] {
+    const source = this.#scripts.drafts.saved(this.#stepFile);
+    if (source === undefined) return [];
+    if (this.#functions?.source !== source) {
+      this.#functions = { source, names: scriptParts(source).filter((part) => part.kind === 'function').map((part) => part.names[0]).filter((name) => name !== NEAR_HELPER.name) };
+    }
+    return this.#functions.names;
+  }
+
+  /** Where a step would go: after what is picked out in the cast, or at the end of a function. */
+  stepTarget(name: string | undefined): StepTarget | undefined {
+    const record = this.session?.castRecord;
+    if (this.picked !== undefined && record?.ended) {
+      const site = this.siteOf(record.commands[this.picked]);
+      if (!site || !this.#scripts.drafts.isSamePlace(site.file, site.source, site.line)) return undefined;
+      return this.workshop.target(site.file, { line: site.line });
+    }
+    return name === undefined ? undefined : this.workshop.target(this.#stepFile, { function: name });
+  }
+
+  /** The game's constants that begin in one of these ways. */
+  gameConstants(beginnings: readonly string[]): string[] {
+    this.#gameNames ??= readGameNames(decodeGameText(ForgeState.nwscript_nss));
+    const { constants } = this.#gameNames;
+    return beginnings.flatMap((beginning) => constants.filter((name) => name.startsWith(beginning)).sort());
+  }
+
+  /** Do something that can fail for a reason to show. Returns the reason. */
+  async #attempt(what: () => Promise<void>): Promise<string | undefined> {
+    try {
+      await what();
+      return undefined;
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e);
+    } finally {
+      this.#changed();
+    }
+  }
+
+  async #orSay(what: () => Promise<void>): Promise<void> {
+    const problem = await this.#attempt(what);
+    if (problem) this.#say('problem', problem);
+  }
+
+  /** Play one step by itself, as it is filled in. */
+  tryStep(step: ScriptStep): Promise<void> {
+    return this.#orSay(async () => {
+      const { session, form: { by, at, apart, quiet } } = this;
+      if (!session || this.busy) return;
+      if (by === undefined || at === undefined) throw new Error('Choose who casts it and who it is aimed at.');
+      const file = this.#scripts.drafts.saved(this.#stepFile) === undefined ? '' : this.#stepFile;
+      const { ncs, sites, problems } = await this.workshop.compileStep(file, step);
+      if (!ncs || problems.length) throw new Error(problems.join(' '));
+      this.repeat = false;
+      this.#play({ by, at, saves: 'fail', quiet, script: { name: `Step: ${STEP_FORMS[step.kind].name}`, ncs }, apart: metresIn(apart) }, sites, file);
+    });
+  }
+
+  addStep(target: StepTarget, step: ScriptStep): Promise<void> {
+    return this.#orSay(async () => {
+      const { name } = STEP_FORMS[step.kind];
+      await this.workshop.addStep(target, step, name);
+      this.picked = undefined;
+      await this.#swapScripts(true);
+      this.#say('info', `${name} was added to ${target.file}.nss, in ${target.place.function}. Cast again to see it.`);
+    });
+  }
+
+  undoStep(): Promise<void> {
+    return this.#orSay(async () => {
+      const { added } = this.workshop;
+      if (!added) return;
+      await this.workshop.undoStep();
+      this.picked = undefined;
+      await this.#swapScripts(true);
+      this.#say('info', `${added.name} was taken out of ${added.file}.nss again.`);
+    });
+  }
+
+  /** Make a move and choose it to be cast. Returns why it could not be made. */
+  newMove(move: NewMove): Promise<string | undefined> {
+    return this.#attempt(async () => {
+      if (!this.#scripts.hasFolder) await this.#addScriptFolder();
+      const { script, call, power, path } = await this.workshop.create(move);
+      await this.#takeTables();
+      await this.#swapScripts(true);
+      this.scriptNames = await this.#scripts.sources();
+      this.setForm(power === undefined ? { kind: 'script', script, call } : { kind: 'power', power });
+      this.#say('info', `Made ${path}${power === undefined ? '' : `, and power ${power} in the project’s ${POWERS_FILE}`}. Cast it to see it.`);
+    });
+  }
+
+  /** Give a scenario without script folders one to put a new script in. */
+  async #addScriptFolder(): Promise<void> {
+    const path = this.scenarioPath;
+    if (!path) throw new Error('Scenario files have to be in the open project.');
+    mustBeSaved(path);
+    const text = decodeGameText(await ProjectFileSystem.readFile(path));
+    const changed = /"scripts"\s*:\s*\[\s*\]/.test(text)
+      ? text.replace(/"scripts"\s*:\s*\[\s*\]/, '"scripts": ["scripts"]')
+      : text.replace(/("module"\s*:\s*"[^"]*"\s*,)/, '$1\n  "scripts": ["scripts"],');
+    if (changed === text) throw new Error('Add a folder to "scripts" in the scenario first. New scripts go there.');
+    await write(path, encodeGameText(changed));
+    for (const tab of editorsOf(path)) if (tab instanceof TabTextEditorState) tab.showWritten(encodeGameText(changed));
+    await this.reload();
+  }
+
+  /** Save a power's row. Returns why it could not be saved. */
+  savePower(change: PowerChange): Promise<string | undefined> {
+    return this.#attempt(async () => {
+      const power = await this.workshop.savePower(change);
+      await this.#takeTables();
+      this.#say('info', `${nameOfPower(power)} was saved in the project’s ${POWERS_FILE}, and the next cast uses it.`);
+    });
+  }
+
+  buildForGame(): Promise<void> {
+    return this.#orSay(async () => {
+      if (this.edits.length) throw new Error('Write the changed values to your scripts first, or undo them.');
+      const { scripts, problems } = await this.#compile();
+      if (problems.length) throw new Error(problems.join(' '));
+      this.#say('info', ...await this.workshop.build(scripts, this.form.kind === 'script' ? this.form.script : ''));
+    });
+  }
+
+  /** Use the project's tables as they are saved now. */
+  async #takeTables(): Promise<void> {
+    if (this.session && this.running) this.session.setTables(await this.workshop.tables.read());
+  }
+
   /** Play the power or script in the form, from the scripts as they are saved now. */
   async cast(): Promise<void> {
     const { session, form } = this;
@@ -184,23 +333,25 @@ export class TabCombatSimState extends TabState {
         sites = compiled.sites;
       } else if (power < 0) throw new Error('Choose a power.');
       if (session !== this.session) return;
-      this.sites.clear();
-      if (script) this.sites.set(script.name, sites);
-      this.#castScript = form.script;
-      this.castName = script?.name ?? nameOfPower(power);
-      this.picked = undefined;
-      const metres = Number(apart);
-      const notes = session.notes.length;
-      session.cast({
-        by, at, saves, quiet, script,
-        power: kind === 'power' ? power : undefined,
-        apart: apart.trim() && metres > 0 ? metres : undefined,
-      });
-      this.#say('warning', ...session.notes.slice(notes));
+      this.#play({ by, at, saves, quiet, script, power: kind === 'power' ? power : undefined, apart: metresIn(apart) }, sites, form.script);
     } catch (e) {
       this.repeat = false;
       this.#say('problem', e instanceof Error ? e.message : String(e));
     }
+  }
+
+  #play(order: KotOR.CastOrder, sites: NssSites | undefined, file: string): void {
+    const { session } = this;
+    if (!session) return;
+    clearTimeout(this.#repeating);
+    this.sites.clear();
+    if (order.script) this.sites.set(order.script.name, sites);
+    this.#castScript = file;
+    this.castName = order.script?.name ?? nameOfPower(order.power ?? -1);
+    this.picked = undefined;
+    const notes = session.notes.length;
+    session.cast(order);
+    this.#say('warning', ...session.notes.slice(notes));
   }
 
   setRepeat(repeat: boolean): void {
@@ -325,9 +476,7 @@ export class TabCombatSimState extends TabState {
   /** Put the changed values into the scripts' files. */
   async writeEdits(): Promise<void> {
     for (const file of new Set(this.edits.map((edit) => edit.file))) {
-      const path = normalizeProjectRel(this.#scripts.pathOf(file) ?? '').toLowerCase();
-      const editors = ForgeState.tabManager.tabs.filter((tab): tab is TabTextEditorState => tab instanceof TabTextEditorState
-        && normalizeProjectRel(editorFileProjectRelativePath(tab.file) ?? '').toLowerCase() === path);
+      const editors = editorsOf(this.#scripts.pathOf(file) ?? '').filter((tab): tab is TabTextEditorState => tab instanceof TabTextEditorState);
       if (editors.some((tab) => tab.file?.unsaved_changes)) {
         this.#say('problem', `${file}.nss was not written: it has unsaved changes in the text editor. Save it there first.`);
         continue;
@@ -394,7 +543,7 @@ export class TabCombatSimState extends TabState {
         const alike = (person: { tag: string; name: string }) => person.tag === tag && person.name === name;
         return now.filter(alike)[people.slice(0, index).filter(alike).length]?.id;
       };
-      this.setForm({ by: again(by) ?? now[0]?.id, at: again(at) ?? (now[1] ?? now[0])?.id });
+      this.setForm({ by: again(by) ?? now[0]?.id, at: again(at) ?? aimedFirst(now) });
     } catch (e) {
       console.error('TabCombatSimState.loadCheckpoint', e);
       this.#say('problem', e instanceof Error ? e.message : String(e));
@@ -454,10 +603,11 @@ export class TabCombatSimState extends TabState {
       // Only the module and the scenario's scripts count, as in the game.
       projectAssets.paused = true;
       const { scripts } = compiled;
+      const tables = await this.workshop.tables.read();
       if (this.session && this.running) {
-        await this.session.restart({ scenario, build, scripts });
+        await this.session.restart({ scenario, build, scripts, tables });
       } else {
-        this.session = await KotOR.CombatSimSession.start(this.host, { scenario, build, scripts });
+        this.session = await KotOR.CombatSimSession.start(this.host, { scenario, build, scripts, tables });
       }
       if (this.isDestroyed) {
         this.stopFight();
@@ -485,11 +635,11 @@ export class TabCombatSimState extends TabState {
   /** Fill the form in for the people there are now. */
   #chooseCast({ casts }: KotOR.CombatScenario): void {
     const people = this.session?.people() ?? [];
-    const [hero, other] = people;
+    const [hero] = people;
     const { form } = casts.length ? findCast(casts[0], people) : { form: undefined };
     // What was chosen before stays; the people in it are new ones.
     if (form && !this.castName) this.setForm(form);
-    else this.setForm({ by: hero?.id, at: (other ?? hero)?.id });
+    else this.setForm({ by: hero?.id, at: aimedFirst(people) });
   }
 
   /** Why a fight can't start here now. */
@@ -540,6 +690,10 @@ export class TabCombatSimState extends TabState {
     if ([this.scenarioPath, this.loaded.heroPath].some((own) => own?.toLowerCase() === path)) {
       this.outOfDate = this.running;
       void this.reload();
+      return;
+    }
+    if (this.running && [POWERS_FILE, TEXT_FILE].some((name) => path === name || path.endsWith(`/${name}`))) {
+      void this.#orSay(() => this.#takeTables());
       return;
     }
     if (!this.running || !this.#scripts.covers(path)) return;

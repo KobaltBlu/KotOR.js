@@ -188,6 +188,121 @@
   }
 }
 
+.make-panel {
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  details {
+    margin-top: 6px;
+  }
+
+  summary {
+    padding: 3px 0;
+    cursor: pointer;
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text-bright);
+      outline-offset: -2px;
+    }
+  }
+}
+
+.add-step {
+  form {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    padding-top: 4px;
+  }
+
+  label {
+    margin: 0;
+  }
+
+  .forge-select,
+  .forge-input {
+    width: 100%;
+  }
+
+  p,
+  &__numbers,
+  &__do {
+    grid-column: 1 / -1;
+  }
+
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+}
+
+.move-form,
+.move-form fieldset {
+  display: grid;
+  grid-template-columns: 130px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.move-form {
+  label,
+  p {
+    margin: 0;
+  }
+
+  p,
+  fieldset {
+    grid-column: 1 / -1;
+  }
+
+  p {
+    color: var(--forge-text-muted);
+    overflow-wrap: anywhere;
+  }
+
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 10px 0 0;
+    border: 0;
+    border-top: 1px solid var(--forge-border);
+  }
+
+  legend {
+    float: left;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+  }
+
+  .forge-select,
+  .forge-input:not([type="checkbox"]) {
+    width: 100%;
+  }
+
+  input[type="checkbox"] {
+    justify-self: start;
+  }
+
+  &__needed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+
+  p.move-form__problem {
+    color: var(--forge-danger-text);
+  }
+}
+
 .value-field {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 76px;

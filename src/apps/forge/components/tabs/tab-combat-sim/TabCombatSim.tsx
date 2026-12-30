@@ -3,6 +3,7 @@ import type * as KotOR from "@apps/forge/KotOR";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ForgeButton, ForgeSelect } from "@apps/forge/components/ui";
 import { CastPanel } from "@apps/forge/components/tabs/tab-combat-sim/CastPanel";
+import { MakePanel } from "@apps/forge/components/tabs/tab-combat-sim/MakePanel";
 import { CheckpointList } from "@apps/forge/components/tabs/tab-combat-sim/CheckpointList";
 import { TuningPanel } from "@apps/forge/components/tabs/tab-combat-sim/TuningPanel";
 import { CastTimeline } from "@apps/forge/components/tabs/tab-combat-sim/CastTimeline";
@@ -139,6 +140,7 @@ export function TabCombatSim(props: BaseTabProps) {
             <p className="tab-combat-sim__message is-warning">The scenario was saved since this fight began. Restart the fight to use it.</p>
           )}
           {live && <CastPanel tab={tab} />}
+          {live && <MakePanel tab={tab} />}
           {running && <CheckpointList tab={tab} />}
           <TuningPanel tab={tab} />
           {running && problems.map((problem) => <p key={problem} className="tab-combat-sim__message is-problem">{problem}</p>)}

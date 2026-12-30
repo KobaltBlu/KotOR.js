@@ -4,8 +4,8 @@ import { decodeGameText, encodeGameText, textEncodingOf } from "@apps/forge/help
 
 const MARK = [0xef, 0xbb, 0xbf];
 
-/** A script file's bytes with edits put in, and every other byte as it was. */
-export function editBytes(bytes: Uint8Array, edits: readonly ScriptEdit[]): Uint8Array {
+/** A script file's bytes with its text changed, and every other byte as it was. */
+export function changeBytes(bytes: Uint8Array, change: (source: string) => string): Uint8Array {
   const marked = MARK.every((byte, i) => bytes[i] === byte);
   const body = marked ? bytes.subarray(MARK.length) : bytes;
   const encoding = marked ? 'utf-8' : textEncodingOf(body);
@@ -14,10 +14,16 @@ export function editBytes(bytes: Uint8Array, edits: readonly ScriptEdit[]): Uint
   if (again.length !== body.length || again.some((byte, i) => byte !== body[i])) {
     throw new Error('it has characters that would not be kept. Change it in the text editor instead.');
   }
-  const { text, lost } = applyEdits(source, edits);
-  if (lost.length) throw new Error(`line ${lost[0].line} is not what it was. Cast again and change the value there.`);
-  const edited = encodeGameText(text, encoding);
-  return marked ? Uint8Array.from([...MARK, ...edited]) : edited;
+  const changed = encodeGameText(change(source), encoding);
+  return marked ? Uint8Array.from([...MARK, ...changed]) : changed;
+}
+
+export function editBytes(bytes: Uint8Array, edits: readonly ScriptEdit[]): Uint8Array {
+  return changeBytes(bytes, (source) => {
+    const { text, lost } = applyEdits(source, edits);
+    if (lost.length) throw new Error(`line ${lost[0].line} is not what it was. Cast again and change the value there.`);
+    return text;
+  });
 }
 
 /** Write edits to a file of the project. Returns the file as it is now. */

@@ -32,6 +32,9 @@ jest.mock('@apps/forge/ProjectFileSystem', () => ({
       if (!data) throw new Error(`no ${path}`);
       return data;
     },
+    exists: async (path: string) => files.has(path.replace(/\//g, '\\')),
+    mkdir: async () => true,
+    writeFile: async (path: string, data: Uint8Array) => { files.set(path.replace(/\//g, '\\'), data); return true; },
   },
 }));
 jest.mock('@core/nwscript/compiler/NWScriptCompiler', () => ({
@@ -141,5 +144,37 @@ describe('the scripts of a scenario', () => {
     const scripts = fight();
     await scripts.compile();
     expect(scripts.hiddenByOverride()).toEqual(['k_door']);
+  });
+});
+
+describe('changing the scripts', () => {
+  test('keeps a file’s every other byte, and leaves it alone when the change would not compile', async () => {
+    const before = Uint8Array.from([...text('// caf'), 0xe9, ...text('\r\nvoid main(){ door; }\r\n')]);
+    files.set('k1\\boss\\k_door.nss', before);
+    const scripts = fight();
+    await scripts.compile();
+    await expect(scripts.change('k_door', (source) => source.replace('door', 'bad'))).rejects.toThrow('as it was');
+    expect(files.get('k1\\boss\\k_door.nss')).toBe(before);
+
+    const { after } = await scripts.change('k_door', (source) => source.replace('door', 'open'));
+    expect([...after]).toEqual([...text('// caf'), 0xe9, ...text('\r\nvoid main(){ open; }\r\n')]);
+    expect(files.get('k1\\boss\\k_door.nss')).toEqual(after);
+    expect(scripts.drafts.saved('k_door')).toContain('open');
+  });
+
+  test('is refused when the file was saved elsewhere since it was read', async () => {
+    const scripts = fight();
+    await scripts.compile();
+    files.set('k1\\boss\\k_door.nss', text('void main(){ newer; }'));
+    await expect(scripts.change('k_door', (source) => source)).rejects.toThrow('changed just now');
+  });
+
+  test('new ones go in the last folder, spelt as it is, and never over another', async () => {
+    const scripts = new ScenarioScripts(['k1/include', 'k1/Boss']);
+    expect(await scripts.create('my_move', 'void main()\n{\n}\n')).toBe('k1/Boss/my_move.nss');
+    expect(decode(files.get('k1\\Boss\\my_move.nss'))).toBe('void main()\r\n{\r\n}\r\n');
+    expect(scripts.drafts.saved('my_move')).toBeDefined();
+    await expect(scripts.create('my_move', '')).rejects.toThrow('already');
+    await expect(new ScenarioScripts([]).create('x', '')).rejects.toThrow('no script folder');
   });
 });

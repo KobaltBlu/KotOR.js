@@ -1,5 +1,5 @@
 /** Comments and strings, blanked out so that what looks like code in them isn't. */
-const masked = (source: string) =>
+export const masked = (source: string) =>
   source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\.|[^"\\\n])*"/g, (text) => text.replace(/[^\n]/g, ' '));
 
 const RESERVED = ['main', 'StartingConditional'];

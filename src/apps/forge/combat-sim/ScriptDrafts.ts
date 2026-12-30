@@ -96,6 +96,11 @@ export class ScriptDrafts {
     return this.#files.get(file)?.text;
   }
 
+  /** A script as it is in its file. */
+  saved(file: string): string | undefined {
+    return this.#files.get(file)?.saved;
+  }
+
   tokens(file: string): SourceToken[] | undefined {
     return this.#files.get(file)?.tokens;
   }

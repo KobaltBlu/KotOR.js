@@ -2,6 +2,7 @@ import type { CombatScenario, HeroBuild } from "@engine/combat-sim/CombatScenari
 import type { CastOrder, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CastRecorder } from "@engine/combat-sim/CastRecorder";
 import { FightCheckpoints, type FightCheckpoint } from "@engine/combat-sim/FightCheckpoints";
+import { GameTables, type TableFiles } from "@engine/combat-sim/GameTables";
 import { StageState } from "@engine/combat-sim/StageState";
 import { buildHero } from "@engine/combat-sim/buildHero";
 import { ScenarioStart, setScenarioGlobals } from "@engine/combat-sim/ScenarioStart";
@@ -46,6 +47,8 @@ export interface CombatSimPerson {
   id: number;
   name: string;
   tag: string;
+  /** To the hero. */
+  hostile: boolean;
 }
 
 interface RunningCast {
@@ -83,6 +86,8 @@ export interface CombatSimOptions {
   build: HeroBuild;
   /** Compiled scripts by name, laid over the module. */
   scripts: ReadonlyMap<string, Uint8Array>;
+  /** Tables to use in place of the game's. */
+  tables?: TableFiles;
 }
 
 /**
@@ -102,6 +107,7 @@ export class CombatSimSession {
   castRecord: CastRecord | null = null;
   /** Moments of the fight to go back to, the oldest first. They outlast a restart. */
   readonly #checkpoints = new FightCheckpoints();
+  readonly #tables = new GameTables();
   /** What the scenario asked for and could not have, from the last start. */
   notes: string[] = [];
 
@@ -152,6 +158,7 @@ export class CombatSimSession {
       GameOverManager.onGameEnd = () => session.#ended();
       GameStateEvents.addEventListener('afterUpdate', session.#afterUpdate);
       await ForgePreviewHost.InitForForgePreview(host);
+      session.#tables.lay(options.tables ?? {});
       await session.#load();
       return session;
     } catch (e) {
@@ -185,6 +192,7 @@ export class CombatSimSession {
     }
     if (changed.build) this.#build = changed.build;
     if (changed.scripts) this.#scripts = new Map(changed.scripts);
+    if (changed.tables) this.#tables.lay(changed.tables);
     await this.#load();
   }
 
@@ -327,6 +335,11 @@ export class CombatSimSession {
     }
   }
 
+  /** Use other tables from the next cast on. */
+  setTables(tables: TableFiles): void {
+    if (this.#phase !== 'stopped') this.#tables.lay(tables);
+  }
+
   setPaused(paused: boolean): void {
     if (!this.#playable || paused === this.paused) return;
     AutoPauseManager.SetPausedByCombat(paused);
@@ -354,8 +367,10 @@ export class CombatSimSession {
 
   /** The party and everyone near it. */
   people(): CombatSimPerson[] {
+    const [leader]: Creature[] = GameState.PartyManager.party;
     return this.#near().map((creature) => ({
       id: creature.id, name: String(creature.getName() || creature.getTag() || ''), tag: creature.getTag() || '',
+      hostile: creature !== leader && creature.isHostile(leader),
     }));
   }
 
@@ -539,6 +554,7 @@ export class CombatSimSession {
       GameState.PartyManager.ResetForNewGame();
     }
     ResourceLoader.ClearCache(CacheScope.MODULE);
+    this.#tables.restore();
     ForgePreviewHost.clearForgePreviewViewport();
     const { canvas } = GameState;
     if (canvas) {

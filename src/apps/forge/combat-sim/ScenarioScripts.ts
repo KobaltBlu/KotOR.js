@@ -4,11 +4,12 @@ import { normalizeProjectRel } from "@apps/forge/helpers/editorFileProjectPath";
 import {
   compileNssSource, getForgeScriptCompileTarget, loadGameNssSource, NssIncludeCache, resolveIncludesForNss,
 } from "@apps/forge/helpers/ForgeNWScriptCompile";
-import { decodeGameText } from "@apps/forge/helpers/gameText";
-import { describeNssProblem, type NssSites } from "@apps/forge/helpers/nssSource";
+import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
+import { describeNssProblem, hasNssEntryPoint, type NssSites } from "@apps/forge/helpers/nssSource";
 import { ScriptDrafts, type ScriptEdit } from "@apps/forge/combat-sim/ScriptDrafts";
-import { writeEdits } from "@apps/forge/combat-sim/writeEdits";
+import { changeBytes, writeEdits } from "@apps/forge/combat-sim/writeEdits";
 import { callableFunctions, withCall } from "@apps/forge/combat-sim/scriptCall";
+import { scriptParts } from "@apps/forge/combat-sim/scriptParts";
 
 export interface ScenarioCompile {
   /** Every script of the fight, by name. */
@@ -62,12 +63,15 @@ export class ScenarioScripts {
   readonly drafts = new ScriptDrafts();
   #lost: ScriptEdit[] = [];
   readonly #folders: string[];
+  /** The last of them as it was given, where new scripts go. */
+  readonly #newest: string | undefined;
   #compiled = new Map<string, CompiledScript>();
   /** The scripts' files by lower-case name, as they were last looked for. */
   #files = new Map<string, string>();
 
   /** Folders from the project's folder. A script in a later one wins over an earlier one's. */
   constructor(folders: readonly string[]){
+    this.#newest = folders.length ? normalizeProjectRel(folders[folders.length - 1]).replace(/^\.\/|\/$/g, '') : undefined;
     this.#folders = folders.map((folder) => normalizeProjectRel(folder).replace(/^\.\//, '').toLowerCase());
   }
 
@@ -116,6 +120,54 @@ export class ScenarioScripts {
     const bytes = await writeEdits(path, this.drafts.edits.filter((edit) => edit.file === resref));
     this.drafts.written(resref, decodeGameText(bytes));
     return bytes;
+  }
+
+  /** Sources as these scripts see them. */
+  includes(): LayeredIncludes {
+    return new LayeredIncludes(this.drafts);
+  }
+
+  includesOf(source: string): Promise<Map<string, string>> {
+    return resolveIncludesForNss(source, this.includes());
+  }
+
+  /** Whether a script or anything it includes has a function by this name. */
+  async defines(resref: string, name: string): Promise<boolean> {
+    const source = this.drafts.saved(resref.toLowerCase()) ?? '';
+    return [source, ...(await this.includesOf(source)).values()].some((text) =>
+      text.includes(name) && scriptParts(text).some((part) => part.kind !== 'global' && part.names[0] === name));
+  }
+
+  get hasFolder(): boolean { return this.#newest !== undefined; }
+
+  /** Add a script to the last folder. Returns its path. */
+  async create(resref: string, text: string): Promise<string> {
+    if (this.#newest === undefined) throw new Error('The scenario has no script folder.');
+    const path = this.#newest ? `${this.#newest}/${resref}.nss` : `${resref}.nss`;
+    if (await ProjectFileSystem.exists(path)) throw new Error(`There is a ${path} already.`);
+    if (this.#newest) await ProjectFileSystem.mkdir(this.#newest, { recursive: true });
+    if (!(await ProjectFileSystem.writeFile(path, encodeGameText(text.replace(/\r?\n/g, '\r\n'))))) throw new Error(`${path} could not be written.`);
+    await this.#refresh([]);
+    return path;
+  }
+
+  /** Change a script's file, when it still compiles with the change. Values being tried out stay as they are. */
+  async change(resref: string, change: (source: string) => string): Promise<{ before: Uint8Array; after: Uint8Array }> {
+    const path = this.pathOf(resref);
+    if (!path) throw new Error(`${resref}.nss is not in the scenario’s script folders any more.`);
+    const before = new Uint8Array(await ProjectFileSystem.readFile(path));
+    let text = '';
+    const after = changeBytes(before, (source) => {
+      if (source !== this.drafts.saved(resref)) throw new Error(`${resref}.nss was changed just now. Look again where the step goes.`);
+      text = change(source);
+      return text;
+    });
+    const whole = hasNssEntryPoint(text) ? text : `${text}\nvoid main() {}\n`;
+    const { problems } = await compileNssSource(whole, { includes: this.includes(), target: getForgeScriptCompileTarget() });
+    if (problems.length) throw new Error(`${resref}.nss would not compile with that, so it is as it was. ${problems.slice(0, 3).map(describeNssProblem).join(' ')}`);
+    if (!(await ProjectFileSystem.writeFile(path, after))) throw new Error(`${path} could not be written.`);
+    await this.#refresh([]);
+    return { before, after };
   }
 
   /** Compile what changed since the last time. Any problem leaves the last working scripts in place. */
@@ -198,18 +250,19 @@ export class ScenarioScripts {
     return [...new Set([source, ...own].flatMap(callableFunctions))].sort();
   }
 
-  /** Compile a script with its main function replaced by one call. */
-  async compileCall(resref: string, call: string): Promise<CompiledCall> {
+  /** Compile a script with its main function replaced by one call, and a function added that the call needs. */
+  async compileCall(resref: string, call: string, helper?: { name: string; text: string }): Promise<CompiledCall> {
     const problems: string[] = [];
     const files = await this.#refresh(problems);
     if (problems.length) return { problems };
     const includes = new LayeredIncludes(this.drafts);
     const source = files.has(`${resref.toLowerCase()}.nss`) ? await includes.read(resref.toLowerCase()) : undefined;
-    if (!source) return { problems: [`There is no ${resref}.nss in the scenario's script folders.`] };
-    const { ncs, sites, problems: errors } = await compileNssSource(withCall(source, call), {
+    if (source === undefined && resref) return { problems: [`There is no ${resref}.nss in the scenario's script folders.`] };
+    const needed = helper && !(await this.defines(resref, helper.name)) ? `\n${helper.text}` : '';
+    const { ncs, sites, problems: errors } = await compileNssSource(withCall(`${source ?? ''}${needed}`, call), {
       includes, target: getForgeScriptCompileTarget(), sites: true,
     });
-    const lines = source.split('\n').length;
+    const lines = (source ?? '').split('\n').length;
     return {
       ncs, sites,
       problems: errors.map((problem) => (!problem.include && (problem.line ?? 0) > lines
