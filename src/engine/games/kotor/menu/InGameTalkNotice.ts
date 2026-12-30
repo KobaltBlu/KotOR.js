@@ -6,6 +6,8 @@ import { Vector3 } from "@math";
 
 /** Below the bar a conversation draws across the top. */
 const TOP = 134;
+/** On the frame of a computer's screen, above its text. */
+const COMPUTER_TOP = 10;
 const LEFT = 10;
 const PADDING = 14;
 
@@ -25,6 +27,8 @@ export class InGameTalkNotice extends GameMenu {
   isOverlayGUI = true;
   acceptsPadInput = false;
   private notice = '';
+  /** The height it was placed at and the size of the window then. */
+  private place = '';
 
   constructor(){
     super();
@@ -36,8 +40,13 @@ export class InGameTalkNotice extends GameMenu {
 
   /** Shows this text, or nothing when it is empty. */
   tell(notice: string): void {
-    if(notice === this.notice && this.isVisible() === !!notice) return;
+    const top = this.manager.InGameComputer?.isVisible() ? COMPUTER_TOP : TOP;
+    const { ResolutionManager } = GameState;
+    const [width, height] = [ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight()];
+    const place = [top, width, height].join();
+    if(notice === this.notice && place === this.place && this.isVisible() === !!notice) return;
     this.notice = notice;
+    this.place = place;
     if(!notice){
       this.hide();
       return;
@@ -51,9 +60,8 @@ export class InGameTalkNotice extends GameMenu {
     this.LBL_BARKTEXT.text.geometry.boundingBox?.getSize(size);
     this.tGuiPanel.extent.height = Math.ceil(size.y) + PADDING;
     this.tGuiPanel.resizeControl();
-    const { ResolutionManager } = GameState;
-    this.tGuiPanel.widget.position.x = -ResolutionManager.getViewportWidth() / 2 + this.tGuiPanel.extent.width / 2 + LEFT;
-    this.tGuiPanel.widget.position.y = ResolutionManager.getViewportHeight() / 2 - this.tGuiPanel.extent.height / 2 - TOP;
+    this.tGuiPanel.widget.position.x = -width / 2 + this.tGuiPanel.extent.width / 2 + LEFT;
+    this.tGuiPanel.widget.position.y = height / 2 - this.tGuiPanel.extent.height / 2 - top;
     commitGuiTransform(this.tGuiPanel.widget);
     this.LBL_BARKTEXT.setText(notice);
   }
