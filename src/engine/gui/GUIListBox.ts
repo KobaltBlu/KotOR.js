@@ -1293,8 +1293,8 @@ export class GUIListBox extends GUIControl {
     if (this.scrollPosition === pages) {
       top = (vh - this.itemHeight) - pad;
     } else {
-      const iVar2 = this.scrollPosition - 1;
-      top = pad - Math.floor((iVar2 * vh) / Math.max(this.pageCount, 0.0001));
+      const pagesAbove = this.scrollPosition - 1;
+      top = pad - Math.floor((pagesAbove * vh) / Math.max(this.pageCount, 0.0001));
     }
 
     if (this.scrollbar) {

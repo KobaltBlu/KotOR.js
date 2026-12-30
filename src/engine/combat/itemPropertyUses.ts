@@ -201,10 +201,9 @@ export function applyDecrementUses(input: DecrementUsesInput): DecrementUsesResu
       break;
   }
 
-  // destroy path: stack-empty (bVar4) or charge-exhausted with
-  // usable==0 (and not uses-per-day / timed props which set skipDestroy).
-  // Medical item types only skip the "scan remaining charge props" branch —
-  // they still destroy when usable==0 and !bVar5.
+  // The item is used up when its stack runs out, or when its charges do.
+  // Uses-per-day and timed properties never use it up (skipDestroy).
+  // Medical items are no exception: their last charge uses them up too.
   if(!skipDestroy && (destroyItem || (useable === 0 && chargeBurn))){
     destroyItem = true;
   }

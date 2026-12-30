@@ -330,7 +330,7 @@ export function buildInterAreaPath(
   // clears start-area visit mark before each depth attempt
   clearInterAreaVisitMarks();
 
-  // Increasing depth like (iVar4 = 1..9)
+  // Try short routes first, one hop deeper each time
   for(let depth = 1; depth <= MAX_DFS_DEPTH; depth++){
     const path = interAreaDFS(startKey, destKey, depth, excludedIds);
     if(path) return path;

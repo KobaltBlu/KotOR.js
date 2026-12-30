@@ -73,7 +73,7 @@ export function resolveMedicalInjectAnim(
 }
 
 /**
- * `(-(bVar3) & 0x87) + 0x2711` → ACTIVATE_ITEM2 when B/F, else READY.
+ * ACTIVATE_ITEM2 for model types B and F, else READY.
  */
 export function resolveActivateItemAnim(
   modeltype: string | undefined
