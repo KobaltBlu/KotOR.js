@@ -171,7 +171,7 @@ export class GpuGUIDrawList {
     this.clip = null;
     this.seq = 0;
     this.staged = 0;
-    if (world) this.collectWorld(world);
+    if (world) this.collectWorld(world, viewProjection);
     if (root && root.visible !== false) this.collect(root, viewProjection);
     if (!this.items.length) return;
     let floats = 0;
@@ -244,7 +244,7 @@ export class GpuGUIDrawList {
   }
 
   /** World sprites as billboards: view-space quads around each node's position. */
-  private collectWorld(world: GUIWorldSprites): void {
+  private collectWorld(world: GUIWorldSprites, ui: ArrayLike<number>): void {
     const v = world.view, p = world.projection, m = this.mvp;
     for (const node of world.nodes) {
       const sprite = node.userData?.guiSprite, text = node.userData?.guiText, w = node.matrixWorld?.elements;
@@ -254,9 +254,13 @@ export class GpuGUIDrawList {
       const cx = v[0] * w[12] + v[4] * w[13] + v[8] * w[14] + v[12];
       const cy = v[1] * w[12] + v[5] * w[13] + v[9] * w[14] + v[13];
       const cz = v[2] * w[12] + v[6] * w[13] + v[10] * w[14] + v[14];
+      if (text && p[15] === 0) {
+        // As large as text in the interface, whatever the window, distance or field of view.
+        sx *= ui[0] / p[0];
+        sy *= ui[5] / p[5];
+      }
       const width = sx, height = sy;
       if (text && p[15] === 0) {
-        // Constant screen size under perspective: grow with view depth.
         sx *= -cz;
         sy *= -cz;
       }
