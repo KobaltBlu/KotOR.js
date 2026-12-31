@@ -857,12 +857,14 @@ export class TabCombatSimState extends TabState {
   }
 
   #hidden(): void {
+    this.session?.setShown(false);
     if (!this.running || !this.session || this.session.paused) return;
     this.session.setPaused(true);
     this.#pausedByHiding = true;
   }
 
   #shown(): void {
+    this.session?.setShown(true);
     if (!this.#pausedByHiding) return;
     this.#pausedByHiding = false;
     this.session?.setPaused(false);

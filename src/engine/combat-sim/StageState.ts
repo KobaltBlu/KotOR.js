@@ -42,6 +42,8 @@ function standing(): GameObject[] {
 export class StageState {
   readonly #creatures: CreatureState[];
   readonly #events: Set<GameEvent>;
+  /** Those at a place, that nobody carries. */
+  readonly #placed: Set<GameEffect>;
   readonly #globals: { entry: { value: unknown }; value: unknown }[];
 
   private constructor(creatures: readonly Creature[]){
@@ -62,6 +64,7 @@ export class StageState {
       effects: new Set(creature.effects),
     }));
     this.#events = new Set(GameState.module.eventQueue);
+    this.#placed = new Set(GameState.module.effects);
     const { Boolean, Number, String } = GameState.GlobalVariableManager.Globals as IEngineGlobals;
     this.#globals = [Boolean, Number, String]
       .flatMap((variables) => [...variables.values()] as { value: unknown }[])
@@ -81,6 +84,9 @@ export class StageState {
     module.eventQueue = module.eventQueue.filter((event) => this.#events.has(event));
     for (const object of standing()) {
       if (!kept.has(object)) object.destroy();
+    }
+    for (const effect of module.effects.slice()) {
+      if (!this.#placed.has(effect)) effect.object?.removeEffect?.(effect);
     }
     for (const { entry, value } of this.#globals) entry.value = value;
     const gone: string[] = [];
@@ -103,6 +109,7 @@ function restoreCreature(state: CreatureState): void {
   for (const effect of creature.effects.slice()) {
     if (!state.effects.has(effect)) creature.removeEffect(effect);
   }
+  creature.disposeEndingVisuals();
   creature.damageList = [];
   creature.cancelCombat();
   creature.hitPoints = state.baseHealth;

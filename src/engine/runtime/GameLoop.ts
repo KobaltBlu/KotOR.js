@@ -56,6 +56,9 @@ export class GameLoop {
   /** When set and it returns true, the tick is skipped: the game waits (a frame encoder catching up). */
   static holdTick: (() => boolean) | null = null;
 
+  /** Never draw faster than the screen shows, whatever the V-Sync option says. Tools that show the game in a page set this. */
+  static followDisplay = false;
+
   static updateTime(delta: number = 0){
     GameState.time += delta;
 
@@ -110,9 +113,9 @@ export class GameLoop {
     return isVSyncEnabledRaw(raw, true);
   }
 
-  /** Ticks follow the display: V-Sync on, or menus with no module loaded. */
+  /** Ticks follow the display: V-Sync on, menus with no module loaded, or a tool that asks for it. */
   static isDisplayPaced(): boolean {
-    return paceToDisplay(GameLoop.isVSyncEnabled(), !!GameState.module);
+    return GameLoop.followDisplay || paceToDisplay(GameLoop.isVSyncEnabled(), !!GameState.module);
   }
 
   static scheduleNextUpdate(workMs = 0): void {
@@ -149,7 +152,11 @@ export class GameLoop {
 
   static Update(): void {
     runUpdateTick(() => {
-    if(GameLoop.holdTick?.()) return;
+    if(GameLoop.holdTick?.()){
+      // The time held is not the game's: the next tick starts from here.
+      GameState.clock?.reset();
+      return;
+    }
     GameState.stats.begin();
 
     GameState.clock.update();

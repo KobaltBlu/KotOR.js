@@ -6,6 +6,7 @@ import type { FightOutcome, FightResult } from "@engine/combat-sim/FightReport";
 import { FightTally } from "@engine/combat-sim/FightTally";
 import { GameTables, type TableFiles } from "@engine/combat-sim/GameTables";
 import { HeroDriver } from "@engine/combat-sim/HeroDriver";
+import { LoopRest } from "@engine/combat-sim/LoopRest";
 import { MoveWatch } from "@engine/combat-sim/MoveWatch";
 import { secondHeroSeat } from "@engine/combat-sim/SecondHeroSeat";
 import { StageState } from "@engine/combat-sim/StageState";
@@ -133,6 +134,7 @@ export class CombatSimSession {
   /** What the scenario asked for and could not have, from the last start. */
   notes: string[] = [];
 
+  readonly #rest = new LoopRest(() => this.#phase === 'loading' || this.#phase === 'stopped' ? 'loading' : this.paused ? 'still' : 'moving');
   #phase: CombatSimPhase = 'loading';
   #speed = 1;
   #scenario: CombatScenario;
@@ -190,6 +192,7 @@ export class CombatSimSession {
       GameFileSystem.mountMemoryFolder(SaveGame.base_directory);
       GameOverManager.onGameEnd = () => session.#ended();
       GameStateEvents.addEventListener('afterUpdate', session.#afterUpdate);
+      session.#rest.begin(host);
       await ForgePreviewHost.InitForForgePreview(host);
       session.#tables.lay(options.tables ?? {});
       await session.#load();
@@ -397,10 +400,16 @@ export class CombatSimSession {
     this.onChange?.();
   }
 
+  /** Nothing is drawn while its tab is not on screen. */
+  setShown(shown: boolean): void {
+    this.#rest.setShown(shown);
+  }
+
   /** Pause, and let one sixtieth of a second of the game go by. */
   step(): void {
     if (!this.#playable) return;
     this.setPaused(true);
+    this.#rest.wake();
     const update = GameState.Mode === EngineMode.INGAME ? GameLoop.UpdateIngame
       : GameState.Mode === EngineMode.DIALOG ? GameLoop.UpdateDialog : undefined;
     if (!update) return;
@@ -737,6 +746,7 @@ export class CombatSimSession {
     this.#stage = null;
     this.#phase = 'stopped';
     GameStateEvents.removeEventListener('afterUpdate', this.#afterUpdate);
+    this.#rest.end();
     GameOverManager.onGameEnd = null;
     this.#disposeModule();
     if (GameState.Ready) {
