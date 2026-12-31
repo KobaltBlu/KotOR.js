@@ -6,8 +6,10 @@ import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBin
 import { prepareModelForBinary } from '@engine/odyssey/binary/prepareModelForBinary';
 import { OdysseyModelNodeAABB } from '@engine/odyssey/OdysseyModelNodeAABB';
 import { OdysseyModelNodeAnimMesh } from '@engine/odyssey/OdysseyModelNodeAnimMesh';
+import type { OdysseyModelNodeEmitter } from '@engine/odyssey/OdysseyModelNodeEmitter';
 import { OdysseyModelNodeLight } from '@engine/odyssey/OdysseyModelNodeLight';
 import type { OdysseyModelNodeMesh } from '@engine/odyssey/OdysseyModelNodeMesh';
+import type { OdysseyModelNodeReference } from '@engine/odyssey/OdysseyModelNodeReference';
 import { OdysseyModelNodeSaber } from '@engine/odyssey/OdysseyModelNodeSaber';
 import { OdysseyModelNodeSkin } from '@engine/odyssey/OdysseyModelNodeSkin';
 import { exportOdysseyModelAscii, prepareFloat } from '@engine/odyssey/export/odysseyModelAscii';
@@ -333,5 +335,38 @@ describe('ASCII models keep everything the model holds', () => {
     const model = parseOdysseyModelAscii(emitterModel(['positionbezierkey', '  0 2 2 3  1 0 0  0.1 0.2 0.3  0.4 0.5 0.6', 'endlist']));
     const [key] = [...model.animations[0].nodes[1].controllers.values()].map((c) => c.data[0]);
     expect(key).toMatchObject({ a: { x: 1, y: 0, z: 0 }, b: { x: 0.1, y: 0.2, z: 0.3 }, c: { x: 0.4, y: 0.5, z: 0.6 } });
+  });
+});
+
+describe('names left empty', () => {
+  const SIZES = ['deadspace 0', 'blastRadius 0', 'blastLength 0', 'numBranches 0', 'controlptsmoothing 0', 'xgrid 1', 'ygrid 1', 'spawntype 0', 'm_bFrameBlending 0'];
+  const EMITTER = [...SIZES, 'update Fountain', 'render Normal', 'blend Lighten', 'texture fx_spark', 'chunkname', 'twosidedtex 1', 'loop 0', 'renderorder 3'];
+
+  it('keeps an emitter with no chunk model without one', () => {
+    const { first, exported, second } = roundTrip(asciiModel('emitter', EMITTER));
+    expect(exported).toMatch(/chunkname *\r\n/);
+    for (const model of [first, second]) {
+      const em = part<OdysseyModelNodeEmitter>(model);
+      expect([em.textureResRef, em.chunkResRef, em.twoSidedTex, em.loop, em.renderOrder]).toEqual(['fx_spark', '', 1, 0, 3]);
+    }
+  });
+
+  it('still reads a chunk model that is named', () => {
+    const { second } = roundTrip(asciiModel('emitter', EMITTER.map((line) => (line === 'chunkname' ? 'chunkname FX_Rock' : line))));
+    expect(part<OdysseyModelNodeEmitter>(second).chunkResRef).toBe('fx_rock');
+  });
+
+  it('keeps the rest of an emitter whose texture and modes are empty', () => {
+    const { second } = roundTrip(asciiModel('emitter', [...SIZES, 'update', 'render', 'blend', 'texture', 'chunkname', 'twosidedtex 1', 'loop 1', 'renderorder 3']));
+    const em = part<OdysseyModelNodeEmitter>(second);
+    expect([em.updateMode, em.renderMode, em.blendMode, em.textureResRef, em.chunkResRef]).toEqual(['', '', '', '', '']);
+    expect([em.twoSidedTex, em.loop, em.renderOrder]).toEqual([1, 1, 3]);
+  });
+
+  it('keeps the settings after an empty texture or reference', () => {
+    const mesh = part(parseOdysseyModelAscii(asciiModel('trimesh', ['bitmap', 'texture1 wall_lm', ...TRIANGLE])));
+    expect([mesh.textureMap1, mesh.textureMap2, mesh.faceCount]).toEqual(['', 'wall_lm', 1]);
+    const ref = part<OdysseyModelNodeReference>(parseOdysseyModelAscii(asciiModel('reference', ['refmodel', 'reattachable 1'])));
+    expect([ref.modelName, ref.reattachable]).toEqual(['', 1]);
   });
 });

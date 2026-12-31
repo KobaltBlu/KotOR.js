@@ -8,6 +8,7 @@ import type { OdysseyModelNode } from '@engine/odyssey/OdysseyModelNode';
 import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBinaryWriter';
 import { faceAdjacency, meshBounds, vertexNormals } from '@engine/odyssey/binary/deriveMeshGeometry';
 import { prepareModelForBinary } from '@engine/odyssey/binary/prepareModelForBinary';
+import { addTrack } from '@engine/odyssey/edit/editModelAnimation';
 import { MDL_FN_PTR_K1_PC, MDL_FN_PTR_K2_PC } from '@engine/odyssey/binary/OdysseyModelBinaryLayout';
 import { exportOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAscii';
 import { parseOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAsciiParser';
@@ -162,5 +163,50 @@ describe('prepareModelForBinary', () => {
     const types = [...firstMesh(reread).controllers.keys()];
     expect(types.slice(0, 2)).toEqual([OdysseyModelControllerType.Position, OdysseyModelControllerType.Orientation]);
     expect(reread.rootNode.controllers.size).toBe(0);
+  });
+});
+
+describe('animated keys', () => {
+  const MOVING = [
+    'newmodel mover', 'setsupermodel mover null', 'classification effect', 'beginmodelgeom mover',
+    'node dummy mover', '  parent NULL', 'endnode',
+    'node dummy part', '  parent mover', '  position 2 0 1', 'endnode',
+    'endmodelgeom mover',
+    'newanim impact mover', '  length 1', '  transtime 0.25', '  animroot mover',
+    '  node dummy mover', '    parent NULL', '  endnode',
+    '  node dummy part', '    parent mover',
+    '    positionkey 2', '      0 2 0 1', '      1 2 0 4',
+    '    orientationkey 2', '      0 0 0 1 0', '      1 0 0 1 1.5',
+    '    scalekey 2', '      0 1', '      1 2',
+    '  endnode',
+    'doneanim impact mover', 'donemodel mover',
+  ].join('\n');
+  const { Position, Orientation, Scale } = OdysseyModelControllerType;
+
+  /** The marker each of a node's keys was written with. */
+  function markers(node: OdysseyModelNode): Record<number, number | undefined> {
+    return Object.fromEntries([...node.controllers.values()].map((c) => [c.type, c.supermodelLink]));
+  }
+
+  function written(model: OdysseyModel): OdysseyModel {
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false });
+    return OdysseyModel.FromBuffers(mdl, mdx);
+  }
+
+  it('marks position and orientation keys of an animation as measured from rest, as the games do', () => {
+    const model = written(parseOdysseyModelAscii(MOVING));
+    const animated = model.animations[0].nodes.find((node) => node.name === 'part')!;
+    expect(markers(animated as unknown as OdysseyModelNode)).toEqual({ [Position]: 16, [Orientation]: 28, [Scale]: -1 });
+    expect(markers(model.nodes.get('part')!)).toEqual({ [Position]: -1, [Orientation]: -1 });
+    expect(animated.controllers.get(Position)!.data.map((key) => key.z)).toEqual([0, 3]);
+  });
+
+  it('marks a track added to a model that was read from a binary', () => {
+    const model = written(parseOdysseyModelAscii(MOVING));
+    const node = model.animations[0].nodes.find((entry) => entry.name === 'mover')!;
+    addTrack(model, model.animations[0], 'mover', Position);
+    expect(node.controllers.get(Position)).toBeDefined();
+    const again = written(model).animations[0].nodes.find((entry) => entry.name === 'mover')!;
+    expect(again.controllers.get(Position)!.supermodelLink).toBe(16);
   });
 });
