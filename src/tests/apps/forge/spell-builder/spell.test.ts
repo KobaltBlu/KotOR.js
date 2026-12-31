@@ -122,14 +122,18 @@ void ChainShockAt0_5(object oTarget)
     AssignCommand(oTarget, PlaySound("v_imp_ltng"));
 }
 
-void main()
+// The whole spell. Whoever runs it (OBJECT_SELF) is the caster.
+void CastChainShock(object oTarget)
 {
-    object oTarget = GetSpellTargetObject();
-
     ApplyEffectToObject(DURATION_TYPE_TEMPORARY, EffectBeam(VFX_BEAM_LIGHTNING_DARK_L, OBJECT_SELF, BODY_NODE_HAND), oTarget, CHAIN_SHOCK_LIGHTNING_DARK_L);
     DelayCommand(0.2, ApplyEffectToObject(DURATION_TYPE_INSTANT, EffectVisualEffect(3021), OBJECT_SELF));
     DelayCommand(0.5, ChainShockAt0_5(oTarget));
     DelayCommand(1.25, ApplyEffectAtLocation(DURATION_TYPE_INSTANT, EffectVisualEffect(VFX_FNF_FORCE_WAVE), GetLocation(oTarget)));
+}
+
+void main()
+{
+    CastChainShock(GetSpellTargetObject());
 }
 `);
   });
@@ -140,6 +144,21 @@ void main()
     expect(text).toContain("float SPELL_2_FAST_SPEED = 1.0;");
     expect(text).toContain("float SPELL_2_FAST_SPEED_2 = 1.0;");
     expect(text).not.toContain("oTarget");
+    expect(text).toMatch(/void CastSpell2Fast\(\)\n[^]*void main\(\)\n\{\n    CastSpell2Fast\(\);\n\}\n$/);
+  });
+
+  it("asks who the target is only in main, so that the rest can be moved to another script", () => {
+    const text = writeSpellScript({ name: "Wave", layers: [
+      layer({ on: "near", near: { around: "target", within: 5, who: "enemies" }, what: "VFX_IMP_STUN" }),
+      layer({ kind: "damage", what: "DAMAGE_TYPE_FIRE", amount: 5, repeats: { times: 2, every: 1 } }),
+    ] });
+    expect(text.match(/GetSpellTargetObject/g)).toHaveLength(1);
+    expect(text.endsWith("void main()\n{\n    CastWave(GetSpellTargetObject());\n}\n")).toBe(true);
+  });
+
+  it("keeps the name of its function apart from one's own code", () => {
+    const text = writeSpellScript({ name: "Wave", layers: [layer({ kind: "code", what: "CastWave" })] });
+    expect(text).toContain("void CastWavePower(object oTarget)\n{\n    CastWave(oTarget);\n}");
   });
 
   it("settles what can be resisted once for each person, and says what becomes of it", () => {
@@ -176,12 +195,16 @@ void ShockHits(object oTarget)
     if (!nWillSave) DelayCommand(1.0, ApplyEffectToObject(DURATION_TYPE_TEMPORARY, EffectStunned(), oTarget, SHOCK_STUN));
 }
 
-void main()
+// The whole spell. Whoever runs it (OBJECT_SELF) is the caster.
+void CastShock(object oTarget)
 {
-    object oTarget = GetSpellTargetObject();
-
     DelayCommand(0.5, ApplyEffectToObject(DURATION_TYPE_INSTANT, EffectVisualEffect(VFX_IMP_STUN), OBJECT_SELF));
     ShockHits(oTarget);
+}
+
+void main()
+{
+    CastShock(GetSpellTargetObject());
 }
 `);
   });

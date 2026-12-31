@@ -125,7 +125,17 @@ function happensTo(all: readonly Named[], later?: string): string[] {
   return lines;
 }
 
-/** The spell as a script, readable enough to go on with by hand. */
+/** What the function that does the whole spell is called. "Cast" keeps it apart from the game's own commands. */
+function castName(called: string, layers: readonly SpellLayer[]): string {
+  let name = `Cast${called}`;
+  while (layers.some(({ kind, what }) => kind === "code" && what === name)) name += "Power";
+  return name;
+}
+
+/**
+ * The spell as a script, readable enough to go on with by hand. All of it is in
+ * one function that main() calls, so that it can be moved to another script.
+ */
 export function writeSpellScript(spell: Pick<Spell, "name" | "script" | "own" | "layers">): string {
   const { name } = spell;
   const layers = spell.layers.filter(({ muted }) => !muted).sort(inOrder);
@@ -195,9 +205,10 @@ void ${spread}(object oMiddle)
   if (layers.some(({ kind }) => kind === "code")) parts.push(`// ${DEEDS.code}.\n#include "${ownNameOf(spell)}"\n`);
   if (numbers.lines.length) parts.push(numbers.lines.join(""));
   parts.push(...functions);
-  const target = layers.some(({ on, near }) => (near ? near.around === "target" : on !== "caster")) ? ["object oTarget = GetSpellTargetObject();"] : [];
-  const begin = [...target, ...(again.length ? [COUNT] : [])];
-  parts.push(`void main()\n{\n${indented(begin.length ? [...begin, "", ...steps] : steps)}}\n`);
+  const aimed = layers.some(({ on, near }) => (near ? near.around === "target" : on !== "caster"));
+  const cast = castName(called.function, layers);
+  parts.push(`// The whole spell. Whoever runs it (OBJECT_SELF) is the caster.\nvoid ${cast}(${aimed ? "object oTarget" : ""})\n{\n${indented(again.length ? [COUNT, "", ...steps] : steps)}}\n`);
+  parts.push(`void main()\n{\n    ${cast}(${aimed ? "GetSpellTargetObject()" : ""});\n}\n`);
   return parts.join("\n");
 }
 
