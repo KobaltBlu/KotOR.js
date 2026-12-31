@@ -190,7 +190,7 @@ describe('where a beam hangs', () => {
 
   it('hangs on the root without the node, and plays its casting animation over and over', () => {
     const model = (extra: any = {}) => Object.assign(Object.create(GpuOdysseyModel.prototype), {
-      names: ['n_body'], attachments: [], add: jest.fn(), playAnimation: jest.fn(), findNode: (): undefined => undefined,
+      names: ['n_body'], attachments: [], references: [], add: jest.fn(), playAnimation: jest.fn(), findNode: (): undefined => undefined,
       attachToHook: () => false, updateWorldMatrix: jest.fn(), ...extra,
     });
     const effect: any = new EffectBeam();

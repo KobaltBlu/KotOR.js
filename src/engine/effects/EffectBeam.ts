@@ -43,6 +43,7 @@ export class EffectBeam extends GameEffect {
   /** The body the beam ends on; the target may get a new one. */
   private targetModel: unknown;
   private loopSound: EffectLoopSound | undefined;
+  private removed = false;
 
   constructor(){
     super();
@@ -129,6 +130,12 @@ export class EffectBeam extends GameEffect {
           fogged: false,
           context: this.object.context,
         }).then((model: GpuOdysseyModel) => {
+          // The beam ended before its model loaded.
+          if(this.removed){
+            model.dispose();
+            resolve();
+            return;
+          }
           this.model = model;
           model.setLightPriority(EFFECT_LIGHT_PRIORITY);
           // The effect is applied without waiting for its model.
@@ -190,11 +197,23 @@ export class EffectBeam extends GameEffect {
     this.model.playAnimation('cast01', true);
   }
 
-  /** Lightning and point-to-point emitters end on the target's impact node. */
+  /** Lightning, point-to-point emitters and the burst at the end of a ray go to the target's impact node. */
   private findTarget(){
     const target = this.object?.model;
     this.targetModel = target;
-    this.model.emitterTarget = target instanceof GpuOdysseyModel ? (target.findNode(this.bodyNode(this.object, BODY_NODE_CHEST)) ?? target) : null;
+    if(!(target instanceof GpuOdysseyModel)){
+      this.model.emitterTarget = null;
+      return;
+    }
+    const node = this.bodyNode(this.object, BODY_NODE_CHEST);
+    this.model.emitterTarget = target.findNode(node) ?? target;
+    for(const burst of this.model.reattachReferences(target, node)){
+      // The target got a new body: burst on that one.
+      (burst.userData ??= {}).remount = () => {
+        this.findTarget();
+        return !!burst.parent;
+      };
+    }
   }
 
   /** Turn the beam so that its Z axis runs from the caster's hand to the target's node. */
@@ -234,6 +253,7 @@ export class EffectBeam extends GameEffect {
 
   onRemove(){
     super.onRemove();
+    this.removed = true;
     this.loopSound?.stop();
     this.loopSound = undefined;
     if(this.model instanceof GpuOdysseyModel){
