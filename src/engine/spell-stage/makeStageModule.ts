@@ -4,6 +4,9 @@ import { GFFObject } from "@core/resource/GFFObject";
 import { GFFStruct } from "@core/resource/GFFStruct";
 import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { GFFDataType } from "@core/enums/resource/GFFDataType";
+import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
+import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
+import { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 
 /** The stage's module, area and room. */
 export const STAGE_NAME = 'spellstage';
@@ -95,7 +98,12 @@ function personBlueprint(tag: string, appearance: number): Uint8Array {
   ]);
 }
 
-/** One flat square, its picture repeated once for each two metres. */
+/**
+ * One flat square, its picture repeated once for each two metres. The plate hidden
+ * under it is for the original games. Their camera starts a new world at 0 0 0,
+ * looking straight down, and so inside the floor. With nothing else to draw there,
+ * K1 crashes when a new game starts in the stage.
+ */
 function floorModel(): string {
   const S = SIZE;
   const still = '  position 0.0 0.0 0.0\n  orientation 1.0 0.0 0.0 0.0';
@@ -130,6 +138,28 @@ ${still}
     ${S} 0.0
     ${S} ${S}
     0.0 ${S}
+  faces 2
+    0 1 2  1  0 1 2  1
+    0 2 3  1  0 2 3  1
+endnode
+node trimesh underfloor
+  parent ${STAGE_NAME}
+${still}
+  diffuse 0.8 0.8 0.8
+  ambient 0.8 0.8 0.8
+  render 1
+  shadow 0
+  bitmap ${FLOOR_TEXTURE}
+  verts 4
+    -1.0 -1.0 -1.0
+    1.0 -1.0 -1.0
+    1.0 1.0 -1.0
+    -1.0 1.0 -1.0
+  tverts 4
+    0.0 0.0
+    1.0 0.0
+    1.0 1.0
+    0.0 1.0
   faces 2
     0 1 2  1  0 1 2  1
     0 2 3  1  0 2 3  1
@@ -192,7 +222,7 @@ function floorPicture(): Uint8Array {
 }
 
 /** An empty stage: a whole module made in memory, with nothing in it but a floor. */
-export async function makeStageModule({ target, enemy, friend }: StageLooks): Promise<ERFObject> {
+export async function makeStageModule({ target, enemy, friend }: StageLooks, game: OdysseyModelEngine): Promise<ERFObject> {
   const erf = new ERFObject();
   const add = (name: string, type: number, data: Uint8Array) => erf.addResource(name, type, data);
   add('module', ResourceTypes.ifo, moduleInfo());
@@ -204,7 +234,10 @@ export async function makeStageModule({ target, enemy, friend }: StageLooks): Pr
     '  trackcount 0', '  obstaclecount 0', '  doorhookcount 0', 'donelayout',
   ));
   add(STAGE_NAME, ResourceTypes.vis, lines(`${STAGE_NAME} 1`, `  ${STAGE_NAME}`));
-  add(STAGE_NAME, ResourceTypes.mdl, text(floorModel()));
+  // The original games can't open a model that is all text.
+  const floor = OdysseyModelBinaryWriter.write(parseOdysseyModelAscii(floorModel()), { game });
+  add(STAGE_NAME, ResourceTypes.mdl, floor.mdl);
+  add(STAGE_NAME, ResourceTypes.mdx, floor.mdx);
   add(STAGE_NAME, ResourceTypes.wok, floorWalkmesh());
   add(FLOOR_TEXTURE, ResourceTypes.tga, floorPicture());
   for (const [tags, look] of [[[STAGE_TARGET], target], [STAGE_ENEMIES, enemy], [STAGE_FRIENDS, friend]] as const) {

@@ -6,6 +6,7 @@ import type { TableFiles } from "@engine/combat-sim/GameTables";
 import { readCombatScenario } from "@engine/combat-sim/readCombatScenario";
 import { setFaction } from "@engine/combat-sim/ScenarioStart";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
+import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { StandardFaction } from "@core/enums/nwscript/StandardFaction";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { applyLocalJump } from "@engine/actions/ActionJumpToPoint";
@@ -108,7 +109,10 @@ export class SpellStage {
         scenario, inUse, tables,
         builds: scenario.heroes.map(({ build }) => build as HeroBuild),
         scripts: new Map(),
-        archives: async () => [await makeStageModule({ target: look(LOOKS.target), enemy: look(LOOKS.enemy), friend: look(LOOKS.friend) })],
+        archives: async () => [await makeStageModule(
+          { target: look(LOOKS.target), enemy: look(LOOKS.enemy), friend: look(LOOKS.friend) },
+          GameState.GameKey === GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1,
+        )],
       });
       // Shown at once, not coming out of the black as when a player arrives.
       GameState.FadeOverlayManager.FadeIn(0, 0, 0, 0);
