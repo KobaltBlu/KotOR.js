@@ -463,30 +463,170 @@
   }
 }
 
-.part-pictures {
+.part-tool__buttons {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding: 6px 0;
+  padding: 6px 8px;
 
-  button {
-    padding: 0;
-    border: 2px solid var(--forge-border);
+  p {
+    flex-basis: 100%;
+    margin: 0;
+  }
+}
+
+.picture-browser {
+  .forge-dialog__body {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  &__find {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+
+    .input,
+    .forge-input {
+      width: auto;
+    }
+  }
+
+  &__all {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+    grid-auto-rows: max-content;
+    gap: 6px;
+    height: 58vh;
+    overflow: auto;
+    align-content: start;
+
+    p {
+      grid-column: 1 / -1;
+    }
+
+    button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+      padding: 4px;
+      border: 2px solid transparent;
+      background: var(--forge-bg);
+      color: var(--forge-text);
+      font: inherit;
+      font-size: 11px;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--forge-text-muted);
+      }
+
+      &[aria-pressed="true"] {
+        border-color: var(--forge-accent);
+      }
+
+      &:focus-visible {
+        outline: 2px solid var(--forge-text);
+      }
+    }
+
+    img {
+      background: #000;
+    }
+  }
+
+  &__thumb {
+    flex: none;
+    width: 88px;
+    height: 88px;
     background: #000;
-    line-height: 0;
-    cursor: pointer;
+  }
 
-    &:hover {
-      border-color: var(--forge-text-muted);
+  &__sheet {
+    min-height: 1.3em;
+    color: var(--forge-text-muted);
+  }
+}
+
+.picture-dialog {
+  &__sides {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 16px;
+
+    @media (max-width: 700px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  &__preview {
+    display: grid;
+    place-items: center;
+    align-self: start;
+    aspect-ratio: 1;
+    // Black beside grey, since a glow and smoke each show best on one of them.
+    background: linear-gradient(to right, #000 50%, #6b6b6b 0);
+    isolation: isolate;
+  }
+
+  &__stage {
+    position: relative;
+
+    canvas {
+      display: block;
+      width: 100%;
+    }
+  }
+
+  canvas.is-light {
+    mix-blend-mode: plus-lighter;
+  }
+
+  &__lines {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  &__row {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+
+    input[type="color"] {
+      width: 60px;
     }
 
-    &[aria-pressed="true"] {
-      border-color: var(--forge-accent);
+    input,
+    select {
+      cursor: pointer;
     }
 
-    &:focus-visible {
-      outline: 2px solid var(--forge-text);
+    input:not([type="range"], [type="color"]) {
+      cursor: text;
     }
+  }
+
+  &__seed {
+    display: flex;
+    gap: 6px;
+  }
+
+  &__say p {
+    margin: 6px 0 0;
+    color: var(--forge-text-muted);
+  }
+
+  &__problem,
+  &__say &__problem {
+    color: var(--forge-danger-text);
   }
 }
 

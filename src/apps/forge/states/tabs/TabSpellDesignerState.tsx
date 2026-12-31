@@ -17,7 +17,9 @@ import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { addPart, BEGINS, isLasting, partsOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
+import type { PictureRecipe } from "@apps/forge/spell-designer/drawPicture";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
+import { savePicture, type PictureLook, type Pixels } from "@apps/forge/spell-designer/pictures";
 import type { Preset } from "@apps/forge/spell-designer/presets";
 import { effectNameProblem, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -268,6 +270,29 @@ export class TabSpellDesignerState extends ModelFileTabState {
       this.#changed();
       return false;
     }
+  }
+
+  /** How each picture made here was drawn, to change one that was. */
+  readonly recipes = new Map<string, PictureRecipe>();
+  /** Goes up when a picture's file changes, so that what shows it looks again. */
+  pictureEdits = 0;
+
+  /** Save a picture into the project. Returns why it could not be, if so. */
+  async savePicture(name: string, look: PictureLook, picture: Pixels, recipe?: PictureRecipe): Promise<string | undefined> {
+    try{
+      await savePicture(name, look, picture);
+      await KotOR.ResourceLoader.ProjectFiles?.refresh();
+    }catch(e){
+      console.error("TabSpellDesignerState.savePicture", e);
+      return messageOf(e);
+    }
+    if(this.isDestroyed) return undefined;
+    KotOR.GpuAreaView.instance?.textures.forget(name);
+    if(recipe) this.recipes.set(name.toLowerCase(), recipe);
+    else this.recipes.delete(name.toLowerCase());
+    this.pictureEdits++;
+    this.#lookChanged();
+    return undefined;
   }
 
   /** Copy a part evenly around what it hangs on. */

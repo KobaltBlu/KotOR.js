@@ -159,6 +159,13 @@ export class GpuTextureCache {
     return entry;
   }
 
+  /** Read a texture's file again the next time it is asked for. What draws with it now keeps the one it has. */
+  forget(name: string): void {
+    const key = name.toLowerCase();
+    this.textures.delete(key);
+    this.alphas.delete(key);
+  }
+
   loadLightmap(name: string): Promise<GpuLightmapEntry | null> {
     const key = name.toLowerCase();
     let entry = this.lightmaps.get(key);

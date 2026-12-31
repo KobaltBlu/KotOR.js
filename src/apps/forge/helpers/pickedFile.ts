@@ -33,24 +33,30 @@ export async function writePickedFile(suggestedName: string, content: string, ty
 
 /** The bytes of the picked file, or undefined when none was. */
 export async function readPickedFile(type: PickedFileType): Promise<Uint8Array | undefined> {
+  return (await pickFile([type]))?.bytes;
+}
+
+/** A file of one of these types, or undefined when none was picked. */
+export async function pickFile(types: PickedFileType[]): Promise<{ name: string; bytes: Uint8Array } | undefined> {
+  const read = async (file: File) => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
   if (typeof window !== "undefined" && typeof window.showOpenFilePicker === "function") {
     const [handle] = await window.showOpenFilePicker({
       multiple: false,
-      types: [{ description: type.description, accept: { [type.mime]: [type.extension] } }],
+      types: [{ description: types.map(({ description }) => description).join(" or "), accept: Object.fromEntries(types.map(({ mime, extension }) => [mime, [extension]])) }],
     });
-    return new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    return read(await handle.getFile());
   }
   return new Promise((resolve, reject) => {
     const input = document.createElement("input");
     input.type = "file";
-    input.accept = type.extension;
+    input.accept = types.map(({ extension }) => extension).join(",");
     input.onchange = () => {
       const file = input.files?.[0];
       if (!file) {
         resolve(undefined);
         return;
       }
-      file.arrayBuffer().then((buffer) => resolve(new Uint8Array(buffer)), reject);
+      read(file).then(resolve, reject);
     };
     input.click();
   });

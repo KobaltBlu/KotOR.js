@@ -43,7 +43,7 @@ export function EffectDetails({ tab }: { tab: TabSpellDesignerState }) {
       <h3>Pictures</h3>
       {pictures.length ? (
         <ul className="effect-pictures">
-          {pictures.map((name) => <li key={name}><TextureCanvas texture={name} width={64} height={64} /><span>{name}</span></li>)}
+          {pictures.map((name) => <li key={name}><TextureCanvas key={tab.pictureEdits} texture={name} width={64} height={64} /><span>{name}</span></li>)}
         </ul>
       ) : <p className="tab-spell-builder__note">It draws with none yet.</p>}
     </div>

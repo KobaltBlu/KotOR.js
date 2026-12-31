@@ -1,4 +1,5 @@
 import React from "react";
+import { PictureTools } from "@apps/forge/components/tabs/tab-spell-designer/PictureTools";
 import { MotionTools, SpinRow } from "@apps/forge/components/tabs/tab-spell-designer/MotionTools";
 import { PropRow, TextProp } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelFields";
 import { AllSettings } from "@apps/forge/components/tabs/tab-spell-designer/AllSettings";
@@ -8,7 +9,7 @@ import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanv
 import { ForgeButton, ForgeNumberField } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { BEGINS, burstsOf, PART_KINDS, readValue, setBurst, setRestValue, type EffectPart } from "@apps/forge/spell-designer/parts";
-import { ECLIPSE } from "@apps/forge/spell-designer/startEffect";
+import { setSheet, sheetOf, usePictureIn, type PictureUse } from "@apps/forge/spell-designer/pictures";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 const { OdysseyModelControllerType: Values } = KotOR;
@@ -41,31 +42,19 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function Picture({ tab, name, onCommit }: { tab: TabSpellDesignerState; name: string; onCommit: (name: string) => string | undefined }) {
+function Picture({ tab, name, isShape = false, onUse }: { tab: TabSpellDesignerState; name: string; isShape?: boolean; onUse: (picture: PictureUse) => string | undefined }) {
   const hasOne = !!name && name.toLowerCase() !== "null";
   return (
     <>
       <TextProp
-        label="Picture" value={hasOne ? name : ""} editable browse="texture" maxLength={16}
+        label="Picture" value={hasOne ? name : ""} editable maxLength={16}
         onCommit={(typed) => {
           const next = typed.toLowerCase();
-          return next && !KotOR.isResRef(next) ? "Use letters, digits and underscores, 16 at the most." : onCommit(next);
+          return next && !KotOR.isResRef(next) ? "Use letters, digits and underscores, 16 at the most." : onUse({ name: next });
         }}
       />
-      {hasOne && <div className="mvp-texture-preview"><TextureCanvas texture={name} width={64} height={64} /></div>}
-      <details className="part-tool">
-        <summary>Pictures That Come with Forge</summary>
-        <div className="part-pictures">
-          {ECLIPSE.pictures.map((picture) => (
-            <button
-              key={picture.name} type="button" aria-pressed={picture.name === name.toLowerCase()} title={picture.name} aria-label={`Use ${picture.name}`}
-              onClick={async () => { if (await tab.putPictures([picture.name])) onCommit(picture.name); }}
-            >
-              <img src={picture.url} width={48} height={48} alt="" />
-            </button>
-          ))}
-        </div>
-      </details>
+      {hasOne && <div className="mvp-texture-preview"><TextureCanvas key={tab.pictureEdits} texture={name} width={64} height={64} /></div>}
+      <PictureTools tab={tab} name={hasOne ? name.toLowerCase() : ""} isShape={isShape} onUse={onUse} />
     </>
   );
 }
@@ -147,15 +136,19 @@ function EmitterControls({ tab, part }: PartProps) {
   const { kind } = part;
   const node = part.node as KotOR.OdysseyModelNodeEmitter;
   const value = { tab, node };
-  const set = (key: "blendMode" | "renderMode" | "textureResRef", label: string, next: string) =>
+  const set = (key: "blendMode" | "renderMode", label: string, next: string) =>
     tab.editModel(`${key}:${node.uuid}`, `${label} of ${node.name}`, () => { node[key] = next; }, "look", node);
   return (
     <>
-      <Picture tab={tab} name={node.textureResRef} onCommit={(name) => set("textureResRef", "Picture", name)} />
+      <Picture
+        tab={tab} name={node.textureResRef}
+        onUse={(picture) => tab.editModel(`textureResRef:${node.uuid}`, `Picture of ${node.name}`, () => usePictureIn(node, picture), "look", node)}
+      />
       <Choice label="Look" value={node.blendMode} options={GLOWS} onChange={(next) => set("blendMode", "Look", next)} />
       {kind !== "lightning" && <Choice label="Each one" value={node.renderMode} options={FACES} onChange={(next) => set("renderMode", "Shape", next)} />}
       {node.renderMode === "Motion_Blur" && <ValueField {...value} type={Values.BlurLength} label="Streak length" min={0} step={0.01} />}
       <Ages {...value} />
+      <Frames {...value} />
       {kind === "lightning" ? <BoltControls {...value} /> : <>
       <h3>How many</h3>
       {kind === "burst" && <BurstTimes tab={tab} />}
@@ -178,6 +171,47 @@ function EmitterControls({ tab, part }: PartProps) {
           <ValueField {...value} type={Values.Spread} label="Spread" unit="°" scale={DEGREES} min={0} max={360} step={5} title="0 goes straight up from the part, 360 goes everywhere" />
           <ValueField {...value} type={Values.Mass} label="Weight" title="More falls sooner. Less than 0 rises" />
           <ValueField {...value} type={Values.Drag} label="Slows down" min={0} />
+        </>
+      )}
+    </>
+  );
+}
+
+/** A picture that is a sheet of smaller ones: how many it has, and which are shown when. */
+function Frames({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeEmitter }) {
+  const sheet = sheetOf(node);
+  const frames = sheet.columns * sheet.rows;
+  const value = { tab, node };
+  const side = (label: string, key: keyof typeof sheet) => (
+    <PropRow label={label} title="1 each way is one picture and no sheet">
+      <ForgeNumberField
+        aria-label={`Sheet, ${label.toLowerCase()}`} min={1} max={16} step="1" value={sheet[key]}
+        onCommit={(next) => tab.editModel(`sheet:${key}:${node.uuid}`, `Sheet of ${node.name}`, () => setSheet(node, { ...sheet, [key]: Math.min(16, Math.max(1, Math.round(next))) }), "look", node)}
+      />
+    </PropRow>
+  );
+  return (
+    <>
+      <h3>Sheet of pictures</h3>
+      {side("Columns", "columns")}
+      {side("Rows", "rows")}
+      {frames > 1 && (
+        <>
+          <ValueField {...value} type={Values.FrameStart} label="First" min={0} max={frames - 1} step={1} title="0 is the one at the top left" />
+          <ValueField {...value} type={Values.FrameEnd} label="Last" min={0} max={frames - 1} step={1} title={`${frames - 1} is the one at the bottom right`} />
+          <ValueField {...value} type={Values.FPS} label="Pictures a second" min={0} step={1} title="0 keeps each particle at the one it began with" />
+          <PropRow label="Each begins with">
+            <select
+              className="input" aria-label="Each begins with" value={node.flags?.isRandom ? "any" : "first"}
+              onChange={(e) => {
+                const isAny = e.target.value === "any";
+                tab.editModel(`anyFrame:${node.uuid}`, `Sheet of ${node.name}`, () => KotOR.setEmitterFlag(node, KotOR.OdysseyModelEmitterFlag.RANDOM, isAny), "look", node);
+              }}
+            >
+              <option value="first">The first</option>
+              <option value="any">Any of them</option>
+            </select>
+          </PropRow>
         </>
       )}
     </>
@@ -231,8 +265,8 @@ function ShapeControls({ tab, part }: PartProps) {
   return (
     <>
       <Picture
-        tab={tab} name={node.textureMap1}
-        onCommit={(name) => tab.editModel(`textureMap1:${node.uuid}`, `Picture of ${node.name}`, () => { node.textureMap1 = name; }, "look", node)}
+        tab={tab} name={node.textureMap1} isShape
+        onUse={({ name }) => tab.editModel(`textureMap1:${node.uuid}`, `Picture of ${node.name}`, () => { node.textureMap1 = name; }, "look", node)}
       />
       <p className="part-details__say">A shape that glows has the colours of its picture. The games ignore any other.</p>
       <ValueField tab={tab} node={node} type={Values.Alpha} label="Opacity" unit="%" scale={100} min={0} max={100} step={5} otherwise={[1]} />

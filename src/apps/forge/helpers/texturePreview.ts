@@ -46,7 +46,7 @@ function tpcPreview(file: Uint8Array, name: string, pack?: number): TexturePrevi
   return { width, height: rows, rgba };
 }
 
-async function tgaPreview(file: Uint8Array, name: string): Promise<TexturePreview> {
+export async function tgaPreview(file: Uint8Array, name: string): Promise<TexturePreview> {
   const tga = new KotOR.TGAObject({ file, filename: `${name}.tga` });
   assertWholeTga(tga.header, file.length);
   const { width, height, bitsPerPixel } = tga.header;
