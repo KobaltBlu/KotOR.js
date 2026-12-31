@@ -1,22 +1,27 @@
 import React from "react";
 import * as KotOR from "@apps/forge/KotOR";
+import { mustBeSaved } from "@apps/forge/combat-sim/editorsOf";
 import { ProjectTables } from "@apps/forge/combat-sim/ProjectTables";
 import { TabSpellDesigner } from "@apps/forge/components/tabs/tab-spell-designer/TabSpellDesigner";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { FileLocationType } from "@apps/forge/enum/FileLocationType";
+import { listFiles, promptForDirectory, readFile, writeFile } from "@apps/forge/helpers/AssetExtraction";
 import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { copyModel, loadEffectModels } from "@apps/forge/spell-builder/copyModel";
-import { loadEffects } from "@apps/forge/spell-builder/loadLists";
+import { copyModel, filesOfModel, filesOfPictures, loadEffectModels } from "@apps/forge/spell-builder/copyModel";
+import { loadEffects, namesByNumber } from "@apps/forge/spell-builder/loadLists";
 import { SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import { addLook, EMPTY_LOOK, type ModelPlace } from "@apps/forge/spell-builder/ownEffects";
 import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
+import { checkEffect, chunkOf, type EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
+import { effectWith, giveEffect, planExport, writeExport, type ExportFolder, type ExportPlan } from "@apps/forge/spell-designer/exportEffect";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
-import { addPart, BEGINS, isLasting, partsOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
+import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
+import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import type { PictureRecipe } from "@apps/forge/spell-designer/drawPicture";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
 import { savePicture, type PictureLook, type Pixels } from "@apps/forge/spell-designer/pictures";
@@ -37,6 +42,10 @@ function untitledFile(): EditorFile {
   return file;
 }
 
+/** An export that can still be called off. */
+export interface EffectExport { folder: ExportFolder; plan: ExportPlan }
+
+const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Makes the models that spells show: particles, lights and shapes, played by the real engine as they are changed. */
@@ -48,6 +57,8 @@ export class TabSpellDesignerState extends ModelFileTabState {
   /** What there is to begin with. */
   starts: StartingPoint[] = [];
   isListing = false;
+  /** On its way into the Spell Builder. */
+  isLeaving = false;
   /** Something is being put into the project to work on. */
   isStarting = false;
   /** Why the last thing asked for did not happen. */
@@ -119,8 +130,9 @@ export class TabSpellDesignerState extends ModelFileTabState {
   }
 
   /** Open a model of the project, and play it. */
-  static OpenFile(editorFile: EditorFile): void {
+  static OpenFile(editorFile: EditorFile, place: ModelPlace = "feet"): void {
     const tab = new TabSpellDesignerState({ editorFile });
+    tab.place = place;
     tab.#isWanted = true;
     ForgeState.tabManager.addTab(tab);
   }
@@ -471,6 +483,86 @@ export class TabSpellDesignerState extends ModelFileTabState {
   #showAgain(): void {
     if(this.held === undefined) void this.#show();
     else void this.#seek();
+  }
+
+  get modelName(): string { return KotOR.modelName(this.odysseyModel); }
+
+  /** Have the project's table show this model by an effect of its own. Returns the table and the effect's number. */
+  async #giveEffect(isKept: boolean): Promise<{ table: KotOR.TwoDAObject; id: number }> {
+    const { effects: path } = await this.#tables.paths();
+    const table = await this.#tables.effects();
+    const give = (into: KotOR.TwoDAObject) => giveEffect(into, this.modelName, this.place, this.lasts, [...namesByNumber(/^VFX_/).values()]);
+    const { id, isChanged } = give(table);
+    if(!isKept || !isChanged) return { table, id };
+    mustBeSaved(path);
+    await this.#tables.changeEffects(give);
+    return { table, id };
+  }
+
+  /** Save it, give it an effect, and pick that in the Spell Builder. */
+  async useInSpell(): Promise<void> {
+    if(this.isLeaving) return;
+    this.isLeaving = true;
+    this.problem = undefined;
+    this.#changed();
+    try{
+      if(!ProjectFileSystem.hasRoot()) throw new Error("Effects are kept in a project. Open one first.");
+      if(this.file.unsaved_changes && !(await this.save())) return;
+      if(!(await ProjectFileSystem.locate(`${this.modelName}.mdl`))) throw new Error("It is not in the project. Save it there with Save As first.");
+      await KotOR.ResourceLoader.ProjectFiles?.refresh();
+      const { id } = await this.#giveEffect(true);
+      const { TabSpellBuilderState } = await import("@apps/forge/states/tabs/TabSpellBuilderState");
+      await TabSpellBuilderState.ShowEffect(id);
+    }catch(e){
+      console.error("TabSpellDesignerState.useInSpell", e);
+      this.problem = `It could not be used in a spell. ${messageOf(e)}`;
+    }finally{
+      this.isLeaving = false;
+      this.#changed();
+    }
+  }
+
+  /** Every file the effect needs in the game, but for the table: this model as it is now, and what else its effect shows. */
+  async #exported(): Promise<{ name: string; bytes: Uint8Array }[]> {
+    const { modelName } = this;
+    const { mdl, mdx } = KotOR.OdysseyModelBinaryWriter.write(this.odysseyModel, { preferSourceMdl: false, game: this.binaryGame });
+    const look = effectWith(await this.#tables.effects(), modelName)?.look;
+    const others = [...(look ? [look.head, look.chest, look.feet] : []), ...this.parts.map(({ node }) => chunkOf(node))]
+      .map((name) => name.toLowerCase()).filter((name) => name && name !== modelName.toLowerCase());
+    const inProject = [];
+    for(const name of new Set(others)) if(await ProjectFileSystem.locate(`${name}.mdl`)) inProject.push(...await filesOfModel(name));
+    const paths = new Set([...await filesOfPictures(picturesOf(this.odysseyModel)), ...inProject]);
+    const rest = await Promise.all([...paths].map(async (path) => ({ name: fileName(path), bytes: await ProjectFileSystem.readFile(path) })));
+    // The model comes after what it draws with.
+    return [...rest, { name: `${modelName}.mdx`, bytes: mdx }, { name: `${modelName}.mdl`, bytes: mdl }];
+  }
+
+  /** What to look at before it is exported, and the files that would go. */
+  async checkExport(): Promise<{ problems: EffectProblem[]; files: string[] }> {
+    if(!ProjectFileSystem.hasRoot()) throw new Error("Effects are kept in a project. Open one first.");
+    const [pictures, files] = await Promise.all([lookUpPictures(picturesOf(this.odysseyModel)), this.#exported()]);
+    return { problems: checkEffect(this.odysseyModel, this.modelName, (name) => pictures.get(name) ?? {}), files: [...files.map(({ name }) => name), "visualeffects.2da"] };
+  }
+
+  /** Ask for a folder, and see what an export would do there. Nothing when none was picked. */
+  async planExport(): Promise<EffectExport | undefined> {
+    const target = await promptForDirectory("Override");
+    if(!target) return undefined;
+    const folder: ExportFolder = {
+      name: target.type === "electron" ? target.path : target.handle.name,
+      list: () => listFiles(target),
+      read: (name) => readFile(name, target),
+      write: (name, bytes) => writeFile(name, bytes, target),
+    };
+    const { table, id } = await this.#giveEffect(false);
+    return { folder, plan: await planExport(folder, await this.#exported(), table, id, this.modelName) };
+  }
+
+  /** Do what was planned. Returns how many files were written. */
+  async writeExport({ folder, plan }: EffectExport): Promise<number> {
+    // The project keeps the number, so that it is the same next time.
+    await this.#giveEffect(true);
+    return writeExport(folder, plan);
   }
 
   /** From the start. */

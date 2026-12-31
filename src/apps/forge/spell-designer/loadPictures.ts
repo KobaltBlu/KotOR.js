@@ -1,6 +1,7 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { picturesIn, type EffectPicture, type PictureUse } from "@apps/forge/spell-designer/pictures";
+import type { PictureFacts } from "@apps/forge/spell-designer/checkEffect";
+import { fitSize, picturesIn, type EffectPicture, type PictureUse } from "@apps/forge/spell-designer/pictures";
 import { ECLIPSE } from "@apps/forge/spell-designer/startEffect";
 import { listDirectoryResrefs, ModalResRefBrowserState } from "@apps/forge/states/modal/ModalResRefBrowserState";
 
@@ -64,4 +65,23 @@ export async function listPictures(source: PictureSource): Promise<PictureUse[]>
   if (source === "project") return named(await projectPictures());
   const override = await listDirectoryResrefs(() => KotOR.GameFileSystem.readdir("Override", { recursive: true }), EXTENSIONS);
   return named([...gamePictures(), ...override]);
+}
+
+/** Where each picture is, and whether the games can use it as it is. */
+export async function lookUpPictures(names: readonly string[]): Promise<Map<string, PictureFacts>> {
+  const game = gamePictures();
+  const facts = await Promise.all(names.map(async (name): Promise<[string, PictureFacts]> => {
+    const paths = await Promise.all(["tpc", "dds", "tga"].map((ext) => ProjectFileSystem.locate(`${name}.${ext}`)));
+    const [tpc, dds, tga] = paths;
+    if (tga && !tpc && !dds) {
+      const { header } = new KotOR.TGAObject({ file: await ProjectFileSystem.readFile(tga), filename: `${name}.tga` });
+      const size = { width: header.width, height: header.height };
+      const fit = fitSize(size);
+      return [name, fit.width === size.width && fit.height === size.height ? {} : { badSize: size }];
+    }
+    if (tpc || dds || game.has(name)) return [name, {}];
+    const { tpc: TPC, tga: TGA } = KotOR.ResourceTypes;
+    return [name, [TPC, TGA].some((type) => KotOR.ResourceLoader.hasOverrideFile(type, name)) ? { isLoose: true } : { isMissing: true }];
+  }));
+  return new Map(facts);
 }

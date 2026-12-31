@@ -3,6 +3,16 @@
 }
 
 .part-list {
+  &__out {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: auto;
+    padding: 6px 10px;
+    border-top: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+  }
+
   &__do {
     display: flex;
     flex-wrap: wrap;
@@ -877,5 +887,47 @@
 
   .part-details {
     overflow: visible;
+  }
+}
+
+.export-dialog {
+  h3 {
+    margin: 12px 0 6px;
+    font-size: 13px;
+
+    &:first-child {
+      margin-top: 0;
+    }
+  }
+
+  &__problems,
+  &__files {
+    max-height: 32vh;
+    margin: 0 0 10px;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 4px 8px;
+      border-bottom: 1px solid var(--forge-border);
+    }
+  }
+
+  &__files span + span {
+    color: var(--forge-text-muted);
+  }
+
+  &__problems .forge-btn,
+  &__problems button {
+    flex: none;
+  }
+
+  &__refused {
+    color: var(--forge-danger-text);
   }
 }

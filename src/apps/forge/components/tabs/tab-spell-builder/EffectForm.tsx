@@ -76,11 +76,11 @@ export function EffectForm({ tab, effect }: { tab: TabSpellBuilderState; effect:
       {(Object.keys(MODELS) as ModelPlace[]).map((place) => (
         <NameRow key={place} label={MODELS[place]} value={look[place]} known={tab.models} onCommit={(name) => change({ [place]: name })}>
           {look[place] && (tab.isOwnModel(look[place])
-            ? <ForgeButton size="sm" aria-label={`Edit ${look[place]}`} onClick={() => void tab.openModel(look[place])}>Edit</ForgeButton>
+            ? <ForgeButton size="sm" aria-label={`Edit ${look[place]}`} onClick={() => void tab.openModel(look[place], place)}>Edit</ForgeButton>
             : <ForgeButton size="sm" aria-label={`Edit a copy of ${look[place]}`} disabled={effect.missing.includes(look[place].toLowerCase())} onClick={() => void tab.editModelCopy(effect.id, place)}>Edit a Copy</ForgeButton>)}
         </NameRow>
       ))}
-      <p className="tab-spell-builder__note">Edit a Copy puts the model into the project under a new name and opens it, to change its particles, colors and lights. Save it there and come back to see it here.</p>
+      <p className="tab-spell-builder__note">Edit a Copy puts the model into the project under a new name and opens it in the Spell Designer, to change its particles, colors and lights. Save it there and come back to see it here.</p>
       <h3>Over the body</h3>
       <div className="tab-spell-builder__field">
         <label htmlFor={`${id}-body`}>Look</label>

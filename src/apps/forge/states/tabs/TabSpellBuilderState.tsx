@@ -169,6 +169,17 @@ export class TabSpellBuilderState extends TabState {
     ForgeState.tabManager.addTab(new TabSpellBuilderState());
   }
 
+  /** Pick one of the user's own effects in the list, to put it into the spell that is open or a new one. */
+  static async ShowEffect(id: number): Promise<void> {
+    TabSpellBuilderState.Open();
+    const tab = ForgeState.tabManager.tabs.find((each): each is TabSpellBuilderState => each instanceof TabSpellBuilderState);
+    if(!tab) return;
+    await tab.#changing;
+    await tab.#loadEffects();
+    const effect = tab.effects.find((each) => each.id === id);
+    if(effect) tab.pick({ effect });
+  }
+
   /** One that was never saved is called after the tool. */
   override editorFileUpdated(): void {
     if(this.file?.hasPlace()) super.editorFileUpdated();
@@ -331,7 +342,7 @@ export class TabSpellBuilderState extends TabState {
       const copy = await copyModel(look[place], look.name, this.models);
       this.models = [...this.models, copy.name].sort();
       await this.changeEffect(id, { [place]: copy.name });
-      await this.openModel(copy.name);
+      await this.openModel(copy.name, place);
     }catch(e){
       console.error("TabSpellBuilderState.editModelCopy", e);
       this.problem = `${look[place]} could not be copied. ${messageOf(e)}`;
@@ -339,12 +350,13 @@ export class TabSpellBuilderState extends TabState {
     }
   }
 
-  /** Open a model of the project in its editor. What it is saved as shows here from the next play on. */
-  async openModel(name: string): Promise<void> {
+  /** Open a model of the project in the Spell Designer. What it is saved as shows here from the next play on. */
+  async openModel(name: string, place: ModelPlace): Promise<void> {
     const path = await ProjectFileSystem.locate(`${name}.mdl`);
     if(!path) return;
     this.#wasModelOpened = true;
-    await this.#open(path);
+    const { TabSpellDesignerState } = await import("@apps/forge/states/tabs/TabSpellDesignerState");
+    TabSpellDesignerState.OpenFile(await ProjectFileSystem.openEditorFile(path), place);
   }
 
   /** The files of the project that the game needs for the user's own effects in the spell. */
@@ -918,7 +930,8 @@ export class TabSpellBuilderState extends TabState {
     if(ForgeState.hasGameData && this.#table){
       void this.#changing.then(() => this.#loadEffects()).catch((e) => { this.problem = messageOf(e); }).finally(() => this.#changed());
     }
-    if(this.#wasModelOpened && this.stage){
+    // The Spell Designer may have taken the stage. Playing takes it back.
+    if(this.#wasModelOpened){
       this.#wasModelOpened = false;
       this.#pausedByHiding = false;
       if(this.held === undefined) this.playAgain();

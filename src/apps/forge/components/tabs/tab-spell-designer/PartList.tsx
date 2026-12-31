@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import { ExportDialog } from "@apps/forge/components/tabs/tab-spell-designer/ExportDialog";
 import { ForgeButton, ForgeDropdown } from "@apps/forge/components/ui";
 import { PART_KINDS } from "@apps/forge/spell-designer/parts";
 import { PRESETS } from "@apps/forge/spell-designer/presets";
@@ -20,6 +21,7 @@ function onArrow(e: React.KeyboardEvent<HTMLElement>): void {
 export function PartList({ tab }: { tab: TabSpellDesignerState }) {
   const { parts, part } = tab;
   const listRef = useRef<HTMLUListElement>(null);
+  const [isExporting, setExporting] = useState(false);
   const silent = parts.filter(({ node }) => tab.isSilent(node.name)).length;
 
   // A part that was just added can be past the end of what is seen.
@@ -83,6 +85,11 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
           <ForgeButton size="sm" onClick={() => tab.showAll()}>Show All</ForgeButton>
         </div>
       )}
+      <div className="part-list__out">
+        <ForgeButton disabled={!parts.length || tab.isLeaving} title="Save it, and pick it in the Spell Builder" onClick={() => void tab.useInSpell()}>Use in a Spell</ForgeButton>
+        <ForgeButton disabled={!parts.length} title="Check it, and put it into the game's Override folder" onClick={() => setExporting(true)}>Export...</ForgeButton>
+      </div>
+      {isExporting && <ExportDialog tab={tab} onHide={() => setExporting(false)} />}
     </div>
   );
 }
