@@ -788,7 +788,8 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
       if (s.takeNumber()) em.nFlags |= OdysseyModelEmitterFlag.DEPTH_TEXTURE;
       else em.nFlags &= ~OdysseyModelEmitterFlag.DEPTH_TEXTURE;
     } else if (w === "emitterflag13") {
-      s.takeNumber();
+      if (s.takeNumber()) em.nFlags |= OdysseyModelEmitterFlag.RANDOM_ORDER;
+      else em.nFlags &= ~OdysseyModelEmitterFlag.RANDOM_ORDER;
     } else if (applyGeometryController(em, w, s)) {
       void 0;
     } else {
@@ -934,11 +935,13 @@ function parseKeyedList(
         const y = (vals[1] ?? 0) - gpos.y;
         const z = (vals[2] ?? 0) - gpos.z;
         const fr: IOdysseyControllerFrameGeneric = { time, x, y, z, isBezier: false } as any;
-        if (vals.length >= 12) {
+        // Older KotOR.js exports repeat the point, as an offset, before its two handles.
+        const handles = vals.length >= 12 ? 6 : vals.length >= 9 ? 3 : 0;
+        if (handles) {
           fr.isBezier = true;
-          fr.a = new Vector3(vals[3], vals[4], vals[5]);
-          fr.b = new Vector3(vals[6], vals[7], vals[8]);
-          fr.c = new Vector3(vals[9], vals[10], vals[11]);
+          fr.a = new Vector3(x, y, z);
+          fr.b = new Vector3(vals[handles], vals[handles + 1], vals[handles + 2]);
+          fr.c = new Vector3(vals[handles + 3], vals[handles + 4], vals[handles + 5]);
         }
         frames.push(fr);
       } else {
@@ -951,12 +954,14 @@ function parseKeyedList(
       frames.push({ time, value: vals[0] ?? 0 } as IOdysseyControllerFrameGeneric);
     } else if (spec.bezier) {
       if (defaultCols === 3) {
-        frames.push({
-          time,
-          x: vals[0] ?? 0,
-          y: vals[1] ?? 0,
-          z: vals[2] ?? 0,
-        } as IOdysseyControllerFrameGeneric);
+        const fr = { time, x: vals[0] ?? 0, y: vals[1] ?? 0, z: vals[2] ?? 0, isBezier: false } as IOdysseyControllerFrameGeneric;
+        if (vals.length >= 9) {
+          fr.isBezier = true;
+          fr.a = new Vector3(vals[0], vals[1], vals[2]);
+          fr.b = new Vector3(vals[3], vals[4], vals[5]);
+          fr.c = new Vector3(vals[6], vals[7], vals[8]);
+        }
+        frames.push(fr);
       } else {
         frames.push({ time, value: vals[0] ?? 0 } as IOdysseyControllerFrameGeneric);
       }
@@ -1096,6 +1101,8 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   model.geometryHeader.modelName = gn;
 
   const pending: { node: OdysseyModelNode; kind: string }[] = [];
+  /** How far into the name list each name has been matched, for nodes that share one. */
+  const matched = new Map<string, number>();
 
   while (!s.eof) {
     const p = s.peek()!;
@@ -1139,7 +1146,8 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
       const node = instantiateNode(kind, undefined);
       node.name = nodeName;
       node.setType(nodeKindToType(kind));
-      const ni = model.names.indexOf(nodeName);
+      const ni = model.names.indexOf(nodeName, matched.get(nodeName) ?? 0);
+      if (ni >= 0) matched.set(nodeName, ni + 1);
       node.nameIndex = ni >= 0 ? ni : 0;
       node.padding = 0;
       node.offsetToRoot = 0;
@@ -1180,20 +1188,23 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   }
 
   for (const { node } of pending) {
-    model.nodes.set(node.name, node);
+    if (!model.nodes.has(node.name)) model.nodes.set(node.name, node);
   }
+  /** The latest node of each name so far: a parent several nodes share the name of is the nearest one above. */
+  const above = new Map<string, OdysseyModelNode>();
   for (const { node } of pending) {
     const pn = (node as OdysseyModelNode & { _asciiParent?: string })._asciiParent;
     const parentName = pn ? cleanName(pn) : "null";
     if (parentName === "null" || parentName === "") {
       node.parent = null as any;
     } else {
-      const p = model.nodes.get(parentName);
-      if (p) {
+      const p = above.get(parentName) ?? model.nodes.get(parentName);
+      if (p && p !== node) {
         node.setParent(p);
         p.children.push(node);
       }
     }
+    above.set(node.name, node);
   }
 
   let root: OdysseyModelNode | undefined;
