@@ -180,9 +180,348 @@
   }
 }
 
+.part-value .part-value__change {
+  padding-inline: 5px;
+
+  svg {
+    display: block;
+  }
+}
+
+.graph {
+  svg {
+    display: block;
+    overflow: visible;
+    touch-action: none;
+  }
+
+  &__back {
+    fill: var(--forge-bg-input);
+    stroke: var(--forge-border);
+  }
+
+  &__zero,
+  &__now {
+    stroke: var(--forge-text-muted);
+    pointer-events: none;
+  }
+
+  &__zero {
+    stroke-dasharray: 3 3;
+  }
+
+  &__now {
+    stroke: var(--forge-text);
+  }
+
+  &__line {
+    fill: none;
+    stroke: var(--forge-accent-text);
+    stroke-width: 1.5;
+    pointer-events: none;
+
+    &.is-1 {
+      stroke-dasharray: 5 3;
+    }
+
+    &.is-2 {
+      stroke-dasharray: 1.5 3;
+    }
+  }
+
+  &__dot {
+    fill: var(--forge-bg);
+    stroke: var(--forge-accent-text);
+    stroke-width: 1.5;
+    cursor: grab;
+    touch-action: none;
+
+    &:hover,
+    &.is-picked {
+      fill: var(--forge-accent-text);
+    }
+
+    &.is-color,
+    &.is-color:hover {
+      stroke: var(--forge-text);
+    }
+
+    &.is-color.is-picked {
+      stroke-width: 3;
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text);
+      outline-offset: 2px;
+    }
+  }
+
+  &__colors {
+    height: 100%;
+  }
+
+  &__scale {
+    display: flex;
+    justify-content: space-between;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+}
+
+.life-graph {
+  margin: 0 8px;
+
+  &__colors {
+    height: 14px;
+    border: 1px solid var(--forge-border);
+  }
+
+  &__plot svg {
+    display: block;
+    overflow: visible;
+    touch-action: none;
+  }
+
+  &__label {
+    display: flex;
+    justify-content: space-between;
+    padding: 6px 7px 0;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  .part-details__say {
+    padding-inline: 7px;
+  }
+}
+
+.effect-timeline {
+  // As high with one part as with many, so that the stage keeps its size.
+  flex: 0 0 30%;
+  min-height: 96px;
+  max-height: none;
+
+  &__row {
+    height: 23px;
+
+    &.is-picked {
+      background: color-mix(in srgb, var(--forge-accent) 20%, transparent);
+    }
+
+    &.is-silent {
+      opacity: 0.45;
+    }
+  }
+
+  .spell-timeline__name .forge-select {
+    width: 100%;
+    height: 20px;
+    padding-block: 0;
+  }
+
+  &__name {
+    display: block;
+    overflow: hidden;
+    border-width: 0 1px 0 0;
+    background: none;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+
+    &:hover {
+      color: var(--forge-text);
+    }
+  }
+
+  &__bar,
+  &__burst {
+    position: absolute;
+    top: 2px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-inline: 2px solid var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-accent) 22%, transparent);
+    cursor: grab;
+    touch-action: none;
+
+    &:hover {
+      background: color-mix(in srgb, var(--forge-accent) 42%, transparent);
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text);
+      outline-offset: -1px;
+    }
+
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    polygon {
+      fill: color-mix(in srgb, var(--forge-accent) 60%, transparent);
+    }
+
+    // It moves, and shows nothing itself.
+    &.is-moving {
+      top: 7px;
+      height: 8px;
+    }
+  }
+
+  &__burst {
+    width: 12px;
+    margin-left: -6px;
+    border: 0;
+    background: var(--forge-accent);
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+
+    // An outline would be cut off with the corners.
+    &:hover,
+    &:focus-visible {
+      background: var(--forge-text);
+    }
+  }
+
+  // Particles that are still about after the last was born.
+  &__fade {
+    position: absolute;
+    top: 2px;
+    height: 18px;
+    background: linear-gradient(to right, color-mix(in srgb, var(--forge-accent) 26%, transparent), transparent);
+    pointer-events: none;
+  }
+
+  &__end {
+    position: absolute;
+    top: 0;
+    width: 10px;
+    height: 100%;
+    margin-left: -5px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  &__after {
+    position: absolute;
+    inset: 0 0 0 auto;
+    border-left: 1px solid var(--forge-text-muted);
+    background: color-mix(in srgb, var(--forge-text) 5%, transparent);
+    pointer-events: none;
+  }
+
+  &__stop {
+    position: absolute;
+    top: 0;
+    height: 100%;
+    padding: 0 6px;
+    border: 0;
+    border-left: 2px solid var(--forge-text);
+    background: var(--forge-bg-panel);
+    color: var(--forge-text);
+    font-size: 11px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+}
+
+.stage-handles {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+
+  svg {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+  }
+
+  path {
+    fill: rgb(255 255 255 / 7%);
+    stroke: #fff;
+    stroke-opacity: 0.75;
+  }
+
+  &__grip {
+    position: absolute;
+    top: -8px;
+    left: -8px;
+    display: block;
+    box-sizing: border-box;
+    width: 16px;
+    min-width: 0;
+    height: 16px;
+    min-height: 0;
+    padding: 0;
+    border: 2px solid #111;
+    background: #fff;
+    cursor: grab;
+    pointer-events: auto;
+    touch-action: none;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--forge-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid #fff;
+    }
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &.is-aim {
+      border-radius: 50%;
+    }
+
+    &.is-width {
+      border-color: #fff;
+      border-radius: 50%;
+      background: #111;
+    }
+
+    span {
+      position: absolute;
+      top: -2px;
+      left: 18px;
+      padding: 0 4px;
+      background: rgb(0 0 0 / 70%);
+      color: #fff;
+      font-size: 11px;
+      line-height: 16px;
+      pointer-events: none;
+    }
+  }
+}
+
 .part-changes {
-  padding: 4px 8px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--forge-border);
+
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 0;
+  }
+
+  li.is-picked {
+    background: color-mix(in srgb, var(--forge-accent) 20%, transparent);
+  }
 
   summary {
     cursor: pointer;

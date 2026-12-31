@@ -73,17 +73,23 @@ const numbersOf = (frame: KotOR.IOdysseyControllerFrameGeneric, count: number): 
 const startOf = (node: KotOR.OdysseyModelNode, type: number): number[] =>
   (type === Values.Position ? [node.position.x, node.position.y, node.position.z] : [0, 0, 0, 0]);
 
-export function readValue(model: KotOR.OdysseyModel, node: KotOR.OdysseyModelNode, type: number): PartValue {
+/** The keys of a part's value in one animation. */
+export function keysIn(animation: KotOR.OdysseyModelAnimation, node: KotOR.OdysseyModelNode, type: number): PartKey[] {
+  const name = node.name.toLowerCase();
+  const data = animation.nodes.find((each) => each.name.toLowerCase() === name)?.controllers.get(type)?.data ?? [];
   const count = KotOR.keyValueCount(type, node.nodeType);
   const from = startOf(node, type);
-  const name = node.name.toLowerCase();
-  const rest = type === Values.Position ? from : node.controllers.get(type)?.data?.[0];
+  return data.map((frame) => ({ frame, time: frame.time, values: numbersOf(frame, count).map((value, i) => value + from[i]) }));
+}
+
+export function readValue(model: KotOR.OdysseyModel, node: KotOR.OdysseyModelNode, type: number): PartValue {
+  const count = KotOR.keyValueCount(type, node.nodeType);
+  const rest = type === Values.Position ? startOf(node, type) : node.controllers.get(type)?.data?.[0];
   return {
     rest: Array.isArray(rest) ? rest : rest && numbersOf(rest, count),
     changes: model.animations.flatMap((animation) => {
-      const data = animation.nodes.find((each) => each.name.toLowerCase() === name)?.controllers.get(type)?.data;
-      if (!data?.length) return [];
-      return [{ animation: animation.name, keys: data.map((frame) => ({ frame, time: frame.time, values: numbersOf(frame, count).map((value, i) => value + from[i]) })) }];
+      const keys = keysIn(animation, node, type);
+      return keys.length ? [{ animation: animation.name, keys }] : [];
     }),
   };
 }

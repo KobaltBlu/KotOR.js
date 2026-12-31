@@ -14,8 +14,9 @@ import { addLook, EMPTY_LOOK, type ModelPlace } from "@apps/forge/spell-builder/
 import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
+import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
-import { addPart, isLasting, partsOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
+import { addPart, BEGINS, isLasting, partsOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import { effectNameProblem, startEmpty, startFromEclipse } from "@apps/forge/spell-designer/startEffect";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge/states/tabs/ModelFileTabState";
@@ -55,6 +56,10 @@ export class TabSpellDesignerState extends ModelFileTabState {
   seconds = 4;
   repeat = true;
   speed = 1;
+  /** Whether the stage has handles to move, aim and widen the selected part. */
+  hasHandles = true;
+  /** Seconds in, where the playhead was put or the effect was paused. A change shows there. */
+  held?: number;
   stage?: KotOR.SpellStage;
   isOpening = false;
 
@@ -74,6 +79,14 @@ export class TabSpellDesignerState extends ModelFileTabState {
   #asked = 0;
   #listed = 0;
   #treeEdits = 0;
+  #drags = 0;
+  /** The animation in the timeline, when it is not the first. */
+  #animation?: string;
+  #isSeeking = false;
+  /** The playhead or the effect changed while it was being shown. */
+  #seekAgain = false;
+  /** Resume was pressed on the way to the playhead. */
+  #goesOn = false;
   readonly #tables = new ProjectTables();
   readonly #onGameData = (): void => {
     this.closeStage();
@@ -235,7 +248,11 @@ export class TabSpellDesignerState extends ModelFileTabState {
   }
 
   duplicatePart({ node }: EffectPart): void {
-    this.#editTree(`Duplicate ${node.name}`, () => KotOR.duplicateNode(this.odysseyModel, node));
+    this.#editTree(`Duplicate ${node.name}`, () => {
+      const copy = KotOR.duplicateNode(this.odysseyModel, node);
+      copyKeys(this.odysseyModel, node, copy);
+      return copy;
+    });
   }
 
   deletePart({ node }: EffectPart): void {
@@ -271,6 +288,28 @@ export class TabSpellDesignerState extends ModelFileTabState {
     if(this.selected !== undefined && !names.has(this.selected)) this.selected = undefined;
   }
 
+  /** The animation whose timing is shown. */
+  get animation(): KotOR.OdysseyModelAnimation | undefined {
+    const { animations = [] } = this.odysseyModel ?? {};
+    return animations.find(({ name }) => name === this.#animation) ?? animations.find(({ name }) => name.toLowerCase() === BEGINS) ?? animations[0];
+  }
+
+  setAnimation(name: string): void {
+    this.#animation = name;
+    this.#changed();
+  }
+
+  /** What was dragged, let go. Each time is a step of its own to undo. */
+  drop(label: string, edit: () => void, node?: KotOR.OdysseyModelNode): void {
+    this.problem = this.editModel(`drag:${++this.#drags}`, label, edit, "look", node);
+    this.#changed();
+  }
+
+  setHandles(hasHandles: boolean): void {
+    this.hasHandles = hasHandles;
+    this.#changed();
+  }
+
   /** The panels ask for the animation a node is shown in, which is none here. */
   readonly currentAnimation: undefined = undefined;
 
@@ -303,7 +342,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
   setRepeat(repeat: boolean): void {
     this.repeat = repeat;
     if(!repeat) clearTimeout(this.#repeating);
-    else if(this.stage && !this.stage.isPlaying) void this.play();
+    else if(this.stage && !this.stage.isPlaying && this.held === undefined) void this.play();
     this.#changed();
   }
 
@@ -314,16 +353,79 @@ export class TabSpellDesignerState extends ModelFileTabState {
   }
 
   togglePause(): void {
-    if(this.stage?.isPlaying) this.stage.setPaused(!this.stage.paused);
+    if(this.#isSeeking){
+      this.#goesOn = true;
+      return;
+    }
+    if(!this.stage?.isPlaying) return;
+    const { paused, seconds } = this.stage;
+    // It stays at this moment through whatever is changed meanwhile.
+    this.held = paused ? undefined : seconds;
+    this.stage.setPaused(!paused);
+  }
+
+  step(): void {
+    if(!this.stage?.isPlaying || this.#isSeeking) return;
+    this.stage.step();
+    this.held = this.stage.seconds;
+    this.#changed();
+  }
+
+  /** Where the effect is, in seconds since it began. */
+  get playhead(): number { return this.held ?? (this.stage?.isPlaying ? this.stage.seconds : 0); }
+
+  /** Where it is in the animation in the timeline, while it is in that one. */
+  get playheadHere(): number | undefined {
+    const { animation } = this;
+    const moment = animation && momentOf(this.odysseyModel, this.playhead, this.seconds);
+    return moment?.animation === animation ? moment?.time : undefined;
+  }
+
+  /** Show the effect as it is at a moment of the animation in the timeline, and wait there. */
+  seek(time: number): void {
+    const { animation } = this;
+    if(!animation) return;
+    this.held = secondsAt(this.odysseyModel, animation, Math.min(animation.length, Math.max(0, time)), this.seconds);
+    this.#goesOn = false;
+    this.#changed();
+    void this.#seek();
+  }
+
+  /** One at a time, each to where the playhead is by then: called off halfway, a long drag would never show anything. */
+  async #seek(): Promise<void> {
+    this.#seekAgain = true;
+    if(this.#isSeeking) return;
+    this.#isSeeking = true;
+    try{
+      while(this.#seekAgain && this.held !== undefined && !this.isDestroyed){
+        this.#seekAgain = false;
+        await this.#show();
+      }
+    }finally{
+      this.#isSeeking = false;
+      if(this.#goesOn && this.stage?.paused) this.togglePause();
+      this.#goesOn = false;
+    }
   }
 
   /** Show it from the start with what was asked for just now. */
   #restart(): void {
-    if(this.stage) void this.play();
+    if(this.stage) this.#showAgain();
     this.#changed();
   }
 
-  async play(): Promise<void> {
+  #showAgain(): void {
+    if(this.held === undefined) void this.#show();
+    else void this.#seek();
+  }
+
+  /** From the start. */
+  play(): Promise<void> {
+    this.held = undefined;
+    return this.#show();
+  }
+
+  async #show(): Promise<void> {
     const asked = ++this.#asked;
     clearTimeout(this.#repeating);
     this.problem = undefined;
@@ -333,7 +435,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
     if(!this.odysseyModel || !this.#host || this.isOpening) return;
     try{
       if(!this.stage && !(await this.#openStage())) return;
-      if(asked !== this.#asked) return void this.play();
+      if(asked !== this.#asked) return void this.#showAgain();
       this.#isWanted = false;
       const { table, id } = await this.#makeTable();
       const effect = loadEffects(table).find((each) => each.id === id);
@@ -344,7 +446,8 @@ export class TabSpellDesignerState extends ModelFileTabState {
       this.#send();
       this.stage.setTables({ effects: table.toExportBuffer() });
       this.#pausedByHiding = false;
-      this.stage.play(ncs);
+      if(this.held === undefined) this.stage.play(ncs);
+      else await this.stage.playTo(ncs, this.held);
       if(!this.visible) this.#hidden();
     }catch(e){
       if(asked !== this.#asked) return;
@@ -384,8 +487,8 @@ export class TabSpellDesignerState extends ModelFileTabState {
     if(!this.stage) return;
     const { isPlaying } = this.stage;
     // Its name or how it plays may be new too, so that needs more than the model.
-    if(!isPlaying || KotOR.modelName(this.odysseyModel) !== this.#lastSent){
-      void this.play();
+    if(!isPlaying || this.held !== undefined || KotOR.modelName(this.odysseyModel) !== this.#lastSent){
+      this.#showAgain();
       return;
     }
     try{
@@ -425,7 +528,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
   }
 
   #again(): void {
-    if(!this.repeat || !this.visible) return;
+    if(!this.repeat || !this.visible || this.held !== undefined) return;
     clearTimeout(this.#repeating);
     this.#repeating = setTimeout(() => void this.play(), REPEAT_MS);
   }
@@ -437,6 +540,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
     clearTimeout(this.#repeating);
     this.#pausedByHiding = false;
     this.#isWanted = false;
+    this.held = undefined;
     this.stage?.close();
     this.stage = undefined;
     this.#sentAs = this.#lastSent = undefined;

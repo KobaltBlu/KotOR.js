@@ -9,6 +9,7 @@ import { ChangeList } from "@apps/forge/components/tabs/tab-spell-designer/Value
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { ForgeButton } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
+import { startChanging } from "@apps/forge/spell-designer/curves";
 import { changingValues, missingValues, setRestValue, valueGroups, type EffectPart } from "@apps/forge/spell-designer/parts";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
@@ -19,8 +20,13 @@ export function AllSettings({ tab, part: { node } }: { tab: TabSpellDesignerStat
   const id = useId();
   const [isOpen, setIsOpen] = useState(false);
   const [wanted, setWanted] = useState("");
+  const [toChange, setToChange] = useState("");
   const missing = missingValues(node);
   const changing = changingValues(tab.odysseyModel, node);
+  // What nobody changes yet. A turn has no graph.
+  const steady = KotOR.trackTypesFor(node.nodeType).filter(({ type }) => type !== KotOR.OdysseyModelControllerType.Orientation && !changing.some((each) => each.type === type));
+  const change = steady.find(({ type }) => String(type) === toChange) ?? steady[0];
+  const { animation } = tab;
   const add = missing.find(({ type }) => String(type) === wanted) ?? missing[0];
   return (
     <details className="all-settings" onToggle={(e) => { if (e.target === e.currentTarget) setIsOpen(e.currentTarget.open); }}>
@@ -49,8 +55,21 @@ export function AllSettings({ tab, part: { node } }: { tab: TabSpellDesignerStat
               </PropRow>
             </SectionContainer>
           )}
-          {changing.length > 0 && (
+          {animation && change && (
             <SectionContainer name="Changes as It Plays">
+              <PropRow label="Value">
+                <span className="part-value">
+                  <select className="input" aria-label="Value to change over time" value={change.type} onChange={(e) => setToChange(e.target.value)}>
+                    {steady.map(({ type, label }) => <option key={type} value={type}>{label}</option>)}
+                  </select>
+                  <ForgeButton
+                    size="sm" title="It begins as it is now, with a graph to change it by"
+                    onClick={() => tab.drop(`${change.label} of ${node.name} over time`, () => startChanging(tab.odysseyModel, animation, node, change.type, Array<number>(KotOR.keyValueCount(change.type, node.nodeType)).fill(0)), node)}
+                  >
+                    Change over Time
+                  </ForgeButton>
+                </span>
+              </PropRow>
               {changing.map(({ type, label }) => (
                 <ChangeList key={type} tab={tab} node={node} type={type} label={label} step={0.01} isColor={/color/i.test(label) && KotOR.keyValueCount(type, node.nodeType) === 3} />
               ))}

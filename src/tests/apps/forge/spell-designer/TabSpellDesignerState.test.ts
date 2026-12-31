@@ -93,6 +93,50 @@ describe('the Spell Designer', () => {
     expect(names(tab)).toEqual(before);
   });
 
+  it('stays at the moment it was put at, or paused at', async () => {
+    const tab = await open();
+    const { length } = tab.animation!;
+    expect([tab.held, tab.playhead]).toEqual([undefined, 0]);
+    tab.seek(1.5);
+    expect([tab.held, tab.playheadHere]).toEqual([1.5, 1.5]);
+    tab.seek(99);
+    expect(tab.playheadHere).toBe(length);
+    tab.seek(-1);
+    expect(tab.playheadHere).toBe(0);
+
+    const stage = { isPlaying: true, paused: false, seconds: 0.7, setPaused(paused: boolean) { this.paused = paused; }, step() { this.seconds += 0.1; this.paused = true; } };
+    const other = await open();
+    other.stage = stage as never;
+    expect(other.playhead).toBe(0.7);
+    other.togglePause();
+    expect([other.held, stage.paused]).toEqual([0.7, true]);
+    other.step();
+    expect(other.held).toBeCloseTo(0.8, 6);
+    other.togglePause();
+    expect([other.held, stage.paused]).toEqual([undefined, false]);
+  });
+
+  it('undoes one drag at a time, however soon the next came', async () => {
+    const tab = await open();
+    tab.select('ecl_sparks');
+    const x = () => tab.part!.node.position.x;
+    const before = x();
+    for (const by of [1, 2]) tab.drop('Move', () => { tab.part!.node.position.x = by; }, tab.part!.node);
+    tab.undo();
+    expect(x()).toBe(1);
+    tab.undo();
+    expect(x()).toBe(before);
+  });
+
+  it('gives a copy of a part what the part does over time', async () => {
+    const tab = await open();
+    tab.select('ecl_sparks');
+    const doneBy = (name: string) => tab.animation!.nodes.find((node) => node.name === name)!.controllers.get(KotOR.OdysseyModelControllerType.BirthRate)!.data.map(({ time, value }) => [time, value]);
+    tab.duplicatePart(tab.part!);
+    expect(tab.selected).not.toBe('ecl_sparks');
+    expect(doneBy(tab.selected!)).toEqual(doneBy('ecl_sparks'));
+  });
+
   it('is saved whole, muted parts and all', async () => {
     const tab = await open();
     tab.modelFormat = 'binary';

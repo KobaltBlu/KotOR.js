@@ -1,9 +1,11 @@
-import React from "react";
+import React, { useState } from "react";
+import { CurveGraph } from "@apps/forge/components/tabs/tab-spell-designer/CurveGraph";
 import { PropRow } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelFields";
-import { ForgeNumberField } from "@apps/forge/components/ui";
+import { ForgeButton, ForgeNumberField } from "@apps/forge/components/ui";
 import { hexToRgb01, rgb01ToHex } from "@apps/forge/helpers/forgeColor";
 import type * as KotOR from "@apps/forge/KotOR";
-import { readValue, setKeyValues, setRestValue } from "@apps/forge/spell-designer/parts";
+import { setKeys, startChanging, stopChanging, valueAt, type CurveKey } from "@apps/forge/spell-designer/curves";
+import { readValue, setKeyValues, setRestValue, type PartKey } from "@apps/forge/spell-designer/parts";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 /** More keys than this are folded away. */
@@ -73,40 +75,81 @@ export function ValueField({ tab, node, type, label, otherwise = [0], unit, titl
           name={label} values={rest ?? otherwise} {...how}
           onCommit={(values) => tab.editModel(`rest:${type}:${node.uuid}`, `${label} of ${node.name}`, () => setRestValue(node, type, values), "look", node)}
         />
+        {tab.animation && (
+          <ForgeButton
+            size="sm" className="part-value__change" aria-label={`Change ${label.toLowerCase()} over time`} title="Change it over time, with a graph"
+            onClick={() => tab.drop(`${label} of ${node.name} over time`, () => startChanging(tab.odysseyModel, tab.animation!, node, type, otherwise), node)}
+          >
+            <svg width="16" height="12" viewBox="0 0 16 12" aria-hidden="true"><path d="M1 11 C6 11 5 1 10 1 S13 6 15 6" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>
+          </ForgeButton>
+        )}
       </span>
     </PropRow>
   );
 }
 
-/** What a value is at each time it is told to change. */
-export function ChangeList({ tab, node, type, label, unit, title, ...how }: Omit<ValueFieldProps, "otherwise">) {
-  const { changes } = readValue(tab.odysseyModel, node, type);
+/** What a value is over the time the effect plays: a graph, and its numbers. */
+export function ChangeList(props: Omit<ValueFieldProps, "otherwise">) {
+  const { changes } = readValue(props.tab.odysseyModel, props.node, props.type);
+  return <>{changes.map((change) => <Change key={change.animation} {...props} {...change} isOneOfMany={changes.length > 1} />)}</>;
+}
+
+function Change({ tab, node, type, label, unit, title, animation: name, keys, isOneOfMany, ...how }: Omit<ValueFieldProps, "otherwise"> & { animation: string; keys: PartKey[]; isOneOfMany: boolean }) {
+  const [picked, setPicked] = useState<number>();
+  const animation = tab.odysseyModel.animations.find((each) => each.name === name)!;
+  const say = `${label} of ${node.name}`;
+  const at = picked === undefined ? undefined : keys[picked];
+  const commit = (next: CurveKey[], isTyped = false): void => {
+    const edit = () => setKeys(tab.odysseyModel, animation, node, type, next);
+    if (isTyped) tab.editModel(`curve:${name}:${type}:${node.uuid}`, say, edit, "look", node);
+    else tab.drop(say, edit, node);
+  };
+  /** In the middle of the widest gap, or where the effect is held. */
+  const add = (): void => {
+    const held = tab.held === undefined || tab.animation !== animation ? undefined : tab.playheadHere;
+    const times = [0, ...keys.map(({ time }) => time), animation.length];
+    const gaps = times.slice(1).map((time, i) => ({ wide: time - times[i], middle: (time + times[i]) / 2 }));
+    const time = held !== undefined && !keys.some((key) => Math.abs(key.time - held) < 0.01) ? held : gaps.reduce((a, b) => (b.wide > a.wide ? b : a)).middle;
+    setPicked(keys.filter((key) => key.time <= time).length);
+    commit([...keys, { time, values: valueAt(keys, time) }]);
+  };
+  // A turn is four numbers that mean nothing one by one.
+  const hasGraph = keys[0].values.length < 4;
   return (
-    <>
-      {changes.map(({ animation, keys }) => (
-        <details key={animation} className="part-changes" open={keys.length <= FEW || undefined}>
-          <summary title={title}>
-            {unit ? `${label} (${unit})` : label}
-            <span className="part-changes__about">{changes.length > 1 ? `${animation}, ` : ""}{keys.length === 1 ? "set as it plays" : `changes ${keys.length} times`}</span>
-          </summary>
-          <ul>
-            {keys.map(({ frame, time, values }, i) => {
-              const at = `${Number(time.toFixed(3))} s`;
-              return (
-                <li key={i}>
-                  <span>{at}</span>
-                  <span className="part-value">
-                    <ValueInput
-                      name={`${label} at ${at}`} values={values} {...how}
-                      onCommit={(next) => tab.editModel(`key:${animation}:${i}:${type}:${node.uuid}`, `${label} of ${node.name} at ${at}`, () => setKeyValues(node, type, frame, next), "look", node)}
-                    />
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
-      ))}
-    </>
+    <div className="part-changes">
+      <p className="part-changes__name" title={title}>
+        {unit ? `${label} (${unit})` : label}
+        <span className="part-changes__about">{isOneOfMany ? `in ${name}` : "as it plays"}</span>
+      </p>
+      {hasGraph && (
+        <>
+          <CurveGraph name={say} keys={keys} length={animation.length} {...how} unit={unit} picked={picked} onPick={setPicked} onCommit={commit} now={tab.held !== undefined && tab.animation === animation ? tab.playheadHere : undefined} />
+          <div className="part-changes__do">
+            <ForgeButton size="sm" title="Or double-click on the graph" onClick={add}>Add Point</ForgeButton>
+            <ForgeButton size="sm" disabled={!at || keys.length < 2} onClick={() => { setPicked(undefined); commit(keys.filter((key) => key !== at)); }}>Delete Point</ForgeButton>
+            <ForgeButton size="sm" title="One value all the time: the most it is now" onClick={() => tab.drop(say, () => stopChanging(tab.odysseyModel, node, type), node)}>Keep Constant</ForgeButton>
+          </div>
+        </>
+      )}
+      <details open={(!hasGraph && keys.length <= FEW) || (how.isColor && keys.length <= FEW) || undefined}>
+        <summary>{how.isColor ? "Colours" : "Numbers"} ({keys.length})</summary>
+        <ul>
+          {keys.map(({ frame, time, values }, i) => {
+            const when = `${Number(time.toFixed(3))} s`;
+            return (
+              <li key={i} className={i === picked ? "is-picked" : undefined}>
+                <span>{when}</span>
+                <span className="part-value">
+                  <ValueInput
+                    name={`${label} at ${when}`} values={values} {...how}
+                    onCommit={(next) => tab.editModel(`key:${name}:${i}:${type}:${node.uuid}`, `${say} at ${when}`, () => setKeyValues(node, type, frame, next), "look", node)}
+                  />
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </details>
+    </div>
   );
 }

@@ -19,7 +19,10 @@ import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { StageCamera } from "@engine/spell-stage/StageCamera";
 import { makeStageModule, STAGE_ENEMIES, STAGE_FRIENDS, STAGE_NAME, STAGE_TARGET } from "@engine/spell-stage/makeStageModule";
+import { EffectVisualEffect } from "@engine/effects/EffectVisualEffect";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { Camera } from "@gpu/scene/Camera";
+import type { Matrix4 } from "@math";
 
 /** Someone of plain human shape, in both games: everything an effect can hang on is there. In light clothes, to stand out. */
 const LOOKS = { target: 'Jedi_White_Male_01', enemy: 'Jedi_Black_Male_01', friend: 'Jedi_White_Female_01' };
@@ -234,6 +237,25 @@ export class SpellStage {
     MDLLoader.loader.setDraft(name, OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false }));
     this.#drafts.add(name);
   }
+  /** The camera it is seen through. */
+  get lens(): Camera | undefined { return GameState.currentCamera; }
+
+  /** Where a model on the target is, and what a part of it hangs on if it has that part, while it is there. `root` names the model's own root. */
+  findPart(model: string, root: string, part: string): { root: Matrix4; parent?: Matrix4 } | undefined {
+    const target = GameState.module?.area?.creatures.find((creature) => tagOf(creature) === STAGE_TARGET);
+    for (const effect of target?.effects ?? []) {
+      if (!(effect instanceof EffectVisualEffect)) continue;
+      const shown = [effect.impact_model, effect.impact_root_model, effect.impact_head_model].find((each) => each?.name === model.toLowerCase());
+      const [top, parent] = [shown?.nodes.get(root.toLowerCase()), shown?.nodes.get(part.toLowerCase())?.parent];
+      if (!shown || !top) continue;
+      shown.flushPose();
+      parent?.updateWorldMatrix(true, false);
+      top.updateWorldMatrix(true, false);
+      return { root: top.matrixWorld.clone(), parent: parent?.matrixWorld.clone() };
+    }
+    return undefined;
+  }
+
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
   step(): void { this.#session.step(); }
   setSpeed(speed: number): void { this.#session.setSpeed(speed); }

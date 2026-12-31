@@ -1,5 +1,7 @@
 import React, { useEffect, useId, useReducer, useRef } from "react";
 import { EffectStart } from "@apps/forge/components/tabs/tab-spell-designer/EffectStart";
+import { EffectTimeline } from "@apps/forge/components/tabs/tab-spell-designer/EffectTimeline";
+import { StageHandles } from "@apps/forge/components/tabs/tab-spell-designer/StageHandles";
 import { EffectDetails } from "@apps/forge/components/tabs/tab-spell-designer/EffectDetails";
 import { PartDetails } from "@apps/forge/components/tabs/tab-spell-designer/PartDetails";
 import { PartList } from "@apps/forge/components/tabs/tab-spell-designer/PartList";
@@ -53,7 +55,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
         <div className="tab-spell-builder__bar">
           <ForgeButton variant="primary" disabled={tab.isOpening} onClick={() => void tab.play()}>Play</ForgeButton>
           <ForgeButton disabled={!stage?.isPlaying} onClick={() => tab.togglePause()}>{stage?.isPlaying && stage.paused ? "Resume" : "Pause"}</ForgeButton>
-          <ForgeButton disabled={!stage?.isPlaying} title="Pause, and let one sixtieth of a second go by" onClick={() => stage?.step()}>Step</ForgeButton>
+          <ForgeButton disabled={!stage?.isPlaying} title="Pause, and let one sixtieth of a second go by" onClick={() => tab.step()}>Step</ForgeButton>
           <label htmlFor={`${id}-speed`}>Speed</label>
           <ForgeSelect id={`${id}-speed`} value={tab.speed} onChange={(e) => tab.setSpeed(Number(e.target.value))}>
             {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
@@ -61,6 +63,10 @@ export function TabSpellDesigner(props: BaseTabProps) {
           <label className="tab-spell-builder__check">
             <input type="checkbox" checked={tab.repeat} onChange={(e) => tab.setRepeat(e.target.checked)} />
             Loop
+          </label>
+          <label className="tab-spell-builder__check" title="Move, aim and widen the selected part on the stage">
+            <input type="checkbox" checked={tab.hasHandles} onChange={(e) => tab.setHandles(e.target.checked)} />
+            Handles
           </label>
           <label htmlFor={`${id}-place`}>Show</label>
           <ForgeSelect id={`${id}-place`} value={tab.place} title="On the stage. Each spell has its own say in this" onChange={(e) => tab.setPlace(e.target.value as ModelPlace)}>
@@ -87,7 +93,10 @@ export function TabSpellDesigner(props: BaseTabProps) {
           idle={tab.isOpening ? "Loading the stage…" : "Press Play to see the effect here."}
           onPause={() => tab.togglePause()}
           onPlay={() => void tab.play()}
-        />
+        >
+          {stage && !tab.isOpening && part && part.kind !== "other" && tab.hasHandles && <StageHandles tab={tab} part={part} />}
+        </StageView>
+        <EffectTimeline tab={tab} />
       </div>
 
       <section className="tab-spell-builder__side" aria-label="Details">

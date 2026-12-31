@@ -1,6 +1,7 @@
 import React from "react";
 import { PropRow, TextProp } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelFields";
 import { AllSettings } from "@apps/forge/components/tabs/tab-spell-designer/AllSettings";
+import { LifeGraph } from "@apps/forge/components/tabs/tab-spell-designer/LifeGraph";
 import { ChangeList, ValueField, ValueInput, type ValueFieldProps } from "@apps/forge/components/tabs/tab-spell-designer/ValueField";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
 import { ForgeButton, ForgeNumberField } from "@apps/forge/components/ui";
@@ -93,6 +94,8 @@ function Ages({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyMo
   const changing: { label: string; type: number; how: Omit<AgeRow, "label" | "types" | "otherwise"> }[] = [];
   return (
     <>
+      <h3>Over a particle's life</h3>
+      <LifeGraph tab={tab} node={node} />
       <table className="part-ages">
         <thead><tr><td />{AGES.map((age) => <th key={age} scope="col">{age}</th>)}</tr></thead>
         <tbody>
