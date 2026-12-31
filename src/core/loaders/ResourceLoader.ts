@@ -167,7 +167,7 @@ export class ResourceLoader {
       ResourceLoader.reportBadOverrideFile(file, e);
       return undefined;
     }
-    if(!data?.length){
+    if(!data || ResourceLoader.isUnusable(resId, data)){
       ResourceLoader.reportBadOverrideFile(file);
       return undefined;
     }
@@ -176,6 +176,11 @@ export class ResourceLoader {
       ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
     }
     return data;
+  }
+
+  /** An empty file is no use, but for a model's MDX: one of particles and lights alone has no shapes to put there. */
+  static isUnusable(resId: number, data: Uint8Array): boolean {
+    return !data.length && resId !== ResourceTypes['mdx'];
   }
 
   static hasOverrideFile(resId: number, resRef: string): boolean {

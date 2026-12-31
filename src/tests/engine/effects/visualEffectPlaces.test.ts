@@ -57,6 +57,16 @@ const ALL = { imp_impact_node: 'v_imp', imp_root_m_node: 'v_root', imp_headcon_n
 beforeEach(() => { mockEmitters.length = 0; });
 
 describe('where the models sit', () => {
+  it('a model at the feet leaves no room for a look over the body', async () => {
+    const shell = async (row: any) => {
+      const effect = await apply({ progfx_duration: '1420', ...row }, GameObjectType.Creature, mockModel('p_bast', ['impact']));
+      return effect.object.forceShieldTexture;
+    };
+    expect(await shell({})).toMatch(/^fx_tex_/);
+    expect(await shell({ imp_impact_node: 'v_imp' })).toMatch(/^fx_tex_/);
+    expect(await shell({ imp_root_m_node: 'v_root' })).toBeUndefined();
+  });
+
   it('a creature wears a head effect on its face', async () => {
     const body = mockModel('n_body', ['impact', 'talkdummy', 'headconjure']);
     await apply(ALL, GameObjectType.Creature, body);

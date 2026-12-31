@@ -129,6 +129,9 @@ export class AudioEmitter {
 
   disabled: boolean = false;
 
+  /** Sounds that play once are left out: the game is being run ahead, and they would all come at once. */
+  static skipOneShots = false;
+
   /**
    * GetWithinRangeOfListener: positional sources are in range when
    * distance-to-listener <= maxDistance. Globals (2D) are always in range.
@@ -849,7 +852,7 @@ export class AudioEmitter {
   async playSoundFireAndForget(resRef = '', streamed: boolean | 'voice' = false): Promise<AudioBufferSourceNode>{
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
-    if(this.disabled){ return; }
+    if(this.disabled || AudioEmitter.skipOneShots){ return; }
     const isCreatureSound = !streamed && this.type === AudioEmitterType.POSITIONAL && /^[cnp]_/i.test(resRef);
     const isStream = !!streamed || isCreatureSound;
     const creatureSound = isCreatureSound ? AudioEmitter.takeCreatureSound() : 0;
@@ -957,6 +960,7 @@ export class AudioEmitter {
     this.rebindContext();
     if(resRef == '****' || !resRef?.length){ return; }
     if(this.disabled || !this.isWithinListenerRange()){ return; }
+    if(AudioEmitter.skipOneShots && !this.isLooping){ return; }
     this.disposeCurrentSound();
     this.releaseCurrentVoice();
 

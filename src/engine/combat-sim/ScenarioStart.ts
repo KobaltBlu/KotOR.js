@@ -37,7 +37,7 @@ export function setScenarioGlobals(globals: CombatScenario['start']['globals']):
   return notes;
 }
 
-function setFaction(creature: Creature, factionId: number): void {
+export function setFaction(creature: Creature, factionId: number): void {
   creature.faction = GameState.FactionManager.factions.get(factionId);
   creature.factionId = factionId;
   GameState.FactionManager.AddCreatureToFaction(creature);

@@ -553,6 +553,8 @@ export class ForgeState {
         }catch(e){
           console.warn('language service init failed', e);
         }
+        // Later than the game's own files: whoever lists its constants reads them again.
+        this.processEventListener('onScriptNamesReady', []);
         resolve();
       };
       KotOR.ResourceLoader.loadResource(KotOR.ResourceTypes.nss, 'nwscript').then(

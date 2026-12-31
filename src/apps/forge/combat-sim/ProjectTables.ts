@@ -6,6 +6,7 @@ import { addPower, cellOf, setCells } from "@apps/forge/combat-sim/powerTable";
 
 export const POWERS_FILE = 'spells.2da';
 export const TEXT_FILE = 'dialog.tlk';
+export const EFFECTS_FILE = 'visualeffects.2da';
 
 /** A power as a form leaves it. */
 export interface PowerChange {
@@ -18,22 +19,38 @@ export interface PowerChange {
   description?: string;
 }
 
-/** The project's own power table and game text. The game's are only read. */
+/** The project's own tables of powers and effects and its game text. The game's are only read. */
 export class ProjectTables {
   async read(): Promise<KotOR.TableFiles> {
-    const [powers, text] = await Promise.all([POWERS_FILE, TEXT_FILE].map(async (name) => {
+    const [powers, text, effects] = await Promise.all([POWERS_FILE, TEXT_FILE, EFFECTS_FILE].map(async (name) => {
       const path = await ProjectFileSystem.locate(name);
       return path ? ProjectFileSystem.readFile(path) : undefined;
     }));
-    return { powers, text };
+    return { powers, text, effects };
   }
 
   /** Where each is in the project, or would go. */
-  async paths(): Promise<{ powers: string; text: string }> {
+  async paths(): Promise<{ powers: string; text: string; effects: string }> {
     return {
       powers: await ProjectFileSystem.locate(POWERS_FILE) ?? `${GAME_OVERRIDE_DIR}/${POWERS_FILE}`,
       text: await ProjectFileSystem.locate(TEXT_FILE) ?? TEXT_FILE,
+      effects: await ProjectFileSystem.locate(EFFECTS_FILE) ?? `${GAME_OVERRIDE_DIR}/${EFFECTS_FILE}`,
     };
+  }
+
+  /** The project's table of effects, or a copy of the game's. */
+  async effects(): Promise<KotOR.TwoDAObject> {
+    const { effects } = await this.read();
+    // Not the one in use, which may be a project's.
+    return new KotOR.TwoDAObject(effects ?? await KotOR.ResourceLoader.loadGameResource(KotOR.ResourceTypes['2da'], 'visualeffects'));
+  }
+
+  /** Change the project's table of effects, which begins as the game's. */
+  async changeEffects<T>(change: (table: KotOR.TwoDAObject) => T): Promise<T> {
+    const table = await this.effects();
+    const changed = change(table);
+    await write((await this.paths()).effects, table.toExportBuffer());
+    return changed;
   }
 
   /** Change or add a power. Returns its row. */

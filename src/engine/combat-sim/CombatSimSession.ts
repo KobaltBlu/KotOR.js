@@ -27,11 +27,13 @@ import { EngineMode, EngineState } from "@engine/enums/engine";
 import { ResourceLoader } from "@engine/loaders";
 import { AutoPauseManager, GameOverManager, InventoryManager } from "@engine/managers";
 import type { GameObject, Module } from "@engine/module";
+import { Dice } from "@core/utility/Dice";
 import { seedNewGameGlobals } from "@engine/module/creature/autoBalance";
 import type { Creature } from "@engine/module/creature/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { standCreatedCreature } from "@engine/nwscript/createObject";
+import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { ForgePreviewHost } from "@engine/preview/ForgePreviewHost";
 import { flushWorldRoots } from "@engine/render/worldMatrix";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
@@ -52,6 +54,8 @@ const FOE_RANGE = 40;
 
 /** Steps between two breaks for the page, when a fight is played out unseen. */
 const STEPS_AT_ONCE = 10;
+/** How long to wait in all for the models of effects, while running ahead, in milliseconds. */
+const LONGEST_LOAD = 3000;
 /** Game seconds that things have to stay settled for the fight to be over. */
 const OVER_AFTER = 1;
 
@@ -111,6 +115,10 @@ export interface CombatSimOptions {
   scripts: ReadonlyMap<string, Uint8Array>;
   /** Tables to use in place of the game's. */
   tables?: TableFiles;
+  /** Where the module comes from, when the game has none by the scenario's name for it. */
+  archives?: () => Promise<ERFObject[]>;
+  /** What someone else who wants the game is told. */
+  inUse?: string;
 }
 
 /**
@@ -121,6 +129,9 @@ export interface CombatSimOptions {
 export class CombatSimSession {
   /** The fight being run. There is one game to a page, so only one at a time. */
   static current: CombatSimSession | null = null;
+
+  /** What someone else who wants the game is told meanwhile. */
+  readonly inUse: string;
 
   /** Told when something other than the time and vitality changed. */
   onChange: (() => void) | null = null;
@@ -135,6 +146,7 @@ export class CombatSimSession {
   notes: string[] = [];
 
   readonly #rest = new LoopRest(() => this.#phase === 'loading' || this.#phase === 'stopped' ? 'loading' : this.paused ? 'still' : 'moving');
+  readonly #ownArchives: CombatSimOptions['archives'];
   #phase: CombatSimPhase = 'loading';
   #speed = 1;
   #scenario: CombatScenario;
@@ -165,7 +177,9 @@ export class CombatSimSession {
   #clockOffset = 0;
   #before: { playerTemplate: GFFObject; actualPlayerTemplate: GFFObject; skipAutoSave: boolean; saves: SaveGame[] };
 
-  private constructor({ scenario, builds, scripts }: CombatSimOptions){
+  private constructor({ scenario, builds, scripts, archives, inUse }: CombatSimOptions){
+    this.inUse = inUse ?? 'A combat simulator fight is running. Stop it first.';
+    this.#ownArchives = archives;
     this.#scenario = scenario;
     this.#builds = builds;
     this.#scripts = new Map(scripts);
@@ -181,7 +195,7 @@ export class CombatSimSession {
 
   /** Load the scenario and begin. `host` is the element the game is shown in. */
   static async start(host: HTMLElement, options: CombatSimOptions): Promise<CombatSimSession> {
-    if (CombatSimSession.current) throw new Error('A fight is already running.');
+    if (CombatSimSession.current) throw new Error(CombatSimSession.current.inUse);
     if (GameState.module || GameState.loadingModule) throw new Error('The game is already running a module. Stop that first.');
     CombatSimSession.checkGame(options.scenario);
 
@@ -351,7 +365,7 @@ export class CombatSimSession {
   /** The module's own archives, with the scenario's scripts in one that comes first. */
   async #archives() {
     const { module } = this.#scenario;
-    const archives = await GameState.Module.GetModuleArchives(module);
+    const archives = await (this.#ownArchives?.() ?? GameState.Module.GetModuleArchives(module));
     if (!archives.some((archive) => archive.hasResource('module', ResourceTypes.ifo))) {
       throw new Error(`There is no module "${module}" in the game.`);
     }
@@ -405,11 +419,16 @@ export class CombatSimSession {
     this.#rest.setShown(shown);
   }
 
+  /** Draw again for a moment: something changed that a paused game shows. */
+  wake(): void {
+    this.#rest.wake();
+  }
+
   /** Pause, and let one sixtieth of a second of the game go by. */
   step(): void {
     if (!this.#playable) return;
     this.setPaused(true);
-    this.#rest.wake();
+    this.wake();
     const update = GameState.Mode === EngineMode.INGAME ? GameLoop.UpdateIngame
       : GameState.Mode === EngineMode.DIALOG ? GameLoop.UpdateDialog : undefined;
     if (!update) return;
@@ -571,6 +590,57 @@ export class CombatSimSession {
 
   get casting(): boolean { return !!this.#cast; }
 
+  #isAhead = false;
+
+  /**
+   * Run the cast on to `seconds` after it began, without its sounds and as fast as it goes, and pause there.
+   * Particles only move when they are drawn, so each step is. False when it was called off or the cast ended first.
+   * With a `seed` chance is the same each time.
+   */
+  async runAhead(
+    seconds: number, { beforeDraw, isOff, seed }: { beforeDraw?: () => void; isOff?: () => boolean; seed?: number } = {},
+  ): Promise<boolean> {
+    const cast = this.#cast;
+    const goesOn = () => !!cast && this.#cast === cast && this.#playable && !isOff?.();
+    // One that was called off has to put the loop back first.
+    while (this.#isAhead) await nextTask();
+    if (!goesOn()) return false;
+    this.#isAhead = true;
+    const { holdTick, fixedDelta } = GameLoop;
+    let patience = LONGEST_LOAD;
+    const steady = seed === undefined ? undefined : new SteadySteps(seed, STEP_SECONDS);
+    GameLoop.holdTick = () => true;
+    GameLoop.fixedDelta = STEP_SECONDS;
+    AudioEmitter.skipOneShots = true;
+    try {
+      this.setPaused(true);
+      for (let i = 1; goesOn(); i++) {
+        if (steady) steady.run(() => this.step());
+        else this.step();
+        const began = performance.now();
+        while (goesOn() && this.#awaitsModels() && performance.now() - began < patience) await nextTask();
+        patience -= performance.now() - began;
+        if (i % STEPS_AT_ONCE === 0) await nextTask();
+        if (!goesOn()) break;
+        beforeDraw?.();
+        drawRunning();
+        if (cast!.recorder.record.length >= seconds - STEP_SECONDS / 2) return true;
+      }
+      return false;
+    } finally {
+      this.#isAhead = false;
+      AudioEmitter.skipOneShots = false;
+      GameLoop.fixedDelta = fixedDelta;
+      GameLoop.holdTick = this.phase === 'stopped' ? null : holdTick;
+      this.wake();
+    }
+  }
+
+  /** Whether an effect has begun whose model is still being loaded. */
+  #awaitsModels(): boolean {
+    return [...this.#near().flatMap(({ effects }) => effects), ...GameState.module.effects].some((effect) => effect?.isLoadingModels);
+  }
+
   /** Every cast from now on begins from how things stand now. */
   setStage(): void {
     if (!this.#playable || this.#cast) return;
@@ -616,7 +686,7 @@ export class CombatSimSession {
     if (framed !== this.#framed) frame(caster, target);
     this.#framed = framed;
 
-    const undo = [holdSaves(people, order.saves), order.quiet ? silence(people) : () => {}];
+    const undo = [holdSaves(people, order.saves), order.dice ? holdDice() : () => {}, order.quiet ? silence(people) : () => {}];
     caster.combatData.lastSpellTarget = target;
     const root = order.script && this.#rootScript(order.script);
     const recorder = new CastRecorder({ order, caster, target, people, root });
@@ -778,6 +848,17 @@ export class CombatSimSession {
   }
 }
 
+/** Draw the game as it is while it runs: a paused one's particles stand still. */
+function drawRunning(): void {
+  const { State } = GameState;
+  GameState.State = EngineState.RUNNING;
+  try {
+    GameLoop.present();
+  } finally {
+    GameState.State = State;
+  }
+}
+
 /** Lets the page do what it has waiting. A timer would wait longer than that. */
 function nextTask(): Promise<void> {
   return new Promise((resolve) => {
@@ -858,6 +939,15 @@ function holdSaves(people: Creature[], saves: CastOrder['saves']): () => void {
   return () => {
     for (const creature of people) for (const each of throws) Reflect.deleteProperty(creature, each);
   };
+}
+
+const DICE = { rollD2: 2, rollD3: 3, rollD4: 4, rollD6: 6, rollD8: 8, rollD10: 10, rollD12: 12, rollD20: 20, rollD100: 100 } as const;
+
+/** Have all dice come out average. Returns what lets them roll again. */
+function holdDice(): () => void {
+  const own = Object.fromEntries(Object.keys(DICE).map((roll) => [roll, Dice[roll as keyof typeof DICE]]));
+  for (const [roll, sides] of Object.entries(DICE)) Dice[roll as keyof typeof DICE] = (times = 0) => Math.round(times * (sides + 1) / 2);
+  return () => { Object.assign(Dice, own); };
 }
 
 /** Take away the scripts of everyone, and of the triggers they could be put down in. Returns what gives them back. */

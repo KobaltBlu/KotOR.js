@@ -52,7 +52,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
-import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { gameInput, isGameKeyTarget } from "@engine/controls/gameKeyTarget";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { nextScreenshotName } from "@engine/controls/screenshotName";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";
@@ -315,6 +315,7 @@ export class IngameControls {
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if(gameInput.off) return;
       // The console and debug menu keys work from anywhere, the debug menu's own fields included.
       const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
       if(!isGameKeyTarget(e.target, this.element) && !isConsoleToggleKey(e, languageId) && !isDebugMenuKey(e)) return;
@@ -2029,7 +2030,7 @@ export class IngameControls {
     this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
 
-    if(tickScriptInputHold(delta) || GameState.areaTransitionPending || isSaving()){
+    if(tickScriptInputHold(delta) || gameInput.off || GameState.areaTransitionPending || isSaving()){
       this.holdInput(delta);
       return;
     }

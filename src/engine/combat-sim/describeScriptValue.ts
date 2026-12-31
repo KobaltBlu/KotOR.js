@@ -11,7 +11,7 @@ const number = (value: number) => String(Number(value.toFixed(2)));
 const point = ({ x, y, z }: Vector3) => `(${number(x)}, ${number(y)}, ${number(z)})`;
 
 /** Words out of a name in capitals and lower case, as "MovementSpeedDecrease". */
-const words = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase());
+const words = (name: string) => name.replace(/([a-z])([A-Z])|([A-Z])([A-Z][a-z])/g, '$1$3 $2$4').replace(/^./, (c) => c.toUpperCase());
 
 /** Name of an object as people know it, with its tag when that is all it has. */
 export function describeObject(object: GameObject | undefined): string {

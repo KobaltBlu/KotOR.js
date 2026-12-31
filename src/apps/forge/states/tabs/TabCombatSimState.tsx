@@ -755,7 +755,7 @@ export class TabCombatSimState extends TabState {
     if (!ForgeState.hasGameData) return 'The game’s files are needed: use File, Load Game Directory first.';
     if (ModulePreviewSession.active) return 'A module preview is running. Exit it first.';
     const { current } = KotOR.CombatSimSession;
-    if (current && current !== this.session) return 'Another fight is running in another tab. Stop it first.';
+    if (current && current !== this.session) return current.inUse;
     return undefined;
   }
 

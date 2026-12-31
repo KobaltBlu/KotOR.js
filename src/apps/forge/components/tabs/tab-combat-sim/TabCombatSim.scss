@@ -306,6 +306,43 @@
     margin-bottom: 4px;
   }
 
+  &__icon {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+
+    > span {
+      width: 40px;
+      height: 40px;
+      background: #000;
+    }
+  }
+
+  &__icons {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: 4px;
+    max-height: 190px;
+    overflow: auto;
+
+    button {
+      padding: 2px;
+      border: 2px solid transparent;
+      background: #000;
+      cursor: pointer;
+
+      &:hover {
+        border-color: var(--forge-text-muted);
+      }
+
+      &[aria-pressed="true"] {
+        border-color: var(--forge-accent);
+      }
+    }
+  }
+
   p.move-form__problem {
     color: var(--forge-danger-text);
   }

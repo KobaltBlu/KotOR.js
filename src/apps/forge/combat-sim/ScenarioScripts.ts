@@ -69,10 +69,10 @@ export class ScenarioScripts {
   /** The scripts' files by lower-case name, as they were last looked for. */
   #files = new Map<string, string>();
 
-  /** Folders from the project's folder. A script in a later one wins over an earlier one's. */
+  /** Folders from the project's folder, which is "." itself. A script in a later one wins over an earlier one's. */
   constructor(folders: readonly string[]){
-    this.#newest = folders.length ? normalizeProjectRel(folders[folders.length - 1]).replace(/^\.\/|\/$/g, '') : undefined;
-    this.#folders = folders.map((folder) => normalizeProjectRel(folder).replace(/^\.\//, '').toLowerCase());
+    this.#newest = folders.length ? normalizeProjectRel(folders[folders.length - 1]).replace(/^\.(?:\/|$)|\/$/g, '') : undefined;
+    this.#folders = folders.map((folder) => normalizeProjectRel(folder).replace(/^\.(?:\/|$)/, '').toLowerCase());
   }
 
   /** Whether a saved file can change the fight. */

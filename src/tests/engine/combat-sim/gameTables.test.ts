@@ -63,6 +63,26 @@ describe('a project’s tables', () => {
     expect(TLKManager.TLKStrings).toBe(strings);
   });
 
+  test('have effects of their own', () => {
+    const game = TwoDAManager.datatables.get('visualeffects');
+    const own = table(['label', 'imp_impact_node'], ['VFX_A']);
+    TwoDAManager.datatables.set('visualeffects', own);
+    const shown = () => Object.values(TwoDAManager.datatables.get('visualeffects').rows).map((row: any) => row.label);
+    try {
+      const tables = new GameTables();
+      tables.lay({ effects: table(['label', 'imp_impact_node'], ['VFX_A', 'VFX_MINE']).toExportBuffer() });
+      expect(shown()).toEqual(['VFX_A', 'VFX_MINE']);
+      tables.lay({ powers: powers('A').toExportBuffer() });
+      expect(shown()).toEqual(['VFX_A']);
+      expect(() => tables.lay({ effects: powers('A').toExportBuffer() })).toThrow('not a table of effects');
+      tables.restore();
+      expect(TwoDAManager.datatables.get('visualeffects')).toBe(own);
+    } finally {
+      if (game) TwoDAManager.datatables.set('visualeffects', game);
+      else TwoDAManager.datatables.delete('visualeffects');
+    }
+  });
+
   test('change nothing when there are none, or when one is not a table of powers', () => {
     const { spells } = SWRuleSet;
     const tables = new GameTables();

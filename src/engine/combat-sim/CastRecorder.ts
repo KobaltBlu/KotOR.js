@@ -34,6 +34,7 @@ const JUMP_BYTES = 6;
 const SHAPES: CastReach['shape'][] = ['cylinder', 'cone', 'square', 'cone', 'circle'];
 
 const place = ({ x, y, z }: Vector3): CastPoint => [x, y, z];
+const madeOf = ({ type, intList }: GameEffect): { type: number; numbers: number[] } => ({ type, numbers: [...intList] });
 
 /** Writes down what a cast does, as the engine plays it. */
 export class CastRecorder {
@@ -53,6 +54,8 @@ export class CastRecorder {
   /** The entry of every effect seen; none for the ones from before. */
   readonly #effects = new Map<GameEffect, number | undefined>();
   readonly #health = new Map<number, number>();
+  readonly #until: CastOrder['until'];
+  readonly #shownBefore: ReadonlySet<GameEffect>;
   #flight: SpellCastInstance | undefined;
   #shapeReach: CastReach | undefined;
   #lastChange = 0;
@@ -64,6 +67,8 @@ export class CastRecorder {
     this.#people = people;
     this.#root = root;
     this.#power = order.power;
+    this.#until = order.until ?? 'quiet';
+    this.#shownBefore = new Set([...people.flatMap(({ effects }) => effects), ...GameState.module.effects]);
     this.record = {
       caster: caster.id,
       target: target.id,
@@ -117,8 +122,8 @@ export class CastRecorder {
     }
     if (definition.name.startsWith('GetDistance')) this.#measured(id, definition.name, script, instruction, args, value);
     else if (definition.name === 'GetFirstObjectInShape') this.#searched(id, script, args);
-    else if (definition.name === 'ApplyEffectToObject') this.#applied(id, args[1], args[0], args[2]);
-    else if (definition.name === 'ApplyEffectAtLocation') this.#applied(id, args[1], args[0]);
+    else if (definition.name === 'ApplyEffectToObject') this.#applied(id, args[1], args[0], args[3], args[2]);
+    else if (definition.name === 'ApplyEffectAtLocation') this.#applied(id, args[1], args[0], args[3], undefined, args[2]?.position);
   };
 
   /** Runs are over within a moment, so the same script at a later one is running again. */
@@ -136,14 +141,14 @@ export class CastRecorder {
     const id = pieces.length;
     const jump = script.nwscript.instructions.get((script.subRoutines[0]?.returnAddress ?? 0) - JUMP_BYTES);
     pieces.push({
-      id, at, wait, script: script.name, by: describeObject(script.caller), unrelated: !ours,
+      id, at, wait, script: script.name, by: describeObject(script.caller), caller: script.caller?.id, unrelated: !ours,
       begins: jump && jump.address + jump.offset,
     });
     this.#pieces.set(script, id);
     return id;
   }
 
-  #applied(command: number, effect: GameEffect, duration: number, on?: GameObject): void {
+  #applied(command: number, effect: GameEffect, duration: number, seconds: number, on?: GameObject, spot?: Vector3): void {
     const at = this.#now;
     for (const each of effectsIn(effect)) {
       const id = this.record.effects.length;
@@ -154,6 +159,9 @@ export class CastRecorder {
       this.record.effects.push({
         id, on: on?.id, at, command,
         name: describeEffect(each),
+        ...madeOf(each),
+        seconds: !lasts ? undefined : duration === GameEffectDurationType.TEMPORARY ? seconds : Infinity,
+        place: spot && place(spot),
         until: copy && lasts ? undefined : at,
         refused: !!on && lasts && !copy,
       });
@@ -217,6 +225,7 @@ export class CastRecorder {
       shape: SHAPES[shape] ?? 'circle',
       outline: shapeOutline(shape, size, center, from),
       asked: this.#people.map((creature) => ({
+        id: creature.id,
         name: describeObject(creature),
         position: place(creature.position),
         distance: creature.position.distanceTo(center),
@@ -238,11 +247,11 @@ export class CastRecorder {
         if (!effect || this.#effects.has(effect)) continue;
         const id = record.effects.length;
         this.#effects.set(effect, id);
-        record.effects.push({ id, on: creature.id, at, name: describeEffect(effect), refused: false });
+        record.effects.push({ id, on: creature.id, at, name: describeEffect(effect), refused: false, ...madeOf(effect) });
       }
       this.#checkHealth(creature);
     }
-    let lasting = false;
+    let lasting = this.#until === 'faded' && this.#isShowing();
     for (const [effect, id] of this.#effects) {
       if (id === undefined) continue;
       const entry = record.effects[id];
@@ -251,12 +260,19 @@ export class CastRecorder {
       if (!on?.effects.includes(effect)) {
         entry.until = at;
         this.#lastChange = at;
-      } else if (effect.getDurationType() === GameEffectDurationType.TEMPORARY) {
+      } else if (this.#until !== 'given' && effect.getDurationType() === GameEffectDurationType.TEMPORARY) {
         lasting = true;
       }
     }
     if (at >= LONGEST_SECONDS) this.stop('too long');
     else if (!lasting && !this.#pending(at) && at - this.#lastChange >= QUIET_SECONDS) this.stop('done');
+  }
+
+  /** Whether something the cast began can still be seen. */
+  #isShowing(): boolean {
+    const began = (effect: GameEffect) => !this.#shownBefore.has(effect) && effect.getDurationType() !== GameEffectDurationType.PERMANENT;
+    return GameState.module.effects.some(began)
+      || this.#people.some(({ effects, endingVisuals }) => endingVisuals.length > 0 || effects.some((effect) => effect && began(effect)));
   }
 
   #pending(at: number): boolean {

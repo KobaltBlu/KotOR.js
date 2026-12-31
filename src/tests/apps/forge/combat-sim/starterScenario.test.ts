@@ -15,4 +15,12 @@ describe('a new scenario', () => {
     expect(problems).toEqual([]);
     expect(value).toMatchObject({ game, scripts: [], foes: [{ hostile: true, offset: [0, 6] }], casts: [{ by: 'hero', power: 'Force Push' }] });
   });
+
+  test('can have a power to try in it', () => {
+    const { value, problems } = readCombatScenario(starterScenario('k2', { name: 'My "Shock"', folder: 'scripts', power: 290, onSelf: false }));
+    expect(problems).toEqual([]);
+    expect(value).toMatchObject({ name: 'My "Shock"', scripts: ['scripts'], casts: [{ name: 'My "Shock"', by: 'hero', power: 290 }] });
+    const inProject = readCombatScenario(starterScenario('k1', { name: 'Shock', folder: '', power: 132, onSelf: true }));
+    expect(inProject).toMatchObject({ problems: [], value: { scripts: ['.'], casts: [{ by: 'hero', at: 'hero' }] } });
+  });
 });

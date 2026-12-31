@@ -4,28 +4,13 @@
  */
 import { beforeAll, describe, expect, test } from '@jest/globals';
 import type { NWScriptParser } from '@core/nwscript/compiler/NWScriptParser';
-import { NWScriptCompiler } from '@core/nwscript/compiler/NWScriptCompiler';
 import { moveFromTemplate, namesFor, MOVE_SHAPES, type MoveKind, type MoveShape } from '@apps/forge/combat-sim/moveTemplates';
 import { insertStep, placeForStep } from '@apps/forge/combat-sim/scriptParts';
 import { STEP_FORMS, stepProblem, writeStep, type ScriptStep, type StepKind } from '@apps/forge/combat-sim/scriptSteps';
-import { nwscriptHeaderParser } from '@/tests/helpers/nwscriptHeader';
+import { errorsIn, nwscriptHeaderParser } from '@/tests/helpers/nwscriptHeader';
 
 const SHAPES = Object.keys(MOVE_SHAPES) as MoveShape[];
 const names = namesFor('Shock Test');
-
-/** The header made for tests lacks most of the game's constants, so those a script uses are given to it here. */
-function withConstants(source: string): string {
-  const used = new Set(source.match(/\b(?:ANIMATION|BODY|CREATURE|DAMAGE|DURATION|REPUTATION|SHAPE|VFX)_\w+/g));
-  return `${[...used].map((name) => `int ${name} = 1;`).join('\n')}\n${source}`;
-}
-
-function errorsIn(parser: NWScriptParser, source: string): string[] {
-  parser.parseScript(withConstants(source));
-  if (parser.errors.length) return parser.errors.map((error: any) => String(error.message ?? error));
-  const compiler = new NWScriptCompiler(parser.program as any, { target: 'retail' });
-  compiler.compile();
-  return compiler.errors.map((error: any) => String(error.message ?? error));
-}
 
 describe.each(['k1', 'k2'] as const)('in %s', (game) => {
   let parser: NWScriptParser;
