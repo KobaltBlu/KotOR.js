@@ -3,12 +3,12 @@ import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { PropRow, TextProp } from "./ModelFields";
 
 export interface MaterialTextureSectionProps {
   modelNode: KotOR.OdysseyModelNodeMesh;
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   editable: boolean;
 }
 
@@ -18,8 +18,8 @@ function getShaderDefines(material: KotOR.Gpu.Material): string[] {
 }
 
 /** The material the viewport draws this node's mesh with, once built. */
-function getMaterial(tab: TabModelViewerState, modelNode: KotOR.OdysseyModelNodeMesh): KotOR.Gpu.Material | undefined {
-  return tab.ui3DRenderer?.gpuView?.materialOf(tab.model, modelNode) ?? undefined;
+function getMaterial(tab: ModelEditor, modelNode: KotOR.OdysseyModelNodeMesh): KotOR.Gpu.Material | undefined {
+  return tab.model ? tab.ui3DRenderer?.gpuView?.materialOf(tab.model, modelNode) ?? undefined : undefined;
 }
 
 function colorHex(c: { r: number; g: number; b: number }): string {

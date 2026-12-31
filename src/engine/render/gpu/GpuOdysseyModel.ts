@@ -30,7 +30,7 @@ import { LipSyncPlayer, type LipSyncModelHost } from "@engine/audio/LipSyncPlaye
 import type { LIPObject } from "@core/resource/LIPObject";
 import { MDLLoader } from "@engine/loaders/MDLLoader";
 import { BLENDED_ALPHA, type GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
-import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, followAnimMesh, isModelFogged, isShadowCastingModel, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
+import { buildDynamicMesh, buildForceShieldMesh, buildShadowMesh, buildSkinMesh, castsPartShadow, followAnimMesh, isModelFogged, isShadowCastingModel, restScale, type OdysseyMaterialOptions } from "@engine/render/gpu/GpuModelBuilder";
 import { createGpuEmitter, supportsGpuEmitter, type GpuEmitterHandle, type GpuParticleSystem } from "@engine/render/gpu/GpuParticles";
 import { buildAabbMesh, type AabbNodeFaces } from "@engine/render/gpu/GpuAabbMesh";
 import { buildBoneMesh, buildHiddenMesh, placeBone, setBoneSelected } from "@engine/render/gpu/gpuEditorMeshes";
@@ -246,6 +246,7 @@ export class GpuOdysseyNode extends Node implements IAnimatedNode {
     }
     this.position.set(source.position.x, source.position.y, source.position.z);
     this.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    this.scale.setScalar(restScale(source));
   }
 }
 
@@ -1527,6 +1528,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     if (!source) return false;
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    node.scale.setScalar(restScale(source));
     this.animationManager.markNodeTransformDirty(node);
     node.updateMatrixWorld(true);
     this.posedThisFrame = true;
@@ -1552,6 +1554,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     node.controllers = source.controllers;
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    node.scale.setScalar(restScale(source));
     const pending: Promise<void>[] = [];
     const emitter = this.buildNodeContent(node, source, textures, pending, options);
     // With the MDL node unchanged, an animated mesh stays in the shape it was in.

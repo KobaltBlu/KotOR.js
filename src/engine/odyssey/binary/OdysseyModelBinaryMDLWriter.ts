@@ -806,7 +806,8 @@ export class OdysseyModelBinaryMDLWriter {
     }
     if(first?.isBezier){
       frames.forEach((f: any) => {
-        const a = f.a ?? f, b = f.b ?? f, c = f.c ?? f;
+        // What was edited is the key's own value; `a` is as it was read.
+        const a = f.x !== undefined ? f : f.a ?? f, b = f.b ?? f, c = f.c ?? f;
         values.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
       });
       return { columnCount: 0x13, values, packed: false };

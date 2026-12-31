@@ -1,11 +1,11 @@
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { CheckProp, TextProp } from "./ModelFields";
 
 export interface ReferenceSectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNodeReference;
   editable: boolean;
 }

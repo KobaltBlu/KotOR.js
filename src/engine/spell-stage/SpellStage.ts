@@ -10,13 +10,19 @@ import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { StandardFaction } from "@core/enums/nwscript/StandardFaction";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { applyLocalJump } from "@engine/actions/ActionJumpToPoint";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
 import { gameInput } from "@engine/controls/gameKeyTarget";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
 import { StageCamera } from "@engine/spell-stage/StageCamera";
 import { makeStageModule, STAGE_ENEMIES, STAGE_FRIENDS, STAGE_NAME, STAGE_TARGET } from "@engine/spell-stage/makeStageModule";
+import { EffectVisualEffect } from "@engine/effects/EffectVisualEffect";
 import type { Creature } from "@engine/module/creature/Creature";
+import type { Camera } from "@gpu/scene/Camera";
+import type { Matrix4 } from "@math";
 
 /** Someone of plain human shape, in both games: everything an effect can hang on is there. In light clothes, to stand out. */
 const LOOKS = { target: 'Jedi_White_Male_01', enemy: 'Jedi_Black_Male_01', friend: 'Jedi_White_Female_01' };
@@ -72,6 +78,7 @@ export class SpellStage {
   /** Counts plays, so that running ahead stops for a newer one. */
   #played = 0;
   #hasCrowd = true;
+  readonly #drafts = new Set<string>();
 
   private constructor(session: CombatSimSession, private readonly giveBack: () => void){
     this.#session = session;
@@ -214,6 +221,41 @@ export class SpellStage {
 
   /** Use other tables from the next play on. */
   setTables(tables: TableFiles): void { this.#session.setTables(tables); }
+  /**
+   * From the next play on, show this model under `name`, saved or not. It is
+   * written and read again first, so what shows is what its file would hold.
+   * Later changes to `model` need another call. Without one, the file is used.
+   */
+  setModel(name: string, model?: OdysseyModel): void {
+    if (!model) {
+      MDLLoader.loader.setDraft(name);
+      this.#drafts.delete(name);
+      return;
+    }
+    const game = GameState.GameKey === GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1;
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false, game });
+    MDLLoader.loader.setDraft(name, OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false }));
+    this.#drafts.add(name);
+  }
+  /** The camera it is seen through. */
+  get lens(): Camera | undefined { return GameState.currentCamera; }
+
+  /** Where a model on the target is, and what a part of it hangs on if it has that part, while it is there. `root` names the model's own root. */
+  findPart(model: string, root: string, part: string): { root: Matrix4; parent?: Matrix4 } | undefined {
+    const target = GameState.module?.area?.creatures.find((creature) => tagOf(creature) === STAGE_TARGET);
+    for (const effect of target?.effects ?? []) {
+      if (!(effect instanceof EffectVisualEffect)) continue;
+      const shown = [effect.impact_model, effect.impact_root_model, effect.impact_head_model].find((each) => each?.name === model.toLowerCase());
+      const [top, parent] = [shown?.nodes.get(root.toLowerCase()), shown?.nodes.get(part.toLowerCase())?.parent];
+      if (!shown || !top) continue;
+      shown.flushPose();
+      parent?.updateWorldMatrix(true, false);
+      top.updateWorldMatrix(true, false);
+      return { root: top.matrixWorld.clone(), parent: parent?.matrixWorld.clone() };
+    }
+    return undefined;
+  }
+
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
   step(): void { this.#session.step(); }
   setSpeed(speed: number): void { this.#session.setSpeed(speed); }
@@ -228,11 +270,17 @@ export class SpellStage {
 
   close(): void {
     this.#played++;
+    for (const name of [...this.#drafts]) this.setModel(name);
     GameStateEvents.removeEventListener('afterUpdate', this.#placeCamera);
     this.#session.onChange = null;
     this.#session.onCastEnd = null;
     this.#session.stop();
     this.giveBack();
+  }
+
+  /** Look at the target alone and at what is over it, now and when the view is reset. */
+  watchTarget(): void {
+    this.camera.startAt({ x: 0, y: APART, z: 1.7 }, 6.5);
   }
 
   readonly #placeCamera = () => {

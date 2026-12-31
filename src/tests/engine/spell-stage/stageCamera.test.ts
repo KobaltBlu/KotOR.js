@@ -42,4 +42,17 @@ describe('the camera of the spell stage', () => {
     expect(stage.view).toEqual(begun);
     expect(moved).toHaveBeenCalledTimes(3);
   });
+
+  test('can watch one place, which is then where it goes back to', () => {
+    const stage = new StageCamera();
+    const spot = new Vector3(0, 3, 1.7);
+    stage.startAt(spot, 5);
+    for (const again of [false, true]) {
+      if (again) { stage.turn(1, 0.2); stage.zoom(1.5); stage.reset(); }
+      const { x, y } = seen(stage, 1.5, spot.clone());
+      expect(x).toBeCloseTo(0);
+      expect(y).toBeCloseTo(0);
+      expect(stage.view.distance).toBe(5);
+    }
+  });
 });

@@ -83,6 +83,9 @@ export class MDLLoader {
   private missing: Set<string> = new Set();
   private missingScope: unknown = undefined;
 
+  /** Models used in place of the files of their name. */
+  private drafts: Map<string, OdysseyModel> = new Map();
+
   private isKnownMissing(resref: string): boolean {
     if(this.missingScope !== ResourceLoader.ModuleArchives){
       this.missing.clear();
@@ -128,6 +131,9 @@ export class MDLLoader {
     if(!resref){
       return undefined;
     }
+
+    const draft = this.drafts.get(resref);
+    if(draft) return draft;
 
     // Files of the project that changed are dropped from the cache first.
     if(ResourceLoader.ProjectFiles) await ResourceLoader.ProjectFiles.refresh();
@@ -230,6 +236,13 @@ export class MDLLoader {
     ModelCache.models.clear();
     this.pending.clear();
     this.missing.clear();
+  }
+
+  /** From the next load on, use this model for `resref` and not its file. Without a model, use the file again. */
+  setDraft(resref: string, model?: OdysseyModel){
+    const key = resref.toLocaleLowerCase();
+    if(model) this.drafts.set(key, model);
+    else this.drafts.delete(key);
   }
 
   /**

@@ -38,6 +38,7 @@ export * from "@engine/odyssey/edit/editRoomModel";
 export * from "@engine/odyssey/edit/editModelNode";
 export * from "@engine/odyssey/edit/editModelTree";
 export * from "@engine/odyssey/edit/editModelAnimation";
+export * from "@engine/odyssey/edit/editEffectModel";
 export * from "@engine/odyssey/edit/editModelGeometry";
 export * from "@engine/odyssey/edit/cutModel";
 export * from "@engine/odyssey/domain/populateMeshFromDecoded";

@@ -285,9 +285,9 @@ export const ModelViewerSidebarComponent = function(props: any){
 }
 
 /** The selected key's time and values, editable on the model's own animations. */
-function KeyFields(props: { tab: TabModelViewerState; track: { id: string; controllerType: number }; keyframe: KotOR.IOdysseyControllerFrameGeneric }) {
+function KeyFields(props: { tab: TabModelViewerState; track: { id: string; nodeName: string; nodeType: number; controllerType: number }; keyframe: KotOR.IOdysseyControllerFrameGeneric }) {
   const { tab, track, keyframe } = props;
-  const count = KotOR.keyValueCount(track.controllerType);
+  const count = KotOR.keyValueCount(track.controllerType, tab.odysseyModel?.nodes.get(track.nodeName.toLowerCase())?.nodeType ?? track.nodeType);
   const fields: { label: string; prop: 'time' | 'x' | 'y' | 'z' | 'w' | 'value' }[] = [{ label: 'Time', prop: 'time' }];
   if (count === 1) fields.push({ label: 'Value', prop: (keyframe as any).value !== undefined ? 'value' : 'x' });
   else {

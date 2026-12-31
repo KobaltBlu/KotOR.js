@@ -2,11 +2,11 @@ import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { PropRow, TripleProp } from "./ModelFields";
 
 export interface GeometrySectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNodeMesh;
   editable: boolean;
 }

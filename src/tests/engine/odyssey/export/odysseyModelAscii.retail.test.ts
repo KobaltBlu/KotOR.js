@@ -369,4 +369,16 @@ describe('names left empty', () => {
     const ref = part<OdysseyModelNodeReference>(parseOdysseyModelAscii(asciiModel('reference', ['refmodel', 'reattachable 1'])));
     expect([ref.modelName, ref.reattachable]).toEqual(['', 1]);
   });
+
+  it('keeps whose child each animated part is', () => {
+    const lines = asciiModel('dummy', ['position 0 0 1']).split(NL);
+    lines.splice(-2, 0, 'node dummy tip', '  parent part', 'endnode');
+    lines.splice(-1, 0, 'newanim spin probe', '  length 1', '  animroot probe',
+      'node dummy probe', '  parent NULL', 'endnode', 'node dummy part', '  parent probe', 'endnode', 'node dummy tip', '  parent part', 'endnode', 'doneanim spin probe');
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(parseOdysseyModelAscii(lines.join(NL)));
+    const again = parseOdysseyModelAscii(exportOdysseyModelAscii(OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false })));
+    const root = again.animations[0].rootNode;
+    expect(root.children.map(({ name }) => name)).toEqual(['part']);
+    expect(root.children[0].children.map(({ name }) => name)).toEqual(['tip']);
+  });
 });

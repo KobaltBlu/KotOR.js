@@ -32,3 +32,9 @@ declare module "*.svg" {
   const src: string;
   export default src;
 }
+
+/** Models written as text are bundled as strings. */
+declare module '*.mdl.ascii' {
+  const source: string;
+  export default source;
+}

@@ -2,6 +2,7 @@ import { EditorFile } from "@apps/forge/EditorFile";
 import { EditorFileOptions } from "@apps/forge/interfaces/EditorFileOptions";
 import { AudioPlayerState } from "@apps/forge/states/AudioPlayerState";
 import { ForgeState } from "@apps/forge/states/ForgeState";
+import { ModalShapeState } from "@apps/forge/states/modal/ModalShapeState";
 import { 
   TabAREEditorState, TabBIKPlayerState, TabCombatSimState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState, TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState, TabModelViewerState, TabPTHEditorState, TabSaveGameEditorState, TabSpellBuilderState, TabSSFEditorState, TabTextEditorState, TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState,
   TabUTDEditorState, TabUTEEditorState, TabUTIEditorState, TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState 
@@ -93,6 +94,9 @@ export class FileTypeManager {
       break;
       case 'spell':
         ForgeState.tabManager.addTab(new TabSpellBuilderState({editorFile: res}));
+      break;
+      case 'shape':
+        void ModalShapeState.Open(res);
       break;
       case 'vis':
       case 'hero':

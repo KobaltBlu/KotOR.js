@@ -1,6 +1,6 @@
 import React from "react";
 import * as KotOR from "@apps/forge/KotOR";
-import { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { TransformSection } from "./TransformSection";
 import { MeshSection } from "./MeshSection";
 import { GeometrySection } from "./GeometrySection";
@@ -16,7 +16,7 @@ import { AnimationControllersSection } from "./AnimationControllersSection";
 export interface NodePropertiesPanelProps {
   node: KotOR.GpuOdysseyNode;
   modelNode: KotOR.OdysseyModelNode;
-  tab: TabModelViewerState;
+  tab: ModelEditor;
 }
 
 const is = (nodeType: number, flag: number) => (nodeType & flag) === flag;

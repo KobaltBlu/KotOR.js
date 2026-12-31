@@ -10,7 +10,6 @@ import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
-import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
 import { layerCall, placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
 import { layersFromCast, type CopiedCast } from "@apps/forge/spell-builder/layersFromCast";
@@ -24,6 +23,7 @@ import {
 import {
   addLook, bodyLooks, EMPTY_LOOK, freeLookName, isOwnEffect, labelOf, lookNameProblem, readLook, removeLook, soundsIn, writeLook, type EffectLook, type ModelPlace,
 } from "@apps/forge/spell-builder/ownEffects";
+import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { loadPowers, type GamePower } from "@apps/forge/spell-builder/powerList";
 import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/spell-builder/spellPower";
 import { isAsExported, missingFunctions, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
@@ -37,7 +37,6 @@ import { TabState } from "@apps/forge/states/tabs/TabState";
 const REPEAT_MS = 500;
 /** Going through the list with an arrow key held plays only what it stops at. */
 const SETTLE_MS = 90;
-const IN_USE = "The Spell Builder is using the game. Close its stage first.";
 
 /** An edit that is part of the one before it, when it comes this soon. */
 const SAME_EDIT_MS = 600;
@@ -65,8 +64,7 @@ const messageOf = (e: unknown): string => (e instanceof Error ? e.message : Stri
 export class TabSpellBuilderState extends TabState {
 
   saveTypes: FilePickerAcceptType[] = [{ description: "Spell", accept: { "application/json": [".spell"] } }];
-  /** There is one game to a page, so one stage for all of these tabs. */
-  static #withStage?: TabSpellBuilderState;
+  readonly stageName = "Spell Builder";
 
   /** The element the stage is shown in. */
   host: HTMLElement | null = null;
@@ -169,6 +167,17 @@ export class TabSpellBuilderState extends TabState {
 
   static OpenNew(): void {
     ForgeState.tabManager.addTab(new TabSpellBuilderState());
+  }
+
+  /** Pick one of the user's own effects in the list, to put it into the spell that is open or a new one. */
+  static async ShowEffect(id: number): Promise<void> {
+    TabSpellBuilderState.Open();
+    const tab = ForgeState.tabManager.tabs.find((each): each is TabSpellBuilderState => each instanceof TabSpellBuilderState);
+    if(!tab) return;
+    await tab.#changing;
+    await tab.#loadEffects();
+    const effect = tab.effects.find((each) => each.id === id);
+    if(effect) tab.pick({ effect });
   }
 
   /** One that was never saved is called after the tool. */
@@ -333,7 +342,7 @@ export class TabSpellBuilderState extends TabState {
       const copy = await copyModel(look[place], look.name, this.models);
       this.models = [...this.models, copy.name].sort();
       await this.changeEffect(id, { [place]: copy.name });
-      await this.openModel(copy.name);
+      await this.openModel(copy.name, place);
     }catch(e){
       console.error("TabSpellBuilderState.editModelCopy", e);
       this.problem = `${look[place]} could not be copied. ${messageOf(e)}`;
@@ -341,12 +350,13 @@ export class TabSpellBuilderState extends TabState {
     }
   }
 
-  /** Open a model of the project in its editor. What it is saved as shows here from the next play on. */
-  async openModel(name: string): Promise<void> {
+  /** Open a model of the project in the Spell Designer. What it is saved as shows here from the next play on. */
+  async openModel(name: string, place: ModelPlace): Promise<void> {
     const path = await ProjectFileSystem.locate(`${name}.mdl`);
     if(!path) return;
     this.#wasModelOpened = true;
-    await this.#open(path);
+    const { TabSpellDesignerState } = await import("@apps/forge/states/tabs/TabSpellDesignerState");
+    TabSpellDesignerState.OpenFile(await ProjectFileSystem.openEditorFile(path), place);
   }
 
   /** The files of the project that the game needs for the user's own effects in the spell. */
@@ -525,23 +535,18 @@ export class TabSpellBuilderState extends TabState {
 
   async #openStage(): Promise<boolean> {
     if(!this.host) return false;
-    if(ModulePreviewSession.active) throw new Error("A module preview is running. Exit it first.");
-    // The other tab keeps its spell, and can have the stage back.
-    TabSpellBuilderState.#withStage?.closeStage();
-    const { current } = KotOR.CombatSimSession;
-    if(current) throw new Error(current.inUse);
     this.isOpening = true;
     this.#changed();
     // Loading a module gives the game the keyboard; whoever had it goes on with it.
     const focused = document.activeElement;
     try{
-      const stage = await KotOR.SpellStage.open(this.host, IN_USE, { effects: this.#ownTable });
+      const stage = await openStage(this, this.host, { effects: this.#ownTable });
       if(this.isDestroyed){
         stage.close();
+        leaveStage(this);
         return false;
       }
       this.stage = stage;
-      TabSpellBuilderState.#withStage = this;
       stage.setSpeed(this.speed);
       stage.onChange = () => this.#changed();
       stage.onEnd = () => this.#again();
@@ -903,7 +908,7 @@ export class TabSpellBuilderState extends TabState {
     this.isSounding = false;
     this.stage?.close();
     this.stage = undefined;
-    if(TabSpellBuilderState.#withStage === this) TabSpellBuilderState.#withStage = undefined;
+    leaveStage(this);
     this.#changed();
   }
 
@@ -925,7 +930,8 @@ export class TabSpellBuilderState extends TabState {
     if(ForgeState.hasGameData && this.#table){
       void this.#changing.then(() => this.#loadEffects()).catch((e) => { this.problem = messageOf(e); }).finally(() => this.#changed());
     }
-    if(this.#wasModelOpened && this.stage){
+    // The Spell Designer may have taken the stage. Playing takes it back.
+    if(this.#wasModelOpened){
       this.#wasModelOpened = false;
       this.#pausedByHiding = false;
       if(this.held === undefined) this.playAgain();
