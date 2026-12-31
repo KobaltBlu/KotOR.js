@@ -141,6 +141,25 @@ export async function fileExists(filename: string, target: ExportTarget): Promis
   }
 }
 
+/** The names of the files right in the folder. */
+export async function listFiles(target: ExportTarget): Promise<string[]> {
+  if (target.type === 'electron') {
+    // One that was only named in the dialog is made by the first file in it.
+    return fs.promises.readdir(target.path).catch((e: any): string[] => {
+      if (e?.code === 'ENOENT') return [];
+      throw e;
+    });
+  }
+  return [...await enumerateDirNames(target.handle)];
+}
+
+/** Read a file right in the folder. */
+export async function readFile(filename: string, target: ExportTarget): Promise<Uint8Array> {
+  if (target.type === 'electron') return new Uint8Array(await fs.promises.readFile(path.join(target.path, filename)));
+  const file = await (await target.handle.getFileHandle(filename)).getFile();
+  return new Uint8Array(await file.arrayBuffer());
+}
+
 export async function writeFile(filename: string, buffer: Uint8Array, target: ExportTarget): Promise<void> {
   if (target.type === 'electron') {
     const fullpath = path.join(target.path, filename);

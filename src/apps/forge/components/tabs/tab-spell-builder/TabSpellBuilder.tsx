@@ -4,6 +4,7 @@ import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui"
 import { LayerDetails } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
 import { ABOUT_DEEDS, PickDetails } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
 import { PowerDetails } from "@apps/forge/components/tabs/tab-spell-builder/PowerDetails";
+import { StageView } from "@apps/forge/components/tabs/tab-spell-builder/StageView";
 import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality";
 import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/ScriptPanel";
@@ -73,7 +74,6 @@ export function TabSpellBuilder(props: BaseTabProps) {
   const [typed, setTyped] = useState("");
   const [shown, setShown] = useState<Shown>("effects");
   const hostRef = useRef<HTMLDivElement>(null);
-  const glassRef = useRef<HTMLDivElement>(null);
   const { effects, sounds, animations, powers, picked, layer, spell, stage } = tab;
   const isBusy = tab.isOpening || tab.isCopying;
 
@@ -87,8 +87,6 @@ export function TabSpellBuilder(props: BaseTabProps) {
     };
   // The stage's place is only on the page once there is a game.
   }, [tab, hasGameData]);
-
-  useEffect(() => (stage && glassRef.current ? stage.camera.listen(glassRef.current) : undefined), [stage]);
 
   const items = useMemo<ListPick[]>(() => {
     if (shown === "powers") return powers.filter(({ name, id: row, label }) => matches(typed, name, row, label)).map((power) => ({ power }));
@@ -168,7 +166,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
           <ForgeButton disabled={!stage?.isPlaying || isBusy} onClick={() => tab.togglePause()}>
             {stage?.isPlaying && stage.paused ? "Resume" : "Pause"}
           </ForgeButton>
-          <ForgeButton disabled={!stage?.isPlaying || isBusy} title="Pause, and let one sixtieth of a second go by" onClick={() => stage?.step()}>Step</ForgeButton>
+          <ForgeButton disabled={!stage?.isPlaying || isBusy} title="Pause, and let one sixtieth of a second go by" onClick={() => tab.step()}>Step</ForgeButton>
           <label htmlFor={`${id}-speed`}>Speed</label>
           <ForgeSelect id={`${id}-speed`} value={tab.speed} onChange={(e) => tab.setSpeed(Number(e.target.value))}>
             {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
@@ -197,29 +195,15 @@ export function TabSpellBuilder(props: BaseTabProps) {
         )}
         {end > STAGE_STOPS && <p className="tab-spell-builder__problem" role="status">This goes on for {end.toFixed(1)} seconds. The stage shows the first {STAGE_STOPS}.</p>}
         {tab.problem && <p className="tab-spell-builder__problem" role="alert">{tab.problem}</p>}
-        <div className="tab-spell-builder__stage">
-          <div className="tab-spell-builder__game" ref={hostRef} />
-          {stage && !isBusy ? (
-            <div
-              ref={glassRef}
-              className="tab-spell-builder__glass"
-              role="group"
-              aria-label="Stage. Drag or use the arrow keys to look around, the wheel or plus and minus to move closer or away, and Space to pause."
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key !== " ") return;
-                e.preventDefault();
-                if (stage.isPlaying) tab.togglePause();
-                else tab.playAgain();
-              }}
-            />
-          ) : (
-            <p className="tab-spell-builder__idle" role="status">
-              {tab.isOpening ? "Loading the stage…" : tab.isCopying ? "Using the power and writing down what it does…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
-            </p>
-          )}
+        <StageView
+          hostRef={hostRef}
+          stage={isBusy ? undefined : stage}
+          idle={tab.isOpening ? "Loading the stage…" : tab.isCopying ? "Using the power and writing down what it does…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
+          onPause={() => tab.togglePause()}
+          onPlay={() => tab.playAgain()}
+        >
           {stage && !isBusy && <Vitality stage={stage} />}
-        </div>
+        </StageView>
         <SpellTimeline tab={tab} />
       </div>
 

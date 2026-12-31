@@ -34,6 +34,7 @@ export * from "@apps/forge/states/tabs/TabIFOEditorState";
 export * from "@apps/forge/states/tabs/TabAREEditorState";
 export * from "@apps/forge/states/tabs/TabCombatSimState";
 export * from "@apps/forge/states/tabs/TabSpellBuilderState";
+export * from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 export * from "@apps/forge/states/tabs/TabScriptErrorLogState";
 export * from "@apps/forge/states/tabs/TabScriptCompileLogState";

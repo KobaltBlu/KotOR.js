@@ -3,7 +3,7 @@ import { CameraShakeManager } from "@engine/managers/CameraShakeManager";
 import { Quaternion, Vector3 } from "@math";
 
 /** Where the camera looks: between the two on the stage, at chest height. */
-const CENTRE = new Vector3(0, 0, 1.2);
+const BETWEEN = new Vector3(0, 0, 1.2);
 const UP = new Vector3(0, 0, 1);
 /** From the side, a little above: the caster on the left and the target on the right. */
 const START = { turn: 0, tilt: 0.14, distance: 6 };
@@ -26,6 +26,8 @@ const clamp = (value: number, least: number, most: number) => Math.min(most, Mat
 /** The spell stage's camera: it goes round the two of them, and nothing in the game moves it. */
 export class StageCamera {
   #view = { ...START };
+  #start = START;
+  readonly #centre = BETWEEN.clone();
   readonly #shake = new Quaternion();
 
   /** @param onMove Told when it was moved by hand. */
@@ -33,8 +35,15 @@ export class StageCamera {
 
   get view(): Readonly<typeof START> { return this.#view; }
 
+  /** Look at this place from this far, now and after a reset. */
+  startAt(centre: { x: number; y: number; z: number }, distance: number): void {
+    this.#centre.set(centre.x, centre.y, centre.z);
+    this.#start = { ...START, distance: clamp(distance, NEAREST, FURTHEST) };
+    this.reset();
+  }
+
   reset(): void {
-    this.#view = { ...START };
+    this.#view = { ...this.#start };
     this.onMove();
   }
 
@@ -59,8 +68,9 @@ export class StageCamera {
     const away = distance * Math.max(1, FULL_WIDTH / (camera.aspect || FULL_WIDTH));
     const flat = Math.cos(tilt) * away;
     camera.up.copy(UP);
-    camera.position.set(CENTRE.x + Math.cos(turn) * flat, CENTRE.y + Math.sin(turn) * flat, CENTRE.z + Math.sin(tilt) * away);
-    camera.lookAt(CENTRE.x, CENTRE.y, CENTRE.z);
+    const { x, y, z } = this.#centre;
+    camera.position.set(x + Math.cos(turn) * flat, y + Math.sin(turn) * flat, z + Math.sin(tilt) * away);
+    camera.lookAt(x, y, z);
     camera.quaternion.multiply(this.#shake);
     camera.updateMatrixWorld(true);
   }

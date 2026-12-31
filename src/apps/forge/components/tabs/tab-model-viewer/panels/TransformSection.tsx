@@ -3,11 +3,11 @@ import { PropertyRow } from "@apps/forge/components/PropertyRow";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { ForgeVector3Field } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { PropRow, TextProp } from "./ModelFields";
 
 export interface TransformSectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNode;
   editable: boolean;
 }

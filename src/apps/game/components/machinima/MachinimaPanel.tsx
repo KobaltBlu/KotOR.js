@@ -2038,7 +2038,6 @@ export const MachinimaPanel: React.FC = () => {
             <textarea className="mmodal-code" value={json.text} spellCheck={false} onChange={(e) => setJson({ text: e.target.value, error: null })} />
             {json.error && <pre className="mmodal-error">{json.error}</pre>}
             <footer className="mmodal-foot">
-              <span className="mnote">Format: docs/machinima.md</span>
               <span className="mgrow" />
               <button type="button" className="mbtn mbtn-ghost" onClick={() => setJson(null)}>Cancel</button>
               <button type="button" className="mbtn mbtn-primary" onClick={applyJson}>Apply</button>

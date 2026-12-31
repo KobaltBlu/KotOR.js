@@ -59,6 +59,11 @@ export async function filesOfModel(name: string): Promise<string[]> {
     node.children?.forEach(look);
   };
   if (model.rootNode) look(model.rootNode);
-  const pictures = await Promise.all([...textures].flatMap((texture) => PICTURES.map((ext) => ProjectFileSystem.locate(`${texture}.${ext}`))));
-  return [...found, ...pictures].filter((path): path is string => !!path);
+  return [...found.filter((path): path is string => !!path), ...await filesOfPictures(textures)];
+}
+
+/** The project's files of these pictures. */
+export async function filesOfPictures(names: Iterable<string>): Promise<string[]> {
+  const found = await Promise.all([...names].flatMap((name) => PICTURES.map((ext) => ProjectFileSystem.locate(`${name}.${ext}`))));
+  return found.filter((path): path is string => !!path);
 }

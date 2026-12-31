@@ -249,12 +249,38 @@ const NEW_NODE_TEXT: Record<NewNodeKind, string[]> = {
 
 /** Add an empty node of a kind under `parent`, named `name` or one like it that's free. */
 export function addNode(model: OdysseyModel, parent: OdysseyModelNode, kind: NewNodeKind, name: string = kind): OdysseyModelNode {
+  return addNodeFromText(model, parent, kind, name, NEW_NODE_TEXT[kind]);
+}
+
+/** A mesh's shape: corners with a place on the picture each, and triangles of corners. */
+export interface NewMesh {
+  texture: string;
+  vertices: readonly (readonly [number, number, number])[];
+  uvs: readonly (readonly [number, number])[];
+  faces: readonly (readonly [number, number, number])[];
+}
+
+/** Add a mesh under `parent` that shows a picture. One whose picture is added to the scene shows it in its own colours: its glow colour does nothing. */
+export function addGlowingMesh(model: OdysseyModel, parent: OdysseyModelNode, name: string, { texture, vertices, uvs, faces }: NewMesh): OdysseyModelNode {
+  if(!/^\w{1,32}$/.test(texture)) throw new Error(`"${texture}" isn't a picture's name.`);
+  if(uvs.length !== vertices.length) throw new Error('Each corner needs a place on the picture.');
+  if(faces.some((face) => face.some((i) => !vertices[i]))) throw new Error('A triangle uses a corner that is not there.');
+  return addNodeFromText(model, parent, 'trimesh', name, [
+    '  alpha 1', '  scale 1', '  selfillumcolor 1 1 1', '  diffuse 1 1 1', '  ambient 1 1 1',
+    '  transparencyhint 1', '  shadow 0', '  beaming 0', '  render 1', `  bitmap ${texture}`,
+    `  verts ${vertices.length}`, ...vertices.map((v) => `    ${v.join(' ')}`),
+    `  tverts ${uvs.length}`, ...uvs.map((v) => `    ${v.join(' ')}`),
+    `  faces ${faces.length}`, ...faces.map((f) => `    ${f.join(' ')}  1  ${f.join(' ')}  1`),
+  ]);
+}
+
+function addNodeFromText(model: OdysseyModel, parent: OdysseyModelNode, kind: string, name: string, lines: readonly string[]): OdysseyModelNode {
   const wanted = freeNodeName(model, name);
   const text = [
     'newmodel zz_new', 'setsupermodel zz_new NULL', 'classification other', 'setanimationscale 1',
     'beginmodelgeom zz_new',
     'node dummy zz_new', '  parent NULL', 'endnode',
-    `node ${kind} ${wanted}`, '  parent zz_new', '  position 0 0 0', '  orientation 0 0 0 0', ...NEW_NODE_TEXT[kind], 'endnode',
+    `node ${kind} ${wanted}`, '  parent zz_new', '  position 0 0 0', '  orientation 0 0 0 0', ...lines, 'endnode',
     'endmodelgeom zz_new', 'donemodel zz_new', '',
   ].join('\n');
   const made = parseOdysseyModelAscii(text);

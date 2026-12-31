@@ -2,11 +2,11 @@ import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { CheckProp, NumberProp, TextProp, TripleProp } from "./ModelFields";
 
 export interface EmitterSectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNodeEmitter;
   editable: boolean;
 }

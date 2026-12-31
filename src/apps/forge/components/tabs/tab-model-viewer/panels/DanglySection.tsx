@@ -1,11 +1,11 @@
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { NumberProp, PropRow } from "./ModelFields";
 
 export interface DanglySectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNodeDangly;
   editable: boolean;
 }

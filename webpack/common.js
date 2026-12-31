@@ -95,6 +95,11 @@ const assetRules = [
     // WGSL shader sources are imported as plain strings.
     test: /\.wgsl$/,
     type: 'asset/source',
+  },
+  {
+    // Models written as text are too.
+    test: /\.mdl\.ascii$/,
+    type: 'asset/source',
   }
 ];
 

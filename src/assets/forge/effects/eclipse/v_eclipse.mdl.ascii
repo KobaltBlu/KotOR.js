@@ -1,0 +1,2508 @@
+newmodel v_eclipse
+setsupermodel v_eclipse null
+classification effect
+classification_unk1 0
+ignorefog 1
+setanimationscale 1.0
+beginmodelgeom v_eclipse
+  bmin -6.0 -6.0 -1.0
+  bmax 6.0 6.0 10.0
+  radius 40.0
+node dummy v_eclipse
+  parent NULL
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node trimesh ecl_sigil
+  parent v_eclipse
+  position 0.0 0.0 0.05
+  orientation 1.0 0.0 0.0 0.0
+  alpha 0.0
+  scale 1.0
+  selfillumcolor 1.0 1.0 1.0
+  diffuse 1.0 1.0 1.0
+  ambient 1.0 1.0 1.0
+  transparencyhint 1
+  shadow 0
+  beaming 0
+  render 1
+  bitmap fx_eclsigil
+  verts 4
+    -1 -1 0.0
+    1 -1 0.0
+    1 1 0.0
+    -1 1 0.0
+  tverts 4
+    0.0 0.0
+    1 0.0
+    1 1
+    0.0 1
+  faces 2
+    0 1 2  1  0 1 2  1
+    0 2 3  1  0 2 3  1
+endnode
+node trimesh ecl_ring
+  parent v_eclipse
+  position 0.0 0.0 0.08
+  orientation 1.0 0.0 0.0 0.0
+  alpha 0.0
+  scale 1.0
+  selfillumcolor 1.0 1.0 1.0
+  diffuse 1.0 1.0 1.0
+  ambient 1.0 1.0 1.0
+  transparencyhint 1
+  shadow 0
+  beaming 0
+  render 1
+  bitmap fx_eclring
+  verts 4
+    -1 -1 0.0
+    1 -1 0.0
+    1 1 0.0
+    -1 1 0.0
+  tverts 4
+    0.0 0.0
+    1 0.0
+    1 1
+    0.0 1
+  faces 2
+    0 1 2  1  0 1 2  1
+    0 2 3  1  0 2 3  1
+endnode
+node trimesh ecl_pillar
+  parent v_eclipse
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  alpha 0.0
+  scale 1.0
+  selfillumcolor 1.0 1.0 1.0
+  diffuse 1.0 1.0 1.0
+  ambient 1.0 1.0 1.0
+  transparencyhint 1
+  shadow 0
+  beaming 0
+  render 1
+  bitmap fx_eclbeam
+  verts 12
+    -0.8 0.0 0.0
+    0.8 0.0 0.0
+    0.8 0.0 6.2
+    -0.8 0.0 6.2
+    -0.4 -0.69282 0.0
+    0.4 0.69282 0.0
+    0.4 0.69282 6.2
+    -0.4 -0.69282 6.2
+    0.4 -0.69282 0.0
+    -0.4 0.69282 0.0
+    -0.4 0.69282 6.2
+    0.4 -0.69282 6.2
+  tverts 12
+    0.0 0.0
+    1 0.0
+    1 1
+    0.0 1
+    0.0 0.0
+    1 0.0
+    1 1
+    0.0 1
+    0.0 0.0
+    1 0.0
+    1 1
+    0.0 1
+  faces 12
+    0 1 2  1  0 1 2  1
+    0 2 3  1  0 2 3  1
+    2 1 0  1  2 1 0  1
+    3 2 0  1  3 2 0  1
+    4 5 6  1  4 5 6  1
+    4 6 7  1  4 6 7  1
+    6 5 4  1  6 5 4  1
+    7 6 4  1  7 6 4  1
+    8 9 10  1  8 9 10  1
+    8 10 11  1  8 10 11  1
+    10 9 8  1  10 9 8  1
+    11 10 8  1  11 10 8  1
+endnode
+node dummy ecl_path0
+  parent v_eclipse
+  position 1.9 0.0 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail0
+  parent ecl_path0
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head0
+  parent ecl_path0
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node dummy ecl_path1
+  parent v_eclipse
+  position 0.95 1.64545 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail1
+  parent ecl_path1
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head1
+  parent ecl_path1
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node dummy ecl_path2
+  parent v_eclipse
+  position -0.95 1.64545 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail2
+  parent ecl_path2
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head2
+  parent ecl_path2
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node dummy ecl_path3
+  parent v_eclipse
+  position -1.9 0 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail3
+  parent ecl_path3
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head3
+  parent ecl_path3
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node dummy ecl_path4
+  parent v_eclipse
+  position -0.95 -1.64545 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail4
+  parent ecl_path4
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head4
+  parent ecl_path4
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node dummy ecl_path5
+  parent v_eclipse
+  position 0.95 -1.64545 0.1
+  orientation 1.0 0.0 0.0 0.0
+endnode
+node emitter ecl_trail5
+  parent ecl_path5
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.08
+  randvel 0.08
+  mass 0.0
+  particleRot 0.0
+  spread 6.28
+  lifeExp 0.5
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.25
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.17
+  sizeMid 0.11
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.95 0.8
+  colormid 1 0.62 0.25
+  colorend 0.8 0.15 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 1
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_head5
+  parent ecl_path5
+  position 0.0 0.0 0.0
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 1
+  inheritvel 0
+  inherit_local 0
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_corona
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.12
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 0.8
+  alphaMid 0.8
+  alphaEnd 0.8
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclcorona
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 1
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_corona2
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot -0.2
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 0.35
+  alphaMid 0.35
+  alphaEnd 0.35
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclcorona
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 2
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_moon
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Punch-Through
+  texture fx_ecldisc
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 6
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_flash
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclflare
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 7
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_halo
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 0.0
+  randvel 0.0
+  mass 0.0
+  particleRot 0.0
+  spread 0.0
+  lifeExp 1
+  xsize 0.0
+  ysize 0.0
+  percentStart 0.0
+  percentMid 0.5
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 1
+  sizeStart 0.0
+  sizeMid 0.0
+  sizeEnd 0.0
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 1 1
+  colormid 1 1 1
+  colorend 1 1 1
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Single
+  render Normal
+  blend Lighten
+  texture fx_eclring
+  chunkname NULL
+  twosidedtex 0
+  loop 1
+  renderorder 5
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_sparks
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 6
+  randvel 3
+  mass 0.75
+  particleRot 0.0
+  spread 6.28
+  lifeExp 1
+  xsize 20
+  ysize 20
+  percentStart 0.0
+  percentMid 0.6
+  percentEnd 1
+  alphaStart 1
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.075
+  sizeMid 0.06
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 0.09
+  colorstart 1 1 0.9
+  colormid 1 0.7 0.3
+  colorend 0.9 0.2 0.05
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Fountain
+  render Motion_Blur
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 1
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node emitter ecl_embers
+  parent v_eclipse
+  position 0.0 0.0 0.1
+  orientation 1.0 0.0 0.0 0.0
+  fps 0.0
+  birthrate 0.0
+  m_frandombirthrate 0.0
+  velocity 1
+  randvel 0.6
+  mass -0.03
+  particleRot 0.0
+  spread 0.6
+  lifeExp 1.5
+  xsize 330
+  ysize 330
+  percentStart 0.0
+  percentMid 0.3
+  percentEnd 1
+  alphaStart 0.0
+  alphaMid 1
+  alphaEnd 0.0
+  sizeStart 0.03
+  sizeMid 0.07
+  sizeEnd 0.01
+  sizeStart_y 0.0
+  sizeMid_y 0.0
+  sizeEnd_y 0.0
+  frameStart 0.0
+  frameEnd 0.0
+  bounce_co 0.0
+  lightningDelay 0.0
+  lightningRadius 0.0
+  lightningSubDiv 0.0
+  lightningScale 0.0
+  lightningzigzag 0.0
+  targetsize 0.0
+  combinetime 0.0
+  p2p_bezier2 0.0
+  p2p_bezier3 0.0
+  numcontrolpts 0.0
+  controlptradius 0.0
+  controlptdelay 0.0
+  tangentspread 0.0
+  tangentlength 0.0
+  drag 0.0
+  grav 0.0
+  threshold 0.0
+  blurlength 1
+  colorstart 1 0.85 0.5
+  colormid 1 0.5 0.15
+  colorend 0.7 0.1 0.03
+  deadspace 0.0
+  blastRadius 0.0
+  blastLength 0.0
+  numBranches 0
+  controlptsmoothing 0
+  xgrid 1
+  ygrid 1
+  spawntype 0
+  update Fountain
+  render Normal
+  blend Lighten
+  texture fx_eclmote
+  chunkname NULL
+  twosidedtex 0
+  loop 0
+  renderorder 0
+  m_bFrameBlending 0
+  m_sDepthTextureName NULL
+  p2p 0
+  p2p_sel 1
+  affectedByWind 0
+  m_isTinted 0
+  bounce 0
+  random 0
+  inherit 0
+  inheritvel 0
+  inherit_local 1
+  splat 0
+  inherit_part 0
+  depth_texture 0
+  emitterflag13 0
+endnode
+node light ecl_light
+  parent v_eclipse
+  position 0.0 0.0 2.75
+  orientation 1.0 0.0 0.0 0.0
+  color 1.0 0.6 0.25
+  radius 0.0
+  multiplier 1.0
+  shadowradius 0.0
+  verticaldisplacement 0.0
+  lightpriority 2
+  ndynamictype 1
+  ambientonly 0
+  affectdynamic 1
+  shadow 0
+  flare 0
+  flareradius 0.0
+  fadinglight 1
+endnode
+endmodelgeom v_eclipse
+
+newanim impact v_eclipse
+  length 4.4
+  transtime 0.0
+  animroot v_eclipse
+    node dummy v_eclipse
+      parent NULL
+    endnode
+    node dummy ecl_sigil
+      parent v_eclipse
+      selfillumcolorkey
+        0.0 1 0.55 0.25
+        0.5 1 0.85 0.65
+        2.2 1 1 1
+        2.55 1 0.6 0.25
+        3.9 1 0.2 0.05
+      endlist
+      alphakey
+        0.0 0.0
+        0.35 0.85
+        1.5 0.7
+        2.15 0.75
+        2.25 1
+        3.1 0.45
+        3.9 0.0
+      endlist
+      scalekey
+        0.0 0.35
+        0.45 1.75
+        2.2 1.6
+        2.32 2.1
+        3.9 2.25
+      endlist
+      orientationkey
+        0.0 0.0 0.0 1 0.0
+        0.25 0.0 0.0 1 0.1375
+        0.5 0.0 0.0 1 0.275
+        0.75 0.0 0.0 1 0.4125
+        1 0.0 0.0 1 0.55
+        1.25 0.0 0.0 1 0.6875
+        1.5 0.0 0.0 1 0.825
+        1.75 0.0 0.0 1 0.9625
+        2 0.0 0.0 1 1.1
+        2.25 0.0 0.0 1 1.2375
+        2.5 0.0 0.0 1 1.375
+        2.75 0.0 0.0 1 1.5125
+        3 0.0 0.0 1 1.65
+        3.25 0.0 0.0 1 1.7875
+        3.5 0.0 0.0 1 1.925
+        3.75 0.0 0.0 1 2.0625
+        4 0.0 0.0 1 2.2
+      endlist
+    endnode
+    node dummy ecl_ring
+      parent v_eclipse
+      selfillumcolorkey
+        0.0 1 1 1
+        2.4 1 0.8 0.5
+        2.95 1 0.2 0.03
+      endlist
+      alphakey
+        0.0 0.0
+        2.2 0.0
+        2.23 1
+        2.5 0.8
+        2.95 0.0
+      endlist
+      scalekey
+        0.0 0.2
+        2.2 0.2
+        2.35 2.2
+        2.6 4.2
+        2.95 5.4
+      endlist
+    endnode
+    node dummy ecl_pillar
+      parent v_eclipse
+      selfillumcolorkey
+        0.0 1 1 1
+        2.4 1 0.85 0.6
+        3.15 1 0.2 0.03
+      endlist
+      alphakey
+        0.0 0.0
+        2.15 0.0
+        2.25 0.95
+        2.55 0.55
+        3.15 0.0
+      endlist
+      scalekey
+        0.0 0.8
+        2.2 0.8
+        3.15 1.1
+      endlist
+    endnode
+    node dummy ecl_path0
+      parent v_eclipse
+      positionkey
+        0.0 1.9 0.0 0.1
+        0.25 1.9 0.0 0.1
+        0.30417 1.8741 0.30183 0.12254
+        0.35833 1.75716 0.70139 0.16375
+        0.4125 1.51893 1.10852 0.21711
+        0.46667 1.15333 1.46323 0.28031
+        0.52083 0.67712 1.7106 0.35199
+        0.575 0.12899 1.8054 0.43125
+        0.62917 -0.43421 1.7197 0.51742
+        0.68333 -0.94488 1.44981 0.60999
+        0.7375 -1.33526 1.02021 0.70855
+        0.79167 -1.54964 0.48283 0.81274
+        0.84583 -1.55598 -0.08915 0.92228
+        0.9 -1.35439 -0.61261 1.03692
+        0.95417 -0.98011 -1.00929 1.15644
+        1.00833 -0.49942 -1.22138 1.28065
+        1.0625 0.00163 -1.2244 1.40938
+        1.11667 0.43394 -1.03396 1.54248
+        1.17083 0.72444 -0.7041 1.6798
+        1.225 0.83297 -0.31632 1.82123
+        1.27917 0.76257 0.03893 1.96664
+        1.33333 0.5596 0.28457 2.11592
+        1.3875 0.30247 0.37739 2.26899
+        1.44167 0.08056 0.32106 2.42575
+        1.49583 -0.03188 0.16681 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail0
+      parent ecl_path0
+      birthratekey
+        0.0 0.0
+        0.25 0.0
+        0.27 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head0
+      parent ecl_path0
+      birthratekey
+        0.0 0.0
+        0.25 0.0
+        0.27 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_path1
+      parent v_eclipse
+      positionkey
+        0.0 0.95 1.64545 0.1
+        0.3 0.95 1.64545 0.1
+        0.35208 0.67566 1.77393 0.12254
+        0.40417 0.27116 1.87244 0.16375
+        0.45625 -0.20054 1.86969 0.21711
+        0.50833 -0.69052 1.73043 0.28031
+        0.56042 -1.14286 1.4417 0.35199
+        0.6125 -1.49903 1.01441 0.43125
+        0.66458 -1.70641 0.48381 0.51742
+        0.71667 -1.72801 -0.09339 0.60999
+        0.76875 -1.55116 -0.64627 0.70855
+        0.82083 -1.19297 -1.10062 0.81274
+        0.87292 -0.70078 -1.39209 0.92228
+        0.925 -0.14666 -1.47924 1.03692
+        0.97708 0.38401 -1.35344 1.15644
+        1.02917 0.80804 -1.0432 1.28065
+        1.08125 1.06117 -0.61079 1.40938
+        1.13333 1.11241 -0.14118 1.54248
+        1.18542 0.97199 0.27533 1.6798
+        1.2375 0.69043 0.56321 1.82123
+        1.28958 0.34757 0.67987 1.96664
+        1.34167 0.03336 0.62691 2.11592
+        1.39375 -0.17559 0.45065 2.26899
+        1.44583 -0.23777 0.2303 2.42575
+        1.49792 -0.1604 0.05579 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail1
+      parent ecl_path1
+      birthratekey
+        0.0 0.0
+        0.3 0.0
+        0.32 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head1
+      parent ecl_path1
+      birthratekey
+        0.0 0.0
+        0.3 0.0
+        0.32 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_path2
+      parent v_eclipse
+      positionkey
+        0.0 -0.95 1.64545 0.1
+        0.35 -0.95 1.64545 0.1
+        0.4 -1.19844 1.47211 0.12254
+        0.45 -1.486 1.17105 0.16375
+        0.5 -1.71947 0.76117 0.21711
+        0.55 -1.84386 0.2672 0.28031
+        0.6 -1.81998 -0.2689 0.35199
+        0.65 -1.62802 -0.791 0.43125
+        0.7 -1.2722 -1.23589 0.51742
+        0.75 -0.78313 -1.54319 0.60999
+        0.8 -0.2159 -1.66648 0.70855
+        0.85 0.35668 -1.58345 0.81274
+        0.9 0.85519 -1.30294 0.92228
+        0.95 1.20773 -0.86663 1.03692
+        1 1.36412 -0.34416 1.15644
+        1.05 1.30746 0.17818 1.28065
+        1.1 1.05955 0.61361 1.40938
+        1.15 0.67847 0.89278 1.54248
+        1.2 0.24755 0.97943 1.6798
+        1.25 -0.14254 0.87953 1.82123
+        1.3 -0.415 0.64093 1.96664
+        1.35 -0.52625 0.34234 2.11592
+        1.4 -0.47807 0.07325 2.26899
+        1.45 -0.31833 -0.09076 2.42575
+        1.5 -0.12852 -0.11101 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail2
+      parent ecl_path2
+      birthratekey
+        0.0 0.0
+        0.35 0.0
+        0.37 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head2
+      parent ecl_path2
+      birthratekey
+        0.0 0.0
+        0.35 0.0
+        0.37 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_path3
+      parent v_eclipse
+      positionkey
+        0.0 -1.9 0 0.1
+        0.4 -1.9 0 0.1
+        0.44792 -1.8741 -0.30183 0.12254
+        0.49583 -1.75716 -0.70139 0.16375
+        0.54375 -1.51893 -1.10852 0.21711
+        0.59167 -1.15333 -1.46323 0.28031
+        0.63958 -0.67712 -1.7106 0.35199
+        0.6875 -0.12899 -1.8054 0.43125
+        0.73542 0.43421 -1.7197 0.51742
+        0.78333 0.94488 -1.44981 0.60999
+        0.83125 1.33526 -1.02021 0.70855
+        0.87917 1.54964 -0.48283 0.81274
+        0.92708 1.55598 0.08915 0.92228
+        0.975 1.35439 0.61261 1.03692
+        1.02292 0.98011 1.00929 1.15644
+        1.07083 0.49942 1.22138 1.28065
+        1.11875 -0.00163 1.2244 1.40938
+        1.16667 -0.43394 1.03396 1.54248
+        1.21458 -0.72444 0.7041 1.6798
+        1.2625 -0.83297 0.31632 1.82123
+        1.31042 -0.76257 -0.03893 1.96664
+        1.35833 -0.5596 -0.28457 2.11592
+        1.40625 -0.30247 -0.37739 2.26899
+        1.45417 -0.08056 -0.32106 2.42575
+        1.50208 0.03188 -0.16681 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail3
+      parent ecl_path3
+      birthratekey
+        0.0 0.0
+        0.4 0.0
+        0.42 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head3
+      parent ecl_path3
+      birthratekey
+        0.0 0.0
+        0.4 0.0
+        0.42 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_path4
+      parent v_eclipse
+      positionkey
+        0.0 -0.95 -1.64545 0.1
+        0.45 -0.95 -1.64545 0.1
+        0.49583 -0.67566 -1.77393 0.12254
+        0.54167 -0.27116 -1.87244 0.16375
+        0.5875 0.20054 -1.86969 0.21711
+        0.63333 0.69052 -1.73043 0.28031
+        0.67917 1.14286 -1.4417 0.35199
+        0.725 1.49903 -1.01441 0.43125
+        0.77083 1.70641 -0.48381 0.51742
+        0.81667 1.72801 0.09339 0.60999
+        0.8625 1.55116 0.64627 0.70855
+        0.90833 1.19297 1.10062 0.81274
+        0.95417 0.70078 1.39209 0.92228
+        1 0.14666 1.47924 1.03692
+        1.04583 -0.38401 1.35344 1.15644
+        1.09167 -0.80804 1.0432 1.28065
+        1.1375 -1.06117 0.61079 1.40938
+        1.18333 -1.11241 0.14118 1.54248
+        1.22917 -0.97199 -0.27533 1.6798
+        1.275 -0.69043 -0.56321 1.82123
+        1.32083 -0.34757 -0.67987 1.96664
+        1.36667 -0.03336 -0.62691 2.11592
+        1.4125 0.17559 -0.45065 2.26899
+        1.45833 0.23777 -0.2303 2.42575
+        1.50417 0.1604 -0.05579 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail4
+      parent ecl_path4
+      birthratekey
+        0.0 0.0
+        0.45 0.0
+        0.47 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head4
+      parent ecl_path4
+      birthratekey
+        0.0 0.0
+        0.45 0.0
+        0.47 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_path5
+      parent v_eclipse
+      positionkey
+        0.0 0.95 -1.64545 0.1
+        0.5 0.95 -1.64545 0.1
+        0.54375 1.19844 -1.47211 0.12254
+        0.5875 1.486 -1.17105 0.16375
+        0.63125 1.71947 -0.76117 0.21711
+        0.675 1.84386 -0.2672 0.28031
+        0.71875 1.81998 0.2689 0.35199
+        0.7625 1.62802 0.791 0.43125
+        0.80625 1.2722 1.23589 0.51742
+        0.85 0.78313 1.54319 0.60999
+        0.89375 0.2159 1.66648 0.70855
+        0.9375 -0.35668 1.58345 0.81274
+        0.98125 -0.85519 1.30294 0.92228
+        1.025 -1.20773 0.86663 1.03692
+        1.06875 -1.36412 0.34416 1.15644
+        1.1125 -1.30746 -0.17818 1.28065
+        1.15625 -1.05955 -0.61361 1.40938
+        1.2 -0.67847 -0.89278 1.54248
+        1.24375 -0.24755 -0.97943 1.6798
+        1.2875 0.14254 -0.87953 1.82123
+        1.33125 0.415 -0.64093 1.96664
+        1.375 0.52625 -0.34234 2.11592
+        1.41875 0.47807 -0.07325 2.26899
+        1.4625 0.31833 0.09076 2.42575
+        1.50625 0.12852 0.11101 2.58611
+        1.55 0.0 0.0 2.75
+      endlist
+    endnode
+    node dummy ecl_trail5
+      parent ecl_path5
+      birthratekey
+        0.0 0.0
+        0.5 0.0
+        0.52 30
+        1.52 30
+        1.55 0.0
+      endlist
+    endnode
+    node dummy ecl_head5
+      parent ecl_path5
+      birthratekey
+        0.0 0.0
+        0.5 0.0
+        0.52 1
+        1.52 1
+        1.55 0.0
+      endlist
+      sizeStartkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeMidkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+      sizeEndkey
+        0.0 0.42
+        1.25 0.42
+        1.55 0.7
+      endlist
+    endnode
+    node dummy ecl_corona
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        1.2 0.0
+        1.25 1
+        2.22 1
+        2.24 0.0
+      endlist
+      sizeStartkey
+        0.0 0.01
+        1.2 0.115
+        1.6 2.3
+        1.75 2.139
+        1.98 2.438
+        2.18 0.138
+        2.24 0.01
+      endlist
+      sizeMidkey
+        0.0 0.01
+        1.2 0.115
+        1.6 2.3
+        1.75 2.139
+        1.98 2.438
+        2.18 0.138
+        2.24 0.01
+      endlist
+      sizeEndkey
+        0.0 0.01
+        1.2 0.115
+        1.6 2.3
+        1.75 2.139
+        1.98 2.438
+        2.18 0.138
+        2.24 0.01
+      endlist
+    endnode
+    node dummy ecl_corona2
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        1.2 0.0
+        1.25 1
+        2.22 1
+        2.24 0.0
+      endlist
+      sizeStartkey
+        0.0 0.01
+        1.2 0.13
+        1.6 2.6
+        1.75 2.418
+        1.98 2.756
+        2.18 0.156
+        2.24 0.01
+      endlist
+      sizeMidkey
+        0.0 0.01
+        1.2 0.13
+        1.6 2.6
+        1.75 2.418
+        1.98 2.756
+        2.18 0.156
+        2.24 0.01
+      endlist
+      sizeEndkey
+        0.0 0.01
+        1.2 0.13
+        1.6 2.6
+        1.75 2.418
+        1.98 2.756
+        2.18 0.156
+        2.24 0.01
+      endlist
+    endnode
+    node dummy ecl_moon
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        1.2 0.0
+        1.25 1
+        2.22 1
+        2.24 0.0
+      endlist
+      sizeStartkey
+        0.0 0.01
+        1.2 0.042
+        1.6 0.84
+        1.75 0.7812
+        1.98 0.8904
+        2.18 0.0504
+        2.24 0.01
+      endlist
+      sizeMidkey
+        0.0 0.01
+        1.2 0.042
+        1.6 0.84
+        1.75 0.7812
+        1.98 0.8904
+        2.18 0.0504
+        2.24 0.01
+      endlist
+      sizeEndkey
+        0.0 0.01
+        1.2 0.042
+        1.6 0.84
+        1.75 0.7812
+        1.98 0.8904
+        2.18 0.0504
+        2.24 0.01
+      endlist
+    endnode
+    node dummy ecl_flash
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        2.12 0.0
+        2.14 1
+        2.8 1
+        2.82 0.0
+      endlist
+      sizeStartkey
+        0.0 0.1
+        2.14 0.3
+        2.25 5.2
+        2.38 3.6
+        2.8 0.2
+      endlist
+      sizeMidkey
+        0.0 0.1
+        2.14 0.3
+        2.25 5.2
+        2.38 3.6
+        2.8 0.2
+      endlist
+      sizeEndkey
+        0.0 0.1
+        2.14 0.3
+        2.25 5.2
+        2.38 3.6
+        2.8 0.2
+      endlist
+      alphaStartkey
+        0.0 1
+        2.38 0.9
+        2.8 0.0
+      endlist
+      alphaMidkey
+        0.0 1
+        2.38 0.9
+        2.8 0.0
+      endlist
+      alphaEndkey
+        0.0 1
+        2.38 0.9
+        2.8 0.0
+      endlist
+    endnode
+    node dummy ecl_halo
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        2.12 0.0
+        2.14 1
+        2.8 1
+        2.82 0.0
+      endlist
+      sizeStartkey
+        0.0 0.1
+        2.2 0.3
+        2.4 4
+        2.8 7
+      endlist
+      sizeMidkey
+        0.0 0.1
+        2.2 0.3
+        2.4 4
+        2.8 7
+      endlist
+      sizeEndkey
+        0.0 0.1
+        2.2 0.3
+        2.4 4
+        2.8 7
+      endlist
+      colorStartkey
+        0.0 1 1 1
+        2.3 1 0.85 0.6
+        2.75 1 0.2 0.03
+      endlist
+      colorMidkey
+        0.0 1 1 1
+        2.3 1 0.85 0.6
+        2.75 1 0.2 0.03
+      endlist
+      colorEndkey
+        0.0 1 1 1
+        2.3 1 0.85 0.6
+        2.75 1 0.2 0.03
+      endlist
+      alphaStartkey
+        0.0 0.9
+        2.3 0.9
+        2.75 0.0
+      endlist
+      alphaMidkey
+        0.0 0.9
+        2.3 0.9
+        2.75 0.0
+      endlist
+      alphaEndkey
+        0.0 0.9
+        2.3 0.9
+        2.75 0.0
+      endlist
+    endnode
+    node dummy ecl_sparks
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        2.19 0.0
+        2.2 1000
+        2.33 1000
+        2.34 0.0
+      endlist
+    endnode
+    node dummy ecl_embers
+      parent v_eclipse
+      birthratekey
+        0.0 0.0
+        0.2 0.0
+        0.25 22
+        2.2 30
+        2.25 110
+        2.8 60
+        2.8 0.0
+      endlist
+    endnode
+    node dummy ecl_light
+      parent v_eclipse
+      radiuskey
+        0.0 0.0
+        0.25 2
+        1.55 6
+        2.1 5
+        2.23 14
+        2.6 9
+        3.6 0.0
+      endlist
+      multiplierkey
+        0.0 0.3
+        1.55 1
+        2.1 0.8
+        2.23 2.5
+        2.6 1.2
+        3.6 0.0
+      endlist
+      colorkey
+        0.0 1 0.45 0.15
+        1.55 1 0.7 0.35
+        2.23 1 0.9 0.7
+        2.8 1 0.45 0.15
+      endlist
+    endnode
+doneanim impact v_eclipse
+
+donemodel v_eclipse

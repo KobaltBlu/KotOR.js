@@ -1,13 +1,16 @@
 import React from "react";
 import { SectionContainer } from "@apps/forge/components/SectionContainer";
 import * as KotOR from "@apps/forge/KotOR";
-import type { TabModelViewerState } from "@apps/forge/states/tabs";
+import type { ModelEditor } from "./ModelEditor";
 import { NumberProp, TripleProp } from "./ModelFields";
 
 export interface RestKeysSectionProps {
-  tab: TabModelViewerState;
+  tab: ModelEditor;
   modelNode: KotOR.OdysseyModelNode;
   editable: boolean;
+  name?: string;
+  /** Which values to show. All of them without it. */
+  has?: (type: number) => boolean;
 }
 
 const COLOR_KEYS = /color/i;
@@ -17,13 +20,13 @@ const COLOR_KEYS = /color/i;
  * light's colour and radius, an emitter's birth rate and sizes, a mesh's
  * alpha and self-illumination.
  */
-export const RestKeysSection: React.FC<RestKeysSectionProps> = ({ tab, modelNode, editable }) => {
-  const keys = KotOR.restKeys(modelNode);
+export const RestKeysSection: React.FC<RestKeysSectionProps> = ({ tab, modelNode, editable, name = "Values", has }) => {
+  const keys = KotOR.restKeys(modelNode).filter(({ type }) => has?.(type) ?? true);
   if (!keys.length) return null;
   const set = (key: KotOR.RestKey, values: number[]) =>
     tab.editModel(`restKey:${key.type}:${modelNode.uuid}`, `Set ${key.label}`, () => KotOR.setRestKey(modelNode, key.type, values), 'look', modelNode);
   return (
-    <SectionContainer name="Values">
+    <SectionContainer name={name}>
       {keys.map((key) => key.values.length >= 3 ? (
         <TripleProp
           key={key.type}
