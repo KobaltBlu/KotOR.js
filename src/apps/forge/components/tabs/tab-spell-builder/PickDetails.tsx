@@ -1,5 +1,7 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
+import { EffectForm } from "@apps/forge/components/tabs/tab-spell-builder/EffectForm";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { layerCall, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { EffectKind, StageEffect } from "@apps/forge/spell-builder/effectList";
 import { DEEDS, isHold, isHostile, isLooping, LONGEST, SHORTEST, type DeedKind, type NewLayer } from "@apps/forge/spell-builder/spell";
@@ -99,6 +101,7 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
   const id = useId();
   const [typed, setTyped] = useState(String(tab.seconds));
   const { picked, pickedLayer } = tab;
+  const hasProject = ProjectFileSystem.hasRoot();
   if (!picked || "power" in picked || !pickedLayer) return null;
   const line = lineOf(pickedLayer);
   const deed = "deed" in picked ? picked.deed : undefined;
@@ -117,8 +120,18 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
         {deed !== "code" && <ForgeButton size="sm" disabled={tab.isOpening} onClick={() => void tab.play()}>Play Alone</ForgeButton>}
       </div>
       <p className="tab-spell-builder__note">Adds it at the playhead. You can also drag it from the list to the timeline.</p>
+      {effect?.own !== undefined && <EffectForm key={effect.id} tab={tab} effect={effect} />}
       {!deed && <CopyButton text={name} what={isSound ? "Name" : effect && !effect.constant ? "Number" : "Constant"} />}
-      {effect && !effect.constant && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}
+      {effect && !effect.constant && effect.own === undefined && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}
+      {effect && effect.own === undefined && effect.kind !== "beam" && (
+        <>
+          <div className="tab-spell-builder__buttons">
+            <ForgeButton size="sm" disabled={!hasProject} onClick={() => void tab.makeEffect(effect)}>Make My Own from This</ForgeButton>
+          </div>
+          <p className="tab-spell-builder__note">{hasProject ? "Adds an effect to the project that begins as this one, to change as you like." : "Your own effects are kept in a project. Open one to make them."}</p>
+        </>
+      )}
+      {effect?.kind === "beam" && <p className="tab-spell-builder__note">The games have a fixed set of beams, so you can&apos;t make your own from this.</p>}
       {effect && <EffectFacts effect={effect} />}
       {places.length > 1 && !isSound && (
         <div className="tab-spell-builder__field">

@@ -25,8 +25,21 @@ function namesFrom(name: string): { constant: string; function: string } {
 class Numbers {
   readonly lines: string[] = [];
   readonly #taken = new Set<string>();
+  readonly #effects = new Map<string, string>();
 
   constructor(private readonly prefix: string){}
+
+  /** A name for the number of an effect of the user's own, the same each time. */
+  effect(number: string, called: string): string {
+    let name = this.#effects.get(number);
+    if (name) return name;
+    name = called;
+    for (let i = 2; this.#taken.has(name); i++) name = `${called}_${i}`;
+    this.#taken.add(name);
+    this.#effects.set(number, name);
+    this.lines.push(`int ${name} = ${number};  // In the project's visualeffects.2da\n`);
+    return name;
+  }
 
   add(type: "int" | "float", short: string, value: number, about?: string): string {
     let name = `${this.prefix}_${short}`;
@@ -44,11 +57,13 @@ interface Named {
 }
 
 /** What a layer's numbers are called: an effect's own name, less the part that says what kind it is. */
-function nameNumbers(layer: SpellLayer, numbers: Numbers): Named {
+function nameNumbers(from: SpellLayer, numbers: Numbers): Named {
+  const layer = from.called ? { ...from, what: numbers.effect(from.what, from.called) } : from;
   const { kind, what, seconds, amount, repeats } = layer;
   const short = kind === "damage" || kind === "heal" || isHold(kind) ? kind.toUpperCase()
     : kind === "code" ? wordsOf(what.replace(/([a-z\d])([A-Z])/g, "$1 $2")).join("_").toUpperCase()
-      : /^\d/.test(what) ? `EFFECT_${what}`
+      : layer.called ? what.replace(/^VFX_/, "")
+        : /^\d/.test(what) ? `EFFECT_${what}`
         : what.replace(/^VFX_(?:[A-Z]{3,4}_)?|^ANIMATION_(?:LOOPING|FIREFORGET)_/, "").replace(/\W/g, "_").toUpperCase();
   return {
     layer,

@@ -2,6 +2,7 @@ import type { HeroBuild } from "@engine/combat-sim/CombatScenario";
 import type { CastOrder, CastPoint, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CombatSimSession } from "@engine/combat-sim/CombatSimSession";
 import { drawReach } from "@engine/combat-sim/drawReach";
+import type { TableFiles } from "@engine/combat-sim/GameTables";
 import { readCombatScenario } from "@engine/combat-sim/readCombatScenario";
 import { setFaction } from "@engine/combat-sim/ScenarioStart";
 import { GameEngineType } from "@core/enums/engine/GameEngineType";
@@ -78,8 +79,8 @@ export class SpellStage {
     GameStateEvents.addEventListener('afterUpdate', this.#placeCamera);
   }
 
-  /** `host` is the element it is shown in. */
-  static async open(host: HTMLElement, inUse: string): Promise<SpellStage> {
+  /** `host` is the element it is shown in, `tables` what to use in place of the game's own. */
+  static async open(host: HTMLElement, inUse: string, tables: TableFiles = {}): Promise<SpellStage> {
     const game = GameState.GameKey === GameEngineType.TSL ? 'k2' : 'k1';
     const { value: scenario, problems } = readCombatScenario(JSON.stringify({
       game, module: STAGE_NAME,
@@ -104,7 +105,7 @@ export class SpellStage {
     gameInput.off = true;
     try {
       const session = await CombatSimSession.start(host, {
-        scenario, inUse,
+        scenario, inUse, tables,
         builds: scenario.heroes.map(({ build }) => build as HeroBuild),
         scripts: new Map(),
         archives: async () => [await makeStageModule({ target: look(LOOKS.target), enemy: look(LOOKS.enemy), friend: look(LOOKS.friend) })],
@@ -207,6 +208,8 @@ export class SpellStage {
     this.#session.setStage();
   }
 
+  /** Use other tables from the next play on. */
+  setTables(tables: TableFiles): void { this.#session.setTables(tables); }
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
   step(): void { this.#session.step(); }
   setSpeed(speed: number): void { this.#session.setSpeed(speed); }

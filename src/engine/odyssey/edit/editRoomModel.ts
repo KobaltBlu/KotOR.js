@@ -79,6 +79,8 @@ export function renameModel(model: OdysseyModel, name: string): void {
     node.children?.forEach(renameNode);
   };
   if(model.rootNode) renameNode(model.rootNode);
+  // A text model is written from these, by name.
+  model.nodes = new Map([...model.nodes].map(([key, node]) => [rename(key), node]));
   for(const animation of model.animations ?? []){
     if(animation.animRoot) animation.animRoot = rename(animation.animRoot);
     if(animation.modelName) animation.modelName = rename(animation.modelName);

@@ -628,8 +628,13 @@ export class EffectVisualEffect extends GameEffect {
     this.progfx_model = undefined;
   }
 
+  /** A row with a model at the feet shows nothing hard-coded, in both games. */
+  private hasRootModel(): boolean {
+    return (this.getImpactRootModel() ?? '****') != '****';
+  }
+
   progFX_Impact(){
-    if(this.visualEffect.progfx_impact == '****')
+    if(this.visualEffect.progfx_impact == '****' || this.hasRootModel())
       return;
     this.applyBumpedOutShell(this.visualEffect.progfx_impact);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_impact);
@@ -646,7 +651,7 @@ export class EffectVisualEffect extends GameEffect {
   }
 
   progFX_Duration(){
-    if(this.visualEffect.progfx_duration == '****')
+    if(this.visualEffect.progfx_duration == '****' || this.hasRootModel())
       return;
     this.applyBumpedOutShell(this.visualEffect.progfx_duration);
     this.applyMotionBlurProgFX(this.visualEffect.progfx_duration);

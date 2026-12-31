@@ -8,19 +8,21 @@ import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality
 import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/ScriptPanel";
 import { SpellTimeline } from "@apps/forge/components/tabs/tab-spell-builder/SpellTimeline";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 import { matches, type EffectKind } from "@apps/forge/spell-builder/effectList";
 import { DEEDS, deedsOf, endOf, STAGE_STOPS } from "@apps/forge/spell-builder/spell";
 import type { ListPick, TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import "@/apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder.scss";
 
-type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds" | "powers";
+type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds" | "powers" | "own";
 
 const SHOWN: Record<Shown, string> = {
   effects: "All effects",
   flash: "Effects that play once",
   lasting: "Effects that last",
   beam: "Beams",
+  own: "Your own effects",
   sounds: "Sounds",
   animations: "Animations",
   deeds: "Damage, stun and more",
@@ -94,7 +96,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
     if (shown === "animations") return animations.filter((animation) => matches(typed, animation)).map((animation) => ({ animation }));
     if (shown === "sounds") return sounds.filter((sound) => matches(typed, sound)).map((sound) => ({ sound }));
     return effects
-      .filter((effect) => (shown === "effects" || effect.kind === shown)
+      .filter((effect) => (shown === "effects" || effect.kind === shown || (shown === "own" && effect.own !== undefined))
         && matches(typed, effect.name, effect.id, ...effect.models, ...effect.sounds, ...effect.places))
       .map((effect) => ({ effect }));
   }, [effects, sounds, animations, powers, spell.game, shown, typed]);
@@ -108,6 +110,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
   }
 
   const noun = NOUNS[shown] ?? "effect";
+  const hasProject = ProjectFileSystem.hasRoot();
   const isSound = !!picked && "sound" in picked;
   const canPlay = tab.audible.length > 0;
   const isPower = !!picked && "power" in picked;
@@ -129,7 +132,17 @@ export function TabSpellBuilder(props: BaseTabProps) {
         <p className="tab-spell-builder__count" role="status">
           {tab.listProblem ?? (isLoadingList ? "Loading…" : `${items.length.toLocaleString()} ${noun}${items.length === 1 ? "" : "s"}`)}
         </p>
-        {!isLoadingList && !tab.listProblem && !items.length ? (
+        {shown === "own" && (
+          <div className="tab-spell-builder__make">
+            <ForgeButton size="sm" disabled={!hasProject} onClick={() => void tab.makeEffect()}>New Effect</ForgeButton>
+            {!hasProject && <p className="tab-spell-builder__note">Your own effects are kept in a project. Open one to make them.</p>}
+          </div>
+        )}
+        {shown === "own" && !items.length && !typed.trim() ? (
+          <div className="tab-spell-builder__none">
+            {hasProject && !isLoadingList && <p>The project has none yet. Make an empty one here, or pick one of the game&apos;s and press Make My Own from This.</p>}
+          </div>
+        ) : !isLoadingList && !tab.listProblem && !items.length ? (
           <div className="tab-spell-builder__none">
             <p>No {noun} has &ldquo;{typed.trim()}&rdquo; in it.</p>
             <ForgeButton size="sm" onClick={() => setTyped("")}>Clear Search</ForgeButton>

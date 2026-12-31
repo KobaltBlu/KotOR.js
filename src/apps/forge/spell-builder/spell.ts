@@ -57,6 +57,8 @@ export interface SpellLayer {
    * one's own code the function's. What needs no more than its kind has that here.
    */
   what: string;
+  /** What the script calls an effect of the user's own, which has no constant. */
+  called?: string;
   on: EffectPlace;
   /** Seconds from the start of the spell. */
   at: number;
@@ -169,11 +171,11 @@ export function functionNameProblem(name: string): string | undefined {
 }
 
 /** What it is called where there is little room. */
-export function layerName({ kind, what, amount }: Pick<SpellLayer, "kind" | "what" | "amount">): string {
+export function layerName({ kind, what, called, amount }: Pick<SpellLayer, "kind" | "what" | "called" | "amount">): string {
   if (kind === "damage") return `${amount} ${damageName(what).toLowerCase()} damage`.replace("universal ", "");
   if (kind === "heal") return `Heal ${amount}`;
   if (kind === "code") return `${what}()`;
-  return isDeed(kind) ? DEEDS[kind] : what;
+  return isDeed(kind) ? DEEDS[kind] : called ?? what;
 }
 
 /** DAMAGE_TYPE_DARK_SIDE as people say it. */
@@ -231,7 +233,7 @@ export function layerFrom(pick: SpellPick, { on, at, seconds }: { on: EffectPlac
     const place = on === "near" ? on : "target";
     return movedTo({ kind: "beam", what, on: place, at: time, seconds: tidyLength(seconds), from: "hand" }, place);
   }
-  return movedTo({ kind: "effect", what, on, at: time, ...(effect.kind === "lasting" ? { seconds: tidyLength(seconds) } : {}) }, on);
+  return movedTo({ kind: "effect", what, ...(effect.own ? { called: effect.own } : {}), on, at: time, ...(effect.kind === "lasting" ? { seconds: tidyLength(seconds) } : {}) }, on);
 }
 
 /** When a layer begins, each time it does. */
@@ -308,6 +310,10 @@ function readLayer(entry: Record<string, unknown> | null, index: number): SpellL
   if (kind === "beam" && on !== "target" && on !== "near") wrong("is a beam, which goes to the target or to everyone near.");
 
   const layer: SpellLayer = { id: newLayerId(), kind, what, on, at: number(entry.at, '"at"', 0, LATEST) };
+  if (kind === "effect" && entry.called !== undefined) {
+    if (!/^VFX_\w+$/.test(String(entry.called)) || !/^\d+$/.test(what)) wrong('has a "called" that can\'t be the name of an effect\'s number.');
+    layer.called = String(entry.called);
+  }
   if (entry.seconds !== undefined) layer.seconds = number(entry.seconds, '"seconds"', SHORTEST, LONGEST);
   else if (kind === "beam" || isHold(kind)) wrong('needs its "seconds".');
   if (kind === "damage" || kind === "heal") layer.amount = Math.round(number(entry.amount, 'an "amount"', 1, MOST_AMOUNT));

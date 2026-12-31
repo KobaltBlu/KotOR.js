@@ -14,12 +14,16 @@ import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSes
 import { layerCall, placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
 import { layersFromCast, type CopiedCast } from "@apps/forge/spell-builder/layersFromCast";
+import { copyModel, filesOfModel, loadEffectModels } from "@apps/forge/spell-builder/copyModel";
 import { loadAnimations, loadDamageTypes, loadEffects, loadSounds, namesByNumber } from "@apps/forge/spell-builder/loadLists";
 import { makeOwnScript, SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import {
   isHostile, LATEST, layerFrom, layerName, movedTo, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLayer, tidyTime, writeSpell,
   type NewLayer, type Spell, type SpellLayer, type SpellPick,
 } from "@apps/forge/spell-builder/spell";
+import {
+  addLook, bodyLooks, EMPTY_LOOK, freeLookName, isOwnEffect, labelOf, lookNameProblem, readLook, removeLook, soundsIn, writeLook, type EffectLook, type ModelPlace,
+} from "@apps/forge/spell-builder/ownEffects";
 import { loadPowers, type GamePower } from "@apps/forge/spell-builder/powerList";
 import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/spell-builder/spellPower";
 import { isAsExported, missingFunctions, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
@@ -72,6 +76,12 @@ export class TabSpellBuilderState extends TabState {
   animations: string[] = [];
   damageTypes: string[] = [];
   powers: GamePower[] = [];
+  /** Models an effect can show. */
+  models: string[] = [];
+  /** Looks that cover someone, by number. */
+  bodies = new Map<string, string>();
+  /** Sounds that effects have. */
+  effectSounds: string[] = [];
   /** Why there is no list. */
   listProblem?: string;
   /** The one looked at in the list. */
@@ -97,6 +107,8 @@ export class TabSpellBuilderState extends TabState {
   saves: KotOR.CastOrder["saves"] = "fail";
   /** The Force power this was last exported as. */
   power?: { row: number; scriptPath: string; toCopy: string[]; text?: string };
+  /** What the script that was exported last needs in the game besides itself. */
+  needs: string[] = [];
   stage?: KotOR.SpellStage;
   isOpening = false;
   /** A power is being used unseen, to copy what it does. */
@@ -130,6 +142,13 @@ export class TabSpellBuilderState extends TabState {
   };
   readonly #onScriptNames = (): void => { void this.loadLists(); };
   #listing = 0;
+  /** The effects there are: the project's table, or the game's. */
+  #table?: KotOR.TwoDAObject;
+  /** The project's table as its file has it, for the stage. */
+  #ownTable?: Uint8Array;
+  #changing: Promise<unknown> = Promise.resolve();
+  /** A model of the project was opened from here, and may look different now. */
+  #wasModelOpened = false;
 
   constructor(options: BaseTabStateOptions = {}){
     super({ ...options, editorFile: options.editorFile ?? untitledFile() });
@@ -180,22 +199,162 @@ export class TabSpellBuilderState extends TabState {
     this.listProblem = undefined;
     if(!ForgeState.hasGameData) return this.#changed();
     try{
-      this.effects = loadEffects();
+      await this.#loadEffects();
+      if(listing !== this.#listing) return;
       this.animations = loadAnimations();
       this.damageTypes = loadDamageTypes();
       this.powers = loadPowers();
       // A new spell is for the game that is there.
       if(!this.spell.layers.length && !this.file.hasPlace()) this.spell.game = loadedGame();
       this.#changed();
-      const sounds = await loadSounds();
+      const [sounds, models] = await Promise.all([loadSounds(), loadEffectModels()]);
       if(listing !== this.#listing) return;
       this.sounds = sounds;
+      this.models = models;
     }catch(e){
       if(listing !== this.#listing) return;
       console.error("TabSpellBuilderState.loadLists", e);
       this.listProblem = messageOf(e);
     }
     this.#changed();
+  }
+
+  /** Read the table of effects again, and have the stage use it. */
+  async #loadEffects(): Promise<void> {
+    await KotOR.ResourceLoader.ProjectFiles?.refresh();
+    const { effects: own } = await this.#tables.read();
+    const table = await this.#tables.effects();
+    this.#table = table;
+    this.#ownTable = own;
+    this.stage?.setTables({ effects: own });
+    this.effects = loadEffects(table);
+    this.bodies = bodyLooks(table);
+    this.effectSounds = soundsIn(table);
+    const { picked } = this;
+    if(!picked || !("effect" in picked)) return;
+    const effect = this.effects.find(({ id }) => id === picked.effect.id);
+    this.picked = effect && { effect };
+  }
+
+  /** One of the user's own effects as a form shows it. */
+  lookOf(id: number): EffectLook | undefined {
+    return this.#table && isOwnEffect(id) ? readLook(this.#table, id) : undefined;
+  }
+
+  lookNameProblem(name: string, id: number): string | undefined {
+    return this.#table && lookNameProblem(this.#table, name, this.#constants(), id);
+  }
+
+  #constants(): string[] { return [...namesByNumber(/^VFX_/).values()]; }
+
+  /** Change the project's table of effects, one change after another. Undefined when it could not be. */
+  async #changeEffects<T>(change: (table: KotOR.TwoDAObject) => T): Promise<{ value: T } | undefined> {
+    const run = this.#changing.then(async () => {
+      if(!ProjectFileSystem.hasRoot()) throw new Error("Your own effects are kept in a project. Open one first.");
+      mustBeSaved((await this.#tables.paths()).effects);
+      const value = await this.#tables.changeEffects(change);
+      await this.#loadEffects();
+      return { value };
+    });
+    this.#changing = run.catch((): undefined => undefined);
+    try{
+      return await run;
+    }catch(e){
+      console.error("TabSpellBuilderState.changeEffects", e);
+      this.problem = messageOf(e);
+      this.#changed();
+      return undefined;
+    }
+  }
+
+  /** Make an effect of the user's own, like another one or empty, and show it. */
+  async makeEffect(from?: StageEffect): Promise<void> {
+    const made = await this.#changeEffects((table) => {
+      const look = (from && readLook(table, from.id)) ?? EMPTY_LOOK;
+      const name = freeLookName(table, from ? `My ${look.name.replace(/^(?:My|Imp|Dur|Pro|Fnf|Com|Ard) /, "")}` : look.name, this.#constants());
+      return addLook(table, { ...look, name }, from?.id);
+    });
+    const effect = made && this.effects.find(({ id }) => id === made.value);
+    if(effect) this.pick({ effect });
+  }
+
+  /** Change one of the user's own effects, and show it as it is now. */
+  async changeEffect(id: number, change: Partial<EffectLook>): Promise<void> {
+    const done = await this.#changeEffects((table) => {
+      const look = { ...readLook(table, id) ?? EMPTY_LOOK, ...change };
+      writeLook(table, id, look);
+      return look;
+    });
+    if(!done) return;
+    this.#followEffect(id, done.value);
+    // A name shows nothing.
+    if(Object.keys(change).some((each) => each !== "name")) void this.play();
+    this.#changed();
+  }
+
+  /** The spell's layers with an effect go along with its name and with how it plays. */
+  #followEffect(id: number, { name, lasts }: EffectLook): void {
+    const called = labelOf(name);
+    const isOld = (layer: SpellLayer) => layer.kind === "effect" && layer.what === String(id) && (layer.called !== called || (layer.seconds !== undefined) !== lasts);
+    if(!this.spell.layers.some(isOld)) return;
+    this.#edit(`Change ${called}`, () => {
+      this.spell.layers = this.spell.layers.map((layer) => {
+        if(!isOld(layer)) return layer;
+        const { seconds = this.seconds, ...rest } = layer;
+        return { ...rest, called, ...(lasts ? { seconds } : {}) };
+      });
+    });
+  }
+
+  async deleteEffect({ id, name }: StageEffect): Promise<void> {
+    const isUsed = this.spell.layers.some(({ kind, what }) => kind === "effect" && what === String(id));
+    if(!(await askConfirm({
+      title: `Delete ${name}?`,
+      message: `${isUsed ? "This spell uses it, and would show nothing for it. " : ""}Spells and scripts that use number ${id} no longer show anything. Its models stay in the project.`,
+      confirmLabel: "Delete",
+      danger: true,
+    }))) return;
+    if(!(await this.#changeEffects((table) => removeLook(table, id)))) return;
+    this.stage?.clear();
+    this.#changed();
+  }
+
+  /** Whether a model is the project's, and so can be changed. */
+  isOwnModel(name: string): boolean {
+    return !!KotOR.ResourceLoader.ProjectFiles?.has(KotOR.ResourceTypes.mdl, name);
+  }
+
+  /** Give one of the user's own effects a copy of its model, and open that to change it. */
+  async editModelCopy(id: number, place: ModelPlace): Promise<void> {
+    const look = this.lookOf(id);
+    if(!look?.[place]) return;
+    try{
+      this.problem = undefined;
+      const copy = await copyModel(look[place], look.name, this.models);
+      this.models = [...this.models, copy.name].sort();
+      await this.changeEffect(id, { [place]: copy.name });
+      await this.openModel(copy.name);
+    }catch(e){
+      console.error("TabSpellBuilderState.editModelCopy", e);
+      this.problem = `${look[place]} could not be copied. ${messageOf(e)}`;
+      this.#changed();
+    }
+  }
+
+  /** Open a model of the project in its editor. What it is saved as shows here from the next play on. */
+  async openModel(name: string): Promise<void> {
+    const path = await ProjectFileSystem.locate(`${name}.mdl`);
+    if(!path) return;
+    this.#wasModelOpened = true;
+    await this.#open(path);
+  }
+
+  /** The files of the project that the game needs for the user's own effects in the spell. */
+  async #effectFiles(): Promise<string[]> {
+    const own = this.spell.layers.filter(({ muted }) => !muted).map((layer) => this.effectOf(layer)).filter((effect) => effect?.own !== undefined);
+    if(!own.length) return [];
+    const models = [...new Set(own.flatMap((effect) => effect!.models))].filter((name) => this.isOwnModel(name));
+    return [...new Set([(await this.#tables.paths()).effects, ...(await Promise.all(models.map(filesOfModel))).flat()])];
   }
 
   /** What was picked, as a layer. */
@@ -376,7 +535,7 @@ export class TabSpellBuilderState extends TabState {
     // Loading a module gives the game the keyboard; whoever had it goes on with it.
     const focused = document.activeElement;
     try{
-      const stage = await KotOR.SpellStage.open(this.host, IN_USE);
+      const stage = await KotOR.SpellStage.open(this.host, IN_USE, { effects: this.#ownTable });
       if(this.isDestroyed){
         stage.close();
         return false;
@@ -664,7 +823,7 @@ export class TabSpellBuilderState extends TabState {
       await write(compiled, ncs);
       const row = await this.#tables.save({ ...change, cells: { ...change.cells, impactscript: name, ...(change.row === undefined ? { label: `FORCE_POWER_${name.toUpperCase()}` } : {}) } });
       const { text } = await this.#tables.read();
-      this.power = { row, scriptPath, toCopy: [compiled, paths.powers], ...(text ? { text: paths.text } : {}) };
+      this.power = { row, scriptPath, toCopy: [compiled, paths.powers, ...await this.#effectFiles()], ...(text ? { text: paths.text } : {}) };
       this.#changed();
       return undefined;
     }catch(e){
@@ -720,6 +879,8 @@ export class TabSpellBuilderState extends TabState {
       }
       const path = await this.#exportToProject();
       if(!path) return false;
+      this.needs = await this.#effectFiles();
+      this.#changed();
       notifySuccess(`Exported ${path}.`, { label: "Open", run: () => this.#open(path) });
       return true;
     }catch(e){
@@ -760,7 +921,17 @@ export class TabSpellBuilderState extends TabState {
 
   #shown(): void {
     this.stage?.setShown(true);
-    if(this.#pausedByHiding) this.stage?.setPaused(false);
+    // Another tab may have changed the project's table or a model.
+    if(ForgeState.hasGameData && this.#table){
+      void this.#changing.then(() => this.#loadEffects()).catch((e) => { this.problem = messageOf(e); }).finally(() => this.#changed());
+    }
+    if(this.#wasModelOpened && this.stage){
+      this.#wasModelOpened = false;
+      this.#pausedByHiding = false;
+      if(this.held === undefined) this.playAgain();
+      else void this.#seek();
+    }
+    else if(this.#pausedByHiding) this.stage?.setPaused(false);
     else if(!this.isPlaying) this.#again();
     this.#pausedByHiding = false;
   }

@@ -7,9 +7,7 @@ import { listEffects, type StageEffect } from "@apps/forge/spell-builder/effectL
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { listDirectoryResrefs, listStreamResrefs, ModalResRefBrowserState } from "@apps/forge/states/modal/ModalResRefBrowserState";
 
-export function loadEffects(): StageEffect[] {
-  const table = KotOR.TwoDAManager.datatables.get("visualeffects");
-  if (!table) throw new Error("The game has no visualeffects.2da to list effects from.");
+export function loadEffects(table: KotOR.TwoDAObject): StageEffect[] {
   const { mdl } = KotOR.ResourceTypes;
   const { ResourceLoader, KEYManager } = KotOR;
   const hasModel = (name: string) => !!ResourceLoader.ProjectFiles?.has(mdl, name)

@@ -95,8 +95,8 @@ export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer:
 
   return (
     <>
-      <h2>{isDeed(kind) ? DEEDS[kind] : effect?.name ?? what}</h2>
-      {isUnknown && <p className="tab-spell-builder__warning">The loaded game has no effect by this name.</p>}
+      <h2>{isDeed(kind) ? DEEDS[kind] : effect?.name ?? layer.called ?? what}</h2>
+      {isUnknown && <p className="tab-spell-builder__warning">{layer.called ? "This is an effect of a project's own, and the open project does not have it." : "The loaded game has no effect by this name."}</p>}
       {shownTwice(tab.spell.layers).has(id) && (
         <p className="tab-spell-builder__warning">{SHOWS_ALREADY[on]} this already at that moment, and only once at a time.</p>
       )}
@@ -159,6 +159,7 @@ export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer:
       </div>
       <div className="tab-spell-builder__buttons">
         <ForgeButton size="sm" onClick={() => tab.duplicateLayer(id)}>Duplicate</ForgeButton>
+        {effect?.own !== undefined && <ForgeButton size="sm" onClick={() => tab.pick({ effect })}>Change Effect</ForgeButton>}
         <ForgeButton size="sm" variant="danger" onClick={() => tab.removeLayer(id)}>Delete</ForgeButton>
       </div>
       {effect && <EffectFacts effect={effect} />}
