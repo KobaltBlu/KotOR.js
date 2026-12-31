@@ -18,7 +18,7 @@ The project also includes KotOR Forge, a modding suite built on the same engine.
 
 ## Project Status
 
-KotOR.js is past the experimental stage. Both games are playable, new versions come out as [regular releases](https://github.com/KobaltBlu/KotOR.js/releases), and the work now is matching the original games more closely and fixing bugs found in play.
+Both games are playable, new versions come out as [regular releases](https://github.com/KobaltBlu/KotOR.js/releases), and the work now is matching the original games more closely and fixing bugs found in play.
 
 These parts of the games are in place:
 
