@@ -4,6 +4,7 @@ import * as KotOR from "@apps/game/KotOR";
 import { AppProvider } from "@apps/game/context/AppContext";
 import { GameApp } from "@apps/game/app";
 import "@/apps/game/app.scss";
+import "@apps/game/realFonts";
 import { WebAppOffline } from "@core/utility/WebAppOffline";
 import { installFullscreenKeyboard } from "@apps/game/fullscreenKeyboard";
 

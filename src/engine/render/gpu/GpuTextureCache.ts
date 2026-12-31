@@ -16,6 +16,7 @@ import { decodeTGA } from "@core/utility/TGADecoder";
 import { ResourceLoader } from "@core/loaders/ResourceLoader";
 import { TextureLoader } from "@engine/loaders/TextureLoader";
 import { loadTextureSettings } from "@engine/loaders/textureSettings";
+import type { FontSheet } from "@engine/gui/realFontPainter";
 import type { IAreaDirtProperties } from "@core/interface/area/IAreaDirtProperties";
 import { DIRT_TEXTURE_NAMES, generateDirtVolume } from "@engine/managers/dirt/proceduralDirt";
 import { GUI_IMAGES } from "@engine/gui/GUIDrawState";
@@ -594,9 +595,21 @@ function blankProcedureSource(name: string, txi: TXI | null): FoundTexture | nul
   return { source: { label: name, format: 'rgba8', width, height, layers: [[{ data, width, height }]], generateMipmaps: false }, txi, hasAlpha: true, kind: 'tga' };
 }
 
+/** A font sheet's full-size picture and letter cells, with its pixels as stored (compressed or not). */
+export async function loadFontSheet(name: string): Promise<(FontSheet & { stored: Uint8Array }) | null> {
+  const found = await findTextureSource(name);
+  const level = found?.source.layers[0]?.[0];
+  if (!found || !level) return null;
+  const { format } = found.source, { width, height } = level;
+  const stored = level.data as Uint8Array;
+  const rgba = format === 'rgba8' ? stored : format === 'bc1' || format === 'bc2' || format === 'bc3' ? decodeBC(format, stored, width, height) : null;
+  if (!rgba) return null;
+  return { width, height, rgba, stored, upperLeft: found.txi.upperleftcoords, lowerRight: found.txi.lowerrightcoords };
+}
+
 async function findTextureSource(name: string): Promise<FoundTexture | null> {
   const painted = GUI_IMAGES.get(name);
-  if (painted) return imageTextureSource(name, painted.pixels, painted.width, painted.height, new TXI(''));
+  if (painted) return imageTextureSource(name, painted.pixels, painted.width, painted.height, new TXI(painted.oneLevel ? 'mipmap 0' : ''));
   if (isLocalTexturePath(name)) {
     // A trailing #n only makes the name unique (a rewritten save screenshot).
     const local = await GameFileSystem.readFile(name.replace(/#\d+$/, '')).catch((): Uint8Array | undefined => undefined);
