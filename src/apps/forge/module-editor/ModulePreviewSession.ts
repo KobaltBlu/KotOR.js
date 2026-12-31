@@ -180,6 +180,9 @@ export class ModulePreviewSession {
     if(this.starting || this.active){
       return { ok: false, reason: "Preview is already running." };
     }
+    if(KotOR.CombatSimSession.current){
+      return { ok: false, reason: KotOR.CombatSimSession.current.inUse };
+    }
     if(!ForgeState.hasGameData){
       return {
         ok: false,

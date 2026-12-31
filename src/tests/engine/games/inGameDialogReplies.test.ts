@@ -62,4 +62,46 @@ describe('conversation screen', () => {
     expect(menu.letterBoxed).toBe(true);
     expect(menu.LBL_MESSAGE.show).toHaveBeenCalled();
   });
+
+  /** A screen with real bars, partly slid in on a 1920x1080 window. */
+  function slidingBars(slide: number){
+    const view = { width: 1920, height: 1080 };
+    state.ResolutionManager = { getViewportWidth: () => view.width, getViewportHeight: () => view.height };
+    const bar = () => ({ visible: false, position: { y: 0 }, scale: { x: 0, y: 0, set(x: number, y: number){ this.x = x; this.y = y; } } });
+    const control = () => ({ extent: {}, resizeControl(){}, calculatePosition(){} });
+    const menu = dialog();
+    Object.defineProperty(menu, 'viewWidth', { get: () => view.width });
+    Object.defineProperty(menu, 'viewHeight', { get: () => view.height });
+    Object.assign(menu.LBL_MESSAGE, control(), {
+      textSize: { y: 16 }, getText: () => 'Welcome.', setTextAlignment(){}, updateTextGeometry(){}, placeText(){},
+    });
+    Object.assign(menu.LB_REPLIES, control(), { padding: 0, getViewportWidth: () => 0, calculateBox(){} });
+    Object.assign(menu, {
+      scale: 1, replyListHeight: 98, canLetterbox: true, letterBoxed: slide === 1, barSlide: slide,
+      topBar: bar(), bottomBar: bar(), applyViewportScale: () => false,
+    });
+    return { menu, view };
+  }
+
+  it('moves half-slid bars to the same point of the slide when the window resizes', () => {
+    const { menu, view } = slidingBars(0.5);
+    Object.assign(view, { width: 1024, height: 768 });
+    menu.resize();
+    expect(menu.barSlide).toBe(0.5);
+    // Full height is 165 at this size.
+    expect([menu.topBar.scale.x, menu.topBar.scale.y, menu.topBar.position.y]).toEqual([1024, 82, 343]);
+    expect([menu.bottomBar.scale.x, menu.bottomBar.scale.y, menu.bottomBar.position.y]).toEqual([1024, 82, -343]);
+    menu.updateLetterBox(0.25);
+    expect(menu.letterBoxed).toBe(true);
+    expect(menu.topBar.scale.y).toBe(165);
+  });
+
+  it('keeps bars that are in, in, when the window resizes', () => {
+    const { menu, view } = slidingBars(1);
+    Object.assign(view, { width: 1024, height: 768 });
+    menu.resize();
+    expect(menu.letterBoxed).toBe(true);
+    expect(menu.topBar.scale.y).toBe(165);
+    expect(menu.bottomBar.scale.y).toBe(165);
+  });
 });

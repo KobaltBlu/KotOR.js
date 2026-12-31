@@ -11,6 +11,11 @@ export function noteScriptRun(name: string | undefined, game: GameEngineType){
   if(game === GameEngineType.TSL && name?.toLowerCase().includes(HOLDING_SCRIPT)) left = HOLD_SECONDS;
 }
 
+/** Whether the controls are off now. */
+export function isScriptInputHeld(): boolean {
+  return left > 0;
+}
+
 /** Whether the controls are off this frame; counts the hold down. */
 export function tickScriptInputHold(delta: number): boolean {
   if(left <= 0) return false;

@@ -34,6 +34,11 @@ export class TPCLoader {
     return { pack: found.pack, buffer: await found.read() };
   }
 
+  /** Whether there is a .tpc or a .tga of this name anywhere, the texture packs included. */
+  async hasTexture( resRef: string ): Promise<boolean> {
+    return !!await this.locateTPC(resRef) || ResourceLoader.findSource(ResourceTypes['tga'], resRef) < ResourceSource.NONE;
+  }
+
   /** Whether a texture is taken from its .tpc (or .dds or .4pc) and not from a .tga. */
   async prefersTPC( resRef: string ): Promise<boolean> {
     const format = await this.pictureFormat(resRef);

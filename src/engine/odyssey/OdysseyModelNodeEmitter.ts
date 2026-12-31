@@ -30,7 +30,7 @@ export class OdysseyModelNodeEmitter extends OdysseyModelNode {
   renderOrder: number;
   /**
    * MDL u8 after renderOrder — ascii `m_bFrameBlending`.
-   * Not referenced in K1 PartEmitter RenderStandard.
+   * When set, particles fade from each sheet frame into the next.
    */
   frameBlending: number;
   /** 32-char depth texture resref; stores "NULL" when unused. */

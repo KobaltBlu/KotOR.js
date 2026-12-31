@@ -1,6 +1,6 @@
-// MDL emitter particles: one instance per particle slot, a unit quad
-// (corners in [-0.5, 0.5]) placed from the simulated record. Free slots
-// collapse outside the clip volume.
+// MDL emitter particles: one instance per live particle, a unit quad
+// (corners in [-0.5, 0.5]) placed from the simulated record. Quads are drawn
+// newest first, streaks and links oldest first.
 //
 // Size, colour and alpha follow the emitter's start / mid / end keys over
 // each particle's life; the texture is a gridX x gridY sheet showing the
@@ -76,10 +76,23 @@ struct Extent {
   sizeY: f32,
 };
 
+// Whether a particle has a height of its own: when either key of the part of
+// the curve it is on does. Otherwise it is as tall as it is wide.
+fn has_height(e: EmitterParams, t: f32) -> bool {
+  let set_ = e.sizesY.xyz != vec3<f32>(0.0);
+  let percents = e.percents.xyz;
+  if (e.axisZ.w < 0.0) { return set_.x || set_.z || (set_.y && i32(e.axisY.w + 0.5) != MODE_STREAK); }
+  if (percents.x >= 254.5) { return set_.x || set_.z; }
+  if (t >= percents.z) { return set_.z; }
+  if (t >= percents.y) { return set_.y || set_.z; }
+  if (t >= percents.x) { return set_.x || set_.y; }
+  return set_.x;
+}
+
 fn extent_at(e: EmitterParams, t: f32) -> Extent {
   let life = e.axisZ.w;
   let size = over_life(t, life, e.sizes.xyz, e.percents.xyz);
-  return Extent(size, select(size, over_life(t, life, e.sizesY.xyz, e.percents.xyz), e.sizes.w > 0.5));
+  return Extent(size, select(size, over_life(t, life, e.sizesY.xyz, e.percents.xyz), has_height(e, t)));
 }
 
 // Half width of a streak or link, and how far it runs past either end.
@@ -102,7 +115,9 @@ fn strip_direction(motion: vec3<f32>, right: vec3<f32>, up: vec3<f32>) -> vec3<f
 @vertex
 fn vs_main(input: VertexInput) -> VertexOutput {
   let e = buffer.emitter;
-  let p = buffer.particles[input.instance];
+  let slots = i32(e.draw.z);
+  let slot = u32((i32(e.draw.x) + i32(e.draw.y) * i32(input.instance) + slots) % slots);
+  let p = buffer.particles[slot];
   var out: VertexOutput;
   out.uv = vec2<f32>(0.0);
   out.color = vec4<f32>(0.0);
@@ -114,7 +129,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
     return out;
   }
   let mode = i32(e.axisY.w + 0.5);
-  if (mode == MODE_LINKED && buffer.particles[input.instance + 1u].spin.z > 0.5) {
+  if (mode == MODE_LINKED && buffer.particles[slot + 1u].spin.z > 0.5) {
     out.position = vec4<f32>(2.0, 2.0, 2.0, 1.0);
     return out;
   }
@@ -165,8 +180,8 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   if (mode == MODE_LINKED) {
     // From this particle to the next; the near edge is the far edge of the
     // link before it, so the strip has no gaps.
-    let joined = !upper && input.instance > 0u && p.spin.z < 0.5;
-    let from_ = input.instance - select(0u, 1u, joined);
+    let joined = !upper && slot > 0u && p.spin.z < 0.5;
+    let from_ = slot - select(0u, 1u, joined);
     let a = buffer.particles[from_];
     let b = buffer.particles[from_ + 1u];
     let d = strip_direction(b.position.xyz - a.position.xyz, right, up);
@@ -218,7 +233,7 @@ fn vs_main(input: VertexInput) -> VertexOutput {
   out.uv = vec2<f32>((column + input.uv.x) / framesX, 1.0 - (row + 1.0 - input.uv.y) / framesY);
   out.color = vec4<f32>(to_byte(rgb.r), to_byte(rgb.g), to_byte(rgb.b), to_byte(alpha));
   out.alphaTest = e.colorEnd.w;
-  out.softness = e.tint.w;
+  out.softness = e.draw.w;
   return out;
 }
 

@@ -21,6 +21,7 @@ import { ModalManager } from "@apps/forge/components/modal/ModalManager";
 import { LoadingScreen } from "@apps/common/components/loading-screen/LoadingScreen";
 import { TabQuickStartState } from "@apps/forge/states/tabs/TabQuickStartState";
 import { ForgeFloatingMiniPlayer } from "@apps/forge/components/ForgeFloatingMiniPlayer";
+import { runCombatReport } from "@apps/forge/combat-sim/runCombatReport";
 import { TraskTour } from "@apps/forge/tutorial/TraskTour";
 import forgeIcon from "@assets/icons/icon.png";
 import * as KotOR from "@/KotOR";
@@ -43,6 +44,8 @@ export const App = (props: any) => {
   const beginInit = () => {
     ForgeState.InitializeApp().then( () => {
       onInitComplete();
+      // For scripts/combat-report.mjs, which waits until it is here.
+      (window as any).runCombatReport = runCombatReport;
     });
   };
 

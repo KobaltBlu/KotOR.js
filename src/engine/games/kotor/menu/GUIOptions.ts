@@ -10,6 +10,8 @@ import {
 import { GUI_MOVETO_NONE_ID } from "@engine/gui/guiControlSchema";
 import { TouchHudMode, getTouchHudMode, setTouchHudMode } from "@engine/games/mobile-hud/touchHudOption";
 import { SPACE_MENUS_DEFAULT, getSpaceMenus, setSpaceMenus } from "@engine/gui/spaceMenuOption";
+import { getMenuScaling, menuScalingDefault, setMenuScaling } from "@engine/gui/menuScalingOption";
+import { SHARP_TEXT_DEFAULT, getSharpText, setSharpText } from "@engine/gui/sharpTextOption";
 import { SKIP_INTRO_DEFAULT, getSkipIntro, setSkipIntro } from "@engine/runtime/skipIntroOption";
 import {
   GUI_SCALE_DEFAULT, GUI_SCALE_MAX, GUI_SCALE_MIN, GUI_SCALE_STEP, applyGUIScale, getGUIScale, guiScaleToSlider, setGUIScale, sliderToGUIScale,
@@ -35,6 +37,11 @@ const DESC_SPACE_MENUS = 'Stars drift through the fog behind the menus. '
   + 'When off, the menus show the fog alone.';
 const SKIP_INTRO_TEXT = 'Skip Intro';
 const DESC_SKIP_INTRO = 'Starts the game at the main menu, without the opening logo movies and the legal screen.';
+const SHARP_TEXT_TEXT = 'Sharp Text';
+const DESC_SHARP_TEXT = 'Draws enlarged text with modern fonts in the same style, so letters stay crisp instead of blurring. '
+  + 'Text at its original size does not change.';
+const MENU_SCALING_TEXT = 'Scale Menus';
+const DESC_MENU_SCALING = 'Menus grow to fill the height of the screen. When off, they keep their original size.';
 
 /**
  * GUIOptions class.
@@ -42,7 +49,8 @@ const DESC_SKIP_INTRO = 'Starts the game at the main menu, without the opening l
  * Code-only menu (no .gui of its own): reuses the graphics options layout,
  * keeping only the title, description, default/back buttons, a slider that
  * sets the in-game interface scale and checkboxes for the touch HUD, space
- * menus and skipping the intro.
+ * menus, skipping the intro, sharp text and menu
+ * scaling.
  *
  * KotOR JS - A remake of the Odyssey Game Engine that powered KotOR I & II
  *
@@ -58,6 +66,8 @@ export class GUIOptions extends GameMenu {
   CB_TOUCHHUD: GUICheckBox;
   CB_SPACEMENUS: GUICheckBox;
   CB_SKIPINTRO: GUICheckBox;
+  CB_SHARPTEXT: GUICheckBox;
+  CB_SCALEMENUS: GUICheckBox;
   LB_DESC: GUIListBox;
   BTN_DEFAULT: GUIButton;
   BTN_BACK: GUIButton;
@@ -108,9 +118,11 @@ export class GUIOptions extends GameMenu {
       }
     }
 
-    // Space menus and skip intro stack under the touch HUD, above Default.
+    // Space menus, skip intro, sharp text and scale menus stack under the touch HUD, above Default.
     const space = findGuiControl(gff, 'CB_GRASS');
     let skip: GFFStruct | undefined;
+    let sharp: GFFStruct | undefined;
+    let scaling: GFFStruct | undefined;
     const extras: GFFStruct[] = [];
     if(space){
       for(const [tag, text] of this.extraCheckboxes()){
@@ -121,7 +133,17 @@ export class GUIOptions extends GameMenu {
         getGuiControlsField(gff)?.addChildStruct(extra);
         extras.push(extra);
       }
-      // Skip intro is a copy of the space checkbox, made before it is renamed.
+      // The rest are copies of the space checkbox, made before it is renamed.
+      scaling = cloneGuiControl(space);
+      setGuiControlId(scaling, getMaxGuiControlId(gff) + 1);
+      setGuiControlTag(scaling, 'CB_SCALEMENUS');
+      setGuiControlText(scaling, MENU_SCALING_TEXT);
+      getGuiControlsField(gff)?.addChildStruct(scaling);
+      sharp = cloneGuiControl(space);
+      setGuiControlId(sharp, getMaxGuiControlId(gff) + 1);
+      setGuiControlTag(sharp, 'CB_SHARPTEXT');
+      setGuiControlText(sharp, SHARP_TEXT_TEXT);
+      getGuiControlsField(gff)?.addChildStruct(sharp);
       skip = cloneGuiControl(space);
       setGuiControlId(skip, getMaxGuiControlId(gff) + 1);
       setGuiControlTag(skip, 'CB_SKIPINTRO');
@@ -131,7 +153,7 @@ export class GUIOptions extends GameMenu {
       setGuiControlText(space, SPACE_MENUS_TEXT);
     }
 
-    const stack = [touch, space, skip, ...extras].filter((c): c is GFFStruct => !!c);
+    const stack = [touch, space, skip, sharp, scaling, ...extras].filter((c): c is GFFStruct => !!c);
     const idOf = (c?: GFFStruct) => {
       const id = c?.getFieldByLabel('ID')?.getValue();
       return typeof id === 'number' ? id : GUI_MOVETO_NONE_ID;
@@ -189,6 +211,8 @@ export class GUIOptions extends GameMenu {
         this.CB_TOUCHHUD?.setValue(0);
         this.CB_SPACEMENUS?.setValue(SPACE_MENUS_DEFAULT ? 1 : 0);
         this.CB_SKIPINTRO?.setValue(SKIP_INTRO_DEFAULT ? 1 : 0);
+        this.CB_SHARPTEXT?.setValue(SHARP_TEXT_DEFAULT ? 1 : 0);
+        this.CB_SCALEMENUS?.setValue(menuScalingDefault() ? 1 : 0);
       });
 
       if(this.CB_TOUCHHUD){
@@ -208,6 +232,16 @@ export class GUIOptions extends GameMenu {
         this.CB_SKIPINTRO.addEventListener('hover', () => this.setDescription(DESC_SKIP_INTRO));
       }
 
+      if(this.CB_SHARPTEXT){
+        this.CB_SHARPTEXT.onValueChanged = (value: number) => setSharpText(!!value);
+        this.CB_SHARPTEXT.addEventListener('hover', () => this.setDescription(DESC_SHARP_TEXT));
+      }
+
+      if(this.CB_SCALEMENUS){
+        this.CB_SCALEMENUS.onValueChanged = (value: number) => setMenuScaling(!!value);
+        this.CB_SCALEMENUS.addEventListener('hover', () => this.setDescription(DESC_MENU_SCALING));
+      }
+
       this.SLI_GUISCALE.maxValue = Math.round((GUI_SCALE_MAX - GUI_SCALE_MIN) / GUI_SCALE_STEP);
       this.SLI_GUISCALE.onValueChanged = (value: number) => this.onScaleSliderChanged(value);
       this.setScaleValue(getGUIScale());
@@ -225,6 +259,8 @@ export class GUIOptions extends GameMenu {
     this.CB_TOUCHHUD?.setValue(getTouchHudMode() === TouchHudMode.On ? 1 : 0);
     this.CB_SPACEMENUS?.setValue(getSpaceMenus() ? 1 : 0);
     this.CB_SKIPINTRO?.setValue(getSkipIntro() ? 1 : 0);
+    this.CB_SHARPTEXT?.setValue(getSharpText() ? 1 : 0);
+    this.CB_SCALEMENUS?.setValue(getMenuScaling() ? 1 : 0);
     this.setDescription(DESC_GUI_SCALE);
   }
 

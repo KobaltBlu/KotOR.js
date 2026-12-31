@@ -313,6 +313,9 @@ interface SkinBinding {
  */
 const _poseScale = new Vector3();
 
+/** Whether the MDL lets a reference node's model move to another object (a beam's target). */
+const reattaches = (node: GpuOdysseyNode): boolean => !!(node.odysseyModelNode as { reattachable?: number } | undefined)?.reattachable;
+
 export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, IModelHandle {
   readonly nodes = new Map<string, GpuOdysseyNode>();
   names: string[] = [];
@@ -351,7 +354,11 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   distortion = false;
   /** Whether the meshes were last set to draw as distortion masks. */
   private meshDistortion = false;
-  /** Retargets lightning and point-to-point emitters (a beam's victim); null uses each emitter's MDL reference node. */
+  /**
+   * Retargets lightning and point-to-point emitters (a beam's victim); null uses
+   * each emitter's MDL reference node. A reference node the MDL doesn't let move
+   * keeps its emitter.
+   */
   emitterTarget: { matrixWorld: Matrix4 } | null = null;
   /** Every mesh this model draws (body, head; not hook attachments). */
   readonly meshes: Mesh[] = [];
@@ -359,6 +366,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   private readonly shadowMeshes: Mesh[] = [];
   /** Models its Reference nodes hang (built and released with it). */
   private readonly references: GpuOdysseyModel[] = [];
+  private readonly movableReferences = new Set<GpuOdysseyModel>();
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
   /** This model's own head-turn bone. A few bodies have one as well as the head they wear. */
@@ -556,6 +564,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       node.add(child);
       this.attachments.push(child);
       this.references.push(child);
+      if (reattaches(node)) this.movableReferences.add(child);
       child.mountedOn = this;
       child.setScreenReflections(this.screenReflections);
       pending.push(child.ready);
@@ -567,6 +576,23 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
         state.elapsed = state.lastTime = clip.length > 0 ? start % clip.length : 0;
       }
     }));
+  }
+
+  /**
+   * Move the models of this model's movable reference nodes (the burst at the
+   * end of a ray) onto a node of another model, or its root without that node.
+   * They draw with that model until this one is disposed. Returns those moved.
+   */
+  reattachReferences(host: GpuOdysseyModel, node: string): GpuOdysseyModel[] {
+    const moving = this.references.filter((child) => this.movableReferences.has(child));
+    for (const child of moving) {
+      if (host.attachToHook(node, child)) continue;
+      child.unmount();
+      host.add(child);
+      host.attachments.push(child);
+      child.mountedOn = host;
+    }
+    return moving;
   }
 
   /** A model with no nodes or animations (stands in when an MDL is missing). */
@@ -842,7 +868,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
           material.distortionMask = distorting;
           material.markStateChanged();
         }
-        const target = this.emitterTarget ?? reference;
+        const target = reference && !reattaches(reference) ? reference : this.emitterTarget ?? reference;
         // One a hidden room keeps back waits as it is.
         if (!emitter.mesh.visible) continue;
         emitter.update(delta, node.matrixWorld, target ? target.matrixWorld : null, this.opacity, this.matrixWorld);
@@ -1327,6 +1353,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
     GpuOdysseyModel.owed.delete(this);
     this.disposeEmitters();
     this.releaseMaterials();
+    for (const child of this.references) if (child.mountedOn !== this) child.dispose();
     this.unmount();
     this.removeFromParent();
     delete this.userData.remount;

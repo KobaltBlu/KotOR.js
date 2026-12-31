@@ -48,6 +48,16 @@ describe('entering an area', () => {
     expect(seen).toEqual([0]);
   });
 
+  it('lets the host change who is there once they have spawned, before anything runs', async () => {
+    const order: string[] = [];
+    area.initAreaObjects = async () => { order.push('spawned'); };
+    const module: any = { area };
+    Object.defineProperty(module, 'readyToProcessEvents', { set: () => { order.push('running'); } });
+    (GameState as any).module = module;
+    await ModulePlayEntrySequence.run({ movies: false, gpuWarm: false, fade: false, populated: () => { order.push('populated'); } });
+    expect(order).toEqual(['spawned', 'populated', 'running']);
+  });
+
   it('names the party leader as the one who entered', () => {
     const leader = {}, player = {};
     (GameState as any).PartyManager = { party: [leader], getFirstPC: () => player };

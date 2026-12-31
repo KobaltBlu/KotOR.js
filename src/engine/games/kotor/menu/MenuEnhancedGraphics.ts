@@ -30,9 +30,6 @@ import {
 import { frameBufferEffectsEnabled } from "@engine/render/shaders/pass/FrameBufferEffectGates";
 import { ModuleLoadCoordinator } from "@engine/runtime/ModuleLoadCoordinator";
 import { guiTextPalette } from "@engine/gui/guiTextPalette";
-import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
-import { ResolutionManager } from "@engine/managers/ResolutionManager";
-import { commitGuiTransform } from "@engine/gui/guiMatrix";
 
 export const ENHANCED_GRAPHICS_TITLE = 'Enhanced Graphics';
 
@@ -322,17 +319,9 @@ export class MenuEnhancedGraphics extends GameMenu {
     }
   }
 
-  /** Scale the background art with the panel, so its frame stays around the menu. */
-  applyViewportScale(): boolean {
-    const changed = super.applyViewportScale();
-    if(this.backgroundSprite && this.shouldScaleToViewport()){
-      const scale = getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
-      if(this.backgroundSprite.scale.x !== scale){
-        this.backgroundSprite.scale.set(scale, scale, 1);
-        commitGuiTransform(this.backgroundSprite);
-      }
-    }
-    return changed;
+  /** The background art's frame stays around the menu, in TSL too. */
+  protected scalesBackground(): boolean {
+    return true;
   }
 
   show(): void {

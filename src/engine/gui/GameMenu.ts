@@ -44,6 +44,7 @@ import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GUIGroup, GUINode } from "@engine/gui/GUINode";
 import { GameEngineType } from "@core/enums/engine";
 import { getMenuViewportScale } from "@engine/gui/menuViewportScale";
+import { getMenuScaling } from "@engine/gui/menuScalingOption";
 import { screenTextScale } from "@engine/gui/screenTextScale";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 
@@ -123,8 +124,8 @@ export class GameMenu {
   bVisible: boolean = false;
   scale: number = 1;
   /**
-   * Grow the panel to the viewport height. Null follows the game: TSL menus
-   * have no full-screen art around the panel, so they scale; K1 menus don't.
+   * Grow the panel to the viewport height. Null follows the Scale Menus
+   * option, on for TSL and off for K1 unless the player changed it.
    * Screen-anchored overlays (HUD, dialog bars, barks, tooltips) set false.
    */
   scaleToViewport: boolean | null = null;
@@ -815,14 +816,25 @@ export class GameMenu {
   }
 
   shouldScaleToViewport(): boolean {
-    return this.scaleToViewport ?? GameState.GameKey == GameEngineType.TSL;
+    return this.scaleToViewport ?? getMenuScaling();
+  }
+
+  /** Whether the background art grows with the panel. K1's is a frame round the menu; TSL's is plain. */
+  protected scalesBackground(): boolean {
+    return GameState.GameKey !== GameEngineType.TSL;
   }
 
   /** Set the panel's viewport scale; true when it changed. */
   applyViewportScale(): boolean {
-    if(!this.tGuiPanel?.widget || !(this.scaleWithText || this.shouldScaleToViewport())) return false;
+    // Panels that set false are sized by whoever owns them (the HUD by Interface Scale).
+    if(!this.tGuiPanel?.widget || (!this.scaleWithText && this.scaleToViewport === false)) return false;
     const scale = this.scaleWithText ? screenTextScale()
+      : !this.shouldScaleToViewport() ? 1
       : getMenuViewportScale(ResolutionManager.getViewportWidth(), ResolutionManager.getViewportHeight());
+    if(this.backgroundSprite && this.scalesBackground() && this.backgroundSprite.scale.x !== scale){
+      this.backgroundSprite.scale.set(scale, scale, 1);
+      commitGuiTransform(this.backgroundSprite);
+    }
     if(scale === this.scale) return false;
     this.scale = scale;
     this.tGuiPanel.widget.scale.set(scale, scale, 1.0);

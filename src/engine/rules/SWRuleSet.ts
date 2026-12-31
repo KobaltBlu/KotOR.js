@@ -190,6 +190,28 @@ export class SWRuleSet {
     return SWRuleSet.priorityGroups[0];
   }
 
+  /** Read the powers from their table as it is now. */
+  static loadSpells(): void {
+    const spells = GameState.TwoDAManager.datatables.get('spells');
+    if(spells){
+      SWRuleSet.spellCount = spells.RowCount;
+      SWRuleSet.spells = new Array(SWRuleSet.spellCount);
+      for(let i = 0; i < spells.RowCount; i++){
+        SWRuleSet.spells[i] = TalentSpell.From2DA(spells.rows[i]);
+      }
+      for(let i = 0; i < SWRuleSet.spellCount; i++){
+        const spell = SWRuleSet.spells[i];
+        if(spell.prerequisites.length > 0){
+          const parentSpellId = spell.prerequisites[spell.prerequisites.length - 1];
+          const parentSpell = SWRuleSet.spells[parentSpellId];
+          if(parentSpell){
+            parentSpell.nextSpell = spell;
+          }
+        }
+      }
+    }
+  }
+
   static Init(){
 
     /**
@@ -250,24 +272,7 @@ export class SWRuleSet {
     /**
      * Initialize Spells
      */
-    const spells = GameState.TwoDAManager.datatables.get('spells');
-    if(spells){
-      SWRuleSet.spellCount = spells.RowCount;
-      SWRuleSet.spells = new Array(SWRuleSet.spellCount);
-      for(let i = 0; i < spells.RowCount; i++){
-        SWRuleSet.spells[i] = TalentSpell.From2DA(spells.rows[i]);
-      }
-      for(let i = 0; i < SWRuleSet.spellCount; i++){
-        const spell = SWRuleSet.spells[i];
-        if(spell.prerequisites.length > 0){
-          const parentSpellId = spell.prerequisites[spell.prerequisites.length - 1];
-          const parentSpell = SWRuleSet.spells[parentSpellId];
-          if(parentSpell){
-            parentSpell.nextSpell = spell;
-          }
-        }
-      }
-    }
+    SWRuleSet.loadSpells();
 
     /**
      * Initialize Spell Gains

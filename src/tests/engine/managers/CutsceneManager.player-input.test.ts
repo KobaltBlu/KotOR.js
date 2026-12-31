@@ -70,3 +70,13 @@ describe('picking a reply', () => {
     expect(play).not.toHaveBeenCalled();
   });
 });
+
+describe('moving on to the next line', () => {
+  it('lays the screen out for a spoken line, not for replies', () => {
+    const updateTextPosition = jest.fn();
+    (GameState as any).MenuManager = { InGameDialog: { ...menu, updateTextPosition } };
+    Object.assign(CutsceneManager.dialog, { getNextEntryIndex: () => 0, getEntryByIndex: () => ({}) });
+    CutsceneManager.getNextEntry([{}] as any);
+    expect(updateTextPosition).toHaveBeenCalledWith(true);
+  });
+});

@@ -26,6 +26,14 @@ describe("disposeAreaEffects", () => {
     expect(area.combatProjectiles).toHaveLength(0);
   });
 
+  it("disposes powers still being cast", () => {
+    const cast = { dispose: jest.fn() };
+    const area = { spellInstances: [cast] };
+    disposeAreaEffects(area);
+    expect(cast.dispose).toHaveBeenCalledTimes(1);
+    expect(area.spellInstances).toHaveLength(0);
+  });
+
   it("runs when the area unloads", () => {
     const src = fs.readFileSync(srcPath("engine", "module", "area", "Area.ts"), "utf8");
     const body = src.match(/\n  dispose\(\)\{[\s\S]*?\n  \}/)?.[0] ?? "";

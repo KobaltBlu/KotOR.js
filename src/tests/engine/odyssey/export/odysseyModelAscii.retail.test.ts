@@ -6,8 +6,10 @@ import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBin
 import { prepareModelForBinary } from '@engine/odyssey/binary/prepareModelForBinary';
 import { OdysseyModelNodeAABB } from '@engine/odyssey/OdysseyModelNodeAABB';
 import { OdysseyModelNodeAnimMesh } from '@engine/odyssey/OdysseyModelNodeAnimMesh';
+import type { OdysseyModelNodeEmitter } from '@engine/odyssey/OdysseyModelNodeEmitter';
 import { OdysseyModelNodeLight } from '@engine/odyssey/OdysseyModelNodeLight';
 import type { OdysseyModelNodeMesh } from '@engine/odyssey/OdysseyModelNodeMesh';
+import type { OdysseyModelNodeReference } from '@engine/odyssey/OdysseyModelNodeReference';
 import { OdysseyModelNodeSaber } from '@engine/odyssey/OdysseyModelNodeSaber';
 import { OdysseyModelNodeSkin } from '@engine/odyssey/OdysseyModelNodeSkin';
 import { exportOdysseyModelAscii, prepareFloat } from '@engine/odyssey/export/odysseyModelAscii';
@@ -219,5 +221,152 @@ describe('ASCII models as the game reads them', () => {
     expect(prepareFloat(1)).toBe('1.0');
     const large = Math.fround(167.86329650878906);
     expect(Math.fround(Number(prepareFloat(large)))).toBe(large);
+  });
+});
+
+/** An emitter's fixed settings. */
+const EMITTER = [
+  'deadspace 0', 'blastRadius 0', 'blastLength 0', 'numBranches 0', 'controlptsmoothing 0', 'xgrid 4', 'ygrid 4', 'spawntype 0',
+  'update Fountain', 'render Normal', 'blend Lighten', 'texture fx_smoke', 'chunkname NULL', 'twosidedtex 0', 'loop 0',
+  'renderorder 0', 'm_bFrameBlending 0', 'm_sDepthTextureName NULL',
+];
+
+/** A model with an emitter, and one clip holding `keys` for it. */
+function emitterModel(keys: string[], position = '1 2 3'): string {
+  return [
+    'newmodel probe',
+    'setsupermodel probe null',
+    'classification effect',
+    'beginmodelgeom probe',
+    'node dummy probe',
+    '  parent NULL',
+    'endnode',
+    'node emitter glow',
+    '  parent probe',
+    `  position ${position}`,
+    ...EMITTER.map((line) => '  ' + line),
+    'endnode',
+    'endmodelgeom probe',
+    'newanim impact probe',
+    '  length 1',
+    '  node dummy probe',
+    '    parent NULL',
+    '  endnode',
+    '  node dummy glow',
+    '    parent probe',
+    ...keys.map((line) => '    ' + line),
+    '  endnode',
+    'doneanim impact probe',
+    'donemodel probe',
+  ].join(NL);
+}
+
+describe('ASCII models keep everything the model holds', () => {
+  it('keeps the random frame order switch', () => {
+    for (const on of [1, 0]) {
+      const { first, exported, second } = roundTrip(asciiModel('emitter', [...EMITTER, 'random 1', `emitterflag13 ${on}`]));
+      expect(exported).toMatch(new RegExp(`emitterflag13 ${on}`));
+      for (const model of [first, second]) {
+        expect(part<{ nFlags: number }>(model).nFlags).toBe(on ? 0x1020 : 0x20);
+      }
+    }
+  });
+
+  it('keeps nodes that share a name, each with its own kind and parent', () => {
+    const { exported, second } = roundTrip([
+      'newmodel rain',
+      'setsupermodel rain null',
+      'classification effect',
+      'beginmodelgeom rain',
+      'node dummy Rain',
+      '  parent NULL',
+      'endnode',
+      'node emitter rain',
+      '  parent rain',
+      ...EMITTER.map((line) => '  ' + line),
+      'endnode',
+      'node dummy hand',
+      '  parent rain',
+      'endnode',
+      'node dummy arm',
+      '  parent Rain',
+      'endnode',
+      'node reference hand',
+      '  parent arm',
+      '  refModel fx_ref',
+      '  reattachable 0',
+      'endnode',
+      'endmodelgeom rain',
+      'donemodel rain',
+    ].join(NL));
+    expect(exported.match(/node \w+ \w+/g)).toEqual(['node dummy rain', 'node emitter rain', 'node dummy hand', 'node dummy arm', 'node reference hand']);
+    const hands: string[] = [];
+    const walk = (node: OdysseyModel['rootNode']): void => {
+      if (node.name === 'hand') hands.push(node.parent.name);
+      node.children.forEach(walk);
+    };
+    walk(second.rootNode);
+    expect(hands).toEqual(['rain', 'arm']);
+    expect(second.rootNode.children.map((child) => child.nodeType & OdysseyModelNodeType.Emitter)).toContain(OdysseyModelNodeType.Emitter);
+  });
+
+  it('reads NULL as no chunk model, which the games keep as an empty name', () => {
+    const chunk = (name: string) => part<{ chunkResRef: string }>(parseOdysseyModelAscii(asciiModel('emitter', [`chunkname ${name}`, 'loop 1']))).chunkResRef;
+    expect([chunk('NULL'), chunk('null'), chunk('plc_chunkybit01')]).toEqual(['', '', 'plc_chunkybit01']);
+  });
+
+  it('writes a curved key as its value and two handles', () => {
+    const { exported, second } = roundTrip(emitterModel([
+      'positionbezierkey',
+      '  0 2 2 3  0.1 0.2 0.3  0.4 0.5 0.6',
+      'endlist',
+      'colorStartbezierkey',
+      '  0 1 0.5 0.25  0 0.1 0.2  0.3 0.4 0.5',
+      'endlist',
+    ]));
+    expect(exported).toMatch(/positionbezierkey\r\n\s+0\.0 2\.0 2\.0 3\.0 0\.1 0\.2 0\.3 0\.4 0\.5 0\.6\r\n/);
+    expect(exported).toMatch(/colorstartbezierkey\r\n\s+0\.0 1\.0 0\.5 0\.25 0\.0 0\.1 0\.2 0\.3 0\.4 0\.5\r\n/i);
+    const keys = [...second.animations[0].nodes[1].controllers.values()].map((c) => c.data[0]);
+    expect(keys[0]).toMatchObject({ isBezier: true, a: { x: 1, y: 0, z: 0 }, b: { x: 0.1, y: 0.2, z: 0.3 }, c: { x: 0.4, y: 0.5, z: 0.6 } });
+    expect(keys[1]).toMatchObject({ isBezier: true, a: { x: 1, y: 0.5, z: 0.25 }, b: { x: 0, y: 0.1, z: 0.2 }, c: { x: 0.3, y: 0.4, z: 0.5 } });
+  });
+
+  it('still reads curved positions from older exports, which repeat the point', () => {
+    const model = parseOdysseyModelAscii(emitterModel(['positionbezierkey', '  0 2 2 3  1 0 0  0.1 0.2 0.3  0.4 0.5 0.6', 'endlist']));
+    const [key] = [...model.animations[0].nodes[1].controllers.values()].map((c) => c.data[0]);
+    expect(key).toMatchObject({ a: { x: 1, y: 0, z: 0 }, b: { x: 0.1, y: 0.2, z: 0.3 }, c: { x: 0.4, y: 0.5, z: 0.6 } });
+  });
+});
+
+describe('names left empty', () => {
+  const SIZES = ['deadspace 0', 'blastRadius 0', 'blastLength 0', 'numBranches 0', 'controlptsmoothing 0', 'xgrid 1', 'ygrid 1', 'spawntype 0', 'm_bFrameBlending 0'];
+  const EMITTER = [...SIZES, 'update Fountain', 'render Normal', 'blend Lighten', 'texture fx_spark', 'chunkname', 'twosidedtex 1', 'loop 0', 'renderorder 3'];
+
+  it('keeps an emitter with no chunk model without one', () => {
+    const { first, exported, second } = roundTrip(asciiModel('emitter', EMITTER));
+    expect(exported).toMatch(/chunkname *\r\n/);
+    for (const model of [first, second]) {
+      const em = part<OdysseyModelNodeEmitter>(model);
+      expect([em.textureResRef, em.chunkResRef, em.twoSidedTex, em.loop, em.renderOrder]).toEqual(['fx_spark', '', 1, 0, 3]);
+    }
+  });
+
+  it('still reads a chunk model that is named', () => {
+    const { second } = roundTrip(asciiModel('emitter', EMITTER.map((line) => (line === 'chunkname' ? 'chunkname FX_Rock' : line))));
+    expect(part<OdysseyModelNodeEmitter>(second).chunkResRef).toBe('fx_rock');
+  });
+
+  it('keeps the rest of an emitter whose texture and modes are empty', () => {
+    const { second } = roundTrip(asciiModel('emitter', [...SIZES, 'update', 'render', 'blend', 'texture', 'chunkname', 'twosidedtex 1', 'loop 1', 'renderorder 3']));
+    const em = part<OdysseyModelNodeEmitter>(second);
+    expect([em.updateMode, em.renderMode, em.blendMode, em.textureResRef, em.chunkResRef]).toEqual(['', '', '', '', '']);
+    expect([em.twoSidedTex, em.loop, em.renderOrder]).toEqual([1, 1, 3]);
+  });
+
+  it('keeps the settings after an empty texture or reference', () => {
+    const mesh = part(parseOdysseyModelAscii(asciiModel('trimesh', ['bitmap', 'texture1 wall_lm', ...TRIANGLE])));
+    expect([mesh.textureMap1, mesh.textureMap2, mesh.faceCount]).toEqual(['', 'wall_lm', 1]);
+    const ref = part<OdysseyModelNodeReference>(parseOdysseyModelAscii(asciiModel('reference', ['refmodel', 'reattachable 1'])));
+    expect([ref.modelName, ref.reattachable]).toEqual(['', 1]);
   });
 });

@@ -75,6 +75,9 @@ export function heroName(hero: GuestHero): string {
   return hero.live?.getName() || name || hero.owner;
 }
 
+/** The hero that this creature is, while it is in the area. */
+export const heroBehind = (creature: Creature): GuestHero | undefined => heroes.find(({ live }) => live === creature);
+
 /** Its place in the list a save holds. */
 export const placeOf = (hero: GuestHero): number => heroes.indexOf(hero);
 
@@ -224,7 +227,7 @@ export function enterSavedHeroes(): void {
 
 /** The area is going away: keeps the hero as it is now for the next one. */
 export function keepHero(creature: Creature): void {
-  const hero = heroes.find((h) => h.live === creature);
+  const hero = heroBehind(creature);
   if(!hero) return;
   hero.template = describeHero(creature);
   hero.live = undefined;

@@ -9,7 +9,7 @@ const groups: Record<number, any> = {};
 jest.mock('@engine/runtime/GameState', () => ({
   GameState: { GameKey: 'KOTOR', SWRuleSet: { getPriorityGroupById: (id: number) => groups[id] }, module: undefined as unknown },
 }));
-jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)) } }));
+jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)), LoadStreamSound: jest.fn(async () => new Uint8Array(1)) } }));
 
 class FakeNode {
   gain = { value: 1, cancelScheduledValues(){}, setValueAtTime(v: number){ this.value = v; } };

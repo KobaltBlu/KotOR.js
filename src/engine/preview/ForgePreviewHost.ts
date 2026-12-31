@@ -92,8 +92,11 @@ export class ForgePreviewHost {
   /**
    * Load a module from in-memory archives (Forge playable preview).
    * Skips intro movies and does not write a save on dispose of prior module.
+   * `populated` runs once everyone has spawned, before the first tick.
    */
-  static async LoadModuleFromArchives(archives: any[], waypoint: string = null, modName = 'preview'){
+  static async LoadModuleFromArchives(
+    archives: any[], waypoint: string = null, modName = 'preview', populated?: () => void | Promise<void>,
+  ){
     try{
       if(GameState.loadingModule){
         return;
@@ -185,6 +188,7 @@ export class ForgePreviewHost {
 
           EngineModeController.SetEngineMode(GameState.module.area.miniGame ? EngineMode.MINIGAME : EngineMode.INGAME);
         },
+        populated,
         finalize: async () => {
           try{ GameState.MenuManager.LoadScreen.close(); }catch(e){}
           GameState.module.area.startSounds();

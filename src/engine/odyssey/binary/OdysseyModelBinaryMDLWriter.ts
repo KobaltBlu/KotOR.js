@@ -105,6 +105,16 @@ type ControllerEntry =
   | { encode: OdysseyController; like?: OdysseyControllerSource }
   | { rest: { type: number; columns: number; values: number[] } };
 
+/**
+ * The word an animation's position and orientation keys carry in every model of
+ * both games; all other keys have -1. Without it the games add a node's rest
+ * position to its keys a second time, so the node moves in the wrong place.
+ */
+const ANIMATED_KEY_MARKERS: Partial<Record<OdysseyModelControllerType, number>> = {
+  [OdysseyModelControllerType.Position]: 16,
+  [OdysseyModelControllerType.Orientation]: 28,
+};
+
 const FRAME_FIELDS = ['time', 'x', 'y', 'z', 'w', 'value'] as const;
 const POINT_FIELDS = ['a', 'b', 'c'] as const;
 
@@ -318,7 +328,7 @@ export class OdysseyModelBinaryMDLWriter {
     buf.array(at + 0x2c, childrenAt, children.length, children.length, true);
     children.forEach((child, i) => buf.u32(childrenAt + i * 4, this.writeNode(child, rootAt, at, animation, counter)));
 
-    this.writeControllers(node, at, !animation && parentAt !== 0);
+    this.writeControllers(node, at, animation, parentAt !== 0);
     return at;
   }
 
@@ -664,7 +674,7 @@ export class OdysseyModelBinaryMDLWriter {
    * then an orientation key; a node that didn't come from a binary file and
    * lacks them gets them from its own position and orientation.
    */
-  private writeControllers(node: OdysseyModelNode, at: number, restKeys = false){
+  private writeControllers(node: OdysseyModelNode, at: number, animation: boolean, belowRoot: boolean){
     const { buf } = this;
     const source = node.controllerSource;
     const entries: ControllerEntry[] = [];
@@ -694,7 +704,7 @@ export class OdysseyModelBinaryMDLWriter {
       unchanged = false;
       entries.push({ encode: controller });
     }
-    if(restKeys && !source){
+    if(!animation && belowRoot && !source){
       const q = node.quaternion;
       const rest: ControllerEntry[] = [];
       if(!node.controllers.has(OdysseyModelControllerType.Position)){
@@ -744,7 +754,7 @@ export class OdysseyModelBinaryMDLWriter {
       entry.encode.data.forEach((frame) => words.push(floatBits(frame.time)));
       const valueAt = words.length;
       encoded.values.forEach((v) => words.push(encoded.packed ? v >>> 0 : floatBits(v)));
-      this.writeKey(k, entry.encode.type, entry.encode.supermodelLink ?? entry.like?.supermodelLink ?? -1, entry.encode.data.length, timeAt, valueAt, encoded.columnCount, entry.like?.keyPadding);
+      this.writeKey(k, entry.encode.type, entry.like?.supermodelLink ?? (animation ? ANIMATED_KEY_MARKERS[entry.encode.type] : undefined) ?? -1, entry.encode.data.length, timeAt, valueAt, encoded.columnCount, entry.like?.keyPadding);
     });
     const dataAt = buf.alloc(words.length * 4);
     words.forEach((w, i) => buf.u32(dataAt + i * 4, w));

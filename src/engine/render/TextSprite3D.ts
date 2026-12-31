@@ -13,6 +13,7 @@ import { TextureType } from "@core/enums/loaders/TextureType";
 import { TextSprite3DType } from "@engine/enums/engine/TextSprite3DType";
 import { isCreature } from "@engine/module/guards/isCreature";
 import { GUIFont } from "@engine/gui/GUIFont";
+import { fontForSize } from "@engine/gui/interfaceOptions";
 import { GUIControlAlignment } from "@core/enums/gui/GUIControlAlignment";
 import { OdysseyTexture, isOdysseyTexture } from "@engine/render/odyssey/OdysseyTexture";
 import { GUIMesh, GUITextGeometry } from "@engine/gui/GUINode";
@@ -31,13 +32,11 @@ const box = { min: [0, 0], max: [0, 0] }
  */
 export class TextSprite3D {
 
-  static HEIGHT: number = 0.1;
-
   /** Pixels between the point over the object and the bottom of its text. */
   static readonly RISE = 32;
 
   /** Newer texts on the same object it takes to push a text off. */
-  static readonly MAX_RAISES = 6;
+  static readonly MAX_RAISES = 5;
 
   /** Text sprites not yet disposed (floating text and object labels), for the renderer. */
   static readonly live = new Set<TextSprite3D>();
@@ -56,7 +55,10 @@ export class TextSprite3D {
         if(!node.visible){ shown = false; break; }
         node = node.parent;
       }
-      if(shown && node === root) out.push(sprite.text.mesh);
+      if(!shown || node !== root) continue;
+      // The interface draws it and settles no matrices of its own.
+      sprite.text.mesh.updateWorldMatrix(true, false);
+      out.push(sprite.text.mesh);
     }
     return out;
   }
@@ -73,7 +75,8 @@ export class TextSprite3D {
 
   force: Vector3 = new Vector3(0, 0, 1);
   speed: number = 1;
-  scale: number = 0.001;
+  /** Interface pixels for each pixel of the font. */
+  scale: number = 1;
   textScale: number = 1;
   wordWrap: boolean = false;
   maxLineWidth: number = Infinity;
@@ -132,7 +135,7 @@ export class TextSprite3D {
     this.text.mesh.userData.guiText = this.text;
     TextSprite3D.live.add(this);
 
-    TextureLoader.enQueue('fnt_d16x16', this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
+    TextureLoader.enQueue(fontForSize('fnt_d16x16'), this.text.material, TextureType.TEXTURE, (texture: OdysseyTexture) => {
       this.guiFont = new GUIFont(texture);
       this.text.texture = texture;
       this.updateRise();
@@ -148,11 +151,10 @@ export class TextSprite3D {
     this.container.add(this.text.mesh);
   }
 
-  /** Text fixed on screen moves up by whole lines there. */
+  /** Each newer text moves this one up a whole line on screen. */
   private updateRise(){
     if(!this.owner || !this.guiFont) return;
-    const lines = this.text.fixed ? this.raises : 0;
-    this.text.rise = TextSprite3D.RISE + this.guiFont.height * (lines + 0.5);
+    this.text.rise = TextSprite3D.RISE + this.guiFont.height * (this.raises + 0.5);
   }
 
   setColor(color: Color){
@@ -295,8 +297,7 @@ export class TextSprite3D {
   /** A newer text came up under this one: move up a line, or go once pushed too far. */
   raise(){
     this.raises++;
-    if(this.text?.fixed) this.updateRise();
-    else this.position.z += TextSprite3D.HEIGHT;
+    this.updateRise();
     if(this.raises >= TextSprite3D.MAX_RAISES) this.expired = true;
   }
 

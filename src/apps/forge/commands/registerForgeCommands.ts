@@ -6,12 +6,14 @@
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
 
+import { createCombatScenario } from "@apps/forge/combat-sim/createCombatScenario";
 import { askConfirm, notifyError } from "@apps/forge/messages/ForgeMessages";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { Project } from "@apps/forge/Project";
 import { registerCommand } from "@apps/forge/commands/forgeCommands";
 import { CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
 import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
+import { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
 import { ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
@@ -741,6 +743,22 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.view.openSpellBuilder",
+    title: "Spell Builder",
+    category: "View",
+    keywords: ["effect", "visual", "beam", "vfx", "sound", "power", "script"],
+    run: () => TabSpellBuilderState.Open(),
+  });
+
+  registerCommand({
+    id: "forge.project.newSpell",
+    title: "New Spell",
+    category: "Project",
+    keywords: ["spell", "power", "effect", "timeline", "script"],
+    run: () => TabSpellBuilderState.OpenNew(),
+  });
+
+  registerCommand({
     id: "forge.view.openAudioPlayer",
     title: "Audio Player",
     category: "View",
@@ -772,6 +790,15 @@ export function registerForgeCommands(): void {
     keywords: ["rim", "mod", "erf", "ifo", "area"],
     when: hasProject,
     run: () => openImportModuleWizard(),
+  });
+
+  registerCommand({
+    id: "forge.project.newCombatScenario",
+    title: "New Combat Scenario",
+    category: "Project",
+    keywords: ["combat", "simulator", "fight", "battle", "test"],
+    when: hasProject,
+    run: () => createCombatScenario(),
   });
 
   registerCommand({

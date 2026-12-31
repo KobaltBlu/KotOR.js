@@ -237,6 +237,7 @@ export class MenuTopState {
           this.commandItem('forge.view.toggleExplorer', {
             checked: ForgeState.explorerPaneOpen,
           }),
+          this.commandItem('forge.view.openSpellBuilder'),
           this.commandItem('forge.view.openAudioPlayer'),
           this.commandItem('forge.view.toggleMiniPlayer', {
             checked: AudioPlayerState.isFloatingMiniPlayerVisible(),
@@ -250,6 +251,8 @@ export class MenuTopState {
           this.commandItem('forge.project.newModule'),
           this.commandItem('forge.project.importModule'),
           this.commandItem('forge.project.openModuleEditor'),
+          this.commandItem('forge.project.newCombatScenario'),
+          this.commandItem('forge.project.newSpell'),
           this.commandItem('forge.project.exportModule'),
           this.commandItem('forge.project.exportModuleToGame'),
           { separator: true },

@@ -1,0 +1,625 @@
+.tab-spell-builder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: var(--forge-bg);
+  color: var(--forge-text);
+  font-size: var(--forge-font-size);
+
+  h2,
+  h3,
+  p,
+  dl,
+  dd,
+  ul {
+    margin: 0;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  &--empty {
+    padding: 24px;
+  }
+
+  &__browse {
+    display: flex;
+    flex: 0 0 300px;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--forge-border);
+  }
+
+  &__find {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 10px 6px;
+
+    label {
+      margin: 0;
+    }
+  }
+
+  &__count {
+    padding: 0 10px 6px;
+    color: var(--forge-text-muted);
+  }
+
+  &__make {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0 10px 8px;
+  }
+
+  &__none {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 10px;
+    overflow-wrap: anywhere;
+  }
+
+  &__show {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+
+    .forge-select {
+      width: auto;
+    }
+
+    label {
+      margin: 0 0 0 6px;
+    }
+  }
+
+  &__check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+
+  &__stage-buttons {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  &__problem {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    color: var(--forge-danger-text);
+    // Some have code to add.
+    white-space: pre-line;
+  }
+
+  &__stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: #000;
+  }
+
+  // The game sizes its own canvas to this box.
+  &__game {
+    position: absolute;
+    // What is laid over the game is over all of it.
+    isolation: isolate;
+    inset: 0;
+    overflow: hidden;
+
+    canvas {
+      display: block;
+      max-width: none;
+      max-height: none;
+    }
+  }
+
+  // Over the game, so that the mouse moves the camera and not the caster.
+  &__glass {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+    touch-action: none;
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  // Said in the stage's corner, out of the mouse's way.
+  &__vitality {
+    position: absolute;
+    bottom: 8px;
+    left: 10px;
+    padding: 3px 8px;
+    background: rgb(0 0 0 / 70%);
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+
+  &__idle {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--forge-bg);
+    color: var(--forge-text-muted);
+    text-align: center;
+  }
+
+  &__side {
+    display: flex;
+    flex: 0 0 340px;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--forge-border);
+  }
+
+  &__tabs {
+    display: flex;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+
+    button {
+      flex: 1;
+      padding: 8px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: none;
+      color: var(--forge-text-muted);
+      cursor: pointer;
+
+      &:hover {
+        color: var(--forge-text);
+      }
+
+      &[aria-selected="true"] {
+        border-bottom-color: var(--forge-accent);
+        color: var(--forge-text);
+      }
+
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+  }
+
+  &__details {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    overflow: auto;
+
+    h2 {
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+
+    h3 {
+      margin-top: 8px;
+      font-size: var(--forge-font-size);
+      font-weight: 600;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 10px;
+    }
+
+    dt {
+      color: var(--forge-text-muted);
+      font-weight: 400;
+    }
+
+    dd {
+      overflow-wrap: anywhere;
+    }
+
+    pre {
+      flex: none;
+      width: 100%;
+      margin: 0;
+      padding: 8px;
+      border: 1px solid var(--forge-border);
+      background: var(--forge-bg-elevated);
+      color: var(--forge-text);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+
+      // A script is read by its lines, so they stay whole.
+      &.is-script {
+        flex: 1 0 200px;
+        overflow: auto;
+        overflow-wrap: normal;
+        white-space: pre;
+      }
+    }
+  }
+
+  &__copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__note {
+    color: var(--forge-text-muted);
+  }
+
+  &__exported {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  &__copied {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    overflow-wrap: anywhere;
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-left: 16px;
+      list-style: disc;
+    }
+  }
+
+  &__description {
+    white-space: pre-line;
+  }
+
+  &__warning {
+    color: var(--forge-danger-text);
+  }
+
+  &__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100%;
+
+    .tab-spell-builder__field .forge-btn {
+      flex: none;
+    }
+  }
+
+  &__field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+
+    label {
+      flex: 0 0 80px;
+      margin: 0;
+    }
+
+    .tab-spell-builder__check {
+      flex: none;
+    }
+
+    .forge-input,
+    .forge-select {
+      width: auto;
+      min-width: 0;
+    }
+
+    .forge-input[type="number"] {
+      width: 90px;
+    }
+  }
+}
+
+.spell-timeline {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: hidden auto;
+  border-top: 1px solid var(--forge-border);
+  background: var(--forge-bg);
+  user-select: none;
+
+  &:focus {
+    outline: none;
+  }
+
+  &__lanes {
+    position: relative;
+  }
+
+  &__lane {
+    display: flex;
+    border-bottom: 1px solid var(--forge-border);
+
+    &.is-ruler {
+      position: sticky;
+      z-index: 3;
+      top: 0;
+      background: var(--forge-bg-elevated);
+    }
+
+    &.is-open {
+      background: color-mix(in srgb, var(--forge-accent) 14%, transparent);
+    }
+
+    &.is-shut {
+      opacity: 0.4;
+    }
+  }
+
+  &__name {
+    flex: 0 0 116px;
+    padding: 3px 8px 3px 10px;
+    border-right: 1px solid var(--forge-border);
+    color: var(--forge-text-muted);
+  }
+
+  &__track {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  &__ruler {
+    position: relative;
+    height: 24px;
+    overflow: hidden;
+    cursor: ew-resize;
+    touch-action: none;
+
+    &[aria-disabled="true"] {
+      cursor: default;
+    }
+
+    span {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      padding: 3px 0 0 4px;
+      border-left: 1px solid var(--forge-border);
+      color: var(--forge-text-muted);
+      font-size: 11px;
+    }
+  }
+
+  // Over all the lanes, beside their names.
+  &__over {
+    position: absolute;
+    z-index: 4;
+    inset: 0 0 0 116px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  &__playhead {
+    position: absolute;
+    top: 0;
+    left: -1px;
+    width: 2px;
+    height: 100%;
+    background: var(--forge-text);
+
+    &::before {
+      position: absolute;
+      top: 0;
+      left: -4px;
+      border: 5px solid transparent;
+      border-top-color: var(--forge-text);
+      content: "";
+    }
+  }
+
+  &__empty {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    color: var(--forge-text-muted);
+    pointer-events: none;
+  }
+
+  &__drop {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding: 3px 5px;
+    border-left: 2px solid var(--forge-accent);
+    pointer-events: none;
+  }
+
+  &__layer {
+    position: absolute;
+    height: 21px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--forge-text);
+    font-size: 12px;
+    text-align: left;
+    cursor: grab;
+    touch-action: none;
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:hover .spell-timeline__length {
+      background: color-mix(in srgb, var(--forge-accent) 60%, transparent);
+    }
+
+    &.is-silent {
+      opacity: 0.45;
+    }
+
+    &.is-picked .spell-timeline__length {
+      outline: 2px solid var(--forge-text);
+      outline-offset: -1px;
+    }
+
+    &.is-twice .spell-timeline__label {
+      text-decoration: underline wavy var(--forge-danger-text);
+    }
+  }
+
+  &__length {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-left: 3px solid var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-accent) 38%, transparent);
+  }
+
+  // The times after the first.
+  &__again {
+    position: absolute;
+    inset: 4px auto 4px 0;
+    border-left: 2px solid var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-accent) 22%, transparent);
+  }
+
+  &__label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 8px;
+    line-height: 21px;
+    white-space: nowrap;
+  }
+
+  &__end {
+    position: absolute;
+    width: 8px;
+    height: 21px;
+    margin-left: -6px;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+}
+
+.spell-pick-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--forge-border);
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
+  &__all {
+    position: relative;
+  }
+
+  &__row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 10px;
+    line-height: 1.3;
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, var(--forge-text) 7%, transparent);
+    }
+
+    &.is-picked {
+      background: color-mix(in srgb, var(--forge-accent) 28%, transparent);
+    }
+  }
+
+  &__name,
+  &__about {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__about {
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  &__row.is-picked &__about {
+    color: inherit;
+  }
+}
+
+// In a narrow window the list goes above the stage and the details below it.
+@media (max-width: 900px) {
+  .tab-spell-builder {
+    flex-direction: column;
+    overflow: auto;
+
+    &--empty {
+      display: block;
+    }
+
+    &__browse {
+      flex: 0 0 240px;
+      border-right: 0;
+      border-bottom: 1px solid var(--forge-border);
+    }
+
+    &__show {
+      flex: 1 0 460px;
+    }
+
+    &__side {
+      flex: none;
+      border-top: 1px solid var(--forge-border);
+      border-left: 0;
+    }
+
+    &__details {
+      overflow: visible;
+    }
+  }
+}

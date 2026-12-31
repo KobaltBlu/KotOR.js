@@ -28,12 +28,10 @@ jest.mock('@engine/runtime/GameState', () => ({
   },
 }));
 
-jest.mock('@core/managers/KEYManager', () => ({ KEYManager: {} }));
 jest.mock('@engine/loaders', () => ({ TextureLoader: {} }));
 jest.mock('@engine/module/creature/Creature', () => ({ Creature: class {} }));
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: {} }));
 jest.mock('@engine/nwscript/NWScriptInstance', () => ({ NWScriptInstance: class NWScriptInstance {} }));
-jest.mock('@core/resource/ResourceTypes', () => ({ ResourceTypes: {} }));
 jest.mock('@engine/gui/guiTextPalette', () => ({ guiTextPalette: {} }));
 
 import { MenuPartySelection } from '@engine/games/kotor/menu/MenuPartySelection';

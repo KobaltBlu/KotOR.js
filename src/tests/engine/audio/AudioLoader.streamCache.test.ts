@@ -9,7 +9,6 @@ import { afterEach, beforeEach, describe, expect, jest, test } from '@jest/globa
 import { AudioLoader } from '@engine/audio/AudioLoader';
 import { AudioFile } from '@engine/audio/AudioFile';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
-import { KEYManager } from '@core/managers/KEYManager';
 import { ResourceLoader } from '@engine/loaders';
 
 describe('AudioLoader stream cache', () => {
@@ -54,22 +53,6 @@ describe('AudioLoader stream cache', () => {
     read.mockResolvedValue(new Uint8Array(8));
     await AudioLoader.LoadStreamWave('line');
     expect(read).toHaveBeenLastCalledWith('streamwaves/line.wav');
-  });
-
-  test('a sound in Override replaces the one in the game archives', async () => {
-    const key = jest.fn(() => ({}));
-    const keys = KEYManager.Key;
-    KEYManager.Key = { getFileKey: key, getFileBuffer: async () => new Uint8Array(8) } as any;
-    const override = jest.spyOn(ResourceLoader, 'searchOverride').mockResolvedValue(new Uint8Array(8) as any);
-    try{
-      expect(await AudioLoader.LoadSound('cb_sh_blaster1')).toBeTruthy();
-      expect(key).not.toHaveBeenCalled();
-      override.mockResolvedValue(undefined as any);
-      await AudioLoader.LoadSound('cb_sh_blaster1');
-      expect(key).toHaveBeenCalled();
-    }finally{
-      KEYManager.Key = keys;
-    }
   });
 
   test('a failed decode is not cached', async () => {

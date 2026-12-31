@@ -3771,6 +3771,10 @@ export class Creature extends GameObject {
     return this.statsService.getPortraitId();
   }
 
+  getPlainPortraitResRef(): string {
+    return this.statsService.getPlainPortraitResRef();
+  }
+
   getPortraitResRef(){
     return this.statsService.getPortraitResRef();
   }

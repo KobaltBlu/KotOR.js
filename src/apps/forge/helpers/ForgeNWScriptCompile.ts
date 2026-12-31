@@ -18,8 +18,10 @@ import {
   describeNssProblem,
   hasNssEntryPoint,
   locateNssProblems,
+  locateNssSites,
   mergeNssSource,
   type NssProblem,
+  type NssSites,
 } from "@apps/forge/helpers/nssSource";
 import { unsavedTabBuffers } from "@apps/forge/helpers/unsavedTabBuffers";
 
@@ -153,8 +155,11 @@ export async function loadNssSourceBuffer(
   if (fromTab != null) return encodeGameText(fromTab);
 
   const fromProject = await nssBufferFromProject(normalized, projectIndex);
-  if (fromProject) return fromProject;
+  return fromProject ?? loadGameNssSource(normalized);
+}
 
+/** The game's own source for a script: Override, then the archives. */
+export async function loadGameNssSource(normalized: string): Promise<Uint8Array | undefined> {
   const fromOverride = await nssBufferFromOverride(normalized);
   if (fromOverride) return fromOverride;
 
@@ -225,6 +230,8 @@ export type CompileNSSSourceResult = {
   problems: NssProblem[];
   /** There is no main() or StartingConditional(), so there is nothing to run. */
   includeOnly?: boolean;
+  /** When asked for. */
+  sites?: NssSites;
 };
 
 /** Parse + compile NSS source using shared Forge NWScript pipeline (same as editor).
@@ -232,7 +239,7 @@ export type CompileNSSSourceResult = {
  */
 export async function compileNssSource(
   rootSource: string,
-  options: { includes?: NssIncludeCache; target?: NWScriptCompileTarget } = {}
+  options: { includes?: NssIncludeCache; target?: NWScriptCompileTarget; sites?: boolean } = {}
 ): Promise<CompileNSSSourceResult> {
   const target = options.target ?? getForgeScriptCompileTarget();
   try {
@@ -260,7 +267,10 @@ export async function compileNssSource(
     if (!buffer) {
       return { ok: false, problems: [{ message: "The compiler produced nothing." }] };
     }
-    return { ok: true, ncs: buffer, problems: [] };
+    return {
+      ok: true, ncs: buffer, problems: [],
+      ...(options.sites ? { sites: locateNssSites(merged, nwScriptCompiler.sites) } : {}),
+    };
   } catch (e: any) {
     return { ok: false, problems: [{ message: e?.message ?? String(e) }] };
   }

@@ -11,6 +11,7 @@ jest.mock('@engine/audio/AudioEmitter', () => ({
 jest.mock('@engine/audio/AudioEngine', () => ({ AudioEngine: { GetAudioEngine: () => ({}) } }));
 
 import { Vector3 } from '@math';
+import { Group } from '@gpu/scene/Node';
 import { GameState } from '@engine/runtime/GameState';
 import { Module } from '@engine/module/Module';
 import { EffectLink } from '@engine/effects/EffectLink';
@@ -70,6 +71,27 @@ describe('Module.addEffect at a location', () => {
     module.addEffect(cloud, place);
     expect(cloud.getCreator()).toBe(caster);
     expect(module.effects).toEqual([cloud]);
+  });
+
+  it('leaves nothing in the scene when the module goes', () => {
+    const [effects, emitters, waypoints] = [new Group(), new Group(), new Group()];
+    GameState.group = { effects, emitters, waypoints } as any;
+    const party = GameState.PartyManager;
+    GameState.PartyManager = {} as typeof party;
+    const [visual, cloud] = [new EffectVisualEffect(), new EffectAreaOfEffect()];
+    const onRemove = jest.spyOn(visual, 'onRemove');
+    module.addEffect(visual, place);
+    module.addEffect(cloud, place);
+    expect(effects.children).toHaveLength(1);
+    try{
+      (module as any).area = undefined;
+      module.dispose();
+    }finally{
+      GameState.PartyManager = party;
+    }
+    expect(effects.children).toHaveLength(0);
+    expect(module.effects).toHaveLength(0);
+    expect(onRemove).toHaveBeenCalledTimes(1);
   });
 
   it('damage at a location does nothing', () => {

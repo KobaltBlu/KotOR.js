@@ -65,7 +65,6 @@ export class Mouse {
 
   // Logical button states (after Reverse Mouse Buttons mapping)
   static leftDown: boolean = false;
-  static leftClick: boolean = false;
   static rightDown: boolean = false;
   static rightClick: boolean = false;
   static middleDown: boolean = false;

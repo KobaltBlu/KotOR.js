@@ -187,7 +187,7 @@ export class ModalResRefBrowserState extends ModalState {
   }
 }
 
-async function listDirectoryResrefs(read: () => Promise<string[]>, extensions: string[]): Promise<string[]> {
+export async function listDirectoryResrefs(read: () => Promise<string[]>, extensions: string[]): Promise<string[]> {
   try {
     const entries = await read();
     const resrefs: string[] = [];
@@ -203,7 +203,7 @@ async function listDirectoryResrefs(read: () => Promise<string[]>, extensions: s
   }
 }
 
-async function listStreamResrefs(KotOR: any, dirs: string[], extensions: string[]): Promise<string[]> {
+export async function listStreamResrefs(KotOR: any, dirs: string[], extensions: string[]): Promise<string[]> {
   const all: string[] = [];
   for (let i = 0; i < dirs.length; i++) {
     const dir = dirs[i];
