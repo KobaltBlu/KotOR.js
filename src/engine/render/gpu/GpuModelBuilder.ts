@@ -135,7 +135,9 @@ const SHADOW_ONLY_MATERIAL = new Material();
 SHADOW_ONLY_MATERIAL.name = 'shadow';
 SHADOW_ONLY_MATERIAL.visible = false;
 
-const UNIT_SCALE = new Vector3(1, 1, 1);
+
+/** The size a model says a part has before anything animates it. Never quite 0, which would leave a matrix without an inverse. */
+export const restScale = (source: OdysseyModelNode): number => (source.controllers?.get(OdysseyModelControllerType.Scale)?.data?.[0]?.value ?? 1) || 0.00000001;
 
 /** Interleaved static vertex: position, normal, uv, uv1 (lightmap). */
 const FLOATS_PER_VERTEX = 10;
@@ -157,8 +159,9 @@ export async function buildGpuModel(model: OdysseyModel, options: GpuModelBuildO
     node.name = source.name ?? '';
     node.position.set(source.position.x, source.position.y, source.position.z);
     node.quaternion.set(source.quaternion.x, source.quaternion.y, source.quaternion.z, source.quaternion.w);
+    node.scale.setScalar(restScale(source));
     parent.add(node);
-    const world = new Matrix4().multiplyMatrices(parentWorld, new Matrix4().compose(node.position, node.quaternion, UNIT_SCALE));
+    const world = new Matrix4().multiplyMatrices(parentWorld, new Matrix4().compose(node.position, node.quaternion, node.scale));
     if (isStaticMesh(source) && !options.exclude?.(source)) {
       const mesh = buildStaticMesh(source as OdysseyModelNodeMesh, options, pending, world);
       if (mesh) node.add(mesh);

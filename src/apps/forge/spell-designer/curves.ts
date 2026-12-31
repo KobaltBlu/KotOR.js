@@ -78,13 +78,19 @@ export interface PartSpan {
   amounts: { time: number; amount: number }[];
 }
 
-/** The value that says whether a part shows, and what the games take it as when the model has none. */
-function showsBy(node: Part, animation: Animation): { type: number; otherwise: number } | undefined {
+/** The values that say whether a part shows, the one that says most first, and what the games take them as when the model has none. */
+function showsBy(model: KotOR.OdysseyModel, animation: Animation, node: Part): { types: number[]; otherwise: number } | undefined {
   switch (kindOf(node)) {
-    case "point": case "other": return undefined;
-    case "shape": return { type: Values.Alpha, otherwise: 1 };
-    case "light": return { type: !keysIn(animation, node, Values.Multiplier).length && keysIn(animation, node, Values.Radius).length ? Values.Radius : Values.Multiplier, otherwise: 1 };
-    default: return { type: Values.BirthRate, otherwise: 0 };
+    case "point": case "end": case "other": return undefined;
+    case "shape": return { types: [Values.Alpha], otherwise: 1 };
+    case "light": return { types: [!keysIn(animation, node, Values.Multiplier).length && keysIn(animation, node, Values.Radius).length ? Values.Radius : Values.Multiplier], otherwise: 1 };
+    case "lightning": {
+      // The games work out how many points a bolt has. It is off while it has no width.
+      const most = (type: number) => Math.max(0, ...(keysIn(animation, node, type).map(({ values }) => values[0])), ...(keysIn(animation, node, type).length ? [] : readValue(model, node, type).rest ?? []));
+      const types = [Values.SizeStart, Values.SizeMid, Values.SizeEnd].filter((type) => most(type) > 0).sort((a, b) => most(b) - most(a));
+      return { types: types.length ? types : [Values.SizeStart], otherwise: 0 };
+    }
+    default: return { types: [Values.BirthRate], otherwise: 0 };
   }
 }
 
@@ -93,15 +99,16 @@ const tracksOf = (animation: Animation, node: Part) =>
 
 /** When a part shows, or when it moves for one that shows nothing itself. Nothing when it never does. */
 export function spanOf(model: KotOR.OdysseyModel, animation: Animation, node: Part): PartSpan | undefined {
-  const shows = showsBy(node, animation);
+  const shows = showsBy(model, animation, node);
   if (!shows) {
     const times = tracksOf(animation, node).filter(({ data }) => data.length > 1).flatMap(({ data }) => data.map(({ time }) => time));
     return times.length ? { from: Math.min(...times), to: Math.max(...times), amounts: [] } : undefined;
   }
-  const keys = keysIn(animation, node, shows.type);
+  const [type] = shows.types;
+  const keys = keysIn(animation, node, type);
   const { length } = animation;
   if (!keys.length) {
-    const amount = readValue(model, node, shows.type).rest?.[0] ?? shows.otherwise;
+    const amount = readValue(model, node, type).rest?.[0] ?? shows.otherwise;
     return amount > 0 ? { from: 0, to: length, amounts: [{ time: 0, amount: 1 }, { time: length, amount: 1 }] } : undefined;
   }
   const isOn = keys.map(({ values }) => values[0] > 0);
@@ -135,26 +142,55 @@ export function moveSpan(model: KotOR.OdysseyModel, animation: Animation, node: 
     track.frameCount = track.data.length;
   }
 
-  const shows = showsBy(node, animation);
+  const shows = showsBy(model, animation, node);
   if (!shows) return;
   const [on, off] = [since + JUMP, until - JUMP];
-  let keys: CurveKey[] = keysIn(animation, node, shows.type);
-  if (!keys.length) {
-    if (since === 0 && until === length) return;
-    keys = [{ time: 0, values: [...readValue(model, node, shows.type).rest ?? [shows.otherwise]] }];
+  for (const type of shows.types) {
+    let keys: CurveKey[] = keysIn(animation, node, type);
+    if (!keys.length) {
+      if (since === 0 && until === length) continue;
+      keys = [{ time: 0, values: [...readValue(model, node, type).rest ?? [shows.otherwise]] }];
+    }
+    if (since > 0 && keys[0].values[0] > 0) {
+      const [first, ...rest] = keys;
+      keys = first.time <= on ? [{ ...first, time: on }, ...rest] : [{ time: on, values: [...first.values] }, ...keys];
+      keys.unshift({ time: since, values: [0] });
+    }
+    const last = keys[keys.length - 1];
+    if (until < length && last.values[0] > 0) {
+      if (last.time >= off) keys[keys.length - 1] = { ...last, time: off };
+      else keys.push({ time: off, values: [...last.values] });
+      keys.push({ time: until, values: [0] });
+    }
+    setKeys(model, animation, node, type, keys);
   }
-  if (since > 0 && keys[0].values[0] > 0) {
-    const [first, ...rest] = keys;
-    keys = first.time <= on ? [{ ...first, time: on }, ...rest] : [{ time: on, values: [...first.values] }, ...keys];
-    keys.unshift({ time: since, values: [0] });
+}
+
+/**
+ * Have all that a part and those under it do in an animation happen later. With `isTogether` they still end when they
+ * did, and only begin later. What would come after the end of the animation is cut off there.
+ */
+export function delay(model: KotOR.OdysseyModel, animation: Animation, node: Part, by: number, isTogether = false): void {
+  const parts: Part[] = [];
+  const collect = (each: Part): void => { parts.push(each); each.children.forEach(collect); };
+  collect(node);
+  const ends = Math.max(0, ...parts.flatMap((part) => tracksOf(animation, part)).flatMap(({ data }) => data.map(({ time }) => time)));
+  const later = Math.min(by, animation.length - SHORTEST_SPAN);
+  const moved = (time: number): number => time + (isTogether && ends > 0 ? Math.min(later, ends) * Math.max(0, 1 - time / ends) : later);
+  for (const part of parts) {
+    for (const [type] of animation.nodes.find(({ name }) => name.toLowerCase() === part.name.toLowerCase())?.controllers ?? []) {
+      const was = keysIn(animation, part, type).map((key) => ({ ...key, time: moved(key.time) }));
+      const keys = was.filter(({ time }) => time <= animation.length);
+      if (keys.length < was.length) keys.push({ ...was[keys.length], time: animation.length, values: valueAt(was, animation.length) });
+      setKeys(model, animation, part, type, keys);
+    }
+    // One that was always there comes in later too.
+    const shows = showsBy(model, animation, part);
+    for (const type of shows?.types ?? []) {
+      const value = readValue(model, part, type).rest?.[0] ?? shows!.otherwise;
+      if (value > 0 && !keysIn(animation, part, type).length) setKeys(model, animation, part, type, [{ time: later, values: [0] }, { time: later + JUMP, values: [value] }]);
+    }
   }
-  const last = keys[keys.length - 1];
-  if (until < length && last.values[0] > 0) {
-    if (last.time >= off) keys[keys.length - 1] = { ...last, time: off };
-    else keys.push({ time: off, values: [...last.values] });
-    keys.push({ time: until, values: [0] });
-  }
-  setKeys(model, animation, node, shows.type, keys);
 }
 
 const named = (model: KotOR.OdysseyModel, name: string): Animation | undefined => model.animations.find((each) => each.name.toLowerCase() === name);

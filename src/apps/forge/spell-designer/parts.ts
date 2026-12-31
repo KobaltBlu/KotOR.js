@@ -1,10 +1,10 @@
 import * as KotOR from "@apps/forge/KotOR";
 
 /** What a part of an effect is to someone making one. */
-export type PartKind = "stream" | "burst" | "single" | "lightning" | "shape" | "light" | "point" | "other";
+export type PartKind = "stream" | "burst" | "single" | "lightning" | "shape" | "light" | "point" | "end" | "other";
 
 export const PART_KINDS: Record<PartKind, string> = {
-  stream: "Stream", burst: "Burst", single: "Single particle", lightning: "Lightning", shape: "Shape", light: "Light", point: "Point", other: "Other",
+  stream: "Stream", burst: "Burst", single: "Single particle", lightning: "Lightning", shape: "Shape", light: "Light", point: "Point", end: "Far end", other: "Other",
 };
 
 /** Kinds that can be added. */
@@ -38,6 +38,8 @@ export function kindOf(node: KotOR.OdysseyModelNode): PartKind {
   }
   if (node.nodeType & Nodes.Mesh) return "shape";
   if (node.nodeType & Nodes.Light) return "light";
+  // What lightning goes to is a reference under it.
+  if (node.nodeType & Nodes.Reference && node.parent && kindOf(node.parent) === "lightning") return "end";
   return node.nodeType === Nodes.Header ? "point" : "other";
 }
 
@@ -153,6 +155,34 @@ const LIGHT_HEIGHT = 1.5;
 const NEW_LENGTH = 2;
 const NEW_BURST_AT = 0.5;
 
+export type EmitterLook = Pick<KotOR.OdysseyModelNodeEmitter, "updateMode"> & Partial<Pick<KotOR.OdysseyModelNodeEmitter, "blendMode" | "renderMode" | "textureResRef" | "twoSidedTex" | "loop" | "renderOrder" | "gridX" | "gridY" | "spaceType" | "nFlags" | "branchCount" | "controlPTSmoothing">>;
+
+/** Add an emitter that looks like the sparks of a new part, but for what is said here. Values go by what they are called. */
+export function addEmitter(model: KotOR.OdysseyModel, parent: KotOR.OdysseyModelNode, name: string, look: EmitterLook, values: Partial<Record<keyof typeof Values, number | readonly number[]>> = {}): KotOR.OdysseyModelNodeEmitter {
+  const emitter = KotOR.addNode(model, parent, "emitter", name) as KotOR.OdysseyModelNodeEmitter;
+  Object.assign(emitter, { blendMode: "Lighten", textureResRef: NEW_PICTURE }, look);
+  if (look.nFlags !== undefined) {
+    // They are kept twice: as one number, and each by its name.
+    for (const flag of Object.values(KotOR.OdysseyModelEmitterFlag)) if (typeof flag === "number") KotOR.setEmitterFlag(emitter, flag, (look.nFlags & flag) !== 0);
+  }
+  for (const [type, stream, burst] of NEW_VALUES) setRestValue(emitter, type, look.updateMode === "Explosion" ? burst : stream);
+  for (const [type, value] of Object.entries(values)) setRestValue(emitter, Values[type as keyof typeof Values], typeof value === "number" ? [value] : value);
+  return emitter;
+}
+
+/** When the bursts of an effect that plays once go off, or would. One with no burst can be given one. */
+export function burstTime(model: KotOR.OdysseyModel): number {
+  const begins = model.animations.find(({ name }) => name.toLowerCase() === BEGINS);
+  return burstsOf(model).find(({ animation }) => animation === begins)?.time ?? Math.min(NEW_BURST_AT, begins?.length ?? NEW_BURST_AT);
+}
+
+/** Have the bursts of an effect go off, if nothing sets them off yet. */
+export function setOffBursts(model: KotOR.OdysseyModel): void {
+  if (burstsOf(model).length) return;
+  const animation = model.animations.find(({ name }) => name.toLowerCase() === BEGINS) ?? KotOR.newAnimation(model, BEGINS, NEW_LENGTH, 0);
+  setBurst({ animation }, Math.min(NEW_BURST_AT, animation.length));
+}
+
 /** Add a part that can be seen at once. */
 export function addPart(model: KotOR.OdysseyModel, parent: KotOR.OdysseyModelNode, kind: NewPartKind): KotOR.OdysseyModelNode {
   if (kind === "point") return KotOR.addNode(model, parent, "dummy", "point");
@@ -161,13 +191,8 @@ export function addPart(model: KotOR.OdysseyModel, parent: KotOR.OdysseyModelNod
     if (parent === model.rootNode) KotOR.setNodeRestPosition(light, { x: 0, y: 0, z: LIGHT_HEIGHT });
     return light;
   }
-  const emitter = KotOR.addNode(model, parent, "emitter", kind) as KotOR.OdysseyModelNodeEmitter;
-  Object.assign(emitter, { updateMode: kind === "burst" ? "Explosion" : "Fountain", blendMode: "Lighten", textureResRef: NEW_PICTURE });
-  for (const [type, stream, burst] of NEW_VALUES) setRestValue(emitter, type, kind === "burst" ? burst : stream);
-  if (kind === "burst" && !burstsOf(model).length) {
-    const animation = model.animations.find(({ name }) => name.toLowerCase() === BEGINS) ?? KotOR.newAnimation(model, BEGINS, NEW_LENGTH, 0);
-    setBurst({ animation }, Math.min(NEW_BURST_AT, animation.length));
-  }
+  const emitter = addEmitter(model, parent, kind, { updateMode: kind === "burst" ? "Explosion" : "Fountain" });
+  if (kind === "burst") setOffBursts(model);
   return emitter;
 }
 

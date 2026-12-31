@@ -1,4 +1,5 @@
 import React from "react";
+import { MotionTools, SpinRow } from "@apps/forge/components/tabs/tab-spell-designer/MotionTools";
 import { PropRow, TextProp } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelFields";
 import { AllSettings } from "@apps/forge/components/tabs/tab-spell-designer/AllSettings";
 import { LifeGraph } from "@apps/forge/components/tabs/tab-spell-designer/LifeGraph";
@@ -7,6 +8,7 @@ import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanv
 import { ForgeButton, ForgeNumberField } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { BEGINS, burstsOf, PART_KINDS, readValue, setBurst, setRestValue, type EffectPart } from "@apps/forge/spell-designer/parts";
+import { ECLIPSE } from "@apps/forge/spell-designer/startEffect";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 const { OdysseyModelControllerType: Values } = KotOR;
@@ -39,7 +41,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function Picture({ name, onCommit }: { name: string; onCommit: (name: string) => string | undefined }) {
+function Picture({ tab, name, onCommit }: { tab: TabSpellDesignerState; name: string; onCommit: (name: string) => string | undefined }) {
   const hasOne = !!name && name.toLowerCase() !== "null";
   return (
     <>
@@ -51,6 +53,19 @@ function Picture({ name, onCommit }: { name: string; onCommit: (name: string) =>
         }}
       />
       {hasOne && <div className="mvp-texture-preview"><TextureCanvas texture={name} width={64} height={64} /></div>}
+      <details className="part-tool">
+        <summary>Pictures That Come with Forge</summary>
+        <div className="part-pictures">
+          {ECLIPSE.pictures.map((picture) => (
+            <button
+              key={picture.name} type="button" aria-pressed={picture.name === name.toLowerCase()} title={picture.name} aria-label={`Use ${picture.name}`}
+              onClick={async () => { if (await tab.putPictures([picture.name])) onCommit(picture.name); }}
+            >
+              <img src={picture.url} width={48} height={48} alt="" />
+            </button>
+          ))}
+        </div>
+      </details>
     </>
   );
 }
@@ -136,11 +151,12 @@ function EmitterControls({ tab, part }: PartProps) {
     tab.editModel(`${key}:${node.uuid}`, `${label} of ${node.name}`, () => { node[key] = next; }, "look", node);
   return (
     <>
-      <Picture name={node.textureResRef} onCommit={(name) => set("textureResRef", "Picture", name)} />
+      <Picture tab={tab} name={node.textureResRef} onCommit={(name) => set("textureResRef", "Picture", name)} />
       <Choice label="Look" value={node.blendMode} options={GLOWS} onChange={(next) => set("blendMode", "Look", next)} />
       {kind !== "lightning" && <Choice label="Each one" value={node.renderMode} options={FACES} onChange={(next) => set("renderMode", "Shape", next)} />}
       {node.renderMode === "Motion_Blur" && <ValueField {...value} type={Values.BlurLength} label="Streak length" min={0} step={0.01} />}
       <Ages {...value} />
+      {kind === "lightning" ? <BoltControls {...value} /> : <>
       <h3>How many</h3>
       {kind === "burst" && <BurstTimes tab={tab} />}
       <ValueField
@@ -150,6 +166,8 @@ function EmitterControls({ tab, part }: PartProps) {
       />
       {kind === "stream" && <ValueField {...value} type={Values.RandomBirthRate} label="At random, up to" min={0} step={1} title="More than this many a second are added now and then" />}
       <ValueField {...value} type={Values.LifeExp} label="Lives for" unit="s" min={-1} otherwise={[-1]} title="-1 for as long as the effect" />
+      <ValueField {...value} type={Values.ParticleRot} label="Each one turns" unit="°/s" scale={DEGREES} step={5} title="Less than 0 turns the other way" />
+      </>}
       {kind !== "single" && kind !== "lightning" && (
         <>
           <h3>Where from and where to</h3>
@@ -166,17 +184,60 @@ function EmitterControls({ tab, part }: PartProps) {
   );
 }
 
+/** What makes a bolt of lightning crooked. How wide it is comes from the size above, and where it goes from its far end. */
+function BoltControls({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeEmitter }) {
+  const value = { tab, node };
+  return (
+    <>
+      <h3>The bolt</h3>
+      <p className="part-details__say">It goes to the Far end under it in the list. Its size is how wide it is, and with no size it is off.</p>
+      <ValueField {...value} type={Values.LightningRadius} label="Jagged by up to" unit="m" min={0} step={0.05} />
+      <ValueField {...value} type={Values.LightningDelay} label="Jumps every" unit="s" min={0} step={0.01} />
+      <ValueField {...value} type={Values.LightningSubDiv} label="Corners each metre" min={0} step={1} />
+      <ValueField {...value} type={Values.ControlPTRadius} label="Bends by up to" unit="m" min={0} step={0.05} />
+      <ValueField {...value} type={Values.ControlPTDelay} label="Bends anew every" unit="s" min={0} step={0.01} />
+    </>
+  );
+}
+
+const SIDES = ["Width", "Depth", "Height"];
+
+/** How big a shape was made, in metres. */
+function ShapeSides({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeMesh }) {
+  const sides = [0, 1, 2].map((axis) => {
+    const along = Array.from(node.vertices ?? []).filter((_, i) => i % 3 === axis);
+    return along.reduce((most, each) => Math.max(most, each), -Infinity) - along.reduce((least, each) => Math.min(least, each), Infinity);
+  });
+  return (
+    <>
+      {sides.map((side, axis) => side > 1e-4 && (
+        <PropRow key={axis} label={`${SIDES[axis]} (m)`} title="While its size is 1">
+          <ForgeNumberField
+            aria-label={SIDES[axis]} min={0.01} step="0.1" value={Number(side.toFixed(3))}
+            onCommit={(next) => next > 0 && tab.editModel(`side:${axis}:${node.uuid}`, `${SIDES[axis]} of ${node.name}`, () => {
+              const by = [1, 1, 1];
+              by[axis] = next / side;
+              KotOR.scaleMesh(node, { x: by[0], y: by[1], z: by[2] }, tab.odysseyModel);
+            }, "look", node)}
+          />
+        </PropRow>
+      ))}
+    </>
+  );
+}
+
 function ShapeControls({ tab, part }: PartProps) {
   const node = part.node as KotOR.OdysseyModelNodeMesh;
   return (
     <>
       <Picture
-        name={node.textureMap1}
+        tab={tab} name={node.textureMap1}
         onCommit={(name) => tab.editModel(`textureMap1:${node.uuid}`, `Picture of ${node.name}`, () => { node.textureMap1 = name; }, "look", node)}
       />
       <p className="part-details__say">A shape that glows has the colours of its picture. The games ignore any other.</p>
       <ValueField tab={tab} node={node} type={Values.Alpha} label="Opacity" unit="%" scale={100} min={0} max={100} step={5} otherwise={[1]} />
       <ValueField tab={tab} node={node} type={Values.Scale} label="Size" min={0} otherwise={[1]} title="1 is as it was made" />
+      <ShapeSides tab={tab} node={node} />
     </>
   );
 }
@@ -201,9 +262,12 @@ export function PartDetails({ tab, part }: PartProps) {
       {kind === "shape" ? <ShapeControls tab={tab} part={part} />
         : kind === "light" ? <LightControls tab={tab} part={part} />
           : kind === "point" ? <p className="part-details__say">Shows nothing itself. The parts under it go where it goes.</p>
-            : kind !== "other" && <EmitterControls tab={tab} part={part} />}
+            : kind === "end" ? <p className="part-details__say">Where the lightning goes. Move it on the stage, or here below.</p>
+              : kind !== "other" && <EmitterControls tab={tab} part={part} />}
       <h3>Place</h3>
       <ValueField tab={tab} node={node} type={Values.Position} label="From its parent" unit="m" title="X is to the side, Y is forward and Z is up" />
+      {(kind === "shape" || kind === "point") && <SpinRow tab={tab} node={node} />}
+      <MotionTools key={node.uuid} tab={tab} part={part} />
       <AllSettings tab={tab} part={part} />
     </div>
   );

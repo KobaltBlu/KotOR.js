@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { ForgeButton, ForgeDropdown } from "@apps/forge/components/ui";
-import { NEW_PARTS, PART_KINDS, type NewPartKind } from "@apps/forge/spell-designer/parts";
+import { PART_KINDS } from "@apps/forge/spell-designer/parts";
+import { PRESETS } from "@apps/forge/spell-designer/presets";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 /** Up and down go from part to part. */
@@ -31,9 +32,17 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
       <div className="part-list__do">
         <ForgeDropdown>
           <ForgeDropdown.Toggle title={part?.kind === "point" ? `Goes under ${part.node.name}` : undefined}>Add Part</ForgeDropdown.Toggle>
-          <ForgeDropdown.Menu>
-            {(Object.keys(NEW_PARTS) as NewPartKind[]).map((kind) => (
-              <ForgeDropdown.Item key={kind} onClick={() => tab.addPart(kind)}>{PART_KINDS[kind]}: {NEW_PARTS[kind]}</ForgeDropdown.Item>
+          <ForgeDropdown.Menu className="part-list__presets">
+            {part?.kind === "point" && <ForgeDropdown.ItemText>Goes under {part.node.name}, and moves with it</ForgeDropdown.ItemText>}
+            {PRESETS.map(({ name, presets }) => (
+              <React.Fragment key={name}>
+                <ForgeDropdown.Header>{name}</ForgeDropdown.Header>
+                {presets.map((preset) => (
+                  <ForgeDropdown.Item key={preset.name} onClick={() => void tab.addPreset(preset)}>
+                    <span className="part-list__preset">{preset.name}</span><span className="part-list__about">{preset.about}</span>
+                  </ForgeDropdown.Item>
+                ))}
+              </React.Fragment>
             ))}
           </ForgeDropdown.Menu>
         </ForgeDropdown>
@@ -50,7 +59,7 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
         {parts.map(({ node, kind, depth }) => {
           const isPicked = part?.node === node;
           // One that shows nothing has nothing to mute.
-          const isSeen = kind !== "point" && kind !== "other";
+          const isSeen = kind !== "point" && kind !== "end" && kind !== "other";
           return (
             <li key={node.uuid} className={`part-list__row${isPicked ? " is-picked" : ""}${isSeen && tab.isSilent(node.name) ? " is-silent" : ""}`}>
               <button type="button" className="part-list__name" style={{ paddingLeft: 10 + depth * 14 }} aria-current={isPicked} onClick={() => tab.select(node.name)}>

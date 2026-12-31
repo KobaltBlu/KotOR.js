@@ -116,7 +116,7 @@ export function EffectTimeline({ tab }: { tab: TabSpellDesignerState }) {
       });
     }
     const span = spanOf(model, animation, node);
-    if (!span) return <span className="spell-timeline__empty">{kind === "point" ? "Keeps still" : "Shows nothing"}</span>;
+    if (!span) return <span className="spell-timeline__empty">{kind === "point" || kind === "end" ? "Keeps still" : "Shows nothing"}</span>;
     const { from, to } = drag?.what === node.name ? drag : span;
     const wide = Math.max(4, (to - from) * scale);
     const long = span.to - span.from;

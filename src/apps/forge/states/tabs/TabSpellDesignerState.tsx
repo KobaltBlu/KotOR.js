@@ -17,7 +17,9 @@ import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { addPart, BEGINS, isLasting, partsOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
-import { effectNameProblem, startEmpty, startFromEclipse } from "@apps/forge/spell-designer/startEffect";
+import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
+import type { Preset } from "@apps/forge/spell-designer/presets";
+import { effectNameProblem, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge/states/tabs/ModelFileTabState";
 
@@ -245,6 +247,33 @@ export class TabSpellDesignerState extends ModelFileTabState {
     const { part } = this;
     const parent = part?.kind === "point" ? part.node : this.odysseyModel.rootNode;
     this.#editTree("Add part", () => addPart(this.odysseyModel, parent, kind));
+  }
+
+  /** Add something ready-made where a part would go, once its pictures are in the project. */
+  async addPreset(preset: Preset): Promise<void> {
+    if(!(await this.putPictures(preset.pictures ?? []))) return;
+    const { part } = this;
+    const parent = part?.kind === "point" ? part.node : this.odysseyModel.rootNode;
+    this.#editTree(`Add ${preset.name}`, () => preset.add(this.odysseyModel, parent));
+  }
+
+  /** Copy pictures that come with Forge into the project. */
+  async putPictures(names: readonly string[]): Promise<boolean> {
+    try{
+      for(const name of names) await putPicture(name);
+      return !this.isDestroyed;
+    }catch(e){
+      console.error("TabSpellDesignerState.putPictures", e);
+      this.problem = messageOf(e);
+      this.#changed();
+      return false;
+    }
+  }
+
+  /** Copy a part evenly around what it hangs on. */
+  repeatPart({ node }: EffectPart, ring: Ring): void {
+    const { animation } = this;
+    if(animation) this.#editTree(`Repeat ${node.name}`, () => repeatAround(this.odysseyModel, animation, node, ring));
   }
 
   duplicatePart({ node }: EffectPart): void {

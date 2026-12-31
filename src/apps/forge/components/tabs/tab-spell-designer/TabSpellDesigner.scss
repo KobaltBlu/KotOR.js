@@ -436,6 +436,60 @@
   }
 }
 
+.part-list__presets {
+  max-height: min(70vh, 640px);
+  overflow-y: auto;
+}
+
+.part-list__preset {
+  display: inline-block;
+  min-width: 92px;
+}
+
+.part-list__about {
+  color: var(--forge-text-muted);
+}
+
+.part-tool {
+  padding: 4px 8px 6px;
+  border-bottom: 1px solid var(--forge-border);
+
+  summary {
+    cursor: pointer;
+  }
+
+  &__do {
+    padding: 6px 0 2px;
+  }
+}
+
+.part-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 0;
+
+  button {
+    padding: 0;
+    border: 2px solid var(--forge-border);
+    background: #000;
+    line-height: 0;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--forge-text-muted);
+    }
+
+    &[aria-pressed="true"] {
+      border-color: var(--forge-accent);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--forge-text);
+    }
+  }
+}
+
 .stage-handles {
   position: absolute;
   inset: 0;
@@ -452,6 +506,12 @@
     fill: rgb(255 255 255 / 7%);
     stroke: #fff;
     stroke-opacity: 0.75;
+  }
+
+  // Where it goes, which holds nothing in.
+  &__way {
+    fill: none;
+    stroke-dasharray: 4 4;
   }
 
   &__grip {

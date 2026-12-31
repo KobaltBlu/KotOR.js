@@ -31,6 +31,7 @@ export function StageHandles({ tab, part }: { tab: TabSpellDesignerState; part: 
   const { node, kind } = part;
   const boxRef = useRef<HTMLDivElement>(null);
   const linesRef = useRef<SVGPathElement>(null);
+  const wayRef = useRef<SVGPathElement>(null);
   const gripRefs = useRef<Partial<Record<Grip, HTMLButtonElement | null>>>({});
   /** What is being dragged, until it is let go. */
   const draft = useRef<Partial<Look>>({});
@@ -69,7 +70,11 @@ export function StageHandles({ tab, part }: { tab: TabSpellDesignerState; part: 
     const seen = view();
     const points: Partial<Record<Grip, Vector3>> = {};
     let lines = "";
+    let way = "";
     if (seen) {
+      const path = (at: Vector3[]) => at.map((point) => toScreen(point, seen.camera, seen.width, seen.height)).filter(Boolean).map((p, i) => `${i ? "L" : "M"}${p!.x.toFixed(1)} ${p!.y.toFixed(1)}`).join("");
+      const keys = tab.animation ? keysIn(tab.animation, node, Values.Position) : [];
+      if (keys.length > 1) way = path(keys.map(({ values: [x, y, z] }) => new Vector3(x, y, z).applyMatrix4(seen.parent)));
       const { origin, direction, camera, away, spread, width, height } = seen;
       points.move = origin;
       if (sprays) {
@@ -77,12 +82,12 @@ export function StageHandles({ tab, part }: { tab: TabSpellDesignerState; part: 
         const far = (share: number) => away * share;
         [points.aim] = fan(origin, direction, far(AIM), camera, [0]);
         [points.width] = fan(origin, direction, far(WIDTH), camera, [half]);
-        const path = (at: Vector3[]) => at.map((point) => toScreen(point, camera, width, height)).filter(Boolean).map((p, i) => `${i ? "L" : "M"}${p!.x.toFixed(1)} ${p!.y.toFixed(1)}`).join("");
         const edge = fan(origin, direction, far(WIDTH), camera, Array.from({ length: FAN_STEPS + 1 }, (_, i) => (i / FAN_STEPS * 2 - 1) * half));
         lines = path([origin, points.aim]) + (half >= Math.PI - 0.01 ? path(edge) : path([origin, ...edge, origin]));
       }
     }
     linesRef.current?.setAttribute("d", lines);
+    wayRef.current?.setAttribute("d", way);
     for (const grip of ["move", "aim", "width"] as const) {
       const el = gripRefs.current[grip];
       const at = seen && points[grip] && toScreen(points[grip], seen.camera, seen.width, seen.height);
@@ -145,7 +150,7 @@ export function StageHandles({ tab, part }: { tab: TabSpellDesignerState; part: 
 
   return (
     <div className="stage-handles" ref={boxRef}>
-      <svg aria-hidden="true"><path ref={linesRef} /></svg>
+      <svg aria-hidden="true"><path ref={linesRef} /><path ref={wayRef} className="stage-handles__way" /></svg>
       {grips.map((grip) => (
         <button
           key={grip} type="button" ref={(el) => { gripRefs.current[grip] = el; }} className={`stage-handles__grip is-${grip}`} title={GRIPS[grip].title}

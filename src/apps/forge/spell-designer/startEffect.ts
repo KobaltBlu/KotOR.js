@@ -62,18 +62,22 @@ export function startEmpty(name: string): Promise<string> {
   return writeModel(emptyEffect(stem, loadedEngine()), stem);
 }
 
+/** Put a picture that comes with Forge into the project, unless it has one by that name: that may have been changed on purpose. */
+export async function putPicture(name: string): Promise<void> {
+  const picture = ECLIPSE.pictures.find((each) => each.name === name);
+  if (!picture) throw new Error(`Forge has no picture ${name}.`);
+  const there = await Promise.all(["tga", "tpc", "dds"].map((ext) => ProjectFileSystem.locate(`${name}.${ext}`)));
+  if (there.some(Boolean)) return;
+  const answer = await fetch(picture.url);
+  if (!answer.ok) throw new Error(`The picture ${name} could not be read.`);
+  const { width, height, pixels } = readPng(new Uint8Array(await answer.arrayBuffer()));
+  if (!(await ProjectFileSystem.locate(`${name}.txi`))) await write(`${GAME_OVERRIDE_DIR}/${name}.txi`, new TextEncoder().encode(`${picture.txi}\n`));
+  await write(`${GAME_OVERRIDE_DIR}/${name}.tga`, toTga(pixels, width, height));
+}
+
 /** Put a copy of Eclipse into the project, and those of its pictures that the project does not have. Returns where the model is. */
 export async function startFromEclipse(taken: readonly string[]): Promise<string> {
-  for (const { name, url, txi } of ECLIPSE.pictures) {
-    // One that is there may have been changed on purpose.
-    const there = await Promise.all(["tga", "tpc", "dds"].map((ext) => ProjectFileSystem.locate(`${name}.${ext}`)));
-    if (there.some(Boolean)) continue;
-    const answer = await fetch(url);
-    if (!answer.ok) throw new Error(`The picture ${name} could not be read.`);
-    const { width, height, pixels } = readPng(new Uint8Array(await answer.arrayBuffer()));
-    if (!(await ProjectFileSystem.locate(`${name}.txi`))) await write(`${GAME_OVERRIDE_DIR}/${name}.txi`, new TextEncoder().encode(`${txi}\n`));
-    await write(`${GAME_OVERRIDE_DIR}/${name}.tga`, toTga(pixels, width, height));
-  }
+  for (const { name } of ECLIPSE.pictures) await putPicture(name);
   const model = KotOR.parseOdysseyModelAscii(ECLIPSE.model);
   const name = freeEffectName(ECLIPSE.name, taken);
   if (name !== ECLIPSE.name) KotOR.renameModel(model, name);

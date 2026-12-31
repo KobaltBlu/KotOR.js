@@ -8,6 +8,7 @@ import { describe, expect, it } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
 import { Node } from "@gpu";
 import type { OdysseyModel, OdysseyModelChangeEvent } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { GpuOdysseyModel, GpuOdysseyNode } from "@engine/render/gpu/GpuOdysseyModel";
 import { GpuOdysseyModelEditorSync } from "@engine/render/gpu/GpuOdysseyModelEditorSync";
@@ -64,6 +65,22 @@ describe("GpuOdysseyModelEditorSync", () => {
     expect(gpu.nodes.get("plate")!.position.toArray()).toEqual([3, 4, 5]);
     sync.dispose();
     expect(model.listeners.size).toBe(0);
+  });
+
+  it("gives a part the size its model says it rests at, and what is under it with it", async () => {
+    const { model, plate, cap } = editableModel();
+    cap.position.set(1, 0, 0);
+    plate.controllers.set(OdysseyModelControllerType.Scale, { type: OdysseyModelControllerType.Scale, frameCount: 1, data: [{ time: 0, value: 1.75 }] });
+    const gpu = await GpuOdysseyModel.create(model as unknown as OdysseyModel, textures);
+    new GpuOdysseyModelEditorSync(gpu);
+    gpu.updateMatrixWorld(true);
+    expect(gpu.nodes.get("plate")!.scale.toArray()).toEqual([1.75, 1.75, 1.75]);
+    expect(gpu.nodes.get("cap")!.getWorldPosition(new Vector3()).x).toBeCloseTo(1.75, 5);
+    plate.controllers.get(OdysseyModelControllerType.Scale).data[0].value = 3;
+    model.emit("node.transform", plate.uuid);
+    await flush();
+    expect(gpu.nodes.get("plate")!.scale.x).toBe(3);
+    expect(gpu.nodes.get("cap")!.scale.x).toBe(1);
   });
 
   it("rebuilds a node's mesh after a geometry edit, keeping its children", async () => {
