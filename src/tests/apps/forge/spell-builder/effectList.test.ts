@@ -1,7 +1,8 @@
 import { describe, expect, test } from '@jest/globals';
 import { readTokens, constantsOf } from '@apps/forge/combat-sim/sourceValues';
-import { effectLine, placesFor, spellScript } from '@apps/forge/spell-builder/effectLine';
-import { listEffects, matches } from '@apps/forge/spell-builder/effectList';
+import { layerCall, placesFor, spellScript, type EffectPlace } from '@apps/forge/spell-builder/effectLine';
+import { listEffects, matches, type StageEffect } from '@apps/forge/spell-builder/effectList';
+import { layerFrom } from '@apps/forge/spell-builder/spell';
 
 const constants = constantsOf(readTokens(`
 int VFX_NONE = -1;
@@ -19,6 +20,7 @@ const rows = [
   { __rowlabel: '****', label: 'broken' },
 ];
 const effects = listEffects(rows, constants, (model) => model === 'v_cure_imp');
+const effectLine = (effect: StageEffect, on: EffectPlace, seconds: number) => `${layerCall(layerFrom({ effect }, { on, at: 0, seconds }))};`;
 const find = (id: number) => effects.find((effect) => effect.id === id)!;
 
 describe('the list of effects', () => {

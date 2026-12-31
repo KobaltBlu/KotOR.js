@@ -150,15 +150,52 @@
     text-align: center;
   }
 
+  &__side {
+    display: flex;
+    flex: 0 0 340px;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    border-left: 1px solid var(--forge-border);
+  }
+
+  &__tabs {
+    display: flex;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+
+    button {
+      flex: 1;
+      padding: 8px;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      background: none;
+      color: var(--forge-text-muted);
+      cursor: pointer;
+
+      &:hover {
+        color: var(--forge-text);
+      }
+
+      &[aria-selected="true"] {
+        border-bottom-color: var(--forge-accent);
+        color: var(--forge-text);
+      }
+
+      &:focus-visible {
+        outline-offset: -2px;
+      }
+    }
+  }
+
   &__details {
     display: flex;
-    flex: 0 0 290px;
+    flex: 1;
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
     padding: 10px 12px;
     overflow: auto;
-    border-left: 1px solid var(--forge-border);
 
     h2 {
       font-size: 15px;
@@ -195,6 +232,14 @@
       color: var(--forge-text);
       overflow-wrap: anywhere;
       white-space: pre-wrap;
+
+      // A script is read by its lines, so they stay whole.
+      &.is-script {
+        flex: 1 0 200px;
+        overflow: auto;
+        overflow-wrap: normal;
+        white-space: pre;
+      }
     }
   }
 
@@ -208,18 +253,213 @@
     color: var(--forge-text-muted);
   }
 
-  &__seconds {
+  &__warning {
+    color: var(--forge-danger-text);
+  }
+
+  &__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+  }
+
+  &__field {
     display: flex;
     align-items: center;
     gap: 8px;
+    width: 100%;
 
     label {
+      flex: 0 0 80px;
       margin: 0;
     }
 
-    .forge-input {
-      width: 80px;
+    .forge-input,
+    .forge-select {
+      width: auto;
+      min-width: 0;
     }
+
+    .forge-input[type="number"] {
+      width: 90px;
+    }
+  }
+}
+
+.spell-timeline {
+  flex: 0 1 auto;
+  max-height: 45%;
+  overflow: hidden auto;
+  border-top: 1px solid var(--forge-border);
+  background: var(--forge-bg);
+  user-select: none;
+
+  &:focus {
+    outline: none;
+  }
+
+  &__lanes {
+    position: relative;
+  }
+
+  &__lane {
+    display: flex;
+    border-bottom: 1px solid var(--forge-border);
+
+    &.is-ruler {
+      position: sticky;
+      z-index: 3;
+      top: 0;
+      background: var(--forge-bg-elevated);
+    }
+
+    &.is-open {
+      background: color-mix(in srgb, var(--forge-accent) 14%, transparent);
+    }
+
+    &.is-shut {
+      opacity: 0.4;
+    }
+  }
+
+  &__name {
+    flex: 0 0 116px;
+    padding: 3px 8px 3px 10px;
+    border-right: 1px solid var(--forge-border);
+    color: var(--forge-text-muted);
+  }
+
+  &__track {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  &__ruler {
+    position: relative;
+    height: 24px;
+    overflow: hidden;
+    cursor: ew-resize;
+    touch-action: none;
+
+    &[aria-disabled="true"] {
+      cursor: default;
+    }
+
+    span {
+      position: absolute;
+      top: 0;
+      height: 100%;
+      padding: 3px 0 0 4px;
+      border-left: 1px solid var(--forge-border);
+      color: var(--forge-text-muted);
+      font-size: 11px;
+    }
+  }
+
+  // Over all the lanes, beside their names.
+  &__over {
+    position: absolute;
+    z-index: 4;
+    inset: 0 0 0 116px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  &__playhead {
+    position: absolute;
+    top: 0;
+    left: -1px;
+    width: 2px;
+    height: 100%;
+    background: var(--forge-text);
+
+    &::before {
+      position: absolute;
+      top: 0;
+      left: -4px;
+      border: 5px solid transparent;
+      border-top-color: var(--forge-text);
+      content: "";
+    }
+  }
+
+  &__empty {
+    position: absolute;
+    top: 4px;
+    left: 6px;
+    color: var(--forge-text-muted);
+    pointer-events: none;
+  }
+
+  &__drop {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    padding: 3px 5px;
+    border-left: 2px solid var(--forge-accent);
+    pointer-events: none;
+  }
+
+  &__layer {
+    position: absolute;
+    height: 21px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--forge-text);
+    font-size: 12px;
+    text-align: left;
+    cursor: grab;
+    touch-action: none;
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:hover .spell-timeline__length {
+      background: color-mix(in srgb, var(--forge-accent) 60%, transparent);
+    }
+
+    &.is-silent {
+      opacity: 0.45;
+    }
+
+    &.is-picked .spell-timeline__length {
+      outline: 2px solid var(--forge-text);
+      outline-offset: -1px;
+    }
+
+    &.is-twice .spell-timeline__label {
+      text-decoration: underline wavy var(--forge-danger-text);
+    }
+  }
+
+  &__length {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-left: 3px solid var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-accent) 38%, transparent);
+  }
+
+  &__label {
+    position: absolute;
+    top: 0;
+    left: 0;
+    padding: 0 8px;
+    line-height: 21px;
+    white-space: nowrap;
+  }
+
+  &__end {
+    position: absolute;
+    width: 8px;
+    height: 21px;
+    margin-left: -6px;
+    cursor: ew-resize;
+    touch-action: none;
   }
 }
 
@@ -291,13 +531,16 @@
     }
 
     &__show {
-      flex: 1 0 320px;
+      flex: 1 0 460px;
     }
 
-    &__details {
+    &__side {
       flex: none;
       border-top: 1px solid var(--forge-border);
       border-left: 0;
+    }
+
+    &__details {
       overflow: visible;
     }
   }

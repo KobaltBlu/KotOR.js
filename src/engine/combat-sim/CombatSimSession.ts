@@ -32,6 +32,7 @@ import type { Creature } from "@engine/module/creature/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
 import type { NWScriptInstance } from "@engine/nwscript/NWScriptInstance";
 import { standCreatedCreature } from "@engine/nwscript/createObject";
+import { AudioEmitter } from "@engine/audio/AudioEmitter";
 import { ForgePreviewHost } from "@engine/preview/ForgePreviewHost";
 import { flushWorldRoots } from "@engine/render/worldMatrix";
 import { FollowerCamera } from "@engine/render/FollowerCamera";
@@ -52,6 +53,8 @@ const FOE_RANGE = 40;
 
 /** Steps between two breaks for the page, when a fight is played out unseen. */
 const STEPS_AT_ONCE = 10;
+/** How long to wait in all for the models of effects, while running ahead, in milliseconds. */
+const LONGEST_LOAD = 3000;
 /** Game seconds that things have to stay settled for the fight to be over. */
 const OVER_AFTER = 1;
 
@@ -586,6 +589,52 @@ export class CombatSimSession {
 
   get casting(): boolean { return !!this.#cast; }
 
+  #isAhead = false;
+
+  /**
+   * Run the cast on to `seconds` after it began, without its sounds and as fast as it goes, and pause there.
+   * Particles only move when they are drawn, so each step is. False when it was called off or the cast ended first.
+   */
+  async runAhead(seconds: number, { beforeDraw, isOff }: { beforeDraw?: () => void; isOff?: () => boolean } = {}): Promise<boolean> {
+    const cast = this.#cast;
+    const goesOn = () => !!cast && this.#cast === cast && this.#playable && !isOff?.();
+    // One that was called off has to put the loop back first.
+    while (this.#isAhead) await nextTask();
+    if (!goesOn()) return false;
+    this.#isAhead = true;
+    const { holdTick, fixedDelta } = GameLoop;
+    let patience = LONGEST_LOAD;
+    GameLoop.holdTick = () => true;
+    GameLoop.fixedDelta = STEP_SECONDS;
+    AudioEmitter.skipOneShots = true;
+    try {
+      this.setPaused(true);
+      for (let i = 1; goesOn(); i++) {
+        this.step();
+        const began = performance.now();
+        while (goesOn() && this.#awaitsModels() && performance.now() - began < patience) await nextTask();
+        patience -= performance.now() - began;
+        if (i % STEPS_AT_ONCE === 0) await nextTask();
+        if (!goesOn()) break;
+        beforeDraw?.();
+        drawRunning();
+        if (cast!.recorder.record.length >= seconds - STEP_SECONDS / 2) return true;
+      }
+      return false;
+    } finally {
+      this.#isAhead = false;
+      AudioEmitter.skipOneShots = false;
+      GameLoop.fixedDelta = fixedDelta;
+      GameLoop.holdTick = this.phase === 'stopped' ? null : holdTick;
+      this.wake();
+    }
+  }
+
+  /** Whether an effect has begun whose model is still being loaded. */
+  #awaitsModels(): boolean {
+    return [...this.#near().flatMap(({ effects }) => effects), ...GameState.module.effects].some((effect) => effect?.isLoadingModels);
+  }
+
   /** Every cast from now on begins from how things stand now. */
   setStage(): void {
     if (!this.#playable || this.#cast) return;
@@ -790,6 +839,17 @@ export class CombatSimSession {
     GameFileSystem.unmountMemoryFolder(SaveGame.base_directory);
     CombatSimSession.current = null;
     this.onChange?.();
+  }
+}
+
+/** Draw the game as it is while it runs: a paused one's particles stand still. */
+function drawRunning(): void {
+  const { State } = GameState;
+  GameState.State = EngineState.RUNNING;
+  try {
+    GameLoop.present();
+  } finally {
+    GameState.State = State;
   }
 }
 

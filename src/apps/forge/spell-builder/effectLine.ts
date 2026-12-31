@@ -1,10 +1,13 @@
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
+import type { NewLayer } from "@apps/forge/spell-builder/spell";
 
 /** Who or what an effect is put on. */
 export type EffectPlace = "target" | "caster" | "ground";
 
+const ORIGINS = { hand: "BODY_NODE_HAND", chest: "BODY_NODE_CHEST", head: "BODY_NODE_HEAD" };
+
 /** A number as a script needs it where it takes a float. */
-const float = (value: number): string => {
+export const float = (value: number): string => {
   const text = String(Number(value.toFixed(3)));
   return text.includes(".") ? text : `${text}.0`;
 };
@@ -15,18 +18,24 @@ export function placesFor({ kind, models }: Pick<StageEffect, "kind" | "models">
   return models.length ? ["target", "caster", "ground"] : ["target", "caster"];
 }
 
-/** The line of script that shows an effect, for a spell script with its target in `oTarget`. */
-export function effectLine(effect: Pick<StageEffect, "id" | "constant" | "kind">, place: EffectPlace, seconds: number): string {
-  const name = effect.constant ?? String(effect.id);
-  const isBeam = effect.kind === "beam";
-  const made = isBeam ? `EffectBeam(${name}, OBJECT_SELF, BODY_NODE_HAND)` : `EffectVisualEffect(${name})`;
-  const duration = effect.kind === "flash" ? "DURATION_TYPE_INSTANT" : "DURATION_TYPE_TEMPORARY";
-  const lasts = effect.kind === "flash" ? "" : `, ${float(seconds)}`;
-  if (place === "ground") return `ApplyEffectAtLocation(${duration}, ${made}, GetLocation(oTarget)${lasts});`;
-  return `ApplyEffectToObject(${duration}, ${made}, ${place === "caster" ? "OBJECT_SELF" : "oTarget"}${lasts});`;
+/**
+ * What does a layer, without the semicolon, for a spell script with its target in `oTarget`.
+ * `lasts` is what the script calls its seconds, if not by number.
+ */
+export function layerCall({ kind, what, on, seconds, from }: Omit<NewLayer, "at">, lasts = float(seconds ?? 0)): string {
+  if (kind === "sound" || kind === "animation") {
+    const own = kind === "sound" ? `PlaySound("${what}")` : `PlayAnimation(${what}${seconds === undefined ? "" : `, 1.0, ${lasts}`})`;
+    return on === "caster" ? own : `AssignCommand(oTarget, ${own})`;
+  }
+  const made = kind === "beam" ? `EffectBeam(${what}, OBJECT_SELF, ${ORIGINS[from ?? "hand"]})` : `EffectVisualEffect(${what})`;
+  const duration = seconds === undefined ? "DURATION_TYPE_INSTANT" : "DURATION_TYPE_TEMPORARY";
+  const time = seconds === undefined ? "" : `, ${lasts}`;
+  if (on === "ground") return `ApplyEffectAtLocation(${duration}, ${made}, GetLocation(oTarget)${time})`;
+  return `ApplyEffectToObject(${duration}, ${made}, ${on === "caster" ? "OBJECT_SELF" : "oTarget"}${time})`;
 }
 
-export const soundLine = (resref: string): string => `PlaySound("${resref}");`;
+/** Whether that needs the script to have found its target. */
+export const needsTarget = ({ on }: Pick<NewLayer, "on">): boolean => on !== "caster";
 
 /** A whole spell script around one line. */
 export const spellScript = (line: string): string => `void main()

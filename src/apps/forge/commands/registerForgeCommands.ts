@@ -751,6 +751,14 @@ export function registerForgeCommands(): void {
   });
 
   registerCommand({
+    id: "forge.project.newSpell",
+    title: "New Spell",
+    category: "Project",
+    keywords: ["spell", "power", "effect", "timeline", "script"],
+    run: () => TabSpellBuilderState.OpenNew(),
+  });
+
+  registerCommand({
     id: "forge.view.openAudioPlayer",
     title: "Audio Player",
     category: "View",

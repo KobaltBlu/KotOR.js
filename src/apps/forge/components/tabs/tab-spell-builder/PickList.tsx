@@ -12,11 +12,13 @@ export interface PickListProps<T> {
   onPick: (item: T) => void;
   /** Enter, on what is picked already. */
   onAgain: () => void;
+  /** One is being dragged out of the list, or no longer. */
+  onDrag?: (item: T | undefined) => void;
   children: (item: T) => React.ReactNode;
 }
 
 /** A long list to choose one of, by click or with the arrow keys. Only the rows in view are on the page. */
-export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, children }: PickListProps<T>) {
+export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, onDrag, children }: PickListProps<T>) {
   const id = useId();
   const ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
@@ -87,6 +89,13 @@ export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, chil
             aria-posinset={index + 1}
             aria-setsize={items.length}
             style={{ top: index * ROW_HEIGHT, height: ROW_HEIGHT }}
+            draggable={!!onDrag}
+            onDragStart={(e) => {
+              e.dataTransfer.setData("text/plain", keyOf(item));
+              e.dataTransfer.effectAllowed = "copy";
+              onDrag?.(item);
+            }}
+            onDragEnd={() => onDrag?.(undefined)}
             onClick={() => (index === at ? onAgain() : onPick(item))}
           >
             {children(item)}

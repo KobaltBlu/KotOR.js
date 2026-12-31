@@ -252,6 +252,7 @@ export class MenuTopState {
           this.commandItem('forge.project.importModule'),
           this.commandItem('forge.project.openModuleEditor'),
           this.commandItem('forge.project.newCombatScenario'),
+          this.commandItem('forge.project.newSpell'),
           this.commandItem('forge.project.exportModule'),
           this.commandItem('forge.project.exportModuleToGame'),
           { separator: true },

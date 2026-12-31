@@ -1,17 +1,26 @@
 import React from "react";
 import * as KotOR from "@apps/forge/KotOR";
 import { TabSpellBuilder } from "@apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder";
+import { EditorFile } from "@apps/forge/EditorFile";
+import { FileLocationType } from "@apps/forge/enum/FileLocationType";
+import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
+import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
+import { projectPlaceFor } from "@apps/forge/helpers/projectPlace";
 import { SoundPreview } from "@apps/forge/helpers/SoundPreview";
 import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
+import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
-import { effectLine, placesFor, soundLine, spellScript, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
+import { layerCall, placesFor, spellScript, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
-import { loadEffects, loadSounds } from "@apps/forge/spell-builder/loadLists";
+import { loadAnimations, loadEffects, loadSounds } from "@apps/forge/spell-builder/loadLists";
+import {
+  LATEST, layerFrom, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLength, tidyTime, writeSpell,
+  type Spell, type SpellLayer, type SpellPick,
+} from "@apps/forge/spell-builder/spell";
+import { isAsExported, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabState } from "@apps/forge/states/tabs/TabState";
-
-export type SpellPick = { effect: StageEffect } | { sound: string };
 
 /** Between one play and the next, while they repeat. */
 const REPEAT_MS = 500;
@@ -19,21 +28,54 @@ const REPEAT_MS = 500;
 const SETTLE_MS = 90;
 const IN_USE = "The Spell Builder is using the game. Close its stage first.";
 
+/** An edit that is part of the one before it, when it comes this soon. */
+const SAME_EDIT_MS = 600;
+/** A changed spell is shown again at the playhead once it has been still for this long. */
+const EDIT_SETTLE_MS = 120;
+
+const loadedGame = (): Spell["game"] => (KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? "k2" : "k1");
+
+/** A spell that is in no file yet. It has nothing to lose until something is put into it. */
+function untitledFile(): EditorFile {
+  const file = new EditorFile({ resref: "untitled", ext: "spell", location: FileLocationType.OTHER, trackRecent: false });
+  file.unsaved_changes = false;
+  return file;
+}
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Shows what the game's visual effects and sounds are like, played by the real engine on an empty stage. */
+/**
+ * Shows what the game's effects, sounds and animations are like, played by the
+ * real engine on an empty stage, and puts them together into a spell.
+ */
 export class TabSpellBuilderState extends TabState {
 
-  tabName: string = `Spell Builder`;
+  saveTypes: FilePickerAcceptType[] = [{ description: "Spell", accept: { "application/json": [".spell"] } }];
+  /** There is one game to a page, so one stage for all of these tabs. */
+  static #withStage?: TabSpellBuilderState;
 
   /** The element the stage is shown in. */
   host: HTMLElement | null = null;
   onChange?: () => void;
   effects: StageEffect[] = [];
   sounds: string[] = [];
+  animations: string[] = [];
   /** Why there is no list. */
   listProblem?: string;
+  /** The one looked at in the list. */
   picked?: SpellPick;
+  spell: Spell = newSpell(loadedGame());
+  /** The layer looked at. Nothing is picked in the list then. */
+  selected?: number;
+  /** While there are any, only these are played. */
+  readonly soloed = new Set<number>();
+  /** What Play Again, Loop and Space are about. */
+  showing: "pick" | "spell" = "pick";
+  /** Where the playhead was put, until the spell goes on from there. */
+  held?: number;
+  /** What is being dragged out of the list. */
+  dragged?: SpellPick;
+  panel: "details" | "script" = "details";
   place: EffectPlace = "target";
   /** How long a lasting effect or a beam is shown, in seconds. */
   seconds = 3;
@@ -52,6 +94,12 @@ export class TabSpellBuilderState extends TabState {
   });
   #settling?: ReturnType<typeof setTimeout>;
   #repeating?: ReturnType<typeof setTimeout>;
+  #editing?: ReturnType<typeof setTimeout>;
+  #isSeeking = false;
+  /** The playhead or the spell changed while it was being shown. */
+  #seekAgain = false;
+  /** Resume was pressed on the way to the playhead. */
+  #goesOn = false;
   #pausedByHiding = false;
   /** Counts plays, so one that took long to get ready is dropped for a newer one. */
   #asked = 0;
@@ -64,29 +112,57 @@ export class TabSpellBuilderState extends TabState {
   #listing = 0;
 
   constructor(options: BaseTabStateOptions = {}){
-    super(options);
+    super({ ...options, editorFile: options.editorFile ?? untitledFile() });
     this.setContentView(<TabSpellBuilder tab={this}></TabSpellBuilder>);
     this.addEventListener("onTabHide", () => this.#hidden());
     this.addEventListener("onTabShow", () => this.#shown());
     ForgeState.addEventListener("onGameDataChanged", this.#onGameData);
     ForgeState.addEventListener("onScriptNamesReady", this.#onScriptNames);
     void this.loadLists();
+    void this.#openFile();
   }
 
   static Open(): void {
     const open = ForgeState.tabManager.tabs.find((tab) => tab instanceof TabSpellBuilderState);
     if(open) open.show();
-    else ForgeState.tabManager.addTab(new TabSpellBuilderState());
+    else TabSpellBuilderState.OpenNew();
+  }
+
+  static OpenNew(): void {
+    ForgeState.tabManager.addTab(new TabSpellBuilderState());
+  }
+
+  /** One that was never saved is called after the tool. */
+  override editorFileUpdated(): void {
+    if(this.file?.hasPlace()) super.editorFileUpdated();
+    else this.setTabName("Spell Builder");
+  }
+
+  async #openFile(): Promise<void> {
+    if(!this.file.canReread() && !this.file.buffer?.length) return;
+    await this.loadEditorFile(this.file, undefined, ({ buffer }) => {
+      this.spell = readSpell(new TextDecoder().decode(buffer));
+      this.showing = "spell";
+      this.#changed();
+    });
+  }
+
+  override async getExportBuffer(_resref?: string, ext?: string): Promise<Uint8Array> {
+    return ext === "nss" ? encodeGameText(signScript(this.script)) : new TextEncoder().encode(writeSpell(this.spell));
   }
 
   async loadLists(): Promise<void> {
     const listing = ++this.#listing;
     this.effects = [];
     this.sounds = [];
+    this.animations = [];
     this.listProblem = undefined;
     if(!ForgeState.hasGameData) return this.#changed();
     try{
       this.effects = loadEffects();
+      this.animations = loadAnimations();
+      // A new spell is for the game that is there.
+      if(!this.spell.layers.length && !this.file.hasPlace()) this.spell.game = loadedGame();
       this.#changed();
       const sounds = await loadSounds();
       if(listing !== this.#listing) return;
@@ -102,18 +178,24 @@ export class TabSpellBuilderState extends TabState {
   /** The line of script that does what was picked. */
   get line(): string | undefined {
     if(!this.picked) return undefined;
-    return "sound" in this.picked ? soundLine(this.picked.sound) : effectLine(this.picked.effect, this.placed, this.seconds);
+    return `${layerCall(layerFrom(this.picked, { on: this.placed, at: 0, seconds: this.seconds }))};`;
   }
 
   /** Where what was picked is put: where was asked for, if it can be there. */
   get placed(): EffectPlace {
-    const places = this.picked && "effect" in this.picked ? placesFor(this.picked.effect) : [this.place];
+    const places = this.picked ? this.placesOf(this.picked) : [this.place];
     return places.includes(this.place) ? this.place : places[0];
+  }
+
+  placesOf(pick: SpellPick): EffectPlace[] {
+    return "effect" in pick ? placesFor(pick.effect) : ["target", "caster"];
   }
 
   /** Choose something and play it. */
   pick(picked: SpellPick): void {
     this.picked = picked;
+    this.selected = undefined;
+    this.panel = "details";
     this.problem = undefined;
     clearTimeout(this.#settling);
     this.#settling = setTimeout(() => void this.play(), SETTLE_MS);
@@ -135,7 +217,7 @@ export class TabSpellBuilderState extends TabState {
   setRepeat(repeat: boolean): void {
     this.repeat = repeat;
     if(!repeat) clearTimeout(this.#repeating);
-    else if(this.picked && !this.isPlaying) void this.play();
+    else if(!this.isPlaying) this.playAgain();
     this.#changed();
   }
 
@@ -147,51 +229,105 @@ export class TabSpellBuilderState extends TabState {
 
   get isPlaying(): boolean { return this.isSounding || !!this.stage?.isPlaying; }
 
-  async play(): Promise<void> {
+  /** Whatever was played last. */
+  playAgain(): void {
+    if(this.showing === "spell") this.playSpell();
+    else void this.play();
+  }
+
+  /** The one picked in the list, by itself. */
+  play(): Promise<void> {
+    this.showing = "pick";
+    return this.#play();
+  }
+
+  /** The spell from its beginning. */
+  playSpell(): void {
+    this.showing = "spell";
+    this.held = undefined;
+    void this.#play();
+  }
+
+  /** Show the spell as it is `seconds` in, and wait there. */
+  seek(seconds: number): void {
+    this.showing = "spell";
+    this.held = tidyTime(seconds);
+    this.#changed();
+    void this.#seek();
+  }
+
+  /** One at a time, each to where the playhead is by then: called off halfway, a long drag would never show anything. */
+  async #seek(): Promise<void> {
+    this.#seekAgain = true;
+    this.#goesOn = false;
+    if(this.#isSeeking) return;
+    this.#isSeeking = true;
+    try{
+      while(this.#seekAgain && this.held !== undefined && !this.isDestroyed){
+        this.#seekAgain = false;
+        await this.#play();
+      }
+    }finally{
+      this.#isSeeking = false;
+      if(this.#goesOn && this.stage?.paused) this.togglePause();
+      this.#goesOn = false;
+    }
+  }
+
+  async #play(): Promise<void> {
     clearTimeout(this.#settling);
     clearTimeout(this.#repeating);
-    const { picked } = this;
-    if(!picked || this.isDestroyed) return;
+    const picked = this.showing === "pick" ? this.picked : undefined;
+    if((this.showing === "pick" ? !picked : !this.audible.length) || this.isDestroyed) return;
     const asked = ++this.#asked;
     this.problem = undefined;
     this.#sound.stop();
     this.isSounding = false;
     try{
-      if("sound" in picked){
+      if(picked && "sound" in picked){
         this.stage?.clear();
         this.isSounding = true;
         this.#changed();
         await this.#sound.play(picked.sound);
       }else{
-        await this.#playEffect(asked);
+        await this.#playOnStage(asked);
       }
     }catch(e){
       // Without a stage a later pick was waiting for this one, and can't play either.
-      if(asked === this.#asked || ("effect" in picked && !this.stage && !this.isSounding)){
+      if(asked === this.#asked || (!this.stage && !this.isSounding)){
         console.error("TabSpellBuilderState.play", e);
         this.isSounding = false;
-        this.problem = "sound" in picked ? `The sound "${picked.sound}" can't be played.` : messageOf(e);
+        this.problem = picked && "sound" in picked ? `The sound "${picked.sound}" can't be played.` : messageOf(e);
       }
     }
     this.#changed();
   }
 
-  async #playEffect(asked: number): Promise<void> {
+  async #playOnStage(asked: number): Promise<void> {
     // What was picked meanwhile plays once the stage is there.
     if(this.isOpening) return;
     if(!this.stage && !(await this.#openStage())) return;
-    if(asked !== this.#asked) return this.picked && "effect" in this.picked ? this.play() : undefined;
-    const { ok, ncs, problems } = await compileNssSource(spellScript(this.line!));
+    if(asked !== this.#asked) return this.showing === "pick" && this.picked && "sound" in this.picked ? undefined : this.#play();
+    const { held } = this;
+    const isSpell = this.showing === "spell";
+    const { ok, ncs, problems } = await compileNssSource(isSpell ? writeSpellScript({ ...this.spell, layers: this.audible }) : spellScript(this.line!));
     if(asked !== this.#asked || !this.stage) return;
     if(!ok || !ncs) throw new Error(problems.map(({ message }) => message).join(" "));
     this.#pausedByHiding = false;
-    this.stage.play(ncs);
+    if(isSpell && held !== undefined){
+      const got = await this.stage.playTo(ncs, held);
+      // It was over before that: the last there is to see is its end.
+      if(!got && asked === this.#asked && this.held === held && this.stage && !this.stage.isPlaying) this.held = Math.min(held, tidyTime(this.stage.seconds));
+    }
+    else this.stage.play(ncs);
     if(!this.visible) this.#hidden();
   }
 
   async #openStage(): Promise<boolean> {
     if(!this.host) return false;
     if(ModulePreviewSession.active) throw new Error("A module preview is running. Exit it first.");
+    // The other tab keeps its spell, and can have the stage back.
+    TabSpellBuilderState.#withStage?.closeStage();
     const { current } = KotOR.CombatSimSession;
     if(current) throw new Error(current.inUse);
     this.isOpening = true;
@@ -205,6 +341,7 @@ export class TabSpellBuilderState extends TabState {
         return false;
       }
       this.stage = stage;
+      TabSpellBuilderState.#withStage = this;
       stage.setSpeed(this.speed);
       stage.onChange = () => this.#changed();
       stage.onEnd = () => this.#again();
@@ -217,13 +354,186 @@ export class TabSpellBuilderState extends TabState {
   }
 
   #again(): void {
-    if(!this.repeat || !this.visible) return;
+    if(!this.repeat || !this.visible || this.held !== undefined) return;
     clearTimeout(this.#repeating);
-    this.#repeating = setTimeout(() => void this.play(), REPEAT_MS);
+    this.#repeating = setTimeout(() => this.playAgain(), REPEAT_MS);
   }
 
   togglePause(): void {
-    if(this.stage?.isPlaying) this.stage.setPaused(!this.stage.paused);
+    if(this.#isSeeking){
+      this.#goesOn = true;
+      return;
+    }
+    if(!this.stage?.isPlaying) return;
+    // From where the playhead was put it goes on as if it had come there by itself.
+    this.held = undefined;
+    this.stage.setPaused(!this.stage.paused);
+  }
+
+  /** Where the spell is, in seconds. */
+  get playhead(): number {
+    return this.held ?? (this.showing === "spell" && this.stage?.isPlaying ? this.stage.seconds : 0);
+  }
+
+  /** The layers that are played: the soloed ones if there are any, and never a muted one. */
+  get audible(): SpellLayer[] {
+    return this.spell.layers.filter(({ id, muted }) => !muted && (!this.soloed.size || this.soloed.has(id)));
+  }
+
+  get script(): string { return writeSpellScript(this.spell); }
+
+  get layer(): SpellLayer | undefined {
+    return this.spell.layers.find(({ id }) => id === this.selected);
+  }
+
+  /** The effect a layer shows, when the loaded game has it. */
+  effectOf({ kind, what }: Pick<SpellLayer, "kind" | "what">): StageEffect | undefined {
+    if(kind !== "effect" && kind !== "beam") return undefined;
+    return this.effects.find(({ id, constant }) => constant === what || String(id) === what);
+  }
+
+  protected override captureUndoState(): Spell {
+    return structuredClone(this.spell);
+  }
+
+  protected override applyUndoState(state: Spell): void {
+    this.spell = structuredClone(state);
+    this.#edited();
+  }
+
+  /** Change the spell as one step of the history. Changes of one `key` that follow each other closely are one. */
+  #edit(label: string, change: () => void, key?: string): void {
+    if(key) this.captureCoalescedUndo(key, SAME_EDIT_MS, label);
+    else this.captureUndoSnapshot(undefined, label);
+    change();
+    this.#edited();
+  }
+
+  #edited(): void {
+    const ids = new Set(this.spell.layers.map(({ id }) => id));
+    if(this.selected !== undefined && !ids.has(this.selected)) this.selected = undefined;
+    for(const id of this.soloed) if(!ids.has(id)) this.soloed.delete(id);
+    // What saving it for the first time suggests.
+    if(!this.file.hasPlace()) this.file.resref = scriptNameOf(this.spell);
+    this.file.unsaved_changes = true;
+    this.#replayHeld();
+    this.#changed();
+  }
+
+  /** A spell that loops shows a change the next time round. One held at a moment shows it there. */
+  #replayHeld(): void {
+    if(this.held === undefined || this.showing !== "spell" || !this.stage) return;
+    clearTimeout(this.#editing);
+    this.#editing = setTimeout(() => {
+      if(!this.audible.length) this.stage?.clear();
+      else if(this.held !== undefined) void this.#seek();
+    }, EDIT_SETTLE_MS);
+  }
+
+  select(id: number | undefined): void {
+    this.selected = id;
+    if(id !== undefined){
+      this.picked = undefined;
+      this.panel = "details";
+      clearTimeout(this.#settling);
+    }
+    this.#changed();
+  }
+
+  readonly loadedGame = loadedGame();
+
+  drag(pick: SpellPick | undefined): void {
+    this.dragged = pick;
+    this.#changed();
+  }
+
+  showPanel(panel: "details" | "script"): void {
+    this.panel = panel;
+    this.#changed();
+  }
+
+  /** Put a pick into the spell, at the playhead unless told where. */
+  addLayer(pick: SpellPick, on: EffectPlace = this.placed, at = this.playhead): void {
+    const layer = { id: newLayerId(), ...layerFrom(pick, { on, at, seconds: this.seconds }) };
+    this.#edit(`Add ${layer.what}`, () => {
+      this.spell.layers.push(layer);
+      // Saves someone who only wanted to look from having to press Play Spell to see it.
+      if(this.showing === "pick" && !this.isPlaying) this.showing = "spell";
+    });
+    this.select(layer.id);
+  }
+
+  changeLayer(id: number, change: Partial<Pick<SpellLayer, "at" | "seconds" | "on" | "from" | "muted">>, key?: string): void {
+    const layer = this.spell.layers.find((each) => each.id === id);
+    if(!layer) return;
+    const next = { ...change };
+    if(next.at !== undefined) next.at = tidyTime(next.at);
+    if(next.seconds !== undefined) next.seconds = tidyLength(next.seconds);
+    if(!(Object.keys(next) as (keyof typeof next)[]).some((name) => next[name] !== layer[name])) return;
+    this.#edit(`Change ${layer.what}`, () => { Object.assign(layer, next); }, key && `${key}-${id}`);
+  }
+
+  removeLayer(id: number): void {
+    const layer = this.spell.layers.find((each) => each.id === id);
+    if(layer) this.#edit(`Delete ${layer.what}`, () => { this.spell.layers = this.spell.layers.filter((each) => each !== layer); });
+  }
+
+  /** Another of the same, right after it. */
+  duplicateLayer(id: number): void {
+    const layer = this.spell.layers.find((each) => each.id === id);
+    if(!layer) return;
+    const copy = { ...layer, id: newLayerId(), at: tidyTime(Math.min(LATEST, layer.at + (layer.seconds ?? 0.5))) };
+    this.#edit(`Duplicate ${layer.what}`, () => { this.spell.layers.push(copy); });
+    this.select(copy.id);
+  }
+
+  toggleSolo(id: number): void {
+    if(!this.soloed.delete(id)) this.soloed.add(id);
+    this.#replayHeld();
+    this.#changed();
+  }
+
+  setName(name: string): void {
+    this.#edit("Rename spell", () => { this.spell.name = name; }, "name");
+  }
+
+  setScriptName(name: string): void {
+    this.#edit("Rename script", () => { this.spell.script = name || undefined; }, "script");
+  }
+
+  /** Write the script into the project, or where the user says when none is open. */
+  async exportScript(): Promise<boolean> {
+    const name = scriptNameOf(this.spell);
+    const wrong = scriptNameProblem(name);
+    if(wrong){
+      notifyError(wrong);
+      return false;
+    }
+    try{
+      const { ok, problems } = await compileNssSource(this.script);
+      if(!ok) throw new Error(problems.map(({ message }) => message).join(" "));
+      const file = `${name}.nss`;
+      if(!ProjectFileSystem.hasRoot()){
+        return await this.saveCopy({ suggestedName: file, types: [{ description: "Script", accept: { "text/plain": [".nss"] } }], ext: "nss" });
+      }
+      const { path, exists } = await projectPlaceFor(file);
+      if(exists && !isAsExported(decodeGameText(await ProjectFileSystem.readFile(path))) && !(await askConfirm({
+        title: `Replace ${path}?`,
+        message: "It was changed by hand since it was exported, or was not made here. Exporting loses what is in it now.",
+        confirmLabel: "Replace",
+        danger: true,
+      }))) return false;
+      if(!(await ProjectFileSystem.writeFile(path, await this.getExportBuffer(name, "nss")))) throw new Error("It could not be written to the project.");
+      notifySuccess(`Exported ${path}.`, { label: "Open", run: async () => {
+        const { FileTypeManager } = await import("@apps/forge/FileTypeManager");
+        FileTypeManager.onOpenResource(await ProjectFileSystem.openEditorFile(path));
+      } });
+      return true;
+    }catch(e){
+      console.error("TabSpellBuilderState.exportScript", e);
+      notifyError(`${name}.nss was not exported. ${messageOf(e)}`);
+      return false;
+    }
   }
 
   /** Lets the game go, for something else that needs it. */
@@ -231,12 +541,15 @@ export class TabSpellBuilderState extends TabState {
     this.#asked++;
     clearTimeout(this.#settling);
     clearTimeout(this.#repeating);
+    clearTimeout(this.#editing);
     this.repeat = false;
+    this.held = undefined;
     this.#pausedByHiding = false;
     this.#sound.stop();
     this.isSounding = false;
     this.stage?.close();
     this.stage = undefined;
+    if(TabSpellBuilderState.#withStage === this) TabSpellBuilderState.#withStage = undefined;
     this.#changed();
   }
 

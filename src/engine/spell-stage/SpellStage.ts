@@ -27,6 +27,8 @@ export class SpellStage {
   readonly camera = new StageCamera(() => this.#session.wake());
 
   readonly #session: CombatSimSession;
+  /** Counts plays, so that running ahead stops for a newer one. */
+  #played = 0;
 
   private constructor(session: CombatSimSession, private readonly giveBack: () => void){
     this.#session = session;
@@ -79,11 +81,22 @@ export class SpellStage {
 
   /** Clear the stage and play a compiled script, run by the caster at the target, until the last of it has faded. */
   play(ncs: Uint8Array): void {
+    this.#played++;
     const people = this.#session.people();
     const caster = people.find(({ hero }) => hero === 1);
     const target = people.find(({ tag }) => tag.toLowerCase() === STAGE_TARGET);
     if (!caster || !target) throw new Error('The stage did not load as it should. Close it and pick an effect again.');
     this.#session.cast({ by: caster.id, at: target.id, script: { name: 'spellpreview', ncs }, saves: 'fail', quiet: true, toTheEnd: true });
+  }
+
+  /** Play a script up to `seconds` in, unheard and at once, and pause there. It can go on from there. */
+  async playTo(ncs: Uint8Array, seconds: number): Promise<boolean> {
+    this.play(ncs);
+    const played = this.#played;
+    return this.#session.runAhead(seconds, {
+      beforeDraw: this.#placeCamera,
+      isOff: () => played !== this.#played,
+    });
   }
 
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
@@ -93,11 +106,13 @@ export class SpellStage {
 
   /** Take everything off the stage and stop. */
   clear(): void {
+    this.#played++;
     this.#session.resetStage();
     this.#session.setPaused(true);
   }
 
   close(): void {
+    this.#played++;
     GameStateEvents.removeEventListener('afterUpdate', this.#placeCamera);
     this.#session.onChange = null;
     this.#session.onCastEnd = null;

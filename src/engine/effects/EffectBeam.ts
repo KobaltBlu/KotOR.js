@@ -44,6 +44,7 @@ export class EffectBeam extends GameEffect {
   private targetModel: unknown;
   private loopSound: EffectLoopSound | undefined;
   private removed = false;
+  private loading = false;
 
   constructor(){
     super();
@@ -121,8 +122,11 @@ export class EffectBeam extends GameEffect {
     return this;
   }
 
+  override get isLoadingModels(): boolean { return this.loading; }
+
   loadModel(): Promise<void> {
     if(!this.modelName || this.missed()) return Promise.resolve();
+    this.loading = true;
     return new Promise<void>( ( resolve ) => {
       MDLLoader.loader.load(this.modelName)
       .then((mdl: OdysseyModel) => {
@@ -147,7 +151,7 @@ export class EffectBeam extends GameEffect {
       }).catch(() => {
         resolve();
       });
-    });
+    }).finally(() => { this.loading = false; });
   }
 
   onApply(){

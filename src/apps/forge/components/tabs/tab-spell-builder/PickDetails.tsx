@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
+import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
+import type { EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { EffectKind, StageEffect } from "@apps/forge/spell-builder/effectList";
+import { isLooping, LONGEST, SHORTEST } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 
 const KINDS: Record<EffectKind, string> = {
@@ -8,9 +10,10 @@ const KINDS: Record<EffectKind, string> = {
   lasting: "Stays for as long as the script says",
   beam: "A beam from the caster's hand to the target",
 };
+export const PLACES: Record<EffectPlace, string> = { target: "Target", caster: "Caster", ground: "Ground" };
 const COPIED_MS = 1500;
 
-function CopyButton({ text, what }: { text: string; what: string }) {
+export function CopyButton({ text, what }: { text: string; what: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
@@ -49,7 +52,7 @@ function Names({ title, names, missing = [] }: { title: string; names: string[];
   );
 }
 
-function EffectFacts({ effect }: { effect: StageEffect }) {
+export function EffectFacts({ effect }: { effect: StageEffect }) {
   return (
     <>
       {effect.isEmpty && <p className="tab-spell-builder__note">The game's table has nothing to show for this one.</p>}
@@ -81,17 +84,33 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
   const { picked, line } = tab;
   if (!picked || !line) return null;
   const effect = "effect" in picked ? picked.effect : undefined;
-  const name = effect ? effect.constant ?? String(effect.id) : (picked as { sound: string }).sound;
+  const name = effect ? effect.constant ?? String(effect.id) : "sound" in picked ? picked.sound : (picked as { animation: string }).animation;
+  const isSound = "sound" in picked;
+  const places = tab.placesOf(picked);
+  const lasts = effect ? effect.kind !== "flash" : !isSound && isLooping(name);
 
   return (
-    <section className="tab-spell-builder__details" aria-label="Details">
+    <>
       <h2>{effect?.name ?? name}</h2>
-      <CopyButton text={name} what={effect ? (effect.constant ? "Constant" : "Number") : "Name"} />
+      <div className="tab-spell-builder__buttons">
+        <ForgeButton size="sm" variant="primary" onClick={() => tab.addLayer(picked)}>Add to Spell</ForgeButton>
+        <ForgeButton size="sm" disabled={tab.isOpening} onClick={() => void tab.play()}>Play Alone</ForgeButton>
+      </div>
+      <p className="tab-spell-builder__note">Adds it at the playhead. You can also drag it from the list to the timeline.</p>
+      <CopyButton text={name} what={isSound ? "Name" : effect && !effect.constant ? "Number" : "Constant"} />
       {effect && !effect.constant && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}
       {effect && <EffectFacts effect={effect} />}
-      {effect && effect.kind !== "flash" && (
+      {places.length > 1 && !isSound && (
+        <div className="tab-spell-builder__field">
+          <label htmlFor={`${id}-place`}>On</label>
+          <ForgeSelect id={`${id}-place`} value={tab.placed} onChange={(e) => tab.setPlace(e.target.value as EffectPlace)}>
+            {places.map((place) => <option key={place} value={place}>{PLACES[place]}</option>)}
+          </ForgeSelect>
+        </div>
+      )}
+      {lasts && (
         <form
-          className="tab-spell-builder__seconds"
+          className="tab-spell-builder__field"
           onSubmit={(e) => {
             e.preventDefault();
             void tab.play();
@@ -101,8 +120,8 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
           <ForgeInput
             id={`${id}-seconds`}
             type="number"
-            min={0.1}
-            max={20}
+            min={SHORTEST}
+            max={LONGEST}
             step={0.1}
             value={typed}
             onChange={(e) => {
@@ -116,7 +135,7 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
       <h3>In a script</h3>
       <pre tabIndex={0} aria-label="Line of script"><code>{line}</code></pre>
       <CopyButton text={line} what="Line" />
-      {effect && <p className="tab-spell-builder__note">In a spell script, <code>object oTarget = GetSpellTargetObject();</code> comes before it.</p>}
-    </section>
+      {!isSound && <p className="tab-spell-builder__note">In a spell script, <code>object oTarget = GetSpellTargetObject();</code> comes before it.</p>}
+    </>
   );
 }

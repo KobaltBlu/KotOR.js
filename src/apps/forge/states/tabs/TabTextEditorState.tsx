@@ -226,6 +226,7 @@ export class TabTextEditorState extends TabState {
         return 'nwscript';
       case 'json':
       case 'combat':
+      case 'spell':
       case 'hero':
         // `json` is registered via MonacoWebpackPlugin in webpack/Forge.js;
         // `txi` / `lyt` / `nwscript` are registered at runtime in ForgeState.initNWScriptParser / language services.
@@ -340,7 +341,7 @@ export class TabTextEditorState extends TabState {
           });
         }else{
           this.loadEditorFile(file, undefined, (response) => {
-            this.encoding = ['json', 'combat', 'hero'].includes((file?.ext || '').toLowerCase()) ? 'utf-8' : textEncodingOf(response.buffer);
+            this.encoding = ['json', 'combat', 'hero', 'spell'].includes((file?.ext || '').toLowerCase()) ? 'utf-8' : textEncodingOf(response.buffer);
             this.code = decodeGameText(response.buffer);
             this.triggerLinterTimeout();
             

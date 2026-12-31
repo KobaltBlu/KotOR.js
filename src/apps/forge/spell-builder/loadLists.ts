@@ -17,6 +17,12 @@ export function loadEffects(): StageEffect[] {
   return listEffects(Object.values(table.rows), constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss))), hasModel);
 }
 
+/** What a script can have someone do. */
+export function loadAnimations(): string[] {
+  return constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss)))
+    .map(({ name }) => name).filter((name) => /^ANIMATION_(FIREFORGET|LOOPING)_/.test(name)).sort();
+}
+
 /** Sound effects by name, the project's own among them. Lines spoken in conversations are left out. */
 export async function loadSounds(): Promise<string[]> {
   const [override, project, streams] = await Promise.all([

@@ -311,6 +311,8 @@ export class EffectVisualEffect extends GameEffect {
     }
   }
 
+  override get isLoadingModels(): boolean { return this.pendingImpactLoads > 0; }
+
   private beginImpactLoad(){
     this.pendingImpactLoads++;
   }
