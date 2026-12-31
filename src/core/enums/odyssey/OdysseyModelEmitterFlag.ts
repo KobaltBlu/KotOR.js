@@ -22,8 +22,9 @@ export enum OdysseyModelEmitterFlag {
   SPLAT         =  0x0200,
   INHERIT_PART  =  0x0400,
   DEPTH_TEXTURE =  0x0800, // soft particles — RenderStandard DEPTH_TEXTURE
-  /** No PartEmitter Update/Render bit tests found in K1 for bits 12–15. */
-  UNUSED_1000   =  0x1000,
+  /** Each sheet step shows any frame of the range (ascii `emitterflag13`). */
+  RANDOM_ORDER  =  0x1000,
+  /** No use found for the last three. */
   UNUSED_2000   =  0x2000,
   UNUSED_4000   =  0x4000,
   UNUSED_8000   =  0x8000,
