@@ -622,10 +622,10 @@ function parseMeshBody(
       const n = s.takeInt();
       mesh.colorIndices = [];
       for (let i = 0; i < n; i++) mesh.colorIndices.push(s.takeInt());
-    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = resourceName(s.take().text);
-    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = resourceName(s.take().text);
-    else if (w === "texture2") mesh.textureMap3 = cleanName(s.take().text);
-    else if (w === "texture3") mesh.textureMap4 = cleanName(s.take().text);
+    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = resourceName(s.takeOnLine(p.line));
+    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = resourceName(s.takeOnLine(p.line));
+    else if (w === "texture2") mesh.textureMap3 = cleanName(s.takeOnLine(p.line));
+    else if (w === "texture3") mesh.textureMap4 = cleanName(s.takeOnLine(p.line));
     else if (w === "verts") {
       verts = flatRows(takeRows(s, p.line, 3), 3);
       populateMeshVertexAttributes(mesh, { vertices: verts, verticesCount: verts.length / 3 });
@@ -739,13 +739,13 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "xgrid") em.gridX = s.takeInt();
     else if (w === "ygrid") em.gridY = s.takeInt();
     else if (w === "spawntype") em.spaceType = s.takeInt();
-    else if (w === "update") em.updateMode = s.take().text;
-    else if (w === "render") em.renderMode = s.take().text;
-    else if (w === "blend") em.blendMode = s.take().text;
-    else if (w === "texture") em.textureResRef = cleanName(s.take().text);
+    else if (w === "update") em.updateMode = s.takeOnLine(p.line);
+    else if (w === "render") em.renderMode = s.takeOnLine(p.line);
+    else if (w === "blend") em.blendMode = s.takeOnLine(p.line);
+    else if (w === "texture") em.textureResRef = cleanName(s.takeOnLine(p.line));
     else if (w === "chunkname") {
       // None is an empty name in the games' own models: they give up on a model whose chunk "null" they cannot find.
-      const name = cleanName(s.take().text);
+      const name = cleanName(s.takeOnLine(p.line));
       em.chunkResRef = name === "null" ? "" : name;
     }
     else if (w === "twosidedtex") em.twoSidedTex = s.takeInt();
@@ -850,7 +850,7 @@ function parseReferenceBody(ref: OdysseyModelNodeReference, s: MDLAsciiTokenStre
     const w = p.text.toLowerCase();
     if (w === "endnode") return;
     s.take();
-    if (w === "refmodel") ref.modelName = cleanName(s.take().text);
+    if (w === "refmodel") ref.modelName = cleanName(s.takeOnLine(p.line));
     else if (w === "reattachable") ref.reattachable = s.takeInt();
     else if (w === "parent") (ref as OdysseyModelNode & { _asciiParent?: string })._asciiParent = cleanName(s.take().text);
     else if (applyGeometryController(ref, w, s)) {

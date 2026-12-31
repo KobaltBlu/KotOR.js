@@ -72,6 +72,11 @@ export class MDLAsciiTokenStream {
     return t;
   }
 
+  /** The next word if it is on `line`, or '' where that line has no more: a name can be left empty. */
+  takeOnLine(line: number): string {
+    return this.takeIf((t) => t.line === line)?.text ?? "";
+  }
+
   takeIf(pred: (t: AsciiToken) => boolean): AsciiToken | undefined {
     const p = this.peek();
     if (p && pred(p)) return this.take();

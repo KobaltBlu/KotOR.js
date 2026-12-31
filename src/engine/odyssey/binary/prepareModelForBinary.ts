@@ -46,8 +46,8 @@ const PC_HEADER_WORDS: Partial<Record<OdysseyModelEngine, HeaderWords>> = {
  * Fill in what a binary MDL/MDX needs but a model built another way (from
  * ASCII, or by hand) may lack: the header words of the model, its
  * animations and meshes; and for each such mesh its bounds, centre,
- * radius, area, face adjacency, vertex normals and its vertex layout in the
- * MDX. Fields a binary file already supplied are left as they are.
+ * radius, area, face adjacency, vertex normals, its vertex layout in the
+ * MDX and how it is drawn. Fields a binary file already supplied are left as they are.
  */
 export function prepareModelForBinary(model: OdysseyModel, game?: OdysseyModelEngine): void {
   const gh = model.geometryHeader;
@@ -97,11 +97,39 @@ export function prepareModelForBinary(model: OdysseyModel, game?: OdysseyModelEn
         // A saber keeps its vertices in the MDL and has no MDX row.
         if(!node.MDXDataSize && !(node instanceof OdysseyModelNodeSaber)) layOutMdxRow(node);
       }
+      setDrawFields(node);
     }
     node.children?.forEach(visit);
   };
   if(model.rootNode) visit(model.rootNode);
   for(const animation of model.animations ?? []) clipMeshes(animation).forEach(visit);
+}
+
+/** An array offset or count the games take as "none". */
+const NONE = -1;
+/** How the games' own meshes with faces are drawn: a list of separate triangles. */
+const TRIANGLE_LIST = 3;
+
+/**
+ * What the games draw a mesh by. They take anything but "none" in the second
+ * index list as a list to load, and draw nothing safely without the kind of
+ * list the first one is, so a mesh without these can crash them. Files
+ * written before these were filled in are put right too.
+ */
+function setDrawFields(mesh: OdysseyModelNodeMesh): void {
+  if(!(mesh.faceCount | 0)) return;
+  // The second list is never written, so there is never one to point to.
+  if(((mesh.InvertedCountArrayDefDuplicate?.count ?? 0) | 0) !== NONE){
+    mesh.InvertedCountArrayDefDuplicate = { offset: NONE, count: NONE, count2: 0 };
+  }
+  // A saber made by the games holds leftovers here, and is drawn another way.
+  const kept = mesh.saberBytes ?? [];
+  const madeByGames = mesh.nodePosition !== undefined && (mesh instanceof OdysseyModelNodeSaber || kept.some((byte) => byte !== 0));
+  if(madeByGames) return;
+  mesh.saberBytes = [TRIANGLE_LIST, 0, 0, 0, 0, 0, 0, 0];
+  // Only as many sets of texture coordinates as this says are used.
+  const F = OdysseyModelMDXFlag;
+  mesh.textureCount = [F.UV1, F.UV2, F.UV3, F.UV4].filter((flag) => mesh.MDXDataBitmap & flag).length;
 }
 
 /**
