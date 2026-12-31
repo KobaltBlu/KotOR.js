@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@apps/forge/KotOR', () => jest.requireActual('./modelsOnly'));
 jest.mock('@apps/forge/ProjectFileSystem', () => ({
-  ProjectFileSystem: { mkdir: async () => true, locate: async (): Promise<undefined> => undefined, writeFile: async () => true, hasRoot: () => true },
+  ProjectFileSystem: { mkdir: async () => true, locate: async (): Promise<undefined> => undefined, places: async () => new Map(), writeFile: async () => true, hasRoot: () => true },
 }));
 jest.mock('@apps/forge/combat-sim/ProjectTables', () => ({
   write: async (path: string, bytes: Uint8Array) => jest.requireMock<typeof import('@apps/forge/ProjectFileSystem')>('@apps/forge/ProjectFileSystem').ProjectFileSystem.writeFile(path, bytes),

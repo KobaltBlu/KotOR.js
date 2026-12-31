@@ -141,6 +141,7 @@ export const ListItemNode = memo(function ListItemNode(props: ListItemNodeProps)
       case '2da': return 'fa-table';
       case 'combat': return 'fa-khanda';
       case 'spell': return 'fa-bolt';
+      case 'shape': return 'fa-shapes';
       case 'hero': return 'fa-user';
       case 'txt': return 'fa-file-lines';
       case 'txi': return 'fa-file-lines';

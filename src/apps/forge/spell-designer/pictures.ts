@@ -109,15 +109,18 @@ export function freePictureName(wanted: string, taken: ReadonlySet<string>): str
   }
 }
 
-/** Put a picture into the project, over its own of that name if there is one. */
-export async function savePicture(name: string, look: PictureLook, picture: Pixels): Promise<void> {
+/** Put a picture into the project, over its own of that name if there is one. Returns what was written, and where. */
+export async function savePicture(name: string, look: PictureLook, picture: Pixels): Promise<{ path: string; file: Uint8Array }> {
   const stem = name.toLowerCase();
   // The games would show one of these instead.
   for (const ext of ["tpc", "dds"]) if (await ProjectFileSystem.locate(`${stem}.${ext}`)) throw new Error(`The project has a ${stem}.${ext}, which would be shown instead. Pick another name.`);
   const { width, height, pixels } = picture;
   const [tga, txi] = await Promise.all(["tga", "txi"].map((ext) => ProjectFileSystem.locate(`${stem}.${ext}`)));
   await write(txi ?? `${GAME_OVERRIDE_DIR}/${stem}.txi`, new TextEncoder().encode(`${PICTURE_LOOKS[look].txi}\n`));
-  await write(tga ?? `${GAME_OVERRIDE_DIR}/${stem}.tga`, toTga(look === "glows" ? overBlack(pixels) : pixels, width, height));
+  const path = tga ?? `${GAME_OVERRIDE_DIR}/${stem}.tga`;
+  const file = toTga(look === "glows" ? overBlack(pixels) : pixels, width, height);
+  await write(path, file);
+  return { path, file };
 }
 
 type Emitter = KotOR.OdysseyModelNodeEmitter;

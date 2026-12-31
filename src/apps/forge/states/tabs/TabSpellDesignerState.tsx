@@ -22,10 +22,9 @@ import { effectWith, giveEffect, planExport, writeExport, type ExportFolder, typ
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
-import type { PictureRecipe } from "@apps/forge/spell-designer/drawPicture";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
-import { savePicture, type PictureLook, type Pixels } from "@apps/forge/spell-designer/pictures";
 import type { Preset } from "@apps/forge/spell-designer/presets";
+import { onPictureSaved, shapeNames } from "@apps/forge/spell-designer/shapes";
 import { effectNameProblem, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge/states/tabs/ModelFileTabState";
@@ -103,6 +102,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
   /** Resume was pressed on the way to the playhead. */
   #goesOn = false;
   readonly #tables = new ProjectTables();
+  readonly #stopHearing: () => void;
   readonly #onGameData = (): void => {
     this.closeStage();
     void this.loadStarts();
@@ -115,8 +115,10 @@ export class TabSpellDesignerState extends ModelFileTabState {
     this.addEventListener("onTabShow", () => this.#shown());
     ForgeState.addEventListener("onGameDataChanged", this.#onGameData);
     ForgeState.addEventListener("onScriptNamesReady", this.#onGameData);
+    this.#stopHearing = onPictureSaved((name) => this.#pictureSaved(name));
     void this.#openFile();
     void this.loadStarts();
+    void this.#listShapes();
   }
 
   static Open(): void {
@@ -284,27 +286,23 @@ export class TabSpellDesignerState extends ModelFileTabState {
     }
   }
 
-  /** How each picture made here was drawn, to change one that was. */
-  readonly recipes = new Map<string, PictureRecipe>();
+  /** The pictures of the project that can be changed, since their shapes were kept. */
+  shapes: ReadonlySet<string> = new Set();
   /** Goes up when a picture's file changes, so that what shows it looks again. */
   pictureEdits = 0;
 
-  /** Save a picture into the project. Returns why it could not be, if so. */
-  async savePicture(name: string, look: PictureLook, picture: Pixels, recipe?: PictureRecipe): Promise<string | undefined> {
-    try{
-      await savePicture(name, look, picture);
-      await KotOR.ResourceLoader.ProjectFiles?.refresh();
-    }catch(e){
-      console.error("TabSpellDesignerState.savePicture", e);
-      return messageOf(e);
-    }
-    if(this.isDestroyed) return undefined;
-    KotOR.GpuAreaView.instance?.textures.forget(name);
-    if(recipe) this.recipes.set(name.toLowerCase(), recipe);
-    else this.recipes.delete(name.toLowerCase());
+  async #listShapes(): Promise<void> {
+    this.shapes = await shapeNames();
+    if(!this.isDestroyed) this.#changed();
+  }
+
+  #pictureSaved(name: string): void {
+    void this.#listShapes();
     this.pictureEdits++;
-    this.#lookChanged();
-    return undefined;
+    // In a tab that is hidden, it is there from the next play on.
+    if(this.visible && this.odysseyModel && picturesOf(this.odysseyModel).includes(name)) this.#lookChanged();
+    else this.#sentAs = undefined;
+    this.#changed();
   }
 
   /** Copy a part evenly around what it hangs on. */
@@ -711,6 +709,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
     this.#pausedByHiding = false;
     // A project may have been opened, or an effect made, since.
     if(!this.odysseyModel) void this.loadStarts();
+    void this.#listShapes();
   }
 
   #changed(): void {
@@ -720,6 +719,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
   protected override onRemoved(): void {
     ForgeState.removeEventListener("onGameDataChanged", this.#onGameData);
     ForgeState.removeEventListener("onScriptNamesReady", this.#onGameData);
+    this.#stopHearing();
     this.closeStage();
   }
 }

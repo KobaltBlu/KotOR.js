@@ -1,26 +1,30 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ForgeButton, ForgeDialog, ForgeInput, ForgeNumberField } from "@apps/forge/components/ui";
 import { hexToRgb01, rgb01ToHex } from "@apps/forge/helpers/forgeColor";
-import { canVary, drawPicture, FIRST_RECIPE, PICTURE_SIZES, SHAPES, type PictureRecipe, type PictureShape, type RecipePart, type Rgb } from "@apps/forge/spell-designer/drawPicture";
+import { canVary, drawPicture, FIRST_RECIPE, MOST_RAYS, PICTURE_SIZES, SHAPES, SHEET_SIDES, type PictureRecipe, type PictureShape, type RecipePart, type Rgb } from "@apps/forge/spell-designer/drawPicture";
 import { gamePictures, projectPictures } from "@apps/forge/spell-designer/loadPictures";
 import { fitSize, freePictureName, isSeeThrough, PICTURE_LOOKS, pictureNameProblem, resize, type PictureLook, type PictureUse, type Pixels, type Sheet } from "@apps/forge/spell-designer/pictures";
-import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
+import { saveToProject, type OpenShape } from "@apps/forge/spell-designer/shapes";
 
 export interface PictureDialogProps {
-  tab: TabSpellDesignerState;
-  /** One from a file, and what to call it. Without it, one is made here. */
+  /** One from a file, and what to call it. */
   brought?: { name: string; picture: Pixels };
-  /** The part's own, to change it if it was made here. */
-  current: string;
-  /** A shape shows the whole of its picture, so a sheet is no use to it. */
+  /** One drawn before, to change. Without this or one from a file, a new one is made. */
+  shape?: OpenShape;
+  /** The shape is from outside the project, so it goes in as another. */
+  isCopy?: boolean;
+  /** For a part that is a shape itself. It shows the whole of its picture, so a sheet is no use to it. */
   isShape: boolean;
-  onUse: (picture: PictureUse) => void;
+  /** Told once it is saved, to use it. */
+  onUse?: (picture: PictureUse) => void;
+  /** Told once it is saved, when nothing is to use it. */
+  onSaved?: () => void;
   onHide: () => void;
 }
 
 const AMOUNTS: Partial<Record<RecipePart, string>> = { thick: "Thickness", soft: "Softness", uneven: "Unevenness" };
 const SHADES = ["Faint", "Middle", "Bright"];
-const SHEETS = [[1, "One"], [2, "4 on a sheet"], [4, "16 on a sheet"]] as const;
+const howMany = (across: number): string => (across === 1 ? "One" : `${across * across} on a sheet`);
 const MOST_FRAMES = 16;
 
 function Row({ label, children }: { label: string; children: (id: string) => React.ReactNode }) {
@@ -59,7 +63,7 @@ function RecipeControls({ recipe, isShape, onChange }: { recipe: PictureRecipe; 
           {Object.entries(SHAPES).map(([shape, { name }]) => <option key={shape} value={shape}>{name}</option>)}
         </select>
       )}</Row>
-      {uses.includes("points") && <Row label="Rays">{(id) => <ForgeNumberField id={id} min={2} max={24} step="1" value={recipe.points} onCommit={(points) => onChange({ points: Math.min(24, Math.max(2, Math.round(points))) })} />}</Row>}
+      {uses.includes("points") && <Row label="Rays">{(id) => <ForgeNumberField id={id} min={2} max={MOST_RAYS} step="1" value={recipe.points} onCommit={(points) => onChange({ points: Math.min(MOST_RAYS, Math.max(2, Math.round(points))) })} />}</Row>}
       {uses.map((part) => AMOUNTS[part] && (
         <Row key={part} label={AMOUNTS[part]!}>{(id) => <input id={id} type="range" min={0} max={1} step={0.05} value={recipe[part]} onChange={(e) => onChange({ [part]: Number(e.target.value) })} />}</Row>
       ))}
@@ -84,10 +88,10 @@ function RecipeControls({ recipe, isShape, onChange }: { recipe: PictureRecipe; 
       )}</Row>
       {canVary(recipe) && (
         <>
-          {!isShape && (
+          {(!isShape || recipe.across > 1) && (
             <Row label="How many">{(id) => (
               <select id={id} className="input" value={recipe.across} title="Each particle gets any one of them" onChange={(e) => onChange({ across: Number(e.target.value) })}>
-                {SHEETS.map(([across, name]) => <option key={across} value={across}>{name}</option>)}
+                {SHEET_SIDES.map((across) => <option key={across} value={across}>{howMany(across)}</option>)}
               </select>
             )}</Row>
           )}
@@ -104,9 +108,9 @@ function RecipeControls({ recipe, isShape, onChange }: { recipe: PictureRecipe; 
 }
 
 /** Draw a simple picture, or settle how one from a file is used. Either is saved into the project. */
-export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }: PictureDialogProps) {
-  const [recipe, setRecipe] = useState<PictureRecipe>(() => ({ ...(tab.recipes.get(current) ?? FIRST_RECIPE), ...(isShape && { across: 1 }) }));
-  const [look, setLook] = useState<PictureLook>(() => (brought ? isSeeThrough(brought.picture) : !recipe.glows) ? "covers" : "glows");
+export function PictureDialog({ brought, shape, isCopy = false, isShape, onUse, onSaved, onHide }: PictureDialogProps) {
+  const [recipe, setRecipe] = useState<PictureRecipe>(shape?.recipe ?? FIRST_RECIPE);
+  const [look, setLook] = useState<PictureLook>(() => shape?.look ?? (brought && isSeeThrough(brought.picture) ? "covers" : "glows"));
   const [broughtSheet, setSheet] = useState<Sheet>({ columns: 1, rows: 1 });
   const [name, setName] = useState("");
   const [own, setOwn] = useState<ReadonlySet<string>>();
@@ -121,7 +125,7 @@ export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }:
       if (!isCurrent) return;
       const mine = new Set(names);
       setOwn(mine);
-      setName((typed) => typed || (!brought && tab.recipes.has(current) ? current : freePictureName(brought?.name ?? "fx_mine", new Set([...mine, ...game]))));
+      setName((typed) => typed || (shape && !isCopy ? shape.name : freePictureName((brought ?? shape)?.name ?? "fx_mine", new Set([...mine, ...game]))));
     });
     return () => { isCurrent = false; };
   }, []);
@@ -131,6 +135,8 @@ export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }:
   const sheet = brought ? broughtSheet : { columns: across, rows: across };
   const wrongName = name ? pictureNameProblem(name, game) : undefined;
   const isThere = !!own?.has(name.toLowerCase());
+  const isChanging = !!shape && !isCopy && name.toLowerCase() === shape.name;
+  const isOtherSheet = isChanging && !onUse && across !== (canVary(shape.recipe) ? shape.recipe.across : 1);
   const isResized = !!brought && (brought.picture.width !== picture.width || brought.picture.height !== picture.height);
   const isSquare = !!brought && look !== "glows" && !isSeeThrough(brought.picture);
   const frame = (label: string, key: keyof Sheet) => (
@@ -140,18 +146,21 @@ export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }:
   const save = async (): Promise<void> => {
     if (!name || wrongName || isSaving) return;
     setSaving(true);
-    const refused = await tab.savePicture(name, look, picture, brought ? undefined : { ...recipe, glows: look === "glows" });
-    if (refused) {
-      setProblem(refused);
+    try {
+      await saveToProject(name, look, picture, brought ? undefined : { ...recipe, glows: look === "glows" });
+    } catch (e) {
+      console.error("PictureDialog.save", e);
+      setProblem(e instanceof Error ? e.message : String(e));
       setSaving(false);
       return;
     }
-    onUse({ name: name.toLowerCase(), look, ...(!isShape && sheet) });
+    onUse?.({ name: name.toLowerCase(), look, ...(!isShape && sheet) });
+    onSaved?.();
   };
 
   return (
     <ForgeDialog show onHide={onHide} backdrop="static" size="xl" className="picture-dialog">
-      <ForgeDialog.Header closeButton><ForgeDialog.Title>{brought ? "Bring In a Picture" : "Make a Picture"}</ForgeDialog.Title></ForgeDialog.Header>
+      <ForgeDialog.Header closeButton><ForgeDialog.Title>{brought || isCopy ? "Bring In a Picture" : shape ? "Change a Picture" : "Make a Picture"}</ForgeDialog.Title></ForgeDialog.Header>
       <ForgeDialog.Body>
         <div className="picture-dialog__sides">
           <Preview picture={picture} look={look} sheet={sheet} />
@@ -167,7 +176,10 @@ export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }:
             <Row label="Name">{(id) => <ForgeInput id={id} value={name} maxLength={16} disabled={!own} aria-invalid={!!wrongName} aria-describedby={nameId} onChange={(e) => { setName(e.target.value); setProblem(undefined); }} />}</Row>
             <div id={nameId} className="picture-dialog__say" role="status">
               {(problem ?? wrongName) && <p className="picture-dialog__problem">{problem ?? wrongName}</p>}
-              {!wrongName && isThere && <p>The project has one called that. This replaces it wherever it is used, and undo does not bring it back.</p>}
+              {!wrongName && isThere && <p>{isChanging ? "" : "The project has one called that. "}This replaces it wherever it is used, and undo does not bring it back.</p>}
+              {isChanging && shape.isOutdated && <p>Its picture was changed after it was drawn here. Saving draws over that. To keep it, give this another name.</p>}
+              {isOtherSheet && <p>Parts that use it need {across} {across === 1 ? "column and 1 row" : `columns and ${across} rows`} to match.</p>}
+              {!brought && !wrongName && name && <p>Its shape is kept in {name.toLowerCase()}.shape, which opens it here again.</p>}
               {isResized && <p>It is {brought!.picture.width} by {brought!.picture.height}. The games need sides like 128 or 256, so it is saved as {picture.width} by {picture.height}.</p>}
               {isSquare && <p>None of it is see-through, so all of the square will show.</p>}
             </div>
@@ -176,7 +188,7 @@ export function PictureDialog({ tab, brought, current, isShape, onUse, onHide }:
       </ForgeDialog.Body>
       <ForgeDialog.Footer>
         <ForgeButton onClick={onHide}>Cancel</ForgeButton>
-        <ForgeButton variant="primary" type="submit" form={`${nameId}-form`} disabled={!name || !!wrongName || isSaving}>{isSaving ? "Saving..." : isThere ? "Replace and Use" : "Save and Use"}</ForgeButton>
+        <ForgeButton variant="primary" type="submit" form={`${nameId}-form`} disabled={!name || !!wrongName || isSaving}>{isSaving ? "Saving..." : `${isThere && !isChanging ? "Replace" : "Save"}${onUse ? " and Use" : ""}`}</ForgeButton>
       </ForgeDialog.Footer>
     </ForgeDialog>
   );

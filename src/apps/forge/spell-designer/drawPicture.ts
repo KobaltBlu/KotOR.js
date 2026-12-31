@@ -33,6 +33,9 @@ export const SHAPES: Record<PictureShape, { name: string; uses: readonly RecipeP
 export const canVary = ({ shape, uneven }: PictureRecipe): boolean => SHAPES[shape].uses.includes("uneven") && uneven > 0;
 
 export const PICTURE_SIZES = [64, 128, 256, 512] as const;
+/** How many of them a sheet can have to a side. */
+export const SHEET_SIDES = [1, 2, 4] as const;
+export const MOST_RAYS = 24;
 
 const WHITE: Rgb = [1, 1, 1];
 export const FIRST_RECIPE: PictureRecipe = {
