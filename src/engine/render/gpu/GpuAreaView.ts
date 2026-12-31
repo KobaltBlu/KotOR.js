@@ -57,6 +57,8 @@ import { EngineMode } from "@engine/enums/engine/EngineMode";
 import { GpuGUITargets, guiAmbient } from "@engine/render/gpu/GpuGUITargets";
 import { GpuGUIDrawList, type GUISceneNode, type GUIWorldSprites } from "@engine/render/gpu/GpuGUIDrawList";
 import { fontPicture } from "@engine/gui/screenTextScale";
+import { getSharpText } from "@engine/gui/sharpTextOption";
+import { realFontPicture } from "@engine/render/gpu/realFontSheets";
 import { GpuAspectMask } from "@engine/render/gpu/GpuAspectMask";
 import { ABERRATION_LOOK, GpuChromaticAberration } from "@engine/render/gpu/GpuChromaticAberration";
 import { GpuFilmGrain } from "@engine/render/gpu/GpuFilmGrain";
@@ -781,7 +783,8 @@ export class GpuAreaView {
       throw error;
     }
     const view = new GpuAreaView(canvas, gpu);
-    GpuGUIDrawList.fontPicture = fontPicture;
+    GpuGUIDrawList.fontPicture = (font, scale) =>
+      (getSharpText() ? realFontPicture(font, scale, (name) => view.preloadScreenTextures([name])) : null) ?? fontPicture(font);
     GpuAreaView.instance = view;
     // Models built for an earlier view (disabled, or its device lost) move onto this one.
     view.rebindGameModels();

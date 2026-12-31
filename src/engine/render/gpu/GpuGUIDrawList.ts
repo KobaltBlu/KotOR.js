@@ -132,8 +132,8 @@ interface Item {
  * (render order, then back to front, then tree order), batched by texture.
  */
 export class GpuGUIDrawList {
-  /** Picks the picture a font is drawn from. */
-  static fontPicture: (font: string) => string = (font) => font;
+  /** Picks the picture a font is drawn from, given the screen pixels one of the font's covers. */
+  static fontPicture: (font: string, scale: number) => string = (font) => font;
 
   vertices = new Float32Array(0);
   vertexCount = 0;
@@ -522,7 +522,7 @@ export class GpuGUIDrawList {
     if (!layout?.indices.length || !uniforms || text.material?.visible === false) return;
     const map = textureName(uniforms.map);
     if (!map) return;
-    const font = GpuGUIDrawList.fontPicture(map);
+    const font = GpuGUIDrawList.fontPicture(map, this.pixelsPerUnit());
     const item = this.item(order, z, seq, font, null);
     const { positions, uvs, indices, white } = layout;
     const tint = uniforms.diffuse.value, alpha = uniforms.opacity.value;
@@ -553,6 +553,12 @@ export class GpuGUIDrawList {
     }
     this.snapToPixels(item);
     this.out.push(item);
+  }
+
+  /** Screen pixels one unit up covers at the current mvp's origin; 1 until the target's size is known. */
+  private pixelsPerUnit(): number {
+    const m = this.mvp;
+    return this.pixelGrid ? Math.abs(m[5] / (m[15] || 1)) * 0.5 * this.pixelGrid.height : 1;
   }
 
   /** Move a text item's vertices (clip xy) so its first corner lands on a pixel corner. */
