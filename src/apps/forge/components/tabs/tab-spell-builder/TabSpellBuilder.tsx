@@ -2,17 +2,18 @@ import React, { useEffect, useId, useMemo, useReducer, useRef, useState } from "
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { LayerDetails } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
-import { PickDetails } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
+import { ABOUT_DEEDS, PickDetails } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
+import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality";
 import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/ScriptPanel";
 import { SpellTimeline } from "@apps/forge/components/tabs/tab-spell-builder/SpellTimeline";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 import { matches, type EffectKind } from "@apps/forge/spell-builder/effectList";
-import type { SpellPick } from "@apps/forge/spell-builder/spell";
+import { DEEDS, endOf, STAGE_STOPS, type DeedKind, type SpellPick } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import "@/apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder.scss";
 
-type Shown = "effects" | EffectKind | "sounds" | "animations";
+type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds";
 
 const SHOWN: Record<Shown, string> = {
   effects: "All effects",
@@ -21,14 +22,24 @@ const SHOWN: Record<Shown, string> = {
   beam: "Beams",
   sounds: "Sounds",
   animations: "Animations",
+  deeds: "Damage, stun and more",
 };
 const GAMES = { k1: "KotOR", k2: "KotOR II" };
 const KINDS: Record<EffectKind, string> = { flash: "Once", lasting: "Lasts", beam: "Beam" };
+const SAVES = { fail: "Fail", pass: "Succeed", roll: "Are rolled" };
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 
-const keyOf = (pick: SpellPick): string => ("sound" in pick ? `s:${pick.sound}` : "animation" in pick ? `a:${pick.animation}` : `e:${pick.effect.id}`);
+const keyOf = (pick: SpellPick): string => ("sound" in pick ? `s:${pick.sound}` : "animation" in pick ? `a:${pick.animation}` : "deed" in pick ? `d:${pick.deed}` : `e:${pick.effect.id}`);
 
 function Row({ pick }: { pick: SpellPick }) {
+  if ("deed" in pick) {
+    return (
+      <>
+        <span className="spell-pick-list__name">{DEEDS[pick.deed]}</span>
+        <span className="spell-pick-list__about">{ABOUT_DEEDS[pick.deed]}</span>
+      </>
+    );
+  }
   if (!("effect" in pick)) return <span className="spell-pick-list__name">{"sound" in pick ? pick.sound : pick.animation}</span>;
   const { effect } = pick;
   const about = effect.isEmpty ? "Shows nothing" : effect.missing.length ? "Model missing" : effect.places.join(", ");
@@ -65,6 +76,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
   useEffect(() => (stage && glassRef.current ? stage.camera.listen(glassRef.current) : undefined), [stage]);
 
   const items = useMemo<SpellPick[]>(() => {
+    if (shown === "deeds") return (Object.keys(DEEDS) as DeedKind[]).filter((deed) => matches(typed, DEEDS[deed], ABOUT_DEEDS[deed])).map((deed) => ({ deed }));
     if (shown === "animations") return animations.filter((animation) => matches(typed, animation)).map((animation) => ({ animation }));
     if (shown === "sounds") return sounds.filter((sound) => matches(typed, sound)).map((sound) => ({ sound }));
     return effects
@@ -81,10 +93,12 @@ export function TabSpellBuilder(props: BaseTabProps) {
     );
   }
 
-  const noun = shown === "sounds" ? "sound" : shown === "animations" ? "animation" : shown === "beam" ? "beam" : "effect";
+  const noun = shown === "sounds" ? "sound" : shown === "animations" ? "animation" : shown === "beam" ? "beam" : shown === "deeds" ? "thing" : "effect";
   const isSound = !!picked && "sound" in picked;
   const canPlay = tab.audible.length > 0;
-  const isLoadingList = !tab.listProblem && !(shown === "sounds" ? sounds : shown === "animations" ? animations : effects).length;
+  const canSave = tab.audible.some(({ save }) => save);
+  const end = endOf(tab.audible);
+  const isLoadingList = !tab.listProblem && shown !== "deeds" && !(shown === "sounds" ? sounds : shown === "animations" ? animations : effects).length;
 
   return (
     <div className="tab-spell-builder">
@@ -135,6 +149,14 @@ export function TabSpellBuilder(props: BaseTabProps) {
             <input type="checkbox" checked={tab.repeat} disabled={!picked && !canPlay} onChange={(e) => tab.setRepeat(e.target.checked)} />
             Loop
           </label>
+          {canSave && (
+            <>
+              <label htmlFor={`${id}-saves`}>Saving throws</label>
+              <ForgeSelect id={`${id}-saves`} value={tab.saves} title="On the stage. In the game they are rolled" onChange={(e) => tab.setSaves(e.target.value as keyof typeof SAVES)}>
+                {Object.entries(SAVES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </ForgeSelect>
+            </>
+          )}
           {stage && (
             <span className="tab-spell-builder__stage-buttons">
               <ForgeButton onClick={() => stage.camera.reset()}>Reset View</ForgeButton>
@@ -145,6 +167,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
         {spell.game !== tab.loadedGame && (
           <p className="tab-spell-builder__problem" role="status">This spell is for {GAMES[spell.game]}, and {GAMES[tab.loadedGame]} is loaded. Its effects may look different here or be missing.</p>
         )}
+        {end > STAGE_STOPS && <p className="tab-spell-builder__problem" role="status">This goes on for {end.toFixed(1)} seconds. The stage shows the first {STAGE_STOPS}.</p>}
         {tab.problem && <p className="tab-spell-builder__problem" role="alert">{tab.problem}</p>}
         <div className="tab-spell-builder__stage">
           <div className="tab-spell-builder__game" ref={hostRef} />
@@ -167,6 +190,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
               {isOpening ? "Loading the stage…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
             </p>
           )}
+          {stage && !isOpening && <Vitality stage={stage} />}
         </div>
         <SpellTimeline tab={tab} />
       </div>

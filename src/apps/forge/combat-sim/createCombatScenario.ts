@@ -10,16 +10,26 @@ const STARTERS = {
   k2: { module: '605DAN', class: 'Jedi Guardian', weapon: 'g_w_lghtsbr01', foe: 'g_kathhound01' },
 };
 
+/** A power to try in a new fight. */
+export interface PowerToTry {
+  name: string;
+  /** The project's folder that its script is in, or nothing for the project's own. */
+  folder: string;
+  power: number;
+  onSelf: boolean;
+}
+
 /** A small fight that runs as it is, with a word on each part to change. */
-export function starterScenario(game: 'k1' | 'k2'): string {
+export function starterScenario(game: 'k1' | 'k2', trying?: PowerToTry): string {
   const { module, class: heroClass, weapon, foe } = STARTERS[game];
+  const cast = { name: trying?.name ?? 'Force Push', by: 'hero', at: trying?.onSelf ? 'hero' : foe, power: trying?.power ?? 'Force Push', ...(trying?.onSelf ? {} : { apart: 6 }) };
   return `{
-  "name": "New fight",
+  "name": ${JSON.stringify(trying?.name ?? 'New fight')},
   "game": "${game}",
   "module": "${module}",
 
-  // Script folders of this project to lay over the module. Later ones win.
-  "scripts": [],
+  // Script folders of this project to lay over the module. Later ones win. "." is the project's own folder.
+  "scripts": ${JSON.stringify(trying ? [trying.folder || '.'] : [])},
 
   "heroes": [
     {
@@ -53,7 +63,7 @@ export function starterScenario(game: 'k1' | 'k2'): string {
   // Moves to play on their own once the fight is running. "by" and "at" are tags, "hero" or "hero2".
   // For part of a script, give "script" and "call" in place of "power": { "script": "name", "call": "Function()" }.
   "casts": [
-    { "name": "Force Push", "by": "hero", "at": "${foe}", "power": "Force Push", "apart": 6 }
+    ${JSON.stringify(cast)}
   ],
 
   // The foe's moves a hero can do something about, for reports and heroes that play themselves. A move is known by the

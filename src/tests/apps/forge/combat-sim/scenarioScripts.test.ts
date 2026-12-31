@@ -137,6 +137,8 @@ describe('the scripts of a scenario', () => {
     expect(scripts.covers('k1/boss/notes.txt')).toBe(false);
     expect(scripts.covers('k1/boss/old/k_hb.nss')).toBe(false);
     expect(scripts.covers('tsl/boss/k_hb.nss')).toBe(false);
+    const own = new ScenarioScripts(['.']);
+    expect([own.covers('my_power.nss'), own.covers('k1/boss/k_hb.nss')]).toEqual([true, false]);
   });
 
   test('an empty or misspelt folder is a problem, and Override files that hide them are named', async () => {

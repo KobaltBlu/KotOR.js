@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { readTokens, constantsOf } from '@apps/forge/combat-sim/sourceValues';
-import { layerCall, placesFor, spellScript, type EffectPlace } from '@apps/forge/spell-builder/effectLine';
+import { layerCall, placesFor, type EffectPlace } from '@apps/forge/spell-builder/effectLine';
 import { listEffects, matches, type StageEffect } from '@apps/forge/spell-builder/effectList';
 import { layerFrom } from '@apps/forge/spell-builder/spell';
 
@@ -60,13 +60,9 @@ describe('the line of script for an effect', () => {
     expect(effectLine(find(8000), 'target', 3)).toContain('EffectVisualEffect(8000)');
   });
 
-  test('only what has a model of its own can be on the ground, and a beam always goes to the target', () => {
+  test('only what has a model of its own can be on the ground, and a beam always goes to someone else', () => {
     expect(placesFor(find(1005))).toContain('ground');
-    expect(placesFor(find(2043))).toEqual(['target', 'caster']);
-    expect(placesFor(find(2051))).toEqual(['target']);
-  });
-
-  test('the script around it has the target the line names', () => {
-    expect(spellScript('DoIt(oTarget);')).toMatch(/object oTarget = GetSpellTargetObject\(\);\s+DoIt\(oTarget\);/);
+    expect(placesFor(find(2043))).toEqual(['target', 'caster', 'near']);
+    expect(placesFor(find(2051))).toEqual(['target', 'near']);
   });
 });

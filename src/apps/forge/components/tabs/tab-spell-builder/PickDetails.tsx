@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
-import type { EffectPlace } from "@apps/forge/spell-builder/effectLine";
+import { layerCall, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { EffectKind, StageEffect } from "@apps/forge/spell-builder/effectList";
-import { isLooping, LONGEST, SHORTEST } from "@apps/forge/spell-builder/spell";
+import { DEEDS, isHostile, isLooping, LONGEST, SHORTEST, type DeedKind, type NewLayer } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 
 const KINDS: Record<EffectKind, string> = {
@@ -10,7 +10,17 @@ const KINDS: Record<EffectKind, string> = {
   lasting: "Stays for as long as the script says",
   beam: "A beam from the caster's hand to the target",
 };
-export const PLACES: Record<EffectPlace, string> = { target: "Target", caster: "Caster", ground: "Ground" };
+export const PLACES: Record<EffectPlace, string> = { target: "Target", caster: "Caster", ground: "Ground", near: "Everyone near" };
+export const ABOUT_DEEDS: Record<DeedKind, string> = {
+  damage: "Takes vitality",
+  heal: "Gives vitality back",
+  stun: "Can't act for a while",
+  knockdown: "Falls, and lies there for a while",
+  code: "Runs a function that you write",
+};
+/** The one line of script that does a layer, if a line is all it takes. */
+export const lineOf = (layer: NewLayer): string | undefined =>
+  (layer.on === "near" || layer.repeats || isHostile(layer) || layer.kind === "code" ? undefined : `${layerCall(layer)};`);
 const COPIED_MS = 1500;
 
 export function CopyButton({ text, what }: { text: string; what: string }) {
@@ -81,23 +91,26 @@ export function EffectFacts({ effect }: { effect: StageEffect }) {
 export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
   const id = useId();
   const [typed, setTyped] = useState(String(tab.seconds));
-  const { picked, line } = tab;
-  if (!picked || !line) return null;
+  const { picked, pickedLayer } = tab;
+  if (!picked || !pickedLayer) return null;
+  const line = lineOf(pickedLayer);
+  const deed = "deed" in picked ? picked.deed : undefined;
   const effect = "effect" in picked ? picked.effect : undefined;
-  const name = effect ? effect.constant ?? String(effect.id) : "sound" in picked ? picked.sound : (picked as { animation: string }).animation;
+  const name = effect ? effect.constant ?? String(effect.id) : "sound" in picked ? picked.sound : "animation" in picked ? picked.animation : "";
   const isSound = "sound" in picked;
   const places = tab.placesOf(picked);
-  const lasts = effect ? effect.kind !== "flash" : !isSound && isLooping(name);
+  const lasts = effect ? effect.kind !== "flash" : deed === "stun" || deed === "knockdown" || isLooping(name);
 
   return (
     <>
-      <h2>{effect?.name ?? name}</h2>
+      <h2>{deed ? DEEDS[deed] : effect?.name ?? name}</h2>
+      {deed && <p>{ABOUT_DEEDS[deed]}.</p>}
       <div className="tab-spell-builder__buttons">
         <ForgeButton size="sm" variant="primary" onClick={() => tab.addLayer(picked)}>Add to Spell</ForgeButton>
-        <ForgeButton size="sm" disabled={tab.isOpening} onClick={() => void tab.play()}>Play Alone</ForgeButton>
+        {deed !== "code" && <ForgeButton size="sm" disabled={tab.isOpening} onClick={() => void tab.play()}>Play Alone</ForgeButton>}
       </div>
       <p className="tab-spell-builder__note">Adds it at the playhead. You can also drag it from the list to the timeline.</p>
-      <CopyButton text={name} what={isSound ? "Name" : effect && !effect.constant ? "Number" : "Constant"} />
+      {!deed && <CopyButton text={name} what={isSound ? "Name" : effect && !effect.constant ? "Number" : "Constant"} />}
       {effect && !effect.constant && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}
       {effect && <EffectFacts effect={effect} />}
       {places.length > 1 && !isSound && (
@@ -132,10 +145,14 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
           />
         </form>
       )}
-      <h3>In a script</h3>
-      <pre tabIndex={0} aria-label="Line of script"><code>{line}</code></pre>
-      <CopyButton text={line} what="Line" />
-      {!isSound && <p className="tab-spell-builder__note">In a spell script, <code>object oTarget = GetSpellTargetObject();</code> comes before it.</p>}
+      {line && (
+        <>
+          <h3>In a script</h3>
+          <pre tabIndex={0} aria-label="Line of script"><code>{line}</code></pre>
+          <CopyButton text={line} what="Line" />
+        </>
+      )}
+      {line && !isSound && <p className="tab-spell-builder__note">In a spell script, <code>object oTarget = GetSpellTargetObject();</code> comes before it.</p>}
     </>
   );
 }

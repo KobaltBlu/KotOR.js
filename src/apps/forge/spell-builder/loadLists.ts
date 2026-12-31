@@ -17,6 +17,11 @@ export function loadEffects(): StageEffect[] {
   return listEffects(Object.values(table.rows), constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss))), hasModel);
 }
 
+export function loadDamageTypes(): string[] {
+  return constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss)))
+    .map(({ name }) => name).filter((name) => name.startsWith("DAMAGE_TYPE_"));
+}
+
 /** What a script can have someone do. */
 export function loadAnimations(): string[] {
   return constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss)))

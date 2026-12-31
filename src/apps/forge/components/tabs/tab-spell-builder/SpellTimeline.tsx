@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { layOutTimeline, type TimelineSpan } from "@apps/forge/combat-sim/layOutTimeline";
 import { placesOfLayer } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
 import type { EffectPlace } from "@apps/forge/spell-builder/effectLine";
-import { endOf, LATEST, shownTwice, tidyLength, tidyTime, type SpellLayer, type SpellPick } from "@apps/forge/spell-builder/spell";
+import { endOf, LATEST, layerName, shownTwice, startsOf, tidyLength, tidyTime, movedTo, type SpellLayer, type SpellPick } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 
 const ROW = 24;
@@ -20,17 +20,20 @@ const LANES: readonly { id: LaneId; name: string; empty: string }[] = [
   { id: "caster", name: "Caster", empty: "Effects and animations of the caster" },
   { id: "beam", name: "Caster to target", empty: "Beams" },
   { id: "target", name: "Target", empty: "Effects and animations of the target" },
+  { id: "near", name: "Everyone near", empty: "What happens to everyone near someone" },
   { id: "ground", name: "Ground", empty: "Effects at the target's feet" },
   { id: "sound", name: "Sounds", empty: "Sounds" },
 ];
 
-const laneOf = ({ kind, on }: SpellLayer): LaneId => (kind === "beam" || kind === "sound" ? kind : on);
+const laneOf = ({ kind, on }: SpellLayer): LaneId => (kind === "sound" || (kind === "beam" && on !== "near") ? kind : on);
+/** Whom something in a lane happens to, for a layer that can be there. */
+const placeOf = (lane: string | undefined, isBeam: boolean): string | undefined => (isBeam && lane === "beam" ? "target" : isBeam && lane === "target" ? undefined : lane);
 
 /** Where a pick lands when it is let go over a lane, if it can be there. */
 function placeIn(tab: TabSpellBuilderState, pick: SpellPick, lane: LaneId): EffectPlace | undefined {
   if ("sound" in pick) return lane === "sound" ? "target" : undefined;
-  if ("effect" in pick && pick.effect.kind === "beam") return lane === "beam" ? "target" : undefined;
-  return tab.placesOf(pick).find((place) => place === lane);
+  const wanted = placeOf(lane, "effect" in pick && pick.effect.kind === "beam");
+  return tab.placesOf(pick).find((place) => place === wanted);
 }
 
 const snap = (seconds: number): number => Math.round(seconds / SNAP) * SNAP;
@@ -127,7 +130,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
   // The ruler keeps still under the pointer.
   const scale = drag?.scale ?? (width - Math.min(ROOM, width * 0.35)) / Math.max(LEAST_SHOWN, endOf(spell.layers));
   const shown = width / scale;
-  const layers = spell.layers.map((layer) => (drag?.moved && drag.id === layer.id ? { ...layer, at: drag.at, on: drag.on, seconds: drag.seconds } : layer));
+  const layers = spell.layers.map((layer) => (drag?.moved && drag.id === layer.id ? { ...movedTo(layer, drag.on), at: drag.at, seconds: drag.seconds } : layer));
   const twice = shownTwice(layers);
   const audible = new Set(tab.audible.map(({ id }) => id));
 
@@ -145,7 +148,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
       return;
     }
     const lane = document.elementsFromPoint(e.clientX, e.clientY).map((el) => el.closest<HTMLElement>("[data-lane]")?.dataset.lane).find(Boolean);
-    const on = drag.from.kind === "sound" ? drag.from.on : placesOfLayer(tab, drag.from).find((place) => place === lane) ?? drag.on;
+    const on = drag.from.kind === "sound" ? drag.from.on : placesOfLayer(tab, drag.from).find((place) => place === placeOf(lane, drag.from.kind === "beam")) ?? drag.on;
     if (isHere && on === drag.on) return;
     setDrag({ ...drag, moved: true, on, at: tidyTime(snap(drag.from.at + by / drag.scale)) });
   };
@@ -203,7 +206,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
         </div>
         {LANES.map(({ id: lane, name, empty }) => {
           const spans = layers.filter((layer) => laneOf(layer) === lane)
-            .map((layer): Span => ({ layer, at: layer.at, until: layer.at + (layer.seconds ?? 0), label: shortName(tab.effectOf(layer)?.name ?? layer.what) }));
+            .map((layer): Span => ({ layer, at: layer.at, until: endOf([layer]), label: shortName(tab.effectOf(layer)?.name ?? layerName(layer)) }));
           const { placed, rows } = layOutTimeline(spans, scale, Infinity);
           const pick = tab.dragged;
           const place = pick && placeIn(tab, pick, lane);
@@ -234,8 +237,9 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
                   const length = layer.seconds === undefined ? undefined : Math.max(4, layer.seconds * scale);
                   const notes = [
                     `${layer.at.toFixed(2)} s`, length === undefined ? undefined : `for ${layer.seconds} s`,
+                    layer.repeats && `${layer.repeats.times} times`, layer.save && `${layer.save} save`,
                     layer.muted ? "muted" : undefined, soloed.has(layer.id) ? "soloed" : undefined,
-                    twice.has(layer.id) ? `the ${layer.on} shows this already` : undefined,
+                    twice.has(layer.id) ? "shown there already" : undefined,
                   ].filter(Boolean).join(", ");
                   return (
                     <React.Fragment key={layer.id}>
@@ -251,6 +255,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
                         onKeyDown={(e) => onKeyDown(e, layer)}
                       >
                         <span className="spell-timeline__length" style={{ width: length ?? 4 }} />
+                        {startsOf(layer).slice(1).map((at) => <span key={at} className="spell-timeline__again" style={{ left: (at - layer.at) * scale, width: length ?? 2 }} />)}
                         <span className="spell-timeline__label">{label}</span>
                       </button>
                       {length !== undefined && (

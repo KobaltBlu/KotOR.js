@@ -100,6 +100,8 @@
     padding: 6px 10px;
     border-bottom: 1px solid var(--forge-border);
     color: var(--forge-danger-text);
+    // Some have code to add.
+    white-space: pre-line;
   }
 
   &__stage {
@@ -112,6 +114,8 @@
   // The game sizes its own canvas to this box.
   &__game {
     position: absolute;
+    // What is laid over the game is over all of it.
+    isolation: isolate;
     inset: 0;
     overflow: hidden;
 
@@ -136,6 +140,18 @@
     &:focus-visible {
       outline-offset: -2px;
     }
+  }
+
+  // Said in the stage's corner, out of the mouse's way.
+  &__vitality {
+    position: absolute;
+    bottom: 8px;
+    left: 10px;
+    padding: 3px 8px;
+    background: rgb(0 0 0 / 70%);
+    color: #fff;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
   }
 
   &__idle {
@@ -224,6 +240,7 @@
     }
 
     pre {
+      flex: none;
       width: 100%;
       margin: 0;
       padding: 8px;
@@ -251,6 +268,15 @@
 
   &__note {
     color: var(--forge-text-muted);
+  }
+
+  &__exported {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    overflow-wrap: anywhere;
   }
 
   &__warning {
@@ -442,6 +468,14 @@
     inset: 0 auto 0 0;
     border-left: 3px solid var(--forge-accent);
     background: color-mix(in srgb, var(--forge-accent) 38%, transparent);
+  }
+
+  // The times after the first.
+  &__again {
+    position: absolute;
+    inset: 4px auto 4px 0;
+    border-left: 2px solid var(--forge-accent);
+    background: color-mix(in srgb, var(--forge-accent) 22%, transparent);
   }
 
   &__label {

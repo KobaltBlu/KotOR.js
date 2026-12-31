@@ -9,6 +9,11 @@ import { GFFDataType } from "@core/enums/resource/GFFDataType";
 export const STAGE_NAME = 'spellstage';
 /** Blueprint and tag of whoever the spells are aimed at. */
 export const STAGE_TARGET = 'spelltarget';
+/** Blueprints and tags of those who stand near, for spells that reach more than one. */
+export const STAGE_ENEMIES = ['spellenemy1', 'spellenemy2', 'spellenemy3'];
+export const STAGE_FRIENDS = ['spellfriend1', 'spellfriend2'];
+/** Rows of appearance.2da. */
+export interface StageLooks { target: number; enemy: number; friend: number }
 const FLOOR_TEXTURE = 'spellfloor';
 /** Metres from the middle of the floor to its edges. */
 const SIZE = 15;
@@ -75,9 +80,9 @@ function areaObjects(): Uint8Array {
   return gff('GIT ', [...lists.map((label): Field => ['LIST', label, []]), ['BYTE', 'UseTemplates', 1]]);
 }
 
-function targetBlueprint(appearance: number): Uint8Array {
+function personBlueprint(tag: string, appearance: number): Uint8Array {
   return gff('UTC ', [
-    ['RESREF', 'TemplateResRef', STAGE_TARGET], ['CEXOSTRING', 'Tag', STAGE_TARGET],
+    ['RESREF', 'TemplateResRef', tag], ['CEXOSTRING', 'Tag', tag],
     ['BYTE', 'Race', 6], ['BYTE', 'SubraceIndex', 0], ['WORD', 'Appearance_Type', appearance], ['INT', 'Phenotype', 0], ['BYTE', 'Gender', 0],
     ['BYTE', 'BodyVariation', 1], ['BYTE', 'TextureVar', 1], ['WORD', 'PortraitId', 0], ['WORD', 'SoundSetFile', 65535],
     ['WORD', 'FactionID', 5], ['BYTE', 'Plot', 0], ['BYTE', 'Min1HP', 1],
@@ -187,7 +192,7 @@ function floorPicture(): Uint8Array {
 }
 
 /** An empty stage: a whole module made in memory, with nothing in it but a floor. */
-export async function makeStageModule(targetAppearance: number): Promise<ERFObject> {
+export async function makeStageModule({ target, enemy, friend }: StageLooks): Promise<ERFObject> {
   const erf = new ERFObject();
   const add = (name: string, type: number, data: Uint8Array) => erf.addResource(name, type, data);
   add('module', ResourceTypes.ifo, moduleInfo());
@@ -202,7 +207,9 @@ export async function makeStageModule(targetAppearance: number): Promise<ERFObje
   add(STAGE_NAME, ResourceTypes.mdl, text(floorModel()));
   add(STAGE_NAME, ResourceTypes.wok, floorWalkmesh());
   add(FLOOR_TEXTURE, ResourceTypes.tga, floorPicture());
-  add(STAGE_TARGET, ResourceTypes.utc, targetBlueprint(targetAppearance));
+  for (const [tags, look] of [[[STAGE_TARGET], target], [STAGE_ENEMIES, enemy], [STAGE_FRIENDS, friend]] as const) {
+    for (const tag of tags) add(tag, ResourceTypes.utc, personBlueprint(tag, look));
+  }
   const module = new ERFObject(erf.getExportBuffer());
   await module.load();
   return module;

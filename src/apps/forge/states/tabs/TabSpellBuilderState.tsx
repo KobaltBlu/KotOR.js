@@ -11,14 +11,19 @@ import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
-import { layerCall, placesFor, spellScript, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
+import { layerCall, placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
-import { loadAnimations, loadEffects, loadSounds } from "@apps/forge/spell-builder/loadLists";
+import { loadAnimations, loadDamageTypes, loadEffects, loadSounds } from "@apps/forge/spell-builder/loadLists";
+import { makeOwnScript, SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import {
-  LATEST, layerFrom, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLength, tidyTime, writeSpell,
-  type Spell, type SpellLayer, type SpellPick,
+  isHostile, LATEST, layerFrom, layerName, movedTo, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLayer, tidyTime, writeSpell,
+  type NewLayer, type Spell, type SpellLayer, type SpellPick,
 } from "@apps/forge/spell-builder/spell";
-import { isAsExported, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
+import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/spell-builder/spellPower";
+import { isAsExported, missingFunctions, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
+import { mustBeSaved } from "@apps/forge/combat-sim/editorsOf";
+import { ProjectTables, write, type PowerChange } from "@apps/forge/combat-sim/ProjectTables";
+import { GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabState } from "@apps/forge/states/tabs/TabState";
 
@@ -60,6 +65,7 @@ export class TabSpellBuilderState extends TabState {
   effects: StageEffect[] = [];
   sounds: string[] = [];
   animations: string[] = [];
+  damageTypes: string[] = [];
   /** Why there is no list. */
   listProblem?: string;
   /** The one looked at in the list. */
@@ -81,6 +87,10 @@ export class TabSpellBuilderState extends TabState {
   seconds = 3;
   repeat = false;
   speed = 1;
+  /** What becomes of every saving throw on the stage. */
+  saves: KotOR.CastOrder["saves"] = "fail";
+  /** The Force power this was last exported as. */
+  power?: { row: number; scriptPath: string; toCopy: string[]; text?: string };
   stage?: KotOR.SpellStage;
   isOpening = false;
   isSounding = false;
@@ -161,6 +171,7 @@ export class TabSpellBuilderState extends TabState {
     try{
       this.effects = loadEffects();
       this.animations = loadAnimations();
+      this.damageTypes = loadDamageTypes();
       // A new spell is for the game that is there.
       if(!this.spell.layers.length && !this.file.hasPlace()) this.spell.game = loadedGame();
       this.#changed();
@@ -175,10 +186,9 @@ export class TabSpellBuilderState extends TabState {
     this.#changed();
   }
 
-  /** The line of script that does what was picked. */
-  get line(): string | undefined {
-    if(!this.picked) return undefined;
-    return `${layerCall(layerFrom(this.picked, { on: this.placed, at: 0, seconds: this.seconds }))};`;
+  /** What was picked, as a layer. */
+  get pickedLayer(): NewLayer | undefined {
+    return this.picked && layerFrom(this.picked, { on: this.placed, at: 0, seconds: this.seconds });
   }
 
   /** Where what was picked is put: where was asked for, if it can be there. */
@@ -188,7 +198,8 @@ export class TabSpellBuilderState extends TabState {
   }
 
   placesOf(pick: SpellPick): EffectPlace[] {
-    return "effect" in pick ? placesFor(pick.effect) : ["target", "caster"];
+    if("effect" in pick) return placesFor(pick.effect);
+    return "deed" in pick ? ["target", "caster", "near"] : ["target", "caster"];
   }
 
   /** Choose something and play it. */
@@ -205,6 +216,12 @@ export class TabSpellBuilderState extends TabState {
   setPlace(place: EffectPlace): void {
     this.place = place;
     void this.play();
+  }
+
+  setSaves(saves: KotOR.CastOrder["saves"]): void {
+    this.saves = saves;
+    this.#replayHeld();
+    this.#changed();
   }
 
   /** Taken from the next play on, so typing a number does not play each digit. */
@@ -252,6 +269,7 @@ export class TabSpellBuilderState extends TabState {
   seek(seconds: number): void {
     this.showing = "spell";
     this.held = tidyTime(seconds);
+    this.#goesOn = false;
     this.#changed();
     void this.#seek();
   }
@@ -259,7 +277,6 @@ export class TabSpellBuilderState extends TabState {
   /** One at a time, each to where the playhead is by then: called off halfway, a long drag would never show anything. */
   async #seek(): Promise<void> {
     this.#seekAgain = true;
-    this.#goesOn = false;
     if(this.#isSeeking) return;
     this.#isSeeking = true;
     try{
@@ -278,7 +295,9 @@ export class TabSpellBuilderState extends TabState {
     clearTimeout(this.#settling);
     clearTimeout(this.#repeating);
     const picked = this.showing === "pick" ? this.picked : undefined;
-    if((this.showing === "pick" ? !picked : !this.audible.length) || this.isDestroyed) return;
+    // One's own code shows nothing until there is some.
+    const isNothing = this.showing === "pick" ? !picked || ("deed" in picked && picked.deed === "code") : !this.audible.length;
+    if(isNothing || this.isDestroyed) return;
     const asked = ++this.#asked;
     this.problem = undefined;
     this.#sound.stop();
@@ -310,16 +329,18 @@ export class TabSpellBuilderState extends TabState {
     if(asked !== this.#asked) return this.showing === "pick" && this.picked && "sound" in this.picked ? undefined : this.#play();
     const { held } = this;
     const isSpell = this.showing === "spell";
-    const { ok, ncs, problems } = await compileNssSource(isSpell ? writeSpellScript({ ...this.spell, layers: this.audible }) : spellScript(this.line!));
+    const played = isSpell ? { ...this.spell, layers: this.audible } : { name: "Preview", layers: [{ id: 0, ...this.pickedLayer! }] };
+    const { ok, ncs, problems } = await compileNssSource(writeSpellScript(played), { includes: new SpellIncludes(played) });
     if(asked !== this.#asked || !this.stage) return;
     if(!ok || !ncs) throw new Error(problems.map(({ message }) => message).join(" "));
     this.#pausedByHiding = false;
+    const how = { crowd: played.layers.some(({ on }) => on === "near"), saves: this.saves };
     if(isSpell && held !== undefined){
-      const got = await this.stage.playTo(ncs, held);
+      const got = await this.stage.playTo(ncs, held, how);
       // It was over before that: the last there is to see is its end.
       if(!got && asked === this.#asked && this.held === held && this.stage && !this.stage.isPlaying) this.held = Math.min(held, tidyTime(this.stage.seconds));
     }
-    else this.stage.play(ncs);
+    else this.stage.play(ncs, how);
     if(!this.visible) this.#hidden();
   }
 
@@ -455,7 +476,7 @@ export class TabSpellBuilderState extends TabState {
   /** Put a pick into the spell, at the playhead unless told where. */
   addLayer(pick: SpellPick, on: EffectPlace = this.placed, at = this.playhead): void {
     const layer = { id: newLayerId(), ...layerFrom(pick, { on, at, seconds: this.seconds }) };
-    this.#edit(`Add ${layer.what}`, () => {
+    this.#edit(`Add ${layerName(layer)}`, () => {
       this.spell.layers.push(layer);
       // Saves someone who only wanted to look from having to press Play Spell to see it.
       if(this.showing === "pick" && !this.isPlaying) this.showing = "spell";
@@ -463,27 +484,27 @@ export class TabSpellBuilderState extends TabState {
     this.select(layer.id);
   }
 
-  changeLayer(id: number, change: Partial<Pick<SpellLayer, "at" | "seconds" | "on" | "from" | "muted">>, key?: string): void {
+  changeLayer(id: number, change: Partial<Omit<SpellLayer, "id" | "kind">>, key?: string): void {
     const layer = this.spell.layers.find((each) => each.id === id);
     if(!layer) return;
-    const next = { ...change };
-    if(next.at !== undefined) next.at = tidyTime(next.at);
-    if(next.seconds !== undefined) next.seconds = tidyLength(next.seconds);
-    if(!(Object.keys(next) as (keyof typeof next)[]).some((name) => next[name] !== layer[name])) return;
-    this.#edit(`Change ${layer.what}`, () => { Object.assign(layer, next); }, key && `${key}-${id}`);
+    const next = tidyLayer(movedTo({ ...layer, ...change }, change.on ?? layer.on));
+    if(JSON.stringify(next) === JSON.stringify(layer)) return;
+    this.#edit(`Change ${layerName(layer)}`, () => {
+      this.spell.layers = this.spell.layers.map((each) => (each === layer ? next : each));
+    }, key && `${key}-${id}`);
   }
 
   removeLayer(id: number): void {
     const layer = this.spell.layers.find((each) => each.id === id);
-    if(layer) this.#edit(`Delete ${layer.what}`, () => { this.spell.layers = this.spell.layers.filter((each) => each !== layer); });
+    if(layer) this.#edit(`Delete ${layerName(layer)}`, () => { this.spell.layers = this.spell.layers.filter((each) => each !== layer); });
   }
 
   /** Another of the same, right after it. */
   duplicateLayer(id: number): void {
     const layer = this.spell.layers.find((each) => each.id === id);
     if(!layer) return;
-    const copy = { ...layer, id: newLayerId(), at: tidyTime(Math.min(LATEST, layer.at + (layer.seconds ?? 0.5))) };
-    this.#edit(`Duplicate ${layer.what}`, () => { this.spell.layers.push(copy); });
+    const copy = { ...structuredClone(layer), id: newLayerId(), at: tidyTime(Math.min(LATEST, layer.at + (layer.seconds ?? 0.5))) };
+    this.#edit(`Duplicate ${layerName(layer)}`, () => { this.spell.layers.push(copy); });
     this.select(copy.id);
   }
 
@@ -501,6 +522,111 @@ export class TabSpellBuilderState extends TabState {
     this.#edit("Rename script", () => { this.spell.script = name || undefined; }, "script");
   }
 
+  /** Whether the exported script needs a file with one's own code beside it. */
+  get hasOwnCode(): boolean {
+    return this.spell.layers.some(({ kind, muted }) => kind === "code" && !muted);
+  }
+
+  /** Make the file with one's own code if there is none yet. Returns where it is. */
+  async #ownScript(): Promise<string> {
+    if(!ProjectFileSystem.hasRoot()) throw new Error("Your own code is kept in a project. Open one first.");
+    const { own, path } = await makeOwnScript(this.spell);
+    if(own !== this.spell.own) this.#edit("Make a script for your own code", () => { this.spell.own = own; });
+    return path;
+  }
+
+  /** Open one's own code to write it. */
+  async openOwnCode(): Promise<void> {
+    try{
+      const path = await this.#ownScript();
+      const missing = missingFunctions(this.spell, decodeGameText(await ProjectFileSystem.readFile(path)));
+      await this.#open(path);
+      if(missing.length) notifyError(`${path} has no function for ${missing.join(" or ")} yet. Add: void ${missing[0]}(object oTarget)`);
+    }catch(e){
+      console.error("TabSpellBuilderState.openOwnCode", e);
+      notifyError(messageOf(e));
+    }
+  }
+
+  async #open(path: string): Promise<void> {
+    const { FileTypeManager } = await import("@apps/forge/FileTypeManager");
+    FileTypeManager.onOpenResource(await ProjectFileSystem.openEditorFile(path));
+  }
+
+  async #compile(): Promise<Uint8Array> {
+    const { ok, ncs, problems } = await compileNssSource(this.script, { includes: new SpellIncludes(this.spell) });
+    if(!ok || !ncs) throw new Error(problems.map(({ message }) => message).join(" "));
+    return ncs;
+  }
+
+  readonly #tables = new ProjectTables();
+
+  /** The spell's row in the project's table of powers, to fill a form with. */
+  async findPower(): Promise<SpellPower | undefined> {
+    try{
+      const wrong = scriptNameProblem(scriptNameOf(this.spell));
+      if(wrong) throw new Error(wrong);
+      return await findSpellPower(this.#tables, this.spell);
+    }catch(e){
+      console.error("TabSpellBuilderState.findPower", e);
+      notifyError(messageOf(e));
+      return undefined;
+    }
+  }
+
+  /** Export the script, what it compiles to and its row in the table of powers. Returns why it could not be done. */
+  async exportPower(change: PowerChange): Promise<string | undefined> {
+    try{
+      const paths = await this.#tables.paths();
+      mustBeSaved(paths.powers);
+      mustBeSaved(paths.text);
+      const ncs = await this.#compile();
+      const scriptPath = await this.#exportToProject();
+      if(!scriptPath) return "The script in the project was kept, so nothing was exported.";
+      const name = scriptNameOf(this.spell);
+      const compiled = `${GAME_OVERRIDE_DIR}/${name}.ncs`;
+      await write(compiled, ncs);
+      const row = await this.#tables.save({ ...change, cells: { ...change.cells, impactscript: name, ...(change.row === undefined ? { label: `FORCE_POWER_${name.toUpperCase()}` } : {}) } });
+      const { text } = await this.#tables.read();
+      this.power = { row, scriptPath, toCopy: [compiled, paths.powers], ...(text ? { text: paths.text } : {}) };
+      this.#changed();
+      return undefined;
+    }catch(e){
+      console.error("TabSpellBuilderState.exportPower", e);
+      return messageOf(e);
+    }
+  }
+
+  /** Open a fight in the combat simulator with the power ready to cast. */
+  async tryInFight(): Promise<void> {
+    if(!this.power) return;
+    try{
+      const path = await makePowerScenario(this.spell, this.power.row, this.power.scriptPath);
+      // There is one game, and the fight needs it.
+      this.closeStage();
+      await this.#open(path);
+    }catch(e){
+      console.error("TabSpellBuilderState.tryInFight", e);
+      notifyError(messageOf(e));
+    }
+  }
+
+  /** Write the script where it goes in the project. Returns its place, or nothing when the one there is to be kept. */
+  async #exportToProject(): Promise<string | undefined> {
+    const name = scriptNameOf(this.spell);
+    if(this.hasOwnCode) await this.#ownScript();
+    const { path, exists } = await projectPlaceFor(`${name}.nss`);
+    mustBeSaved(path);
+    if(exists && !isAsExported(decodeGameText(await ProjectFileSystem.readFile(path))) && !(await askConfirm({
+      title: `Replace ${path}?`,
+      message: "It was changed by hand since it was exported, or was not made here. Exporting loses what is in it now.",
+      confirmLabel: "Replace",
+      danger: true,
+    }))) return undefined;
+    if(!(await ProjectFileSystem.writeFile(path, await this.getExportBuffer(name, "nss")))) throw new Error("It could not be written to the project.");
+    return path;
+  }
+
   /** Write the script into the project, or where the user says when none is open. */
   async exportScript(): Promise<boolean> {
     const name = scriptNameOf(this.spell);
@@ -510,24 +636,15 @@ export class TabSpellBuilderState extends TabState {
       return false;
     }
     try{
-      const { ok, problems } = await compileNssSource(this.script);
-      if(!ok) throw new Error(problems.map(({ message }) => message).join(" "));
+      await this.#compile();
       const file = `${name}.nss`;
       if(!ProjectFileSystem.hasRoot()){
+        if(this.hasOwnCode) throw new Error("Your own code is kept in a project. Open one first.");
         return await this.saveCopy({ suggestedName: file, types: [{ description: "Script", accept: { "text/plain": [".nss"] } }], ext: "nss" });
       }
-      const { path, exists } = await projectPlaceFor(file);
-      if(exists && !isAsExported(decodeGameText(await ProjectFileSystem.readFile(path))) && !(await askConfirm({
-        title: `Replace ${path}?`,
-        message: "It was changed by hand since it was exported, or was not made here. Exporting loses what is in it now.",
-        confirmLabel: "Replace",
-        danger: true,
-      }))) return false;
-      if(!(await ProjectFileSystem.writeFile(path, await this.getExportBuffer(name, "nss")))) throw new Error("It could not be written to the project.");
-      notifySuccess(`Exported ${path}.`, { label: "Open", run: async () => {
-        const { FileTypeManager } = await import("@apps/forge/FileTypeManager");
-        FileTypeManager.onOpenResource(await ProjectFileSystem.openEditorFile(path));
-      } });
+      const path = await this.#exportToProject();
+      if(!path) return false;
+      notifySuccess(`Exported ${path}.`, { label: "Open", run: () => this.#open(path) });
       return true;
     }catch(e){
       console.error("TabSpellBuilderState.exportScript", e);
