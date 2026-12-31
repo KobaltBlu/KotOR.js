@@ -30,13 +30,18 @@ describe("a spell's file", () => {
 
   it("keeps what a layer does, to whom, and how often", () => {
     const all: SpellLayer[] = [
-      layer({ kind: "damage", what: "DAMAGE_TYPE_FIRE", amount: 30, on: "near", near: { around: "target", within: 4, who: "enemies", speed: 6 }, save: "reflex", saveStops: true }),
+      layer({ kind: "damage", what: "DAMAGE_TYPE_FIRE", amount: 30, on: "near", near: { around: "target", within: 4, who: "enemies", speed: 6, spares: true }, save: "reflex", saveStops: true }),
       layer({ kind: "stun", what: "stun", seconds: 3, repeats: { times: 2, every: 5 } }),
       layer({ kind: "code", what: "MyCode" }),
     ];
     const read = readSpell(writeSpell({ game: "k1", name: "x", own: "x_own", layers: all }));
     expect(read.own).toBe("x_own");
     expect(read.layers.map(({ id: _id, ...rest }) => rest)).toEqual(all.map(({ id: _id, ...rest }) => rest));
+  });
+
+  it("remembers the power it was begun from", () => {
+    expect(readSpell(writeSpell({ ...SPELL, like: "FORCE_POWER_CHOKE" })).like).toBe("FORCE_POWER_CHOKE");
+    expect(() => readSpell(JSON.stringify({ game: "k1", name: "x", like: 9, layers: [] }))).toThrow("label of a power");
   });
 
   it("says what is wrong with it", () => {
@@ -192,7 +197,7 @@ void main()
     expect(text.match(/GetFirstObjectInShape/g)).toHaveLength(2);
     expect(text).toContain("WaveNear(oNear, GetDistanceBetween(oMiddle, oNear) / WAVE_SPEED);");
     expect(text).toContain("    DelayCommand(fLater, ApplyEffectToObject(DURATION_TYPE_INSTANT, EffectVisualEffect(VFX_IMP_STUN), oTarget));");
-    expect(text).toContain("    DelayCommand(fLater + 0.25, ApplyEffectToObject(DURATION_TYPE_TEMPORARY, EffectKnockdown(), oTarget, WAVE_DOWN));");
+    expect(text).toContain("    DelayCommand(fLater + 0.25, ApplyEffectToObject(DURATION_TYPE_TEMPORARY, EffectKnockdown(), oTarget, WAVE_KNOCKDOWN));");
     expect(text).toContain("GetIsFriend(oNear) && !GetIsDead(oNear)");
     expect(text).toContain("    WaveSpreads(OBJECT_SELF);\n    WaveSpreads2(oTarget);");
   });

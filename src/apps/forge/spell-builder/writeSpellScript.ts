@@ -1,5 +1,5 @@
 import { float, layerCall, needsTarget, type NumberNames } from "@apps/forge/spell-builder/effectLine";
-import { DEEDS, isHostile, ownNameOf, type SavingThrow, type Spell, type SpellLayer } from "@apps/forge/spell-builder/spell";
+import { DEEDS, isHold, isHostile, ownNameOf, type SavingThrow, type Spell, type SpellLayer } from "@apps/forge/spell-builder/spell";
 
 const CHECK = "// Spell Builder check: ";
 const SAVES: Record<SavingThrow, { command: string; name: string }> = {
@@ -7,7 +7,6 @@ const SAVES: Record<SavingThrow, { command: string; name: string }> = {
   reflex: { command: "ReflexSave", name: "nReflexSave" },
   will: { command: "WillSave", name: "nWillSave" },
 };
-const NUMBERS = { damage: "DAMAGE", heal: "HEAL", stun: "STUN", knockdown: "DOWN" };
 
 /** Words of a name, for making other names of. */
 const wordsOf = (name: string): string[] => name.normalize("NFD").replace(/[^\w\s-]/g, "").split(/[\s_-]+/).filter(Boolean);
@@ -47,7 +46,7 @@ interface Named {
 /** What a layer's numbers are called: an effect's own name, less the part that says what kind it is. */
 function nameNumbers(layer: SpellLayer, numbers: Numbers): Named {
   const { kind, what, seconds, amount, repeats } = layer;
-  const short = kind in NUMBERS ? NUMBERS[kind as keyof typeof NUMBERS]
+  const short = kind === "damage" || kind === "heal" || isHold(kind) ? kind.toUpperCase()
     : kind === "code" ? wordsOf(what.replace(/([a-z\d])([A-Z])/g, "$1 $2")).join("_").toUpperCase()
       : /^\d/.test(what) ? `EFFECT_${what}`
         : what.replace(/^VFX_(?:[A-Z]{3,4}_)?|^ANIMATION_(?:LOOPING|FIREFORGET)_/, "").replace(/\W/g, "_").toUpperCase();
@@ -150,11 +149,11 @@ export function writeSpellScript(spell: Pick<Spell, "name" | "script" | "own" | 
   for (const each of all) {
     const { near } = each.layer;
     if (!near) continue;
-    const key = [near.around, near.within, near.who, near.speed ?? 0].join();
+    const key = [near.around, near.within, near.who, near.speed ?? 0, !!near.spares].join();
     groups.set(key, [...groups.get(key) ?? [], each]);
   }
   [...groups.values()].forEach((own, i) => {
-    const { around, within, who, speed } = own[0].layer.near!;
+    const { around, within, who, speed, spares } = own[0].layer.near!;
     const nth = i ? String(i + 1) : "";
     const [each, spread] = [`${called.function}Near${nth}`, `${called.function}Spreads${nth}`];
     const reach = numbers.add("float", "REACH", within, "Metres");
@@ -168,7 +167,7 @@ void ${spread}(object oMiddle)
     object oNear = GetFirstObjectInShape(SHAPE_SPHERE, ${reach}, lMiddle);
     while (GetIsObjectValid(oNear))
     {
-        if (${who === "enemies" ? "GetIsEnemy" : "GetIsFriend"}(oNear) && !GetIsDead(oNear))
+        if (${spares ? "oNear != oMiddle && " : ""}${who === "enemies" ? "GetIsEnemy" : "GetIsFriend"}(oNear) && !GetIsDead(oNear))
             ${each}(oNear${pace ? `, GetDistanceBetween(oMiddle, oNear) / ${pace}` : ""});
         oNear = GetNextObjectInShape(SHAPE_SPHERE, ${reach}, lMiddle);
     }

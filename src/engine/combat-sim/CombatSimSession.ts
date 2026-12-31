@@ -27,6 +27,7 @@ import { EngineMode, EngineState } from "@engine/enums/engine";
 import { ResourceLoader } from "@engine/loaders";
 import { AutoPauseManager, GameOverManager, InventoryManager } from "@engine/managers";
 import type { GameObject, Module } from "@engine/module";
+import { Dice } from "@core/utility/Dice";
 import { seedNewGameGlobals } from "@engine/module/creature/autoBalance";
 import type { Creature } from "@engine/module/creature/Creature";
 import { NWScript } from "@engine/nwscript/NWScript";
@@ -594,8 +595,11 @@ export class CombatSimSession {
   /**
    * Run the cast on to `seconds` after it began, without its sounds and as fast as it goes, and pause there.
    * Particles only move when they are drawn, so each step is. False when it was called off or the cast ended first.
+   * With a `seed` chance is the same each time.
    */
-  async runAhead(seconds: number, { beforeDraw, isOff }: { beforeDraw?: () => void; isOff?: () => boolean } = {}): Promise<boolean> {
+  async runAhead(
+    seconds: number, { beforeDraw, isOff, seed }: { beforeDraw?: () => void; isOff?: () => boolean; seed?: number } = {},
+  ): Promise<boolean> {
     const cast = this.#cast;
     const goesOn = () => !!cast && this.#cast === cast && this.#playable && !isOff?.();
     // One that was called off has to put the loop back first.
@@ -604,13 +608,15 @@ export class CombatSimSession {
     this.#isAhead = true;
     const { holdTick, fixedDelta } = GameLoop;
     let patience = LONGEST_LOAD;
+    const steady = seed === undefined ? undefined : new SteadySteps(seed, STEP_SECONDS);
     GameLoop.holdTick = () => true;
     GameLoop.fixedDelta = STEP_SECONDS;
     AudioEmitter.skipOneShots = true;
     try {
       this.setPaused(true);
       for (let i = 1; goesOn(); i++) {
-        this.step();
+        if (steady) steady.run(() => this.step());
+        else this.step();
         const began = performance.now();
         while (goesOn() && this.#awaitsModels() && performance.now() - began < patience) await nextTask();
         patience -= performance.now() - began;
@@ -680,7 +686,7 @@ export class CombatSimSession {
     if (framed !== this.#framed) frame(caster, target);
     this.#framed = framed;
 
-    const undo = [holdSaves(people, order.saves), order.quiet ? silence(people) : () => {}];
+    const undo = [holdSaves(people, order.saves), order.dice ? holdDice() : () => {}, order.quiet ? silence(people) : () => {}];
     caster.combatData.lastSpellTarget = target;
     const root = order.script && this.#rootScript(order.script);
     const recorder = new CastRecorder({ order, caster, target, people, root });
@@ -933,6 +939,15 @@ function holdSaves(people: Creature[], saves: CastOrder['saves']): () => void {
   return () => {
     for (const creature of people) for (const each of throws) Reflect.deleteProperty(creature, each);
   };
+}
+
+const DICE = { rollD2: 2, rollD3: 3, rollD4: 4, rollD6: 6, rollD8: 8, rollD10: 10, rollD12: 12, rollD20: 20, rollD100: 100 } as const;
+
+/** Have all dice come out average. Returns what lets them roll again. */
+function holdDice(): () => void {
+  const own = Object.fromEntries(Object.keys(DICE).map((roll) => [roll, Dice[roll as keyof typeof DICE]]));
+  for (const [roll, sides] of Object.entries(DICE)) Dice[roll as keyof typeof DICE] = (times = 0) => Math.round(times * (sides + 1) / 2);
+  return () => { Object.assign(Dice, own); };
 }
 
 /** Take away the scripts of everyone, and of the triggers they could be put down in. Returns what gives them back. */

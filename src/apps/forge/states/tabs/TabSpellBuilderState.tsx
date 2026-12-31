@@ -13,12 +13,14 @@ import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/For
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
 import { layerCall, placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
-import { loadAnimations, loadDamageTypes, loadEffects, loadSounds } from "@apps/forge/spell-builder/loadLists";
+import { layersFromCast, type CopiedCast } from "@apps/forge/spell-builder/layersFromCast";
+import { loadAnimations, loadDamageTypes, loadEffects, loadSounds, namesByNumber } from "@apps/forge/spell-builder/loadLists";
 import { makeOwnScript, SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import {
   isHostile, LATEST, layerFrom, layerName, movedTo, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLayer, tidyTime, writeSpell,
   type NewLayer, type Spell, type SpellLayer, type SpellPick,
 } from "@apps/forge/spell-builder/spell";
+import { loadPowers, type GamePower } from "@apps/forge/spell-builder/powerList";
 import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/spell-builder/spellPower";
 import { isAsExported, missingFunctions, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { mustBeSaved } from "@apps/forge/combat-sim/editorsOf";
@@ -39,6 +41,9 @@ const SAME_EDIT_MS = 600;
 const EDIT_SETTLE_MS = 120;
 
 const loadedGame = (): Spell["game"] => (KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? "k2" : "k1");
+
+/** What the list has: something to put into a spell, or a power to take apart. */
+export type ListPick = SpellPick | { power: GamePower };
 
 /** A spell that is in no file yet. It has nothing to lose until something is put into it. */
 function untitledFile(): EditorFile {
@@ -66,10 +71,11 @@ export class TabSpellBuilderState extends TabState {
   sounds: string[] = [];
   animations: string[] = [];
   damageTypes: string[] = [];
+  powers: GamePower[] = [];
   /** Why there is no list. */
   listProblem?: string;
   /** The one looked at in the list. */
-  picked?: SpellPick;
+  picked?: ListPick;
   spell: Spell = newSpell(loadedGame());
   /** The layer looked at. Nothing is picked in the list then. */
   selected?: number;
@@ -93,6 +99,10 @@ export class TabSpellBuilderState extends TabState {
   power?: { row: number; scriptPath: string; toCopy: string[]; text?: string };
   stage?: KotOR.SpellStage;
   isOpening = false;
+  /** A power is being used unseen, to copy what it does. */
+  isCopying = false;
+  /** What became of the last power that was copied. */
+  copied?: { power: number; layers: number } & Omit<CopiedCast, "layers">;
   isSounding = false;
   /** Why the last thing asked for did not happen. */
   problem?: string;
@@ -166,12 +176,14 @@ export class TabSpellBuilderState extends TabState {
     this.effects = [];
     this.sounds = [];
     this.animations = [];
+    this.powers = [];
     this.listProblem = undefined;
     if(!ForgeState.hasGameData) return this.#changed();
     try{
       this.effects = loadEffects();
       this.animations = loadAnimations();
       this.damageTypes = loadDamageTypes();
+      this.powers = loadPowers();
       // A new spell is for the game that is there.
       if(!this.spell.layers.length && !this.file.hasPlace()) this.spell.game = loadedGame();
       this.#changed();
@@ -188,12 +200,12 @@ export class TabSpellBuilderState extends TabState {
 
   /** What was picked, as a layer. */
   get pickedLayer(): NewLayer | undefined {
-    return this.picked && layerFrom(this.picked, { on: this.placed, at: 0, seconds: this.seconds });
+    return this.picked && !("power" in this.picked) ? layerFrom(this.picked, { on: this.placed, at: 0, seconds: this.seconds }) : undefined;
   }
 
   /** Where what was picked is put: where was asked for, if it can be there. */
   get placed(): EffectPlace {
-    const places = this.picked ? this.placesOf(this.picked) : [this.place];
+    const places = this.picked && !("power" in this.picked) ? this.placesOf(this.picked) : [this.place];
     return places.includes(this.place) ? this.place : places[0];
   }
 
@@ -203,11 +215,12 @@ export class TabSpellBuilderState extends TabState {
   }
 
   /** Choose something and play it. */
-  pick(picked: SpellPick): void {
+  pick(picked: ListPick): void {
     this.picked = picked;
     this.selected = undefined;
     this.panel = "details";
     this.problem = undefined;
+    this.copied = undefined;
     clearTimeout(this.#settling);
     this.#settling = setTimeout(() => void this.play(), SETTLE_MS);
     this.#changed();
@@ -297,7 +310,7 @@ export class TabSpellBuilderState extends TabState {
     const picked = this.showing === "pick" ? this.picked : undefined;
     // One's own code shows nothing until there is some.
     const isNothing = this.showing === "pick" ? !picked || ("deed" in picked && picked.deed === "code") : !this.audible.length;
-    if(isNothing || this.isDestroyed) return;
+    if(isNothing || this.isCopying || this.isDestroyed) return;
     const asked = ++this.#asked;
     this.problem = undefined;
     this.#sound.stop();
@@ -329,6 +342,13 @@ export class TabSpellBuilderState extends TabState {
     if(asked !== this.#asked) return this.showing === "pick" && this.picked && "sound" in this.picked ? undefined : this.#play();
     const { held } = this;
     const isSpell = this.showing === "spell";
+    if(!isSpell && this.picked && "power" in this.picked){
+      this.#pausedByHiding = false;
+      const { id, aim } = this.picked.power;
+      this.stage!.playPower(id, aim, this.saves);
+      if(!this.visible) this.#hidden();
+      return;
+    }
     const played = isSpell ? { ...this.spell, layers: this.audible } : { name: "Preview", layers: [{ id: 0, ...this.pickedLayer! }] };
     const { ok, ncs, problems } = await compileNssSource(writeSpellScript(played), { includes: new SpellIncludes(played) });
     if(asked !== this.#asked || !this.stage) return;
@@ -482,6 +502,62 @@ export class TabSpellBuilderState extends TabState {
       if(this.showing === "pick" && !this.isPlaying) this.showing = "spell";
     });
     this.select(layer.id);
+  }
+
+  /** Use a power unseen, and put what it did into the spell as layers, from the playhead on. */
+  async copyPower(power: GamePower): Promise<void> {
+    if(this.isCopying || this.isOpening) return;
+    const at = this.playhead;
+    clearTimeout(this.#settling);
+    clearTimeout(this.#repeating);
+    this.#asked++;
+    this.#sound.stop();
+    this.isSounding = false;
+    this.problem = undefined;
+    this.copied = undefined;
+    this.isCopying = true;
+    this.#changed();
+    try{
+      if(!this.stage && !(await this.#openStage())) return;
+      const copy = await this.#record(power);
+      if(!copy) return;
+      const { layers, ...rest } = copy;
+      const late = layers.filter((layer) => at + layer.at > LATEST);
+      const fits = layers.filter((layer) => !late.includes(layer));
+      if(late.length) rest.notes.push(`Left out for beginning later than ${LATEST} seconds into the spell: ${late.map(layerName).join(", ")}.`);
+      this.copied = { power: power.id, layers: fits.length, ...rest };
+      if(!fits.length) return;
+      this.#edit(`Copy ${power.name}`, () => {
+        // It becomes the spell, or a part of the one there is.
+        if(!this.spell.layers.length){
+          if(this.spell.name === newSpell(this.spell.game).name) this.spell.name = power.name;
+          this.spell.like = power.label;
+        }
+        this.spell.layers.push(...fits.map((layer) => ({ id: newLayerId(), ...layer, at: tidyTime(at + layer.at) })));
+      });
+    }catch(e){
+      console.error("TabSpellBuilderState.copyPower", e);
+      this.problem = messageOf(e);
+    }finally{
+      this.isCopying = false;
+      this.#changed();
+    }
+    if(this.copied?.layers) this.playSpell();
+  }
+
+  /** What a power does, used on whom it is meant for, or on the other one when that does nothing. Nothing when the stage was closed. */
+  async #record({ id, aim }: GamePower): Promise<CopiedCast | undefined> {
+    const names = { effects: this.effects, animations: namesByNumber(/^ANIMATION_(FIREFORGET|LOOPING)_/), damageTypes: namesByNumber(/^DAMAGE_TYPE_/) };
+    let first: CopiedCast | undefined;
+    for(const on of [aim, aim === "target" ? "caster" as const : "target" as const]){
+      const failed = await this.stage?.recordPower(id, on, "fail");
+      const passed = failed && await this.stage?.recordPower(id, on, "pass");
+      if(!passed) return undefined;
+      const copy = layersFromCast(failed, passed, names);
+      if(copy.layers.length) return copy;
+      first ??= copy;
+    }
+    return first;
   }
 
   changeLayer(id: number, change: Partial<Omit<SpellLayer, "id" | "kind">>, key?: string): void {

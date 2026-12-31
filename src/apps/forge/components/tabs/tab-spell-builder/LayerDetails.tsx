@@ -3,7 +3,7 @@ import { ForgeButton, ForgeInput, ForgeNumberField, ForgeSelect } from "@apps/fo
 import { CopyButton, EffectFacts, lineOf, PLACES } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
 import { placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import {
-  canBeSaved, damageName, DEEDS, FASTEST, functionNameProblem, FURTHEST, isDeed, LATEST, LONGEST, MOST_AMOUNT, MOST_TIMES, SHORTEST, shownTwice,
+  canBeSaved, damageName, DEEDS, FASTEST, functionNameProblem, FURTHEST, isDeed, isMiddleReached, LATEST, LONGEST, MOST_AMOUNT, MOST_TIMES, SHORTEST, shownTwice,
   type BeamOrigin, type NearBy, type SavingThrow, type SpellLayer,
 } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
@@ -116,12 +116,19 @@ export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer:
         <>
           <ChoiceRow label="Who" value={near.who} choices={{ enemies: "The caster's enemies", friends: "The caster's friends" }} onChange={(who) => setNear({ who })} />
           <ChoiceRow label="Around" value={near.around} choices={{ target: "The target", caster: "The caster" }} onChange={(around) => setNear({ around })} />
+          {isMiddleReached(near) && (
+            <ChoiceRow
+              label="Reaches" value={near.spares ? "others" : "all"}
+              choices={{ all: `The ${near.around} too`, others: `Everyone but the ${near.around}` }}
+              onChange={(whom) => setNear({ spares: whom === "others" })}
+            />
+          )}
           <NumberRow label="Within" value={near.within} least={0.5} most={FURTHEST} step={0.5} unit="m" onCommit={(within) => setNear({ within }, "within")} />
           <ChoiceRow
-            label="Reaches" value={near.speed ? "ripple" : "once"} choices={{ once: "Everyone at once", ripple: "The nearest first" }}
+            label="Spreads" value={near.speed ? "ripple" : "once"} choices={{ once: "Everyone at once", ripple: "The nearest first" }}
             onChange={(way) => setNear({ speed: way === "ripple" ? SPEED : undefined })}
           />
-          {near.speed !== undefined && <NumberRow label="Spreads at" value={near.speed} least={0.5} most={FASTEST} step={0.5} unit="m a second" onCommit={(speed) => setNear({ speed }, "speed")} />}
+          {near.speed !== undefined && <NumberRow label="Speed" value={near.speed} least={0.5} most={FASTEST} step={0.5} unit="m a second" onCommit={(speed) => setNear({ speed }, "speed")} />}
         </>
       )}
       {kind === "beam" && <ChoiceRow label="From" value={from} choices={ORIGINS} onChange={(value) => tab.changeLayer(id, { from: value })} />}

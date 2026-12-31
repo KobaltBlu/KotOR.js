@@ -22,6 +22,16 @@ export function loadDamageTypes(): string[] {
     .map(({ name }) => name).filter((name) => name.startsWith("DAMAGE_TYPE_"));
 }
 
+/** The names of whole numbers that begin in one way, by number. The first where two have the same. */
+export function namesByNumber(begins: RegExp): Map<number, string> {
+  const names = new Map<number, string>();
+  for (const { name, type, token } of constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss)))) {
+    const number = Number(token.text);
+    if (type === "int" && begins.test(name) && !names.has(number)) names.set(number, name);
+  }
+  return names;
+}
+
 /** What a script can have someone do. */
 export function loadAnimations(): string[] {
   return constantsOf(readTokens(decodeGameText(ForgeState.nwscript_nss)))

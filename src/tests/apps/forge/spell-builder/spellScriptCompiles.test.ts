@@ -5,14 +5,13 @@
 import { beforeAll, describe, expect, test } from '@jest/globals';
 import type { NWScriptParser } from '@core/nwscript/compiler/NWScriptParser';
 import type { EffectPlace } from '@apps/forge/spell-builder/effectLine';
-import { canBeSaved, DEEDS, movedTo, type LayerKind, type SpellLayer } from '@apps/forge/spell-builder/spell';
+import { canBeSaved, deedsOf, movedTo, type LayerKind, type SpellLayer } from '@apps/forge/spell-builder/spell';
 import { writeOwnScript, writeSpellScript } from '@apps/forge/spell-builder/writeSpellScript';
 import { errorsIn, nwscriptHeaderParser } from '@/tests/helpers/nwscriptHeader';
 
 const WHAT: Partial<Record<LayerKind, string>> = {
   effect: 'VFX_IMP_STUN', beam: 'VFX_BEAM_COLD_RAY', sound: 'v_imp_ltng', animation: 'ANIMATION_LOOPING_SPASM', damage: 'DAMAGE_TYPE_FIRE', code: 'MyCode',
 };
-const KINDS = ['effect', 'beam', 'sound', 'animation', ...Object.keys(DEEDS)] as LayerKind[];
 const placesFor = (kind: LayerKind): EffectPlace[] => (kind === 'effect' ? ['target', 'caster', 'ground', 'near']
   : kind === 'beam' ? ['target', 'near'] : kind === 'sound' || kind === 'animation' ? ['target', 'caster'] : ['target', 'caster', 'near']);
 
@@ -28,13 +27,14 @@ function everyWay(kind: LayerKind): SpellLayer[] {
       ...(isRepeated ? { repeats: { times: 3, every: 0.5 } } : {}),
     }, on);
     if (save && !canBeSaved(layer)) continue;
-    if (layer.near) layer.near.speed = speed;
+    if (layer.near) Object.assign(layer.near, { speed, spares: isRepeated });
     layers.push({ ...layer, save });
   }
   return layers;
 }
 
 describe.each(['k1', 'k2'] as const)('in %s', (game) => {
+  const KINDS: LayerKind[] = ['effect', 'beam', 'sound', 'animation', ...deedsOf(game)];
   let parser: NWScriptParser;
   beforeAll(() => { parser = nwscriptHeaderParser(game); });
   const compile = (layers: SpellLayer[]) => {

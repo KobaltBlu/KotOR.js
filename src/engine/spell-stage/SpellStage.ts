@@ -1,5 +1,5 @@
 import type { HeroBuild } from "@engine/combat-sim/CombatScenario";
-import type { CastOrder } from "@engine/combat-sim/CastRecord";
+import type { CastOrder, CastPoint, CastRecord } from "@engine/combat-sim/CastRecord";
 import { CombatSimSession } from "@engine/combat-sim/CombatSimSession";
 import { drawReach } from "@engine/combat-sim/drawReach";
 import { readCombatScenario } from "@engine/combat-sim/readCombatScenario";
@@ -30,10 +30,23 @@ const NAMES: Record<string, string> = {
 };
 /** Under the floor, further down than a spell reaches. */
 const AWAY = -60;
+const RECORD_SEED = 1;
 /** How long an area stays on the ground, in seconds. */
 const REACH_SECONDS = 1;
 
 const tagOf = (creature: Creature): string => creature.getTag() || '';
+
+/** Who someone on the stage is to a spell. */
+export type StageRole = 'caster' | 'target' | 'enemy' | 'friend';
+
+/** What a cast did, and who was there when it began, by object id. */
+export interface StageCast {
+  record: CastRecord;
+  people: Map<number, { role: StageRole; position: CastPoint }>;
+}
+
+/** Whom a power is aimed at. */
+export type StageAim = 'target' | 'caster';
 
 export interface StagePlay {
   /** Those near the target and the caster are there too. */
@@ -116,13 +129,46 @@ export class SpellStage {
 
   /** Clear the stage and play a compiled script, run by the caster at the target, until the last of it has faded. */
   play(ncs: Uint8Array, { crowd = false, saves = 'fail' }: StagePlay = {}): void {
+    this.#cast('target', { script: { name: 'spellpreview', ncs }, saves, until: 'faded' }, crowd);
+  }
+
+  /** Clear the stage and have the caster use one of the game's powers, with everyone there, until the last of it has faded. */
+  playPower(power: number, aim: StageAim, saves: CastOrder['saves'] = 'fail'): void {
+    this.#cast(aim, { power, saves, until: 'faded' }, true);
+  }
+
+  /**
+   * Have a power used unheard and as fast as it goes, and write down what its scripts do.
+   * Dice come out average and chance is the same each time, so two of them differ only by their saves. Nothing when something else was played meanwhile.
+   */
+  async recordPower(power: number, aim: StageAim, saves: 'pass' | 'fail'): Promise<StageCast | undefined> {
+    this.#cast(aim, { power, saves, dice: 'average', until: 'given' }, true);
+    const caster = GameState.PartyManager.party[0] as Creature;
+    // Some powers heal only someone who is hurt.
+    caster.setHP(Math.max(1, Math.floor(caster.getMaxHP() / 2)));
+    const record = this.#session.castRecord!;
+    const people: StageCast['people'] = new Map();
+    for (const creature of [caster, ...GameState.module.area.creatures]) {
+      const tag = tagOf(creature);
+      const role = creature === caster ? 'caster' : tag === STAGE_TARGET ? 'target' : STAGE_FRIENDS.includes(tag) ? 'friend' : 'enemy';
+      const { x, y, z } = creature.position;
+      people.set(creature.id, { role, position: [x, y, z] });
+    }
+    const played = this.#played;
+    await this.#session.runAhead(Infinity, { beforeDraw: this.#placeCamera, isOff: () => played !== this.#played, seed: RECORD_SEED });
+    if (played !== this.#played) return undefined;
+    this.#session.resetStage();
+    return { record, people };
+  }
+
+  #cast(aim: StageAim, order: Omit<CastOrder, 'by' | 'at' | 'quiet'>, crowd: boolean): void {
     this.#played++;
     this.#setCrowd(crowd);
     const people = this.#session.people();
     const caster = people.find(({ hero }) => hero === 1);
     const target = people.find(({ tag }) => tag === STAGE_TARGET);
     if (!caster || !target) throw new Error('The stage did not load as it should. Close it and pick an effect again.');
-    this.#session.cast({ by: caster.id, at: target.id, script: { name: 'spellpreview', ncs }, saves, quiet: true, toTheEnd: true });
+    this.#session.cast({ ...order, by: caster.id, at: (aim === 'caster' ? caster : target).id, quiet: true });
   }
 
   /** Play a script up to `seconds` in, unheard and at once, and pause there. It can go on from there. */
@@ -185,6 +231,9 @@ export class SpellStage {
   readonly #placeCamera = () => {
     if (!GameState.currentCamera || !GameState.module) return;
     this.camera.place(GameState.currentCamera);
+    // A leader goes for the nearest enemy when a round of combat ends. This one only casts.
+    const { combatRound } = GameState.PartyManager.party[0] as Creature;
+    if (combatRound) combatRound.disengaged = true;
     const record = this.#session.castRecord;
     if (record) drawReach(record.reaches.filter(({ at, size }) => size !== undefined && record.length - at < REACH_SECONDS));
   };

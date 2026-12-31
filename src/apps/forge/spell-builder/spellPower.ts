@@ -31,7 +31,8 @@ export async function findSpellPower(tables: ProjectTables, spell: Spell): Promi
   const table = files.powers ? new KotOR.TwoDAObject(files.powers) : KotOR.TwoDAManager.datatables.get("spells")!;
   const script = scriptNameOf(spell).toLowerCase();
   const found = files.powers ? Object.keys(table.rows).find((row) => cellOf(table, Number(row), "impactscript").toLowerCase() === script) : undefined;
-  const like = Math.max(0, rowOfLabel(table, likePower(spell.layers)));
+  const begunFrom = spell.like ? rowOfLabel(table, spell.like.toUpperCase()) : -1;
+  const like = begunFrom >= 0 ? begunFrom : Math.max(0, rowOfLabel(table, likePower(spell.layers)));
   if (found === undefined) return { table, like, name: spell.name.trim(), description: "" };
 
   const row = Number(found);

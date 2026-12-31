@@ -279,6 +279,26 @@
     overflow-wrap: anywhere;
   }
 
+  &__copied {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 100%;
+    overflow-wrap: anywhere;
+
+    ul {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding-left: 16px;
+      list-style: disc;
+    }
+  }
+
+  &__description {
+    white-space: pre-line;
+  }
+
   &__warning {
     color: var(--forge-danger-text);
   }

@@ -1,8 +1,27 @@
 import type { EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
 
+/** What keeps someone from acting for a while, and the effect that does it. */
+export const HOLDS = {
+  stun: { name: "Stun", effect: "EffectStunned" },
+  knockdown: { name: "Knockdown", effect: "EffectKnockdown" },
+  paralyze: { name: "Paralyze", effect: "EffectParalyze" },
+  fear: { name: "Fear", effect: "EffectHorrified" },
+  choke: { name: "Choke", effect: "EffectChoke" },
+  whirlwind: { name: "Whirlwind", effect: "EffectWhirlWind" },
+  push: { name: "Push", effect: "EffectForcePushed" },
+  droidstun: { name: "Droid stun", effect: "EffectDroidStun" },
+  crush: { name: "Crush", effect: "EffectCrush" },
+};
+export type HoldKind = keyof typeof HOLDS;
+const HOLD_KINDS = Object.keys(HOLDS) as HoldKind[];
+
 /** What a spell can do to someone besides showing something. */
-export const DEEDS = { damage: "Damage", heal: "Heal", stun: "Stun", knockdown: "Knockdown", code: "Your own code" };
+export const DEEDS = {
+  damage: "Damage", heal: "Heal",
+  ...Object.fromEntries(HOLD_KINDS.map((kind) => [kind, HOLDS[kind].name])) as Record<HoldKind, string>,
+  code: "Your own code",
+};
 export type DeedKind = keyof typeof DEEDS;
 export type LayerKind = "effect" | "beam" | "sound" | "animation" | DeedKind;
 export type BeamOrigin = "hand" | "chest" | "head";
@@ -16,6 +35,8 @@ export interface NearBy {
   who: "enemies" | "friends";
   /** Metres a second at which it gets further from the middle. All at once without. */
   speed?: number;
+  /** Not the one in the middle. */
+  spares?: boolean;
 }
 
 /** Again and again. */
@@ -65,6 +86,8 @@ export interface Spell {
   script?: string;
   /** The script with one's own code, once there is one. */
   own?: string;
+  /** The label of the game's power it was begun from. It is cast like that one. */
+  like?: string;
   layers: SpellLayer[];
 }
 
@@ -88,7 +111,7 @@ const PLACES: readonly EffectPlace[] = ["target", "caster", "ground", "near"];
 const ORIGINS: readonly BeamOrigin[] = ["hand", "chest", "head"];
 const SAVES: readonly SavingThrow[] = ["will", "fortitude", "reflex"];
 /** These are known by their kind alone. */
-const NAMELESS: readonly LayerKind[] = ["heal", "stun", "knockdown"];
+const NAMELESS: readonly LayerKind[] = ["heal", ...HOLD_KINDS];
 /** The longest name a file can have in the game. */
 const LONGEST_NAME = 16;
 const OWN = "_own";
@@ -104,18 +127,23 @@ const tidy = (value: number, least: number, most: number): number => Number(betw
 export const tidyTime = (seconds: number): number => tidy(seconds, 0, LATEST);
 export const tidyLength = (seconds: number): number => tidy(seconds, SHORTEST, LONGEST);
 export const tidyAmount = (amount: number): number => Math.round(between(amount, 1, MOST_AMOUNT));
-export const tidyNear = ({ around, within, who, speed }: NearBy): NearBy =>
-  ({ around, within: tidy(within, 0.5, FURTHEST), who, ...(speed ? { speed: tidy(speed, 0.5, FASTEST) } : {}) });
+export const tidyNear = ({ around, within, who, speed, spares }: NearBy): NearBy =>
+  ({ around, within: tidy(within, 0.5, FURTHEST), who, ...(speed ? { speed: tidy(speed, 0.5, FASTEST) } : {}), ...(spares ? { spares } : {}) });
 export const tidyRepeats = ({ times, every }: Repeats): Repeats | undefined =>
   (times < 2 ? undefined : { times: Math.round(Math.min(MOST_TIMES, times)), every: tidyLength(every) });
 
+/** What a game has: KotOR has no Crush. */
+export const deedsOf = (game: Spell["game"]): DeedKind[] => DEED_KINDS.filter((kind) => kind !== "crush" || game === "k2");
+/** Whether the one in the middle is one of those it is for. */
+export const isMiddleReached = ({ around, who }: NearBy): boolean => (around === "target") === (who === "enemies");
+export const isHold = (kind: LayerKind): kind is HoldKind => kind in HOLDS;
 export const isDeed = (kind: LayerKind): kind is DeedKind => kind in DEEDS;
 /** Whether whoever a layer happens to can be given a saving throw against it. */
 export const canBeSaved = ({ kind, on }: Pick<SpellLayer, "kind" | "on">): boolean =>
   (on === "target" || on === "near") && kind !== "sound" && kind !== "animation" && kind !== "heal";
 /** Whether someone may have to resist it: the Force can fail to get through to them. */
 export const isHostile = (layer: Pick<SpellLayer, "kind" | "on" | "save">): boolean =>
-  canBeSaved(layer) && (!!layer.save || layer.kind === "damage" || layer.kind === "stun" || layer.kind === "knockdown");
+  canBeSaved(layer) && (!!layer.save || layer.kind === "damage" || isHold(layer.kind));
 
 /** Whether an animation goes on until it is told to stop. */
 export const isLooping = (animation: string): boolean => animation.startsWith("ANIMATION_LOOPING_");
@@ -186,7 +214,8 @@ export function layerFrom(pick: SpellPick, { on, at, seconds }: { on: EffectPlac
     return movedTo({
       kind, what, on: place, at: time,
       ...(kind === "damage" || kind === "heal" ? { amount: kind === "heal" ? 20 : 10 } : {}),
-      ...(kind === "stun" || kind === "knockdown" ? { seconds: tidyLength(seconds) } : {}),
+      // A push is over in a moment. They are on their way by then.
+      ...(isHold(kind) ? { seconds: kind === "push" ? SHORTEST : tidyLength(seconds) } : {}),
     }, place);
   }
   if ("sound" in pick) return { kind: "sound", what: pick.sound, on: on === "caster" ? on : "target", at: time };
@@ -230,9 +259,9 @@ export const endOf = (layers: readonly SpellLayer[]): number =>
   Math.max(0, ...layers.map(({ at, seconds, repeats }) => at + (repeats ? (repeats.times - 1) * repeats.every : 0) + (seconds ?? 0)));
 
 /** The spell as its file has it. */
-export function writeSpell({ game, name, script, own, layers }: Spell): string {
+export function writeSpell({ game, name, script, own, like, layers }: Spell): string {
   const file = {
-    game, name, script, own,
+    game, name, script, own, like,
     layers: layers.map(({ id: _, kind, what, ...rest }) => ({ [kind]: NAMELESS.includes(kind) ? true : what, ...rest })),
   };
   return `${JSON.stringify(file, null, 2)}\n`;
@@ -249,10 +278,15 @@ export function readSpell(text: string): Spell {
   if (!file || typeof file !== "object" || !Array.isArray(file.layers)) throw new Error("It has no layers, so it is not a spell.");
   if (file.game !== "k1" && file.game !== "k2") throw new Error('Its "game" has to be "k1" or "k2".');
   if (typeof file.name !== "string") throw new Error("It has no name.");
-  const { game, name, script, own, layers } = file;
+  const { game, name, script, own, like, layers } = file;
   if (script !== undefined && typeof script !== "string") throw new Error('Its "script" has to be a name.');
   if (own !== undefined && (typeof own !== "string" || scriptNameProblem(own))) throw new Error('Its "own" has to be the name of a script.');
-  return { game, name, script: typeof script === "string" ? script : undefined, ...(typeof own === "string" ? { own } : {}), layers: layers.map(readLayer) };
+  if (like !== undefined && typeof like !== "string") throw new Error('Its "like" has to be the label of a power.');
+  return {
+    game, name, script: typeof script === "string" ? script : undefined,
+    ...(typeof own === "string" ? { own } : {}), ...(typeof like === "string" ? { like } : {}),
+    layers: layers.map(readLayer),
+  };
 }
 
 function readLayer(entry: Record<string, unknown> | null, index: number): SpellLayer {
@@ -275,16 +309,17 @@ function readLayer(entry: Record<string, unknown> | null, index: number): SpellL
 
   const layer: SpellLayer = { id: newLayerId(), kind, what, on, at: number(entry.at, '"at"', 0, LATEST) };
   if (entry.seconds !== undefined) layer.seconds = number(entry.seconds, '"seconds"', SHORTEST, LONGEST);
-  else if (kind === "beam" || kind === "stun" || kind === "knockdown") wrong('needs its "seconds".');
+  else if (kind === "beam" || isHold(kind)) wrong('needs its "seconds".');
   if (kind === "damage" || kind === "heal") layer.amount = Math.round(number(entry.amount, 'an "amount"', 1, MOST_AMOUNT));
   if (kind === "beam") layer.from = entry.from === undefined ? "hand" : oneOf(entry.from, '"from"', ORIGINS);
   if (on === "near") {
-    const { around, within, who, speed } = (entry.near ?? wrong('is on everyone near, and needs "near" to say who that is.')) as Record<string, unknown>;
+    const { around, within, who, speed, spares } = (entry.near ?? wrong('is on everyone near, and needs "near" to say who that is.')) as Record<string, unknown>;
     layer.near = {
       around: oneOf(around, '"around"', ["target", "caster"] as const),
       within: number(within, '"within"', 0.5, FURTHEST),
       who: oneOf(who, 'for "who"', ["enemies", "friends"] as const),
       ...(speed === undefined ? {} : { speed: number(speed, '"speed"', 0.5, FASTEST) }),
+      ...(spares === true ? { spares } : {}),
     };
   }
   if (entry.repeats !== undefined) {

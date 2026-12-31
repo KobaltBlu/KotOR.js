@@ -1,5 +1,5 @@
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
-import type { NewLayer } from "@apps/forge/spell-builder/spell";
+import { HOLDS, isHold, type NewLayer } from "@apps/forge/spell-builder/spell";
 
 /** Who or what something happens to. */
 export type EffectPlace = "target" | "caster" | "ground" | "near";
@@ -34,13 +34,11 @@ export function layerCall({ kind, what, on, seconds, amount = 0, from }: Omit<Ne
     return on === "caster" ? own : `AssignCommand(oTarget, ${own})`;
   }
   const much = names.amount ?? String(amount);
-  const made = {
+  const made = isHold(kind) ? `${HOLDS[kind].effect}()` : {
     effect: `EffectVisualEffect(${what})`,
     beam: `EffectBeam(${what}, OBJECT_SELF, ${ORIGINS[from ?? "hand"]})`,
     damage: `EffectDamage(${much}${what === "DAMAGE_TYPE_UNIVERSAL" ? "" : `, ${what}`})`,
     heal: `EffectHeal(${much})`,
-    stun: "EffectStunned()",
-    knockdown: "EffectKnockdown()",
   }[kind];
   const duration = seconds === undefined ? "DURATION_TYPE_INSTANT" : "DURATION_TYPE_TEMPORARY";
   const time = seconds === undefined ? "" : `, ${lasts}`;

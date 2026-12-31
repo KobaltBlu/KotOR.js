@@ -3,17 +3,18 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { LayerDetails } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
 import { ABOUT_DEEDS, PickDetails } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
+import { PowerDetails } from "@apps/forge/components/tabs/tab-spell-builder/PowerDetails";
 import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality";
 import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/ScriptPanel";
 import { SpellTimeline } from "@apps/forge/components/tabs/tab-spell-builder/SpellTimeline";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 import { matches, type EffectKind } from "@apps/forge/spell-builder/effectList";
-import { DEEDS, endOf, STAGE_STOPS, type DeedKind, type SpellPick } from "@apps/forge/spell-builder/spell";
-import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
+import { DEEDS, deedsOf, endOf, STAGE_STOPS } from "@apps/forge/spell-builder/spell";
+import type { ListPick, TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import "@/apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder.scss";
 
-type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds";
+type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds" | "powers";
 
 const SHOWN: Record<Shown, string> = {
   effects: "All effects",
@@ -23,15 +24,26 @@ const SHOWN: Record<Shown, string> = {
   sounds: "Sounds",
   animations: "Animations",
   deeds: "Damage, stun and more",
+  powers: "The game's Force powers",
 };
 const GAMES = { k1: "KotOR", k2: "KotOR II" };
 const KINDS: Record<EffectKind, string> = { flash: "Once", lasting: "Lasts", beam: "Beam" };
 const SAVES = { fail: "Fail", pass: "Succeed", roll: "Are rolled" };
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 
-const keyOf = (pick: SpellPick): string => ("sound" in pick ? `s:${pick.sound}` : "animation" in pick ? `a:${pick.animation}` : "deed" in pick ? `d:${pick.deed}` : `e:${pick.effect.id}`);
+const NOUNS: Partial<Record<Shown, string>> = { sounds: "sound", animations: "animation", beam: "beam", deeds: "thing", powers: "Force power" };
 
-function Row({ pick }: { pick: SpellPick }) {
+const keyOf = (pick: ListPick): string => ("power" in pick ? `p:${pick.power.id}` : "sound" in pick ? `s:${pick.sound}` : "animation" in pick ? `a:${pick.animation}` : "deed" in pick ? `d:${pick.deed}` : `e:${pick.effect.id}`);
+
+function Row({ pick }: { pick: ListPick }) {
+  if ("power" in pick) {
+    return (
+      <>
+        <span className="spell-pick-list__name">{pick.power.name}</span>
+        <span className="spell-pick-list__about">{pick.power.id} · {pick.power.aim === "target" ? "On the target" : "On the caster"}</span>
+      </>
+    );
+  }
   if ("deed" in pick) {
     return (
       <>
@@ -60,7 +72,8 @@ export function TabSpellBuilder(props: BaseTabProps) {
   const [shown, setShown] = useState<Shown>("effects");
   const hostRef = useRef<HTMLDivElement>(null);
   const glassRef = useRef<HTMLDivElement>(null);
-  const { effects, sounds, animations, picked, layer, spell, stage, isOpening } = tab;
+  const { effects, sounds, animations, powers, picked, layer, spell, stage } = tab;
+  const isBusy = tab.isOpening || tab.isCopying;
 
   useEffect(() => {
     tab.host = hostRef.current;
@@ -75,15 +88,16 @@ export function TabSpellBuilder(props: BaseTabProps) {
 
   useEffect(() => (stage && glassRef.current ? stage.camera.listen(glassRef.current) : undefined), [stage]);
 
-  const items = useMemo<SpellPick[]>(() => {
-    if (shown === "deeds") return (Object.keys(DEEDS) as DeedKind[]).filter((deed) => matches(typed, DEEDS[deed], ABOUT_DEEDS[deed])).map((deed) => ({ deed }));
+  const items = useMemo<ListPick[]>(() => {
+    if (shown === "powers") return powers.filter(({ name, id: row, label }) => matches(typed, name, row, label)).map((power) => ({ power }));
+    if (shown === "deeds") return deedsOf(spell.game).filter((deed) => matches(typed, DEEDS[deed], ABOUT_DEEDS[deed])).map((deed) => ({ deed }));
     if (shown === "animations") return animations.filter((animation) => matches(typed, animation)).map((animation) => ({ animation }));
     if (shown === "sounds") return sounds.filter((sound) => matches(typed, sound)).map((sound) => ({ sound }));
     return effects
       .filter((effect) => (shown === "effects" || effect.kind === shown)
         && matches(typed, effect.name, effect.id, ...effect.models, ...effect.sounds, ...effect.places))
       .map((effect) => ({ effect }));
-  }, [effects, sounds, animations, shown, typed]);
+  }, [effects, sounds, animations, powers, spell.game, shown, typed]);
 
   if (!hasGameData) {
     return (
@@ -93,12 +107,13 @@ export function TabSpellBuilder(props: BaseTabProps) {
     );
   }
 
-  const noun = shown === "sounds" ? "sound" : shown === "animations" ? "animation" : shown === "beam" ? "beam" : shown === "deeds" ? "thing" : "effect";
+  const noun = NOUNS[shown] ?? "effect";
   const isSound = !!picked && "sound" in picked;
   const canPlay = tab.audible.length > 0;
-  const canSave = tab.audible.some(({ save }) => save);
+  const isPower = !!picked && "power" in picked;
+  const canSave = isPower || tab.audible.some(({ save }) => save);
   const end = endOf(tab.audible);
-  const isLoadingList = !tab.listProblem && shown !== "deeds" && !(shown === "sounds" ? sounds : shown === "animations" ? animations : effects).length;
+  const isLoadingList = !tab.listProblem && shown !== "deeds" && !(shown === "sounds" ? sounds : shown === "animations" ? animations : shown === "powers" ? powers : effects).length;
 
   return (
     <div className="tab-spell-builder">
@@ -127,7 +142,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
             picked={picked && keyOf(picked)}
             onPick={(pick) => tab.pick(pick)}
             onAgain={() => void tab.play()}
-            onDrag={(pick) => tab.drag(pick)}
+            onDrag={shown === "powers" ? undefined : (pick) => tab.drag(pick && !("power" in pick) ? pick : undefined)}
           >
             {(pick) => <Row pick={pick} />}
           </PickList>
@@ -136,11 +151,11 @@ export function TabSpellBuilder(props: BaseTabProps) {
 
       <div className="tab-spell-builder__show">
         <div className="tab-spell-builder__bar">
-          <ForgeButton variant="primary" disabled={!canPlay || isOpening} title={canPlay ? undefined : "Add something to the spell first"} onClick={() => tab.playSpell()}>Play Spell</ForgeButton>
-          <ForgeButton disabled={!stage?.isPlaying} onClick={() => tab.togglePause()}>
+          <ForgeButton variant="primary" disabled={!canPlay || isBusy} title={canPlay ? undefined : "Add something to the spell first"} onClick={() => tab.playSpell()}>Play Spell</ForgeButton>
+          <ForgeButton disabled={!stage?.isPlaying || isBusy} onClick={() => tab.togglePause()}>
             {stage?.isPlaying && stage.paused ? "Resume" : "Pause"}
           </ForgeButton>
-          <ForgeButton disabled={!stage?.isPlaying} title="Pause, and let one sixtieth of a second go by" onClick={() => stage?.step()}>Step</ForgeButton>
+          <ForgeButton disabled={!stage?.isPlaying || isBusy} title="Pause, and let one sixtieth of a second go by" onClick={() => stage?.step()}>Step</ForgeButton>
           <label htmlFor={`${id}-speed`}>Speed</label>
           <ForgeSelect id={`${id}-speed`} value={tab.speed} onChange={(e) => tab.setSpeed(Number(e.target.value))}>
             {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
@@ -171,7 +186,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
         {tab.problem && <p className="tab-spell-builder__problem" role="alert">{tab.problem}</p>}
         <div className="tab-spell-builder__stage">
           <div className="tab-spell-builder__game" ref={hostRef} />
-          {stage && !isOpening ? (
+          {stage && !isBusy ? (
             <div
               ref={glassRef}
               className="tab-spell-builder__glass"
@@ -187,10 +202,10 @@ export function TabSpellBuilder(props: BaseTabProps) {
             />
           ) : (
             <p className="tab-spell-builder__idle" role="status">
-              {isOpening ? "Loading the stage…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
+              {tab.isOpening ? "Loading the stage…" : tab.isCopying ? "Using the power and writing down what it does…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
             </p>
           )}
-          {stage && !isOpening && <Vitality stage={stage} />}
+          {stage && !isBusy && <Vitality stage={stage} />}
         </div>
         <SpellTimeline tab={tab} />
       </div>
@@ -216,8 +231,9 @@ export function TabSpellBuilder(props: BaseTabProps) {
         <div className="tab-spell-builder__details" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.panel}`}>
           {tab.panel === "script" ? <ScriptPanel tab={tab} />
             : layer ? <LayerDetails key={layer.id} tab={tab} layer={layer} />
-              : picked ? <PickDetails tab={tab} />
-                : <p className="tab-spell-builder__note">Pick an effect in the list to see it, and add it to the spell. Pick a layer on the timeline to change it.</p>}
+              : picked && "power" in picked ? <PowerDetails tab={tab} power={picked.power} />
+                : picked ? <PickDetails tab={tab} />
+                  : <p className="tab-spell-builder__note">Pick an effect in the list to see it, and add it to the spell. Pick a layer on the timeline to change it.</p>}
         </div>
       </section>
     </div>

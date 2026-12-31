@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from "react";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { layerCall, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { EffectKind, StageEffect } from "@apps/forge/spell-builder/effectList";
-import { DEEDS, isHostile, isLooping, LONGEST, SHORTEST, type DeedKind, type NewLayer } from "@apps/forge/spell-builder/spell";
+import { DEEDS, isHold, isHostile, isLooping, LONGEST, SHORTEST, type DeedKind, type NewLayer } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 
 const KINDS: Record<EffectKind, string> = {
@@ -16,6 +16,13 @@ export const ABOUT_DEEDS: Record<DeedKind, string> = {
   heal: "Gives vitality back",
   stun: "Can't act for a while",
   knockdown: "Falls, and lies there for a while",
+  paralyze: "Stands frozen for a while",
+  fear: "Cowers for a while",
+  choke: "Gasps for breath for a while",
+  whirlwind: "Hangs spinning in the air for a while",
+  push: "Is thrown back, away from the caster",
+  droidstun: "Shuts a droid down for a while",
+  crush: "Is gripped and crushed for a while",
   code: "Runs a function that you write",
 };
 /** The one line of script that does a layer, if a line is all it takes. */
@@ -92,14 +99,14 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
   const id = useId();
   const [typed, setTyped] = useState(String(tab.seconds));
   const { picked, pickedLayer } = tab;
-  if (!picked || !pickedLayer) return null;
+  if (!picked || "power" in picked || !pickedLayer) return null;
   const line = lineOf(pickedLayer);
   const deed = "deed" in picked ? picked.deed : undefined;
   const effect = "effect" in picked ? picked.effect : undefined;
   const name = effect ? effect.constant ?? String(effect.id) : "sound" in picked ? picked.sound : "animation" in picked ? picked.animation : "";
   const isSound = "sound" in picked;
   const places = tab.placesOf(picked);
-  const lasts = effect ? effect.kind !== "flash" : deed === "stun" || deed === "knockdown" || isLooping(name);
+  const lasts = effect ? effect.kind !== "flash" : (!!deed && isHold(deed)) || isLooping(name);
 
   return (
     <>

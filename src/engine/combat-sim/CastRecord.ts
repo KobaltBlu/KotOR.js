@@ -24,6 +24,8 @@ export interface CastPiece {
   script: string;
   /** Who ran it. */
   by: string;
+  /** Their object id. */
+  caller?: number;
   /** Where the function it is in begins. None when it is only a command left for later. */
   begins?: number;
   /** The wait it came out of. */
@@ -54,6 +56,14 @@ export interface CastEffect {
   refused: boolean;
   /** Unset when no script applied it. */
   command?: number;
+  /** What it is, as a GameEffectType. */
+  type: number;
+  /** What it was made with; what each number means depends on its type. */
+  numbers: number[];
+  /** How long the script asked for it to last. Infinite for one without an end, unset for one that is over at once. */
+  seconds?: number;
+  /** Where it was put, for one at a place. */
+  place?: CastPoint;
 }
 
 export interface CastHit {
@@ -76,7 +86,7 @@ export interface CastReach {
   /** Metres. Unset when a distance was read and not compared on the spot. */
   size?: number;
   shape: 'circle' | 'cone' | 'cylinder' | 'square' | 'distance';
-  asked: { name: string; position: CastPoint; distance: number; inside: boolean }[];
+  asked: { id?: number; name: string; position: CastPoint; distance: number; inside: boolean }[];
 }
 
 export interface CastPhase {
@@ -114,8 +124,13 @@ export interface CastOrder {
   /** Metres between the two when it begins. As they stand when left out. */
   apart?: number;
   saves: 'roll' | 'pass' | 'fail';
+  /** Every roll of the dice comes out average. They are rolled when left out. */
+  dice?: 'average';
   /** Everyone's own scripts stay quiet, so only the cast is seen. */
   quiet: boolean;
-  /** Goes on until the last of what it shows has faded, not only until nothing more happens. */
-  toTheEnd?: boolean;
+  /**
+   * When it is over. `quiet` is once nothing more happens, `faded` once the last of what it shows has gone too,
+   * and `given` as soon as its scripts have given all their commands.
+   */
+  until?: 'quiet' | 'faded' | 'given';
 }
