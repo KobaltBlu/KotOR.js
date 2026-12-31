@@ -7,6 +7,8 @@ import { ModuleCreatureAnimState } from "@core/enums/module/ModuleCreatureAnimSt
 import { applyLocalJump } from "@engine/actions/ActionJumpToPoint";
 import { GameOverManager } from "@engine/managers";
 import { resetAIStateMask } from "@engine/module/creature/aiState";
+import { isForcePushLocoActive } from "@engine/pathfinding/creatureLoco";
+import { clearForcePushLoco, finishForcePushSequence } from "@engine/pathfinding/forcePushLoco";
 import { GameState } from "@engine/runtime/GameState";
 import { Vector3 } from "@math";
 
@@ -104,11 +106,20 @@ export class StageState {
   }
 }
 
+/** Left to itself, someone lying down would get up first, or ease out of the pose they were in. */
+function standAtOnce(creature: Creature): void {
+  creature.resetAnimationState();
+  creature.setAnimationState(ModuleCreatureAnimState.PAUSE);
+  if (creature.model) creature.model.animationManager.currentAnimation = undefined;
+  creature.primeAnimationPose();
+}
+
 function restoreCreature(state: CreatureState): void {
   const { creature, position } = state;
-  for (const effect of creature.effects.slice()) {
-    if (!state.effects.has(effect)) creature.removeEffect(effect);
-  }
+  const came = () => creature.effects.filter((effect) => !state.effects.has(effect));
+  for (const effect of came()) creature.removeEffect(effect);
+  // A push leaves another effect behind when it goes.
+  for (const effect of came()) creature.removeEffect(effect);
   creature.disposeEndingVisuals();
   creature.damageList = [];
   creature.cancelCombat();
@@ -130,6 +141,11 @@ function restoreCreature(state: CreatureState): void {
   creature.deathAnimationPlayed = false;
   creature.getUpAnimationPlayed = false;
   creature.clearCorpseDestroyState();
-  creature.setAnimationState(ModuleCreatureAnimState.PAUSE);
+  if (isForcePushLocoActive(creature)) {
+    clearForcePushLoco(creature);
+    creature.setComputedPath(undefined);
+  }
+  finishForcePushSequence(creature);
   applyLocalJump(creature, position.x, position.y, position.z, state.facing);
+  standAtOnce(creature);
 }
