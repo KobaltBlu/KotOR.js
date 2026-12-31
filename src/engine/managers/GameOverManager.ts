@@ -62,6 +62,12 @@ export class GameOverManager {
   /** Milliseconds with at least one dead party member and no visible hostiles. */
   static combatClearMs = 0;
 
+  /**
+   * When set, called instead of ending the game: the party has fallen, or a
+   * script or the player ends it. Called again every frame the party is down.
+   */
+  static onGameEnd: (() => void) | null = null;
+
   /** The party member who fell last, for the death camera to look at. */
   static lastPartyMemberKilled: GameObject | undefined;
 
@@ -141,6 +147,11 @@ export class GameOverManager {
       }else{
         allDead = false;
       }
+    }
+
+    if(allDead && this.onGameEnd){
+      this.onGameEnd();
+      return;
     }
 
     if(allDead){
@@ -393,6 +404,10 @@ export class GameOverManager {
    * first shows the death message for five seconds, without a fade.
    */
   static EndGame(showDeathGui: boolean = false){
+    if(this.onGameEnd){
+      this.onGameEnd();
+      return;
+    }
     if(showDeathGui && GameState.GameKey == GameEngineType.KOTOR){
       if(!this.gameOver){
         this.SetGameOver(true);
@@ -427,6 +442,10 @@ export class GameOverManager {
    * Unload the module and return to the main menu.
    */
   static QuitToMainMenu(){
+    if(this.onGameEnd){
+      this.onGameEnd();
+      return;
+    }
     this.Reset();
     GameState.FadeOverlayManager.Stop();
     GameState.MenuManager.ClearMenus();

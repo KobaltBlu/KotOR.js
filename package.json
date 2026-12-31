@@ -34,6 +34,7 @@
     "tauri:test": "cargo test --manifest-path src-tauri/Cargo.toml",
     "electron:icon": "npx --yes electron-icon-builder@2.0.1 --input=src/assets/icon-256.png --output=src/assets/icons",
     "generate-manifest": "node scripts/generate-manifest.js",
+    "combat-report": "node scripts/combat-report.mjs",
     "compare-saves": "node scripts/run-ts.mjs scripts/compare-saves.ts",
     "export-mdl-ascii": "node scripts/run-ts.mjs scripts/export-mdl-ascii.ts",
     "export-dlg-json": "node scripts/run-ts.mjs scripts/export-dlg-json.ts",

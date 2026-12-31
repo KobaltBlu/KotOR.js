@@ -875,8 +875,10 @@ export class Module {
     //Remove all effects
     if(this){
       while(this.effects.length){
-        this.effects[0].dispose();
-        this.effects.shift();
+        const effect = this.effects.shift();
+        // One at a spot has a placeholder in the scene, which would stay there.
+        if(effect.object !== (this as any)) effect.object?.removeEffect(effect);
+        effect.dispose();
       }
     }
 

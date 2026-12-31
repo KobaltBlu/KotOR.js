@@ -31,6 +31,23 @@ export interface MergedNssSource {
   parts: SourcePart[];
 }
 
+/** Where the calls of a compiled script are in its source. Addresses count from the first instruction. */
+export interface NssSites {
+  /** In the order they are in the compiled script. */
+  functions: { address: number; name: string }[];
+  calls: Map<number, NssSite>;
+  /** Source of the script, under "", and of each include with a call in it. */
+  sources: Map<string, string[]>;
+  /** The source is not quite what the script was made from, so some calls have no place. */
+  partial?: boolean;
+}
+
+export interface NssSite {
+  /** Counts from 1, in the include when there is one. */
+  line: number;
+  include?: string;
+}
+
 const countLines = (text: string): number => text.split("\n").length;
 
 export function mergeNssSource(includes: Map<string, string>, script: string): MergedNssSource {
@@ -66,6 +83,28 @@ export function locateNssProblems(merged: MergedNssSource, errors: any[]): NssPr
       ...(part.include ? { include: part.include } : {}),
     };
   });
+}
+
+/** The compiler's call and function positions, placed in the files they are really in. */
+export function locateNssSites(
+  merged: MergedNssSource,
+  sites: { functions: readonly { address: number; name: string }[]; calls: readonly { address: number; line: number }[] },
+): NssSites {
+  const lines = merged.code.split("\n");
+  const located: NssSites = { functions: [...sites.functions], calls: new Map(), sources: new Map() };
+  for (const { address, line } of sites.calls) {
+    const part = merged.parts.find((p) => line >= p.firstLine && line <= p.lastLine);
+    if (!part) continue;
+    located.calls.set(address, { line: line - part.firstLine + 1, include: part.include });
+    const file = part.include ?? "";
+    if (!located.sources.has(file)) located.sources.set(file, lines.slice(part.firstLine - 1, part.lastLine));
+  }
+  return located;
+}
+
+/** The function an instruction is in. */
+export function functionAt(sites: NssSites, address: number): string | undefined {
+  return sites.functions.filter((each) => each.address <= address).pop()?.name;
 }
 
 /** "line 12: message", naming the include when it is in one. */

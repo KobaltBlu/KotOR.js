@@ -225,6 +225,8 @@ export class TabTextEditorState extends TabState {
       case 'ncs':
         return 'nwscript';
       case 'json':
+      case 'combat':
+      case 'hero':
         // `json` is registered via MonacoWebpackPlugin in webpack/Forge.js;
         // `txi` / `lyt` / `nwscript` are registered at runtime in ForgeState.initNWScriptParser / language services.
         return 'json';
@@ -338,7 +340,7 @@ export class TabTextEditorState extends TabState {
           });
         }else{
           this.loadEditorFile(file, undefined, (response) => {
-            this.encoding = (file?.ext || '').toLowerCase() === 'json' ? 'utf-8' : textEncodingOf(response.buffer);
+            this.encoding = ['json', 'combat', 'hero'].includes((file?.ext || '').toLowerCase()) ? 'utf-8' : textEncodingOf(response.buffer);
             this.code = decodeGameText(response.buffer);
             this.triggerLinterTimeout();
             
@@ -373,6 +375,17 @@ export class TabTextEditorState extends TabState {
 
   getSouthTabManager(){
     return this.#southTabManager;
+  }
+
+  /** Show the file as something else in Forge has just written it. */
+  showWritten(bytes: Uint8Array): void {
+    if(this.file) this.file.buffer = bytes;
+    const view = this.editor?.saveViewState();
+    this.code = decodeGameText(bytes);
+    this.triggerLinterTimeout();
+    this.processEventListener('onEditorFileLoad');
+    // Loading a file puts the cursor at its top.
+    if(view) setTimeout(() => this.editor?.restoreViewState(view), 0);
   }
 
   setCode(code: string = ``){

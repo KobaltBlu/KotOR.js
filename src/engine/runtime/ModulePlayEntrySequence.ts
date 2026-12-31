@@ -20,6 +20,8 @@ export interface ModulePlayEntryOptions {
   fade?: boolean;
   /** Host setup after spawn flag is resolved, before initAreaObjects. */
   prepare?: () => void | Promise<void>;
+  /** Host changes to who is in the area, after everyone has spawned and before the first tick. */
+  populated?: () => void | Promise<void>;
   /** Host finish after warm/fade (load screen, music, flags). */
   finalize?: () => void | Promise<void>;
 }
@@ -46,6 +48,9 @@ export class ModulePlayEntrySequence {
 
       GameState.module.area.enteredFromSave = loadingSave;
       await GameState.module.area.initAreaObjects(runSpawnScripts);
+      if(options.populated){
+        await options.populated();
+      }
       GameState.module.readyToProcessEvents = true;
       GameState.module.area.primePostLoadReveal();
       if(options.gpuWarm !== false){
