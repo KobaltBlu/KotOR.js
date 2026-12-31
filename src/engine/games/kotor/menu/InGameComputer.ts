@@ -100,7 +100,7 @@ export class InGameComputer extends GameMenu {
       }
       // Pointing at a reply highlights it; one click picks it.
       this.LB_REPLIES.onClicked = (_entry: DLGNode, _control: any, index: number) => {
-        if (index < 0 || GameState.CutsceneManager.isAcceptHeld()) return;
+        if (index < 0) return;
         const replyIndex = this.replyIndexMap[index];
         if (replyIndex === undefined) return;
         GameState.CutsceneManager.selectReplyAtIndex(replyIndex, false);
@@ -334,9 +334,13 @@ export class InGameComputer extends GameMenu {
     this.updateSkills();
   }
 
-  /** Up / down choose a reply, A picks it, the right stick scrolls the message. */
+  /** Up / down choose a reply, A picks it or skips the line, the right stick scrolls the message. */
   triggerControllerAPress() {
-    if(!this.LB_REPLIES?.isVisible() || GameState.CutsceneManager.isAcceptHeld()) return;
+    if(GameState.CutsceneManager.isAcceptHeld()) return;
+    if(!this.LB_REPLIES?.isVisible()){
+      GameState.CutsceneManager.playerSkip();
+      return;
+    }
     if(this.LB_REPLIES.selectedItem) this.acceptHighlightedReply();
     else if(this.LB_REPLIES.children.length) this.LB_REPLIES.setSelectedControl(0, false);
   }

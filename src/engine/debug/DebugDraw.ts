@@ -13,6 +13,8 @@ export enum DebugDrawChannel {
   COLLISION = 'collision',
   /** The debugger's scene overview pins (shown while the overview asks for them). */
   OVERVIEW = 'overview',
+  /** What a script's area checks reach (shown while a cast is being recorded or looked at). */
+  REACH = 'reach',
 }
 
 interface DebugDrawEntryBase {

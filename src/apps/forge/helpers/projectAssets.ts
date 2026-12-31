@@ -48,7 +48,7 @@ class ProjectAssets implements KotOR.ProjectFiles {
     try {
       this.written.set(name, await ProjectFileSystem.modifiedTime(path));
       const data = await ProjectFileSystem.readFile(path);
-      return data?.length ? data : undefined;
+      return data && !KotOR.ResourceLoader.isUnusable(resId, data) ? data : undefined;
     } catch (e) {
       console.warn(`The project's ${path} could not be read`, e);
       return undefined;

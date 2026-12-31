@@ -1,4 +1,4 @@
-import { multiplayerArchives } from "@engine/multiplayer/mods/multiplayerMods";
+import { isModArchive, multiplayerArchives } from "@engine/multiplayer/mods/multiplayerMods";
 import { isMultiplayerGuest, sharedVisuals } from "@engine/multiplayer/multiplayerRole";
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
@@ -784,6 +784,9 @@ export class Module {
       this.transWP = null;
     }catch(e){
       console.error(e);
+    }finally{
+      // What comes into the area from here on may come from the .hak.
+      ResourceLoader.releaseHeldFiles();
     }
   }
 
@@ -897,8 +900,10 @@ export class Module {
     //Remove all effects
     if(this){
       while(this.effects.length){
-        this.effects[0].dispose();
-        this.effects.shift();
+        const effect = this.effects.shift();
+        // One at a spot has a placeholder in the scene, which would stay there.
+        if(effect.object !== (this as any)) effect.object?.removeEffect(effect);
+        effect.dispose();
       }
     }
 
@@ -1067,75 +1072,82 @@ export class Module {
   }
 
   /**
-   * The archives a module loads from, the one that wins first: its saved state,
-   * then its .mod if there is one, otherwise its .rim files. A .mod stands on
-   * its own, so nothing from the .rim files (or TSL's _dlg.erf) mixes with it.
+   * The archives a module loads from, the one that wins first. Multiplayer mods
+   * come before all of the module's own. Of those its .rim files come first, then
+   * its saved state, then its .mod if there is one, or else TSL's _dlg.erf. The
+   * lips come last, the shared ones first. A .mod stands on its own, so nothing
+   * from the .rim files (or _dlg.erf) mixes with it.
    */
   static async GetModuleArchives(modName = ''): Promise<(RIMObject|ERFObject)[]> {
-    const archives: any[] = [];
-    let archive = undefined;
+    const archives: (RIMObject|ERFObject)[] = [];
+    const add = (archive: unknown): boolean => {
+      if(!(archive instanceof ERFObject || archive instanceof RIMObject)) return false;
+      archives.push(archive);
+      return true;
+    };
 
     const isModuleSaved = await CurrentGame.IsModuleSaved(modName);
-    let hasMod = false;
 
     try{
-      if(isModuleSaved){
-        archive = await CurrentGame.GetModuleRim(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
-      }
-
       archives.push(...await multiplayerArchives(modName));
 
-      //Locate the module's MOD file
-      archive = await Module.GetModuleMod(modName);
-      if(archive instanceof ERFObject){
-        hasMod = true;
-        archives.push(archive);
+      const mod = await Module.GetModuleMod(modName);
+
+      if(!mod){
+        // A saved module's state stands in for its first .rim file.
+        if(!isModuleSaved) add(await Module.GetModuleRimA(modName));
+        add(await Module.GetModuleRimB(modName));
       }
 
-      if(!hasMod){
-        //Locate the module's RIM file
-        if(!isModuleSaved){
-          archive = await Module.GetModuleRimA(modName);
-          if(archive instanceof RIMObject){
-            archives.push(archive);
-          }
-        }
+      if(isModuleSaved) add(await CurrentGame.GetModuleRim(modName));
 
-        //Locate the module's RIM_S file
-        archive = await Module.GetModuleRimB(modName);
-        if(archive instanceof RIMObject){
-          archives.push(archive);
-        }
+      if(mod){
+        add(mod);
+      }else if(GameState.GameKey == GameEngineType.TSL){
+        add(await Module.GetModuleDLG(modName));
       }
 
-      //Locate the module's LIPs file
-      archive = await Module.GetModuleLips(modName);
-      if(archive instanceof ERFObject){
-        archives.push(archive);
-      }
-
-      //Locate the global LIPs file
-      archive = await Module.GetModuleLipsLoc();
-      if(archive instanceof ERFObject){
-        archives.push(archive);
-      }
-
-      //Locate the module's dialog MOD file (TSL)
-      if(GameState.GameKey == GameEngineType.TSL && !hasMod){
-        archive = await Module.GetModuleDLG(modName);
-        if(archive instanceof ERFObject){
-          archives.push(archive);
-        }
-      }
+      add(await Module.GetModuleLipsLoc());
+      add(await Module.GetModuleLips(modName));
     }catch(e){
       console.error(e);
     }
-    
-    //Return the archive array
+
     return archives;
+  }
+
+  /**
+   * The .hak files opened so far, the newest first. They stay open until the
+   * game is closed, behind the files of every module loaded after them.
+   */
+  static openHaks: ERFObject[] = [];
+
+  /** What an area is built from. It is read before the module's .hak is opened. */
+  static readonly AreaDataTypes: ReadonlySet<number> = new Set([
+    'ifo', 'are', 'git', 'pth', 'lyt', 'wok', 'dwk', 'pwk',
+    'utc', 'utd', 'ute', 'uti', 'utm', 'utp', 'uts', 'utt', 'utw',
+  ].map((ext) => ResourceTypes[ext]));
+
+  /**
+   * Open the .hak a module names. It comes behind the .rim files and before the
+   * rest, but an area's own data still comes from the module while it loads. One
+   * that was open already is read again and keeps its place.
+   */
+  static async openHak(resRef: string, archives: (RIMObject|ERFObject)[]): Promise<void> {
+    const hak = await Module.GetModuleHak(resRef);
+    const open = Module.openHaks.findIndex((other) => other.resource_path.toLowerCase() === hak.resource_path.toLowerCase());
+    if(open >= 0){
+      Module.openHaks[open] = hak;
+      await ResourceLoader.InitModuleCache([...archives, ...Module.openHaks]);
+      return;
+    }
+    const mods = archives.filter(isModArchive);
+    const own = archives.filter((archive) => !isModArchive(archive));
+    const isRim = (archive: RIMObject|ERFObject) => archive instanceof RIMObject;
+    await ResourceLoader.InitModuleCache([
+      ...mods, ...own.filter(isRim), hak, ...own.filter((archive) => !isRim(archive)), ...Module.openHaks,
+    ], { archive: hak, types: Module.AreaDataTypes });
+    Module.openHaks.unshift(hak);
   }
 
   static async GetModuleProjectArchives(modName = ''): Promise<(RIMObject|ERFObject)[]> {
@@ -1254,13 +1266,13 @@ export class Module {
       if(!GameState.isLoadingSave){
         GameState.InventoryManager.registerCarriedItems();
       }
-      await ResourceLoader.InitModuleCache(archives);
+      await ResourceLoader.InitModuleCache([...archives, ...Module.openHaks]);
       const ifo_data = await ResourceLoader.loadResource(ResourceTypes['ifo'], 'module');
       const ifo = new GFFObject(ifo_data);
       module.setFromIFO(ifo, GameState.isLoadingSave);
       if(module.hak){
-        // Its files come before the module's own. Without it the module can't load.
-        await ResourceLoader.InitModuleCache([await Module.GetModuleHak(module.hak), ...archives]);
+        // Without it the module can't load.
+        await Module.openHak(module.hak, archives);
       }
       if(transitionCalendar){
         module.timeManager.pauseDay = transitionCalendar.pauseDay;

@@ -54,6 +54,20 @@ afterEach(async () => {
   ResourceLoader.OverrideFiles.clear();
 });
 
+describe('whether there is a texture', () => {
+  it('counts the texture packs, module files and Override', async () => {
+    KEYManager.Key = { getFileKey: (): undefined => undefined } as any;
+    expect(await loader.hasTexture('WALL')).toBe(true);
+    packs.clear();
+    expect(await loader.hasTexture('wall')).toBe(false);
+    await ResourceLoader.InitModuleCache([erf(TGA, 2)]);
+    expect(await loader.hasTexture('wall')).toBe(true);
+    await ResourceLoader.InitModuleCache([]);
+    loose(TGA, 3);
+    expect(await loader.hasTexture('wall')).toBe(true);
+  });
+});
+
 describe('where a .tpc is read from', () => {
   it('the texture pack, then the module, the patch archive and Override before it', async () => {
     expect(await found()).toBe(1);

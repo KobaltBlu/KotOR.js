@@ -9,7 +9,9 @@ import { GameFolderLoader } from '@core/loaders/GameFolderLoader';
 import { GameFileSystem } from '@core/filesystem/GameFileSystem';
 import { ApplicationProfile } from '@core/utility/ApplicationProfile';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
-import { ResourceLoader } from '@core/loaders/ResourceLoader';
+import { ResourceLoader, ResourceSource } from '@core/loaders/ResourceLoader';
+import { TwoDAObject } from '@core/resource/TwoDAObject';
+import { LazyTwoDAMap, TwoDAManager } from '@core/managers/TwoDAManager';
 import { ResourceTypes } from '@core/resource/ResourceTypes';
 
 const key = ApplicationProfile.GameKey;
@@ -69,6 +71,45 @@ describe('Override and the module archives', () => {
     await ResourceLoader.setPatchArchives([patch]);
     await ResourceLoader.InitModuleCache([module]);
     expect(await load('tga', 'wall')).toBe(5);
+  });
+});
+
+describe('an empty file in Override', () => {
+  const empty = async (...names: string[]) => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    jest.spyOn(GameFileSystem, 'readFile').mockResolvedValue(new Uint8Array(0) as any);
+    for(const name of names) disk[inOverride(name)] = 0;
+    await GameFolderLoader.loadOverride();
+    return warn;
+  };
+
+  it.each(['git', 'utc', 'tga'])('hides every other .%s', async (ext) => {
+    const type = ResourceTypes[ext];
+    const patch = new ERFObject(), module = new ERFObject();
+    patch.addResource('hidden', type, new Uint8Array([5]));
+    module.addResource('hidden', type, new Uint8Array([1]));
+    await ResourceLoader.setPatchArchives([patch]);
+    await ResourceLoader.InitModuleCache([module]);
+    const warn = await empty(`hidden.${ext}`);
+
+    for(let i = 0; i < 2; i++) await expect(load(ext, 'hidden')).rejects.toThrow('not found');
+    expect(ResourceLoader.loadCachedResource(type, 'hidden')).toBeNull();
+    expect(ResourceLoader.findSource(type, 'hidden')).toBe(ResourceSource.OVERRIDE);
+    expect(warn.mock.calls.filter(([text]) => String(text).includes(`hidden.${ext}`))).toHaveLength(1);
+  });
+
+  it('hides a table of the game', async () => {
+    const table = new TwoDAObject();
+    table.columns = ['__rowlabel', 'label'];
+    table.rows = { 0: { __index: 0, __rowlabel: '0', label: 'x' } };
+    table.RowCount = 1;
+    const tables = TwoDAManager.datatables as LazyTwoDAMap;
+    tables.setRaw('shown', table.toExportBuffer());
+    tables.setRaw('hiddentable', table.toExportBuffer());
+    await empty('hiddentable.2da');
+    expect(tables.get('shown')?.rows[0].label).toBe('x');
+    expect(tables.get('hiddentable')).toBeUndefined();
+    tables.clear();
   });
 });
 

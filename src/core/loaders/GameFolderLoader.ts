@@ -166,8 +166,16 @@ export class GameFolderLoader {
       }
     }
     await forEachLimited(validOverrideFiles.filter(({ resId }) => readNow.has(resId)), 16, async ({ f, resRef, resId }) => {
-      const buffer = await GameFileSystem.readFile(f);
-      if(!buffer || !buffer.length) return;
+      const buffer = await GameFileSystem.readFile(f).catch((e: unknown): undefined => {
+        ResourceLoader.reportBadOverrideFile(f, e);
+        return undefined;
+      });
+      if(!buffer?.length){
+        // It still hides the game's own copy.
+        ResourceLoader.reportBadOverrideFile(f);
+        ResourceLoader.registerOverrideFile(resId, resRef, f);
+        return;
+      }
       ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, buffer);
     });
   }

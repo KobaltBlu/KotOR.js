@@ -64,6 +64,20 @@ describe("textures", () => {
     expect([...(await KotOR.TextureLoader.tpcLoader.findTPC("wall")).buffer]).toEqual([8]);
   });
 
+  test.each(["project", "Override"])("an empty MDX in the %s is one, for a model without shapes, but an empty picture is none", async (where) => {
+    const { mdx } = KotOR.ResourceTypes;
+    if (where === "project") {
+      put("v_mine.mdx", []);
+      put("wall.tga", []);
+    } else {
+      jest.spyOn(KotOR.GameFileSystem, "readFile").mockResolvedValue(new Uint8Array() as never);
+      KotOR.ResourceLoader.registerOverrideFile(mdx, "v_mine", "Override/v_mine.mdx");
+      KotOR.ResourceLoader.registerOverrideFile(TGA(), "wall", "Override/wall.tga");
+    }
+    expect(await load(mdx, "v_mine")).toEqual([]);
+    await expect(load(TGA(), "wall")).rejects.toThrow("not found");
+  });
+
   test("leave files of other kinds to the game", async () => {
     KotOR.ResourceLoader.setCache("override", KotOR.ResourceTypes.utc, "guard", new Uint8Array([1]));
     put("guard.utc", [9]);

@@ -216,10 +216,11 @@ describe("GpuParticleSystem.encode", () => {
     live.forEach((emitter, i) => {
       const { range } = emitter.mesh.instances!;
       const first = range!.offset / 96 + 2;
-      expect(slots[i]).toEqual(Array.from({ length: emitter.control.highWater }, (_, n) => first + n));
-      expect((first + emitter.control.highWater) * 96).toBeLessThanOrEqual(range!.offset + range!.size);
+      const { first: oldest, liveCount, capacity } = emitter.control;
+      expect(slots[i]).toEqual(Array.from({ length: liveCount }, (_, n) => first + (oldest + n) % capacity));
+      expect(Math.max(...slots[i], 0) * 96).toBeLessThan(range!.offset + range!.size);
     });
-    expect(live[0].control.highWater).toBeGreaterThan(64);
+    expect(live[0].control.liveCount).toBeGreaterThan(64);
     expect(bindGroups()).toBe(made); // bound once, not every frame
 
     // Nothing ticked since: nothing to step.
@@ -302,13 +303,25 @@ describe("ParticleStore", () => {
     const range = s.allocate(10);
     const larger = s.enlarge(range, 50);
     expect(larger.capacity).toBe(50);
-    expect(copies).toHaveLength(2);
     expect(copies[0]).toMatchObject({ from: s.buffer, at: range.offset, size: range.size });
-    expect(copies[1]).toMatchObject({ from: copies[0].to, to: s.buffer, toAt: larger.offset, size: range.size });
     expect(copies[0].to).not.toBe(s.buffer);
+    expect(moves(copies, larger.offset)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     // The old place is free again.
     expect(s.allocate(10).offset).toBe(range.offset);
   });
+
+  it("puts the oldest particle first when it enlarges a range", () => {
+    const { store: s, copies } = store();
+    const larger = s.enlarge(s.allocate(10), 50, 7);
+    expect(moves(copies, larger.offset)).toEqual([0, 1, 9, 10, 11, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
+  /** Which of the old range's records each record of the new one was copied from. */
+  function moves(copies: { at: number; toAt: number; size: number }[], offset: number): number[] {
+    const out: number[] = [];
+    for (const { at, toAt, size } of copies.slice(1)) for (let i = 0; i < size / 96; i++) out[(toAt - offset) / 96 + i] = at / 96 + i;
+    return out;
+  }
 });
 
 describe("the emitter header", () => {
@@ -325,7 +338,7 @@ describe("the emitter header", () => {
 
   it("goes up once, and again only when something in it changes", () => {
     const { system, count, last } = headers();
-    const emitter = createGpuEmitter(system, emitterNode({}, FOUNTAIN), textures, []) as GpuEmitter;
+    const emitter = createGpuEmitter(system, emitterNode({ updateMode: 'Single' }, FOUNTAIN), textures, []) as GpuEmitter;
     for (let i = 0; i < 10; i++) emitter.update(0.05, at(i));
     expect(count()).toBe(1);
     // A value no float32 holds exactly is still the same value next frame.

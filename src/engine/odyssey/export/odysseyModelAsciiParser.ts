@@ -622,10 +622,10 @@ function parseMeshBody(
       const n = s.takeInt();
       mesh.colorIndices = [];
       for (let i = 0; i < n; i++) mesh.colorIndices.push(s.takeInt());
-    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = resourceName(s.take().text);
-    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = resourceName(s.take().text);
-    else if (w === "texture2") mesh.textureMap3 = cleanName(s.take().text);
-    else if (w === "texture3") mesh.textureMap4 = cleanName(s.take().text);
+    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = resourceName(s.takeOnLine(p.line));
+    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = resourceName(s.takeOnLine(p.line));
+    else if (w === "texture2") mesh.textureMap3 = cleanName(s.takeOnLine(p.line));
+    else if (w === "texture3") mesh.textureMap4 = cleanName(s.takeOnLine(p.line));
     else if (w === "verts") {
       verts = flatRows(takeRows(s, p.line, 3), 3);
       populateMeshVertexAttributes(mesh, { vertices: verts, verticesCount: verts.length / 3 });
@@ -739,11 +739,15 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "xgrid") em.gridX = s.takeInt();
     else if (w === "ygrid") em.gridY = s.takeInt();
     else if (w === "spawntype") em.spaceType = s.takeInt();
-    else if (w === "update") em.updateMode = s.take().text;
-    else if (w === "render") em.renderMode = s.take().text;
-    else if (w === "blend") em.blendMode = s.take().text;
-    else if (w === "texture") em.textureResRef = cleanName(s.take().text);
-    else if (w === "chunkname") em.chunkResRef = cleanName(s.take().text);
+    else if (w === "update") em.updateMode = s.takeOnLine(p.line);
+    else if (w === "render") em.renderMode = s.takeOnLine(p.line);
+    else if (w === "blend") em.blendMode = s.takeOnLine(p.line);
+    else if (w === "texture") em.textureResRef = cleanName(s.takeOnLine(p.line));
+    else if (w === "chunkname") {
+      // None is an empty name in the games' own models: they give up on a model whose chunk "null" they cannot find.
+      const name = cleanName(s.takeOnLine(p.line));
+      em.chunkResRef = name === "null" ? "" : name;
+    }
     else if (w === "twosidedtex") em.twoSidedTex = s.takeInt();
     else if (w === "loop") em.loop = s.takeInt();
     else if (w === "renderorder") em.renderOrder = s.takeInt();
@@ -788,7 +792,8 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
       if (s.takeNumber()) em.nFlags |= OdysseyModelEmitterFlag.DEPTH_TEXTURE;
       else em.nFlags &= ~OdysseyModelEmitterFlag.DEPTH_TEXTURE;
     } else if (w === "emitterflag13") {
-      s.takeNumber();
+      if (s.takeNumber()) em.nFlags |= OdysseyModelEmitterFlag.RANDOM_ORDER;
+      else em.nFlags &= ~OdysseyModelEmitterFlag.RANDOM_ORDER;
     } else if (applyGeometryController(em, w, s)) {
       void 0;
     } else {
@@ -845,7 +850,7 @@ function parseReferenceBody(ref: OdysseyModelNodeReference, s: MDLAsciiTokenStre
     const w = p.text.toLowerCase();
     if (w === "endnode") return;
     s.take();
-    if (w === "refmodel") ref.modelName = cleanName(s.take().text);
+    if (w === "refmodel") ref.modelName = cleanName(s.takeOnLine(p.line));
     else if (w === "reattachable") ref.reattachable = s.takeInt();
     else if (w === "parent") (ref as OdysseyModelNode & { _asciiParent?: string })._asciiParent = cleanName(s.take().text);
     else if (applyGeometryController(ref, w, s)) {
@@ -934,11 +939,13 @@ function parseKeyedList(
         const y = (vals[1] ?? 0) - gpos.y;
         const z = (vals[2] ?? 0) - gpos.z;
         const fr: IOdysseyControllerFrameGeneric = { time, x, y, z, isBezier: false } as any;
-        if (vals.length >= 12) {
+        // Older KotOR.js exports repeat the point, as an offset, before its two handles.
+        const handles = vals.length >= 12 ? 6 : vals.length >= 9 ? 3 : 0;
+        if (handles) {
           fr.isBezier = true;
-          fr.a = new Vector3(vals[3], vals[4], vals[5]);
-          fr.b = new Vector3(vals[6], vals[7], vals[8]);
-          fr.c = new Vector3(vals[9], vals[10], vals[11]);
+          fr.a = new Vector3(x, y, z);
+          fr.b = new Vector3(vals[handles], vals[handles + 1], vals[handles + 2]);
+          fr.c = new Vector3(vals[handles + 3], vals[handles + 4], vals[handles + 5]);
         }
         frames.push(fr);
       } else {
@@ -951,12 +958,14 @@ function parseKeyedList(
       frames.push({ time, value: vals[0] ?? 0 } as IOdysseyControllerFrameGeneric);
     } else if (spec.bezier) {
       if (defaultCols === 3) {
-        frames.push({
-          time,
-          x: vals[0] ?? 0,
-          y: vals[1] ?? 0,
-          z: vals[2] ?? 0,
-        } as IOdysseyControllerFrameGeneric);
+        const fr = { time, x: vals[0] ?? 0, y: vals[1] ?? 0, z: vals[2] ?? 0, isBezier: false } as IOdysseyControllerFrameGeneric;
+        if (vals.length >= 9) {
+          fr.isBezier = true;
+          fr.a = new Vector3(vals[0], vals[1], vals[2]);
+          fr.b = new Vector3(vals[3], vals[4], vals[5]);
+          fr.c = new Vector3(vals[6], vals[7], vals[8]);
+        }
+        frames.push(fr);
       } else {
         frames.push({ time, value: vals[0] ?? 0 } as IOdysseyControllerFrameGeneric);
       }
@@ -1096,6 +1105,8 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   model.geometryHeader.modelName = gn;
 
   const pending: { node: OdysseyModelNode; kind: string }[] = [];
+  /** How far into the name list each name has been matched, for nodes that share one. */
+  const matched = new Map<string, number>();
 
   while (!s.eof) {
     const p = s.peek()!;
@@ -1139,7 +1150,8 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
       const node = instantiateNode(kind, undefined);
       node.name = nodeName;
       node.setType(nodeKindToType(kind));
-      const ni = model.names.indexOf(nodeName);
+      const ni = model.names.indexOf(nodeName, matched.get(nodeName) ?? 0);
+      if (ni >= 0) matched.set(nodeName, ni + 1);
       node.nameIndex = ni >= 0 ? ni : 0;
       node.padding = 0;
       node.offsetToRoot = 0;
@@ -1180,20 +1192,23 @@ function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   }
 
   for (const { node } of pending) {
-    model.nodes.set(node.name, node);
+    if (!model.nodes.has(node.name)) model.nodes.set(node.name, node);
   }
+  /** The latest node of each name so far: a parent several nodes share the name of is the nearest one above. */
+  const above = new Map<string, OdysseyModelNode>();
   for (const { node } of pending) {
     const pn = (node as OdysseyModelNode & { _asciiParent?: string })._asciiParent;
     const parentName = pn ? cleanName(pn) : "null";
     if (parentName === "null" || parentName === "") {
       node.parent = null as any;
     } else {
-      const p = model.nodes.get(parentName);
-      if (p) {
+      const p = above.get(parentName) ?? model.nodes.get(parentName);
+      if (p && p !== node) {
         node.setParent(p);
         p.children.push(node);
       }
     }
+    above.set(node.name, node);
   }
 
   let root: OdysseyModelNode | undefined;

@@ -3,9 +3,9 @@ import { EventListenerModel } from "@apps/forge/EventListenerModel";
 import type { RecoveryCopy } from "@apps/forge/recovery/recoveryStore";
 import { TabStoreState } from "@apps/forge/interfaces/TabStoreState";
 import { 
-  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabAREEditorState, TabBIKPlayerState, TabCombatSimState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
   TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
-  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
+  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSpellBuilderState, TabSSFEditorState, TabTextEditorState,
   TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,
   TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState, TabState
 } from "@apps/forge/states/tabs";
@@ -19,9 +19,9 @@ type RestorableTab = new (options: { editorFile?: EditorFile }) => TabState;
  * when it loads.
  */
 const restorableTab = (type: string): RestorableTab | undefined => ({
-  TabAREEditorState, TabBIKPlayerState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
+  TabAREEditorState, TabBIKPlayerState, TabCombatSimState, TabDLGEditorState, TabERFEditorState, TabGFFEditorState, TabGUIEditorState,
   TabHexEditorState, TabIFOEditorState, TabImageViewerState, TabJRLEditorState, TabLIPEditorState, TabLYTEditorState,
-  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSSFEditorState, TabTextEditorState,
+  TabModelViewerState, TabPTHEditorState, TabQuickStartState, TabSaveGameEditorState, TabSpellBuilderState, TabSSFEditorState, TabTextEditorState,
   TabTLKEditorState, TabTwoDAEditorState, TabUTCEditorState, TabUTDEditorState, TabUTEEditorState, TabUTIEditorState,
   TabUTMEditorState, TabUTPEditorState, TabUTSEditorState, TabUTTEditorState, TabUTWEditorState, TabWOKEditorState,
 } as Record<string, RestorableTab>)[type];

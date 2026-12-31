@@ -33,23 +33,98 @@ beforeEach(() => {
 });
 afterEach(() => { jest.restoreAllMocks(); });
 
-it('clicks and Enter do nothing for three quarters of a second after a line starts or ends', () => {
-  let now = 1000;
-  jest.spyOn(performance, 'now').mockImplementation(() => now);
-  const shown = jest.spyOn(CutsceneManager, 'showReplies').mockImplementation(() => undefined);
-  jest.spyOn(CutsceneManager, 'isWaitingForBars').mockReturnValue(false);
-  cutscene.active = true;
-  cutscene.isListening = true;
-  cutscene.paused = false;
-  cutscene.audioEmitter = { stop(){} };
-  cutscene.currentEntry = { skippable: true, checkList: { isSkipped: false }, resetLIP(){} };
-  cutscene.holdAccept();
-  now += 749;
-  cutscene.playerAccept();
-  expect(shown).not.toHaveBeenCalled();
-  now += 1;
-  cutscene.playerAccept();
-  expect(shown).toHaveBeenCalledTimes(1);
+describe('skipping right after a line starts or ends', () => {
+  let now: number;
+  let shown: jest.SpiedFunction<typeof CutsceneManager.showReplies>;
+
+  const line = () => ({ skippable: true, checkList: { isSkipped: false }, resetLIP(){} });
+
+  beforeEach(() => {
+    now = 1000;
+    jest.spyOn(performance, 'now').mockImplementation(() => now);
+    shown = jest.spyOn(CutsceneManager, 'showReplies').mockImplementation(() => undefined);
+    jest.spyOn(CutsceneManager, 'isWaitingForBars').mockReturnValue(false);
+    cutscene.active = true;
+    cutscene.isListening = true;
+    cutscene.paused = false;
+    cutscene.pendingReplyWait = undefined;
+    cutscene.audioEmitter = { stop(){} };
+    cutscene.currentEntry = line();
+    cutscene.holdAccept();
+  });
+
+  it('Enter does nothing for three quarters of a second', () => {
+    now += 749;
+    cutscene.playerAccept();
+    expect(shown).not.toHaveBeenCalled();
+    now += 1;
+    cutscene.playerAccept();
+    expect(shown).toHaveBeenCalledTimes(1);
+  });
+
+  it('a click works at once, on one line after another', () => {
+    cutscene.playerSkip();
+    cutscene.currentEntry = line();
+    cutscene.holdAccept();
+    cutscene.playerSkip();
+    expect(shown).toHaveBeenCalledTimes(2);
+  });
+
+  it('one click does not skip the same line twice', () => {
+    cutscene.playerSkip();
+    cutscene.playerSkip();
+    expect(shown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('skipping the pause of a blank reply', () => {
+  const next = { text: 'next' };
+  let showEntry: jest.SpiedFunction<typeof CutsceneManager.showEntry>;
+
+  beforeEach(() => {
+    showEntry = jest.spyOn(CutsceneManager, 'showEntry').mockImplementation(() => undefined);
+    jest.spyOn(CutsceneManager, 'isWaitingForBars').mockReturnValue(false);
+    cutscene.active = true;
+    cutscene.isListening = true;
+    cutscene.paused = false;
+    cutscene.currentEntry = undefined;
+    cutscene.pendingReplyWait = { reply: { skippable: true, waitFlags: 0 }, entry: next, remainingMs: 2000 };
+  });
+  afterEach(() => { cutscene.pendingReplyWait = undefined; });
+
+  it('goes straight to the next line, once', () => {
+    cutscene.playerSkip();
+    cutscene.playerSkip();
+    cutscene.tickReplyWait(5);
+    expect(showEntry.mock.calls).toEqual([[next]]);
+  });
+
+  it('is not possible in an unskippable conversation, on an unskippable reply, or while paused', () => {
+    cutscene.dialog.skippable = false;
+    cutscene.playerSkip();
+    cutscene.dialog.skippable = true;
+    cutscene.pendingReplyWait.reply.skippable = false;
+    cutscene.playerSkip();
+    cutscene.pendingReplyWait.reply.skippable = true;
+    cutscene.paused = true;
+    cutscene.playerSkip();
+    expect(showEntry).not.toHaveBeenCalled();
+    expect(cutscene.pendingReplyWait).toBeDefined();
+  });
+});
+
+it('knows whether what is being said can be skipped', () => {
+  cutscene.pendingReplyWait = undefined;
+  cutscene.currentEntry = { skippable: true };
+  expect(cutscene.isLineSkippable()).toBe(true);
+  cutscene.currentEntry = { skippable: false };
+  expect(cutscene.isLineSkippable()).toBe(false);
+  cutscene.currentEntry = { skippable: true };
+  cutscene.dialog.skippable = false;
+  expect(cutscene.isLineSkippable()).toBe(false);
+  cutscene.dialog.skippable = true;
+  cutscene.currentEntry = undefined;
+  expect(cutscene.isLineSkippable()).toBe(false);
 });
 
 describe('the full-screen look of a shot', () => {

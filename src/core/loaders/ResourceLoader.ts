@@ -86,6 +86,11 @@ export class ResourceLoader {
   };
   static ModuleArchives: (RIMObject | ERFObject)[] = [];
 
+  /** One module archive whose files of some types don't count yet. */
+  static HeldBack: { archive: RIMObject | ERFObject, types: ReadonlySet<number> } | undefined;
+  /** What each module archive holds, kept only while something is held back. */
+  static #moduleEntries: { archive: RIMObject | ERFObject, entries: [number, string, Uint8Array][] }[] = [];
+
   /** Resource types read synchronously at runtime (loadCachedResource), so kept in memory. */
   static readonly TemplateTypes: number[] = [
     ResourceTypes['ncs'], ResourceTypes['utc'], ResourceTypes['uti'],
@@ -96,8 +101,27 @@ export class ResourceLoader {
 
   static readonly PictureTypes: number[] = [ResourceTypes['tpc'], ResourceTypes['dds'], ResourceTypes['4pc'], ResourceTypes['tga']];
 
-  /** Override files known by name but not read yet: resType -> resref -> path. */
+  /**
+   * Override files known by name but not read yet: resType -> resref -> path.
+   * An empty or unreadable one stays here. It still counts as the file, so it
+   * hides every other copy and the resource can't be loaded.
+   */
   static OverrideFiles: Map<number, Map<string, string>> = new Map();
+  static #badOverrideFiles: Set<string> = new Set();
+
+  /** Say once that a file in Override can't be used. */
+  static reportBadOverrideFile(file: string, reason?: unknown): void {
+    if(ResourceLoader.#badOverrideFiles.has(file)) return;
+    ResourceLoader.#badOverrideFiles.add(file);
+    console.warn(
+      `${file} ${reason ? "can't be read" : 'is empty'}. It hides the game's own copy, so nothing loads in its place. `
+      + 'Remove it from Override to get the original back.', ...(reason ? [reason] : []));
+  }
+
+  /** In Override, but not read yet or not usable. */
+  private static hasUnreadOverrideFile(resId: number, resRef: string): boolean {
+    return !!ResourceLoader.OverrideFiles.get(resId)?.has(resRef);
+  }
 
   /** patch.erf and the like, first one first: their files come after Override and before everything else. */
   static PatchArchives: ERFObject[] = [];
@@ -140,14 +164,23 @@ export class ResourceLoader {
     try{
       data = await GameFileSystem.readFile(file);
     }catch(e){
-      console.error('ResourceLoader: failed to read override file', file, e);
+      ResourceLoader.reportBadOverrideFile(file, e);
+      return undefined;
     }
-    if(!data?.length) return undefined;
+    if(!data || ResourceLoader.isUnusable(resId, data)){
+      ResourceLoader.reportBadOverrideFile(file);
+      return undefined;
+    }
     if(!ResourceLoader.PictureTypes.includes(resId)){
       ResourceLoader.setCache(CacheScope.OVERRIDE, resId, resRef, data);
       ResourceLoader.OverrideFiles.get(resId)?.delete(resRef);
     }
     return data;
+  }
+
+  /** An empty file is no use, but for a model's MDX: one of particles and lights alone has no shapes to put there. */
+  static isUnusable(resId: number, data: Uint8Array): boolean {
+    return !data.length && resId !== ResourceTypes['mdx'];
   }
 
   static hasOverrideFile(resId: number, resRef: string): boolean {
@@ -162,7 +195,7 @@ export class ResourceLoader {
     if(ResourceLoader.ProjectFiles?.has(resId, resRef)) return ResourceSource.PROJECT;
     if(ResourceLoader.hasOverrideFile(resId, resRef)) return ResourceSource.OVERRIDE;
     if(ResourceLoader.PatchArchives.some((archive) => archive.hasResource(resRef, resId))) return ResourceSource.ERF;
-    const archive = ResourceLoader.ModuleArchives.find((archive) => archive.hasResource(resRef, resId));
+    const archive = ResourceLoader.ModuleArchives.find((archive) => !ResourceLoader.isHeldBack(archive, resId) && archive.hasResource(resRef, resId));
     if(archive) return isRIMArchive(archive) ? ResourceSource.RIM : ResourceSource.ERF;
     return KEYManager.Key?.getFileKey(resRef, resId) ? ResourceSource.KEY : ResourceSource.NONE;
   }
@@ -260,25 +293,35 @@ export class ResourceLoader {
     }));
   }
 
-  /** Cache what the module's archives hold; of two resources alike, the first is kept. */
-  static async InitModuleCache(archives: (RIMObject|ERFObject)[]){
+  /**
+   * Cache what the module's archives hold; of two resources alike, the first is kept.
+   * @param heldBack files that only count once releaseHeldFiles is called.
+   */
+  static async InitModuleCache(archives: (RIMObject|ERFObject)[], heldBack?: typeof ResourceLoader.HeldBack){
     ResourceLoader.ClearCache(CacheScope.MODULE);
     this.ModuleArchives = archives;
-    await ResourceLoader.#cacheArchives(archives);
+    this.HeldBack = heldBack;
+    this.#moduleEntries = [];
+    const loaded = await ResourceLoader.#readArchives(archives);
+    ResourceLoader.#fillModuleCache(loaded);
+    if(heldBack) this.#moduleEntries = loaded;
   }
 
   /** Puts these archives before those of the module that is loaded. */
   static async AddModuleArchives(archives: (RIMObject|ERFObject)[]){
     this.ModuleArchives = [...archives, ...this.ModuleArchives];
-    await ResourceLoader.#cacheArchives(archives);
+    const loaded = await ResourceLoader.#readArchives(archives);
+    if(this.HeldBack) this.#moduleEntries = [...loaded, ...this.#moduleEntries];
+    const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
+    for(const [resType, resRef, buffer] of loaded.flatMap(({ entries }) => entries).reverse()){
+      scope.get(resType)?.set(resRef, buffer);
+    }
   }
 
-  static async #cacheArchives(archives: (RIMObject|ERFObject)[]){
-
+  static async #readArchives(archives: (RIMObject|ERFObject)[]): Promise<{ archive: RIMObject | ERFObject, entries: [number, string, Uint8Array][] }[]> {
     let start = Date.now();
     console.log(`InitModuleCache: Start`);
 
-    const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
     const loaded = await Promise.all(archives.map(async (archive) => {
       const entries: [number, string, Uint8Array][] = [];
       if(isRIMArchive(archive) || archive instanceof RIMObject){
@@ -296,15 +339,38 @@ export class ResourceLoader {
       }else{
         console.warn('InitModuleCache: unrecognized archive type', archive);
       }
-      return entries;
+      return { archive, entries };
     }));
-    for(const [resType, resRef, buffer] of loaded.flat().reverse()){
-      scope.get(resType)?.set(resRef, buffer);
-    }
 
     let end = Date.now();
     console.log(`InitModuleCache: End - ${((end-start)/1000)}s`);
+    return loaded;
+  }
 
+  static #fillModuleCache(loaded: { archive: RIMObject | ERFObject, entries: [number, string, Uint8Array][] }[]): void {
+    const scope = ResourceLoader.CacheScopes[CacheScope.MODULE];
+    for(const { archive, entries } of loaded){
+      for(const [resType, resRef, buffer] of entries){
+        if(ResourceLoader.isHeldBack(archive, resType)) continue;
+        const byRef = scope.get(resType);
+        if(byRef && !byRef.has(resRef)) byRef.set(resRef, buffer);
+      }
+    }
+  }
+
+  static isHeldBack(archive: RIMObject | ERFObject, resId: number): boolean {
+    const held = ResourceLoader.HeldBack;
+    return !!held && held.archive === archive && held.types.has(resId);
+  }
+
+  /** From now on every file of the module's archives counts. */
+  static releaseHeldFiles(): void {
+    if(!ResourceLoader.HeldBack) return;
+    ResourceLoader.HeldBack = undefined;
+    const loaded = ResourceLoader.#moduleEntries;
+    ResourceLoader.#moduleEntries = [];
+    ResourceLoader.ClearCache(CacheScope.MODULE);
+    ResourceLoader.#fillModuleCache(loaded);
   }
 
   static ClearCache(scope: CacheScope){
@@ -341,6 +407,9 @@ export class ResourceLoader {
     if(data){
       return data;
     }
+    if(ResourceLoader.hasUnreadOverrideFile(resId, resRef)){
+      throw new ResourceNotFoundError(resId, resRef);
+    }
 
     if(ResourceLoader.PictureTypes.includes(resId)){
       data = await ResourceLoader.readPatchPicture(resId, resRef);
@@ -361,15 +430,18 @@ export class ResourceLoader {
     // return data;
     // }
 
+    // Sounds are big, and what plays them keeps them.
+    const keep = resId !== ResourceTypes['wav'];
+
     data = await this.searchKeyTable(resId, resRef);
     if(data){
-      ResourceLoader.setCache(null, resId, resRef, data);
+      if(keep) ResourceLoader.setCache(null, resId, resRef, data);
       return data;
     }
 
     data = await this.searchModuleArchives(resId, resRef);
     if(data){
-      ResourceLoader.setCache(null, resId, resRef, data);
+      if(keep) ResourceLoader.setCache(null, resId, resRef, data);
       return data;
     }
 
@@ -411,6 +483,7 @@ export class ResourceLoader {
     if(ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).has(resRef)){
       return ResourceLoader.CacheScopes[CacheScope.OVERRIDE].get(resId).get(resRef);
     }
+    if(ResourceLoader.hasUnreadOverrideFile(resId, resRef)) return null;
 
     const patched = ResourceLoader.getPatchFile(resId, resRef);
     if(patched) return patched;
@@ -496,6 +569,7 @@ export class ResourceLoader {
 
     for(let i = 0; i < archiveCount; i++){
       const archive = this.ModuleArchives[i];
+      if(ResourceLoader.isHeldBack(archive, resId)){ continue; }
       if(isRIMArchive(archive) || archive instanceof RIMObject){
         if(!archive.hasResource(resRef, resId)){ continue; }
         const data = await archive.getResourceBufferByResRef(resRef, resId);

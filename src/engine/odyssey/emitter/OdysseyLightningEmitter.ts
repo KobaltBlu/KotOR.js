@@ -3,7 +3,7 @@ import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEm
 import { EMITTER_MAX_DT, OdysseyParticleEmitter, type EmitterEnvironment } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import {
   PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_STATE,
-  PARTICLE_STRIP_SCALE, PARTICLE_STRIP_START, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_LOOP, stepSheetFrame,
+  PARTICLE_STRIP_SCALE, PARTICLE_STRIP_START, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_SHEET_LOOP, stepSheetFrame,
 } from "@engine/odyssey/emitter/emitterMotion";
 
 const DEG2RAD = Math.PI / 180;
@@ -157,6 +157,7 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
   private readonly branches: LightningStrip[];
   private activeBranches = 0;
   private aimed = false;
+  private sheetsLoop = false;
 
   constructor(node: OdysseyModelNodeEmitter, random: () => number = Math.random) {
     super(node, random);
@@ -178,6 +179,8 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
     step.previousPosition.copy(step.position);
     matrixWorld.decompose(step.position, step.rotation, _scale);
     step.delta = dt;
+    if (this.objectPose.follow(env.object ?? matrixWorld)) this.readScale();
+    this.sheetsLoop = !!env.sheetsLoop && !!this.node.loop;
     bolt.start.copy(step.position);
     bolt.rotation.copy(step.rotation);
     bolt.targetSize = this.targetSize;
@@ -263,7 +266,7 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
   private agePoints(strip: LightningStrip, dt: number): void {
     const { records, stepped } = strip;
     const values = this.motionValues();
-    const flags = (this.node.loop ? SIM_LOOP : 0) | (this.node.flags?.isRandom ? SIM_FRAME_RANDOM : 0)
+    const flags = (this.sheetsLoop ? SIM_SHEET_LOOP : 0) | (this.node.flags?.isRandom ? SIM_FRAME_RANDOM : 0)
       | (this.node.nFlags & SHEET_ANY_FRAME ? SIM_FRAME_ANY : 0);
     for (let i = 0; i < strip.count; i++) {
       const o = i * PARTICLE_FLOATS;
@@ -365,7 +368,7 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
     const start = _a.copy(strip.start);
     const spreads = !strip.branch && (this.size.x !== 0 || this.size.y !== 0);
     if (spreads) {
-      _b.set((this.random() - 0.5) * this.size.x, (this.random() - 0.5) * this.size.y, 0);
+      _b.set((this.random() - 0.5) * this.size.x, (this.random() - 0.5) * this.size.y, 0).multiplyScalar(this.objectScale);
       start.add(_b.applyQuaternion(strip.rotation));
     }
     strip.setPoint(0, start);
@@ -499,7 +502,6 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
       }
     }
     this.liveCount = total;
-    this.highWater = total;
     this.reportAll();
   }
 }

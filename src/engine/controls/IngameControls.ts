@@ -19,7 +19,7 @@ import { ClientCameraMode } from "@engine/enums/engine/ClientCameraMode";
 import { GUIControlTypeMask } from "@core/enums/gui/GUIControlTypeMask";
 import { GUIDrag } from "@engine/gui/GUIDrag";
 import { TooltipGate } from "@engine/gui/tooltipGate";
-import { tickScriptInputHold } from "@engine/controls/scriptInputHold";
+import { isScriptInputHeld, tickScriptInputHold } from "@engine/controls/scriptInputHold";
 import { GUIControlEventFactory } from "@engine/gui/GUIControlEventFactory";
 import { Keyboard } from "@engine/controls/Keyboard";
 import { GamePad } from "@engine/controls/GamePad";
@@ -53,7 +53,7 @@ import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameplayCapture } from '@engine/render/GameplayCapture';
 import { ingameMouseLookY, isCombatMovementBlocked } from "@engine/controls/gameplayOptions";
-import { isGameKeyTarget } from "@engine/controls/gameKeyTarget";
+import { gameInput, isGameKeyTarget } from "@engine/controls/gameKeyTarget";
 import { clearOrdersForClick, isWalkingToTalk } from "@engine/controls/clickOrders";
 import { nextScreenshotName } from "@engine/controls/screenshotName";
 import { getClientCombatMode } from "@engine/combat/combatEngagement";
@@ -316,6 +316,7 @@ export class IngameControls {
     });
 
     window.addEventListener('keydown', (e: KeyboardEvent) => {
+      if(gameInput.off) return;
       // The console and debug menu keys work from anywhere, the debug menu's own fields included.
       const languageId = GameState.TLKManager?.TLKObject?.LanguageID ?? 0;
       if(!isGameKeyTarget(e.target, this.element) && !isConsoleToggleKey(e, languageId) && !isDebugMenuKey(e)) return;
@@ -673,6 +674,7 @@ export class IngameControls {
     if(!isPrimary){
       return;
     }
+    this.skipLineOnPress();
     Mouse.registerPress(clientX, clientY, doubleClickSlop);
     const uiControls = this.MenuGetActiveUIElements();
     for(let i = 0; i < uiControls.length; i++){
@@ -735,6 +737,12 @@ export class IngameControls {
     }
   }
 
+  /** A click anywhere skips the line being spoken, as soon as the button goes down. */
+  private skipLineOnPress(){
+    if(GameState.Mode != EngineMode.DIALOG || isScriptInputHeld() || this.getTopInputModal()) return;
+    GameState.CutsceneManager.playerSkip();
+  }
+
   /**
    * Primary (logical left) release at a client position: GUI mouseUp/click,
    * then world selection / use on the in-game overlay.
@@ -758,7 +766,6 @@ export class IngameControls {
       return;
     }
 
-    Mouse.leftClick = true;
     const turnsCamera = this.pressTurnsCamera;
     this.pressTurnsCamera = false;
 
@@ -771,7 +778,6 @@ export class IngameControls {
       Mouse.downItem = undefined;
       Mouse.clickItem = undefined;
       Mouse.doubleClick = false;
-      Mouse.leftClick = false;
       GUIDrag.drop();
       return;
     }
@@ -790,7 +796,6 @@ export class IngameControls {
       if(!(Mouse.downItem.widget.parent instanceof Scene)){
         try{
           Mouse.downItem.processEventListener('mouseUp', [customEvent]);
-          Mouse.leftClick = false;
         }catch(e){
           console.error(e);
         }
@@ -811,7 +816,6 @@ export class IngameControls {
           GameState.MenuManager.activeGUIElement = control;
           control.processEventListener('click', [customEvent]);
           if(control.clickSound) GameState.guiAudioEmitter.playSoundFireAndForget(control.clickSound);
-          Mouse.leftClick = false;
           EventManager.FireEvent('menu.click', {
             name: control.name,
             menu: control.menu.constructor.name
@@ -868,6 +872,8 @@ export class IngameControls {
 
     Mouse.downItem = undefined;
     Mouse.clickItem = undefined;
+    // The press that brought up the replies is over: the next one may pick, even within the same frame.
+    if(GameState.Mode == EngineMode.DIALOG) GameState.CutsceneManager.replySelectLocked = false;
   }
 
   /**
@@ -898,7 +904,12 @@ export class IngameControls {
         return { screen: 'minigame' };
       case EngineMode.DIALOG: {
         const replies = (menu as any)?.LB_REPLIES;
-        return { screen: 'dialog', dialogHasReplies: !!replies?.isVisible?.() };
+        const cutscene = GameState.CutsceneManager;
+        return {
+          screen: 'dialog',
+          dialogHasReplies: !!replies?.isVisible?.(),
+          dialogUnskippable: !!cutscene?.isListening && !cutscene.isLineSkippable(),
+        };
       }
       case EngineMode.INGAME:
         if(!menu || menu === GameState.MenuManager.InGameOverlay){
@@ -1302,14 +1313,9 @@ export class IngameControls {
 
     //DialogSkip
     KeyMapper.Actions[KeyMapAction.DialogSkip].setProcessor( (keymap) => {
-      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed && !Mouse.leftClick) return;
-
-      if(keymap.keyboardInput?.pressed || keymap.gamepadInput?.pressed){
-        // Enter skips the line, or picks the highlighted reply.
-        GameState.CutsceneManager.playerAccept();
-      }else if(GameState.CutsceneManager.active && GameState.CutsceneManager.isListening){
-        GameState.CutsceneManager.playerSkipEntry(GameState.CutsceneManager.currentEntry);
-      }
+      if(!keymap.keyboardInput?.pressed && !keymap.gamepadInput?.pressed) return;
+      // Enter skips the line, or picks the highlighted reply. The mouse skips in primaryDownAt.
+      GameState.CutsceneManager.playerAccept();
     });
 
     //DialogAbort
@@ -1996,7 +2002,6 @@ export class IngameControls {
     const control = GameState.PartyManager.party[0]?.playerControl;
     if(control) setPlayerAxes(control, 0, 0, control.walking);
     this.keyboard.onFrameEnd(delta);
-    Mouse.leftClick = false;
     Mouse.rightClick = false;
     Mouse.OldMouseX = Mouse.MouseX;
     Mouse.OldMouseY = Mouse.MouseY;
@@ -2026,7 +2031,7 @@ export class IngameControls {
     this.pointerIdle += delta;
     this.syncSelectedActionPanelHighlight();
 
-    if(tickScriptInputHold(delta) || GameState.areaTransitionPending || isSaving()){
+    if(tickScriptInputHold(delta) || gameInput.off || GameState.areaTransitionPending || isSaving()){
       this.holdInput(delta);
       return;
     }
@@ -2252,7 +2257,6 @@ export class IngameControls {
     this.keyboard.onFrameEnd(delta);
 
     //Mouse: onFrameEnd
-    Mouse.leftClick = false;
     Mouse.rightClick = false;
 
     Mouse.OldMouseX = Mouse.MouseX;

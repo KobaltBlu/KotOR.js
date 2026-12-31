@@ -7,7 +7,7 @@ import {
   PARTICLE_AGE, PARTICLE_ALIVE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_FRAME_CLOCK, PARTICLE_INHERIT, PARTICLE_NEWBORN,
   PARTICLE_POSITION, PARTICLE_ROTATION, PARTICLE_SERIAL, PARTICLE_SPIN, PARTICLE_STATE, PARTICLE_TAIL, PARTICLE_VELOCITY,
   SIM_BOUNCE, SIM_FRAME_ANY, SIM_FRAME_RANDOM, SIM_INHERIT, SIM_INHERIT_LOCAL, SIM_INHERIT_PART, SIM_INHERIT_VEL, SIM_LOOP,
-  SIM_MOTION_BLUR, SIM_ROTATE_INHERIT, SIM_SINGLE, SIM_WEATHER, SIM_WIND,
+  SIM_MOTION_BLUR, SIM_ROTATE_INHERIT, SIM_SHEET_LOOP, SIM_SINGLE, SIM_WEATHER, SIM_WIND,
   moveParticles, roundEven, type EmitterMotionValues, type EmitterPull, type SegmentTrace, type WindSample,
 } from "@engine/odyssey/emitter/emitterMotion";
 
@@ -35,6 +35,8 @@ export interface EmitterEnvironment {
   collision?: boolean;
   /** Traces a step against that walkmesh for particles moved here. */
   trace?: SegmentTrace;
+  /** Looping emitters play their ordered sheets over (TSL). */
+  sheetsLoop?: boolean;
 }
 
 const _scale = new Vector3();
@@ -64,6 +66,11 @@ function turnSince(from: Quaternion, to: Quaternion, out: Quaternion): void {
  * pose change the simulation needs (`step`). Point-to-point, linked and
  * lightning emitters move their particles here instead (`selfMoved`): their
  * records stay packed in order and every one is reported each tick.
+ *
+ * Particles die in the order they were born, so the live ones always fill a
+ * run of slots from `first` on, oldest first, carrying on at slot 0 past the
+ * last one: a renderer that draws them in that order (or its reverse) layers
+ * them by age.
  *
  * Lifetimes are tracked in float32 exactly as a float32 simulation ages
  * them, so a slot this class sees as free is free in the simulation too.
@@ -120,12 +127,14 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   /** Point-to-point target (the reference node's world matrix); null when unwired. */
   target: Matrix4 | null = null;
 
-  /** Slots the simulation must hold (grows with birthRate / lifeExp, never shrinks). */
+  /** Slots the simulation must hold (never shrinks). */
   capacity = 0;
-  /** One past the highest slot that may be alive (draw this many). */
-  highWater = 0;
+  /** Slot of the oldest live particle. */
+  first = 0;
   /** Live particles. */
   liveCount = 0;
+  /** Scale of the owning object: its particles and birth area grow with it. */
+  objectScale = 1;
   /** Records to write this tick: slot indices and PARTICLE_FLOATS floats each. */
   readonly writeSlots: number[] = [];
   writeData = new Float32Array(0);
@@ -165,13 +174,14 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private serial = 0;
   private warming = false;
   private ages = new Float32Array(0);
-  private alive = new Uint8Array(0);
+  /** `first` when the store last grew: growing puts the oldest particle back in slot 0. */
+  private turned = 0;
   private birthTimer = 0;
   /** Travel a trail emitter has not yet turned into particles. */
   private readonly trailRest = new Vector3();
   private readonly objectRotation = new Quaternion();
   private readonly pose = new HeldPose();
-  private readonly objectPose = new HeldPose();
+  protected readonly objectPose = new HeldPose();
   /** Whether the emitter, and its object, moved or turned (or first took their place) last tick. */
   private moved = true;
   private objectMoved = true;
@@ -284,7 +294,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     }
     const single = this.updateMode === 'Single';
     if (single) simFlags |= SIM_SINGLE;
-    if (this.node.loop) simFlags |= SIM_LOOP;
+    if (this.node.loop) simFlags |= env.sheetsLoop ? SIM_LOOP | SIM_SHEET_LOOP : SIM_LOOP;
     if (flags.isRandom) simFlags |= SIM_FRAME_RANDOM;
     if (this.node.nFlags & SHEET_ANY_FRAME) simFlags |= SIM_FRAME_ANY;
     if (flags.canBounce && env.collision) simFlags |= SIM_BOUNCE;
@@ -296,7 +306,6 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     if (step.wind) simFlags |= SIM_WIND;
     step.flags = simFlags;
 
-    this.ensureCapacity(this.requiredCapacity());
     if (this.selfMoved || this.warming) this.moveHere(dt, single, env);
     else this.age(dt, single);
 
@@ -326,6 +335,23 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     this.reportAll();
   }
 
+  /**
+   * The slot that became slot 0 when `capacity` last grew, once: a renderer
+   * moves the slots before it to the end of the old ones.
+   */
+  takeTurn(): number {
+    const { turned } = this;
+    this.turned = 0;
+    return turned;
+  }
+
+  /** Take the owning object's scale from its pose. */
+  protected readScale(): void {
+    const { x, y, z } = this.objectPose.scale;
+    // Rounded: a turning object's scale is off by a hair each time.
+    this.objectScale = Math.round(Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) * 1e4) / 1e4;
+  }
+
   /** The emitter's and its object's movement since the last tick. */
   private trackPose(matrixWorld: Matrix4, object: Matrix4): void {
     const step = this.step, had = this.hasPose;
@@ -350,6 +376,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     if (objectMoved || !had) {
       step.objectPosition.copy(objectPosition);
       this.objectRotation.copy(objectRotation);
+      this.readScale();
     }
     this.moved = moved || !had;
     this.objectMoved = objectMoved || !had;
@@ -417,9 +444,7 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       this.ages[live] = age;
       live++;
     }
-    this.alive.fill(0, live, this.liveCount);
     this.liveCount = live;
-    this.highWater = live;
     const p2p = !!this.node.flags?.isP2P;
     const pull = p2p ? this.aimPull() : null;
     // A point-to-point emitter with nothing to aim at leaves its particles where they are.
@@ -440,22 +465,15 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   /** Same rules as the simulation's ageing, in float32. */
   private age(dt: number, single: boolean): void {
     const life = Math.fround(this.lifeExp);
-    let high = 0;
-    let live = 0;
-    for (let i = 0; i < this.highWater; i++) {
-      if (!this.alive[i]) continue;
-      const age = this.agedBy(this.ages[i], dt, life, single);
-      if (age === null) {
-        this.alive[i] = 0;
-        this.ages[i] = 0;
-        continue;
-      }
-      this.ages[i] = age;
-      live++;
-      high = i + 1;
+    let gone = 0;
+    for (let i = 0; i < this.liveCount; i++) {
+      const slot = (this.first + i) % this.capacity;
+      const age = this.agedBy(this.ages[slot], dt, life, single);
+      if (age === null) gone++;
+      else this.ages[slot] = age;
     }
-    this.liveCount = live;
-    this.highWater = high;
+    this.liveCount -= gone;
+    this.first = this.liveCount ? (this.first + gone) % this.capacity : 0;
   }
 
   /** Report every packed record. */
@@ -474,19 +492,15 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
       this.birthTrail(dt, env);
       return;
     }
-    let quota = this.fountainQuota(dt);
-    for (let slot = 0; quota > 0; slot++, quota--) {
-      slot = this.freeSlot(slot);
-      this.spawn(slot, dt, env);
-    }
+    const quota = this.fountainQuota(dt);
+    this.makeRoom(quota);
+    for (let i = 0; i < quota; i++) this.spawn(dt, env);
   }
 
-  /** The first free slot from `from` on, growing the store when every one is taken. */
-  private freeSlot(from: number): number {
-    let slot = from;
-    while (slot < this.capacity && this.alive[slot]) slot++;
-    if (slot >= this.capacity) this.ensureCapacity(Math.max(this.capacity * 2, slot + 1));
-    return slot;
+  /** Grow the store when `count` more particles do not fit. */
+  private makeRoom(count: number): void {
+    const need = this.liveCount + count;
+    if (need > this.capacity) this.ensureCapacity(Math.max(this.capacity * 2, need, this.requiredCapacity()));
   }
 
   /** The whole birth rate at once; a detonation right after another one adds nothing. */
@@ -498,24 +512,20 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     if (!fires || this.disabled || count <= 0) return;
     const { blastRadius, blastLength } = this.node;
     if (blastRadius > 0 && blastLength > 0) this.pendingBlast = { radius: blastRadius, length: blastLength };
-    for (let i = 0, slot = 0; i < count; i++, slot++) {
-      slot = this.freeSlot(slot);
-      this.spawn(slot, dt, env);
-    }
+    this.makeRoom(count);
+    for (let i = 0; i < count; i++) this.spawn(dt, env);
   }
 
   /** One particle, re-born when it is missing; none while birthRate is 0. */
   private birthSingle(dt: number, env: EmitterEnvironment): void {
     if (Math.trunc(this.birthRate) === 0) {
-      const live = this.liveCount;
-      this.alive.fill(0);
-      this.ages.fill(0);
       this.liveCount = 0;
-      this.highWater = 0;
-      if (live > 0 && !this.selfMoved && !this.warming) this.writeDead(0);
+      this.first = 0;
       return;
     }
-    if (this.liveCount === 0) this.spawn(0, dt, env);
+    if (this.liveCount > 0) return;
+    this.makeRoom(1);
+    this.spawn(dt, env);
   }
 
   /** Fountain births: after each 1/birthRate seconds, a batch that may come out empty. */
@@ -546,9 +556,9 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     const dir = _trailDir.copy(travel).multiplyScalar(1 / distance);
     const spacing = 1 / this.birthRate;
     const spaced = this.size.x === 0 && this.size.y === 0;
-    for (let i = 0, slot = 0; i < count; i++, slot++) {
-      slot = this.freeSlot(slot);
-      const record = this.spawn(slot, dt, env);
+    this.makeRoom(count);
+    for (let i = 0; i < count; i++) {
+      const record = this.spawn(dt, env);
       if (!spaced) continue;
       // A lone particle marks where the travel began.
       const along = this.liveCount < 2 ? 0 : (i + 1) * spacing;
@@ -561,11 +571,14 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   }
 
   /** Initialise a particle: random spot on the birth plane, spread direction, speed along it. */
-  private spawn(slot: number, dt: number, env: EmitterEnvironment): number {
+  private spawn(dt: number, env: EmitterEnvironment): number {
     const step = this.step;
+    const slot = (this.first + this.liveCount) % this.capacity;
     // Birth position: emitter origin plus a random offset on its local X/Y.
-    const ox = this.random() * this.size.x - this.size.x * 0.5;
-    const oy = this.random() * this.size.y - this.size.y * 0.5;
+    // Single and chunk emitters keep their birth area on a scaled object.
+    const scale = this.updateMode === 'Single' || this.hasChunk ? 1 : this.objectScale;
+    const ox = (this.random() - 0.5) * this.size.x * scale;
+    const oy = (this.random() - 0.5) * this.size.y * scale;
     const birth = _a.set(1, 0, 0).applyQuaternion(step.rotation).multiplyScalar(ox)
       .add(_b.set(0, 1, 0).applyQuaternion(step.rotation).multiplyScalar(oy))
       .add(step.position);
@@ -590,16 +603,9 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
     d[record + PARTICLE_SPIN] = 0;
     d[record + PARTICLE_FRAME_CLOCK] = 0;
 
-    this.alive[slot] = 1;
     this.ages[slot] = 0;
     this.liveCount++;
-    if (slot + 1 > this.highWater) this.highWater = slot + 1;
     return record;
-  }
-
-  private writeDead(slot: number): void {
-    const record = this.reserveWrite(slot);
-    this.writeData.fill(0, record, record + PARTICLE_FLOATS);
   }
 
   /** Where `slot`'s record goes: its own place when records are packed here, else the next write. */
@@ -688,9 +694,12 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
 
   protected ensureCapacity(capacity: number): void {
     if (capacity <= this.capacity) return;
-    const grow = <T extends Float32Array | Uint8Array>(old: T, make: (n: number) => T): T => { const next = make(capacity); next.set(old); return next; };
-    this.ages = grow(this.ages, (n) => new Float32Array(n));
-    this.alive = grow(this.alive, (n) => new Uint8Array(n));
+    const { ages, first } = this;
+    this.ages = new Float32Array(capacity);
+    this.ages.set(ages.subarray(first));
+    this.ages.set(ages.subarray(0, first), ages.length - first);
+    this.turned = first;
+    this.first = 0;
     this.capacity = capacity;
   }
 

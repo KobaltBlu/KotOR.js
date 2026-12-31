@@ -3,7 +3,6 @@ import { ResourceTypes } from "@core/resource/ResourceTypes";
 import { AudioFile } from "@engine/audio/AudioFile";
 import * as path from "path";
 import { GameFileSystem } from "@core/filesystem/GameFileSystem";
-import { KEYManager } from "@core/managers/KEYManager";
 import { GameFolderLoader } from "@core/loaders/GameFolderLoader";
 
 /**
@@ -30,88 +29,28 @@ export class AudioLoader {
     return ab;
 }
 
-  static async LoadSound (resRef: string){
-
-    if(AudioLoader.cache.hasOwnProperty(resRef)){
-      return AudioLoader.cache[resRef];
-    }else{
-      const replacement = await AudioLoader.loadWavFromOverride(resRef);
-      if(replacement){ return replacement; }
-      const visKey = KEYManager.Key.getFileKey(resRef, ResourceTypes['wav']);
-      if(!!visKey){
-        try{
-          const buffer = await KEYManager.Key.getFileBuffer(visKey);
-          if(!buffer){ return; }
-        
-          const af = new AudioFile(buffer);
-          const data = await af.getPlayableByteStream();
-
-          if(data.byteLength){
-            return data;
-          }else{
-            return buffer;
-          }
-        }catch(e){
-          console.error(e);
-          throw e;
-        }
-      }else{
-        const fromDisk = await AudioLoader.loadWavFromGamePaths(resRef);
-        if (fromDisk) {
-          return fromDisk;
-        }
-        throw new Error(`LoadSound: could not resolve "${resRef}" (streamsounds / streamwaves / streamvoice / Override)`);
-      }
-
-    }
-
+  /**
+   * A sound the game keeps in memory. It is looked for like any other file:
+   * Override, the module's archives, then the game's own. Never in the stream folders.
+   */
+  static async LoadSound (resRef: string): Promise<Uint8Array> {
+    const buffer = await ResourceLoader.loadResource(ResourceTypes['wav'], resRef);
+    // Whoever plays it takes the bytes away, so the loader keeps its own.
+    const own = buffer.slice();
+    const data = await new AudioFile(own).getPlayableByteStream();
+    return data.byteLength ? data : own;
   }
 
   /**
-   * Loose WAVs: SFX in streamsounds; creature VO often in streamwaves (K1) or streamvoice (TSL).
-   * Also tries Override (mods / loose files).
+   * A sound the game streams. Only streamsounds is looked in, so a file in
+   * Override or a module can't replace it.
    */
-  static async loadWavFromGamePaths(resRef: string): Promise<Uint8Array | undefined> {
-    const ref = (resRef || "").trim().toLowerCase();
-    if (!ref) return undefined;
-
-    const subdirs = ["streamsounds", "streamwaves", "streamvoice"];
-    for (const sub of subdirs) {
-      try {
-        const file = path.join(sub, `${ref}.wav`);
-        const buffer = await GameFileSystem.readFile(file);
-        if (!buffer?.length) continue;
-        const af = new AudioFile(buffer);
-        return await af.getPlayableByteStream();
-      } catch {
-        /* try next */
-      }
-    }
-
-    return AudioLoader.loadWavFromOverride(ref);
-  }
-
-  private static async loadWavFromOverride(resRef: string): Promise<Uint8Array | undefined> {
-    const ref = (resRef || "").trim().toLowerCase();
-    if (!ref) return undefined;
-    try {
-      const fromOverride = await ResourceLoader.searchOverride(ResourceTypes["wav"], ref);
-      if (fromOverride?.length) {
-        const af = new AudioFile(fromOverride);
-        return await af.getPlayableByteStream();
-      }
-    } catch {
-      /* ignore */
-    }
-    return undefined;
-  }
-
-  static async LoadStreamSound (resRef: string) {
-    const data = await AudioLoader.loadWavFromGamePaths(resRef);
-    if (data) {
-      return data;
-    }
-    throw new Error(`LoadStreamSound: could not read "${resRef}.wav" from streamsounds / streamwaves / streamvoice / Override`);
+  static async LoadStreamSound (resRef: string): Promise<Uint8Array> {
+    const ref = (resRef || '').trim().toLowerCase();
+    if(!ref) throw new Error('LoadStreamSound: no name given');
+    const buffer = await GameFileSystem.readFile(path.join('streamsounds', `${ref}.wav`));
+    if(!buffer?.length) throw new Error(`LoadStreamSound: ${ref}.wav is empty`);
+    return new AudioFile(buffer).getPlayableByteStream();
   }
 
   /** The sting that ends a fight. TSL looks among the music before the sounds. */
@@ -229,7 +168,5 @@ export class AudioLoader {
       AudioLoader.streamCacheBytes -= size;
     }
   }
-
-  static cache: any = {};
 
 }

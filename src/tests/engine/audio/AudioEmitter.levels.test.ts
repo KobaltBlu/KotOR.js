@@ -12,7 +12,7 @@ jest.mock('@engine/runtime/GameState', () => ({
     module: undefined as unknown,
   },
 }));
-jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)), LoadStreamWave: jest.fn(async () => new Uint8Array(1)) } }));
+jest.mock('@engine/audio/AudioLoader', () => ({ AudioLoader: { LoadSound: jest.fn(async () => new Uint8Array(1)), LoadStreamSound: jest.fn(async () => new Uint8Array(1)), LoadStreamWave: jest.fn(async () => new Uint8Array(1)) } }));
 
 class FakeNode {
   outputs: unknown[] = [];
@@ -108,7 +108,7 @@ describe('sound levels and pitch', () => {
     expect((await e.playSoundFireAndForget('cb_sh_blaster1')).playbackRate.value).toBeCloseTo(1.15, 3);
     random.mockReturnValue(0.9999);
     expect((await e.playSoundFireAndForget('cb_sh_blaster1')).playbackRate.value).toBeCloseTo(0.85, 3);
-    expect((await e.playSoundFireAndForget('n_guard_att1')).playbackRate.value).toBe(1);
+    expect((await e.playSoundFireAndForget('n_guard_att1', true)).playbackRate.value).toBe(1);
   });
 
   it('turns down only area ambience and flat single sounds with the ambient level', () => {

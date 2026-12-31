@@ -18,23 +18,14 @@ export class SWPortrait {
   baseresrefvve: string;
   baseresrefvvve: string;
 
-  getPortraitGoodEvil(nGoodEvil: number){
-    nGoodEvil = nGoodEvil > 50 ? 50 : nGoodEvil;
-    const evilIndex = Math.floor(nGoodEvil/10);
-    switch(evilIndex){
-      case 0:
-        return !!this.baseresrefvvve ? this.baseresrefvvve : this.baseresref;
-      case 1:
-        return !!this.baseresrefvve ? this.baseresrefvve : this.baseresref;
-      case 2:
-        return !!this.baseresrefve ? this.baseresrefve : this.baseresref;
-      case 3:
-        return !!this.baseresrefe ? this.baseresrefe : this.baseresref;
-      case 4:
-        return this.baseresref;
-      default:
-        return this.baseresref; 
-    }
+  /** The further to the dark side, the worse it looks: from 40 down, then 30, 20 and 10. */
+  getPortraitGoodEvil(nGoodEvil: number): string {
+    let darker = '';
+    if(nGoodEvil <= 10) darker = this.baseresrefvvve;
+    else if(nGoodEvil <= 20) darker = this.baseresrefvve;
+    else if(nGoodEvil <= 30) darker = this.baseresrefve;
+    else if(nGoodEvil <= 40) darker = this.baseresrefe;
+    return darker || this.baseresref;
   }
 
   static From2DA(row: any = {}){

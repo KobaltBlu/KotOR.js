@@ -49,7 +49,7 @@ The recent transition to TypeScript has brought many improvements to the codebas
 
 ## Desktop App
 
-Windows builds are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases): a portable Electron `.exe`, and a Tauri installer plus portable `.exe`. They are not code-signed, so if SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
+Windows builds are attached to the [GitHub releases](https://github.com/KobaltBlu/KotOR.js/releases): a portable Electron `.exe`, and a Tauri installer plus portable `.exe`. See the [code signing policy](#code-signing-policy) for how they are signed. Releases up to 3.6.2 are not signed. If SmartScreen shows "Windows protected your PC", choose **More info**, then **Run anyway**.
 
 macOS and Linux builds are not provided. Build the app from source instead: follow [Getting Started](#getting-started-developer), then run `npm run electron:build` (Electron) or `npm run tauri:build` (Tauri, needs [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)).
 
@@ -215,11 +215,30 @@ Notes:
 
 </div>
 
+## Code Signing Policy
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+Signed Windows builds show **SignPath Foundation** as the publisher. They are built from this repository by GitHub Actions, and each release is approved by hand before it is signed.
+
+- Committers and reviewers: [KobaltBlu](https://github.com/KobaltBlu)
+- Approvers: [KobaltBlu](https://github.com/KobaltBlu)
+
+### Privacy
+
+KotOR.js has no analytics or accounts. Your game files and saves stay on your computer. The desktop app does contact other services to load content, and each of them sees your IP address as any website would:
+
+- The launcher loads the project's latest videos from swkotor.net, community details from Discord ([privacy policy](https://discord.com/privacy)), and game artwork from Steam ([privacy policy](https://store.steampowered.com/privacy_agreement/)).
+- Store pages for buying the games come from Steam and GOG ([GOG privacy policy](https://support.gog.com/hc/en-us/articles/212632109-Privacy-Policy)).
+- Playing a video in the launcher loads it from YouTube ([privacy policy](https://policies.google.com/privacy)).
+- Forge's lip sync editor may download its speech model from unpkg or jsDelivr ([jsDelivr privacy policy](https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net)).
+
 ## Influences & Credits
 
 Without these people below I couldn't have gotten this far.  
 [xoreos](https://xoreos.org/)  
 [The KotOR Modding Community](https://deadlystream.com/)   
+[Science Gothic](https://github.com/googlefonts/science-gothic) and [Arimo](https://github.com/googlefonts/arimo), the Sharp Text fonts (SIL Open Font License)  
   
 And many many more!
 

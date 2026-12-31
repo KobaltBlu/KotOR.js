@@ -25,6 +25,7 @@ export const isMultiplayerMod = (name: string): boolean => name.startsWith(`${FO
 
 /** What this multiplayer game plays with, by file name: the host's own, which a guest gets from them. */
 let mods: ReadonlyMap<string, Uint8Array> = new Map();
+const opened = new WeakSet<object>();
 
 /** Files in the modules folder take the place of the ones that come with the program. */
 export async function readHostMods(): Promise<ReadonlyMap<string, Uint8Array>> {
@@ -74,13 +75,18 @@ export async function multiplayerArchives(moduleName: string): Promise<ERFObject
     const data = mods.get(name);
     if(!data) continue;
     try{
-      archives.push(await new ERFObject(data).load());
+      const archive = await new ERFObject(data).load();
+      opened.add(archive);
+      archives.push(archive);
     }catch(e){
       console.error(`Could not read ${name}`, e);
     }
   }
   return archives;
 }
+
+/** Whether this is one that multiplayerArchives opened. */
+export const isModArchive = (archive: object): boolean => opened.has(archive);
 
 /** A file that is needed before any module is loaded. A guest may not have the host's mods yet, and takes it from their own. */
 export async function readModFile(name: string, type: number): Promise<Uint8Array | undefined> {

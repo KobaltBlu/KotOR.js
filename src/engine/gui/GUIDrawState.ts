@@ -20,6 +20,8 @@ export interface GUIImage {
   pixels: Uint8Array | Uint8ClampedArray;
   width: number;
   height: number;
+  /** Upload only the full-size picture, no smaller levels (font sheets: their letters sit edge to edge). */
+  oneLevel?: boolean;
 }
 
 /**

@@ -349,7 +349,7 @@ function emitEmitter(em: OdysseyModelNodeEmitter, nl: string): string {
   s += nl + "  splat " + (nf & F.SPLAT ? 1 : 0);
   s += nl + "  inherit_part " + (nf & F.INHERIT_PART ? 1 : 0);
   s += nl + "  depth_texture " + (nf & F.DEPTH_TEXTURE ? 1 : 0);
-  s += nl + "  emitterflag13 0";
+  s += nl + "  emitterflag13 " + (nf & F.RANDOM_ORDER ? 1 : 0);
   return s;
 }
 
@@ -483,6 +483,32 @@ function geometryNodeForName(model: OdysseyModel, name: string): OdysseyModelNod
   return model.nodes.get(name);
 }
 
+/** The model's nodes by their place in its name list. Nodes can share a name, so the name alone doesn't find them all. */
+function geometryNodesByNameIndex(model: OdysseyModel): Map<number, OdysseyModelNode[]> {
+  const byIndex = new Map<number, OdysseyModelNode[]>();
+  const walk = (node: OdysseyModelNode): void => {
+    let index = node.nameIndex;
+    if (cleanedName(model.names[index]) !== cleanedName(node.name)) {
+      index = model.names.findIndex((name) => cleanedName(name) === cleanedName(node.name));
+    }
+    const listed = byIndex.get(index);
+    if (listed) listed.push(node);
+    else byIndex.set(index, [node]);
+    for (const child of node.children) walk(child);
+  };
+  if (model.rootNode) walk(model.rootNode);
+  return byIndex;
+}
+
+function cleanedName(name: string | undefined): string {
+  return (name ?? "").replace(/\0[\s\S]*$/g, "").trim().toLowerCase();
+}
+
+/** A curved key's two handles, each relative to the key's own value. */
+function curveHandles(fr: IOdysseyControllerFrameGeneric): string {
+  return [fr.b, fr.c].map((h) => " " + prepareFloat(h?.x ?? 0) + " " + prepareFloat(h?.y ?? 0) + " " + prepareFloat(h?.z ?? 0)).join("");
+}
+
 function emitKeyedController(
   ctrl: OdysseyController & {
     type: OdysseyModelControllerType;
@@ -525,27 +551,7 @@ function emitKeyedController(
         prepareFloat(posBase.y + (fr.y ?? 0)) +
         " " +
         prepareFloat(posBase.z + (fr.z ?? 0));
-      if (fr.isBezier && fr.a && fr.b && fr.c) {
-        s +=
-          "  " +
-          prepareFloat(fr.a.x) +
-          " " +
-          prepareFloat(fr.a.y) +
-          " " +
-          prepareFloat(fr.a.z) +
-          " " +
-          prepareFloat(fr.b.x) +
-          " " +
-          prepareFloat(fr.b.y) +
-          " " +
-          prepareFloat(fr.b.z) +
-          " " +
-          prepareFloat(fr.c.x) +
-          " " +
-          prepareFloat(fr.c.y) +
-          " " +
-          prepareFloat(fr.c.z);
-      }
+      s += curveHandles(fr);
     }
   } else if (ctrl.type === OdysseyModelControllerType.Position) {
     for (let r = 0; r < ctrl.data.length; r++) {
@@ -562,11 +568,11 @@ function emitKeyedController(
     for (let r = 0; r < ctrl.data.length; r++) {
       const fr = ctrl.data[r];
       s += nl + "        " + prepareFloat(fr.time) + " ";
-      const parts: string[] = [];
-      for (let i = 0; i < colLow * 3; i++) {
-        parts.push("0");
+      if (fr.x !== undefined) {
+        s += prepareFloat(fr.x) + " " + prepareFloat(fr.y) + " " + prepareFloat(fr.z) + curveHandles(fr);
+      } else {
+        s += prepareFloat(fr.value as number) + " 0 0";
       }
-      s += parts.join(" ");
     }
   } else {
     for (let r = 0; r < ctrl.data.length; r++) {
@@ -673,14 +679,15 @@ export function exportOdysseyModelAscii(model: OdysseyModel, options: ExportOdys
       prepareFloat(lp.z);
   }
 
-  for (const entryName of model.names) {
-    const node = geometryNodeForName(model, entryName);
-    if (!node) {
+  const nodesByIndex = geometryNodesByNameIndex(model);
+  model.names.forEach((entryName, index) => {
+    const nodes = nodesByIndex.get(index);
+    if (!nodes) {
       out += nl + "name " + entryName;
-      continue;
+      return;
     }
-    out += emitGeometryNode(model, node, nl);
-  }
+    for (const node of nodes) out += emitGeometryNode(model, node, nl);
+  });
 
   out += nl + "endmodelgeom " + geomName + nl;
 

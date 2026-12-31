@@ -18,7 +18,7 @@ export interface DialogRect {
 /** Text keeps this far from the sides and the top of the screen. */
 export const DIALOG_SIDE_MARGIN = 48;
 export const DIALOG_TOP_MARGIN = 36;
-/** Height of the bottom panel, for a line that fits in it. */
+/** Height of the bottom panel at normal text size; a taller line pushes it up. */
 export const DIALOG_PANEL_HEIGHT = 100;
 /** Gap between the line repeated above the replies and the picture. */
 const TOP_TEXT_GAP = 5;
@@ -34,19 +34,22 @@ export function dialogBarHeight(viewWidth: number, viewHeight: number): number {
  * The bottom panel, which holds the spoken line and then the replies. A line
  * taller than the panel pushes its top up; the bottom bar starts where the
  * panel does. TSL always leaves the panel room on screen. K1 does not, but it
- * only matters on screens wider than 16:9, where its text would be lost.
+ * only matters on screens wider than 16:9, where its text would be lost. The
+ * panel is as many times taller as the text is larger, but a line pushes it up
+ * from the same height at every text size.
  */
-export function dialogPanelRect(viewWidth: number, viewHeight: number, textHeight: number, isTSL: boolean): DialogRect {
+export function dialogPanelRect(viewWidth: number, viewHeight: number, textHeight: number, isTSL: boolean, textScale: number): DialogRect {
+  const panelHeight = Math.trunc(DIALOG_PANEL_HEIGHT * textScale);
   let top = viewHeight - dialogBarHeight(viewWidth, viewHeight);
   if(isTSL || viewWidth * 9 > viewHeight * 16){
-    top = Math.min(top, viewHeight - DIALOG_PANEL_HEIGHT);
+    top = Math.min(top, viewHeight - panelHeight);
   }
   const extra = Math.max(0, textHeight - DIALOG_PANEL_HEIGHT);
   return {
     left: DIALOG_SIDE_MARGIN,
     top: top - extra,
     width: viewWidth - DIALOG_SIDE_MARGIN * 2,
-    height: DIALOG_PANEL_HEIGHT + extra,
+    height: panelHeight + extra,
   };
 }
 
@@ -61,7 +64,8 @@ export function dialogTopTextRect(viewWidth: number, viewHeight: number, textHei
   };
 }
 
-/** The reply list shows whole lines of text only. */
-export function dialogReplyListHeight(listHeight: number, fontHeight: number): number {
-  return fontHeight > 0 ? listHeight - listHeight % fontHeight : listHeight;
+/** The reply list grows with the text and shows whole lines of it only. */
+export function dialogReplyListHeight(listHeight: number, fontHeight: number, textScale: number): number {
+  const height = Math.trunc(listHeight * textScale);
+  return fontHeight > 0 ? height - height % fontHeight : height;
 }

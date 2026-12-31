@@ -984,6 +984,12 @@ export class CreatureStatsService {
     return this.host.portraitId;
   }
 
+  /** The portrait as it is without any pull to the dark side. */
+  getPlainPortraitResRef(): string {
+    if(this.host.portraitId >= CUSTOM_PORTRAIT_ID && this.host.portraitResRef) return this.host.portraitResRef;
+    return this.host.portrait?.baseresref || '';
+  }
+
   getPortraitResRef(){
     if(this.host.portraitId >= CUSTOM_PORTRAIT_ID && this.host.portraitResRef) return this.host.portraitResRef;
     if(!this.host.portrait) return '';

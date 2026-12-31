@@ -112,3 +112,49 @@ describe('while the party is on its way out of the area', () => {
     expect(controls.keyboard.releaseAll).toHaveBeenCalled();
   });
 });
+
+describe('clicking during a conversation', () => {
+  let playerSkip: jest.Mock;
+
+  beforeEach(() => {
+    playerSkip = jest.fn();
+    Object.assign(GameState as any, { Mode: EngineMode.DIALOG, CutsceneManager: { playerSkip } });
+  });
+
+  it('skips when the button goes down, and not again when it comes up', () => {
+    press(10, []);
+    expect(playerSkip).toHaveBeenCalledTimes(1);
+    release(10, []);
+    expect(playerSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips once for every press, however fast', () => {
+    for(let i = 0; i < 5; i++){ press(10, []); release(10, []); }
+    expect(playerSkip).toHaveBeenCalledTimes(5);
+  });
+
+  it('letting go frees the replies for the next click, but not for the click that brought them up', () => {
+    const cutscene = (GameState as any).CutsceneManager;
+    playerSkip.mockImplementation(() => { cutscene.replySelectLocked = true; });
+    const lockedAtClick: boolean[] = [];
+    const reply = control('reply');
+    reply.click.mockImplementation(() => { lockedAtClick.push(cutscene.replySelectLocked); });
+    press(10, [reply]);
+    release(10, [reply]);
+    playerSkip.mockImplementation(() => undefined);
+    press(10, [reply]);
+    release(10, [reply]);
+    expect(lockedAtClick).toEqual([true, false]);
+  });
+
+  it('leaves the line alone for a popup on top, a right press, or outside a conversation', () => {
+    const popup = { isVisible: () => true, getActiveControls: (): any[] => [] };
+    (GameState as any).MenuManager.activeModals = [popup];
+    press(10, []);
+    (GameState as any).MenuManager.activeModals = [];
+    controls.primaryDownAt(10, 10, false, false);
+    GameState.Mode = EngineMode.INGAME;
+    press(10, []);
+    expect(playerSkip).not.toHaveBeenCalled();
+  });
+});

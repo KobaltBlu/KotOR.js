@@ -1,0 +1,93 @@
+name: NodeJS with Webpack - MULTIPLAYER
+
+# Deploys the multiplayer build to https://mp.play.swkotor.net. Run it by hand
+# from master: it builds the branch below, whichever that is.
+#
+# The packed mods can't be built here, as that takes the original games. They
+# are uploaded beforehand to a private bucket, laid out as the site has them.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch to build
+        type: string
+        default: feat/multiplayer
+      dry_run:
+        description: Build and sign in, but only list what would change
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: webpack-multiplayer
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: multiplayer
+      url: https://mp.play.swkotor.net
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Use Node.js 26.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26.x
+          cache: npm
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build:web
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Add the multiplayer mods
+        env:
+          MODS_BUCKET: ${{ vars.AWS_MODS_BUCKET }}
+        run: |
+          aws s3 sync "s3://$MODS_BUCKET" dist/multiplayer-mods --delete --only-show-errors
+          for game in KOTOR TSL; do
+            dir="dist/multiplayer-mods/$game"
+            if [ ! -f "$dir/index.json" ]; then
+              echo "::error::There are no packed mods for $game in the mods bucket"
+              exit 1
+            fi
+            missing=$(jq -r '.[]' "$dir/index.json" | while read -r name; do [ -f "$dir/$name" ] || echo "$name"; done)
+            if [ -n "$missing" ]; then
+              echo "::error::Mods for $game are listed but missing: $missing"
+              exit 1
+            fi
+            echo "$game: $(jq length "$dir/index.json") mods"
+          done
+
+      # After the mods, so that the list of files has them.
+      - name: Generate Manifest
+        run: npm run generate-manifest
+
+      # File names carry no content hash, so browsers must revalidate each
+      # file (a cheap 304 when unchanged) to pick up a new deploy.
+      - name: Upload To S3 Bucket
+        env:
+          BUCKET: ${{ vars.AWS_BUCKET }}
+          DRY_RUN: ${{ inputs.dry_run && '--dryrun' || '' }}
+        run: aws s3 sync dist "s3://$BUCKET" --delete --cache-control "no-cache" $DRY_RUN
+
+      - name: Invalidate CloudFront Cache
+        if: ${{ !inputs.dry_run }}
+        env:
+          DISTRIBUTION_ID: ${{ vars.AWS_CLOUDFRONT_DISTRIBUTION_ID }}
+        run: aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION_ID" --paths "/*"

@@ -7,9 +7,9 @@ import { isGameObject } from "@engine/module/guards/isGameObject";
 /**
  * BeginConversation → StartDialog ownership.
  *
- * The if-condition assigns pCVar8/uVar6 with C short-circuit side effects:
+ * Who owns the dialog, checked in this order:
  * 1. listener == player → StartDialog(caller, listener)
- * 2. caller == player → StartDialog(listener, caller) // reassigns before check
+ * 2. caller == player → StartDialog(listener, caller)
  * 3. !creature / !party → StartDialog(caller, listener)
  * else (party CNPC) → StartDialog(listener, caller)
  *

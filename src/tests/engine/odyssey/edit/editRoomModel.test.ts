@@ -9,7 +9,8 @@ import { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelCont
 import { OdysseyModel } from '@engine/odyssey/OdysseyModel';
 import type { OdysseyModelNodeMesh } from '@engine/odyssey/OdysseyModelNodeMesh';
 import { packQuaternion, unpackQuaternion } from '@engine/odyssey/binary/packedQuaternion';
-import { editRoomModelFiles, isResRef, ModelTurnError, modelTextures, turnModel } from '@engine/odyssey/edit/editRoomModel';
+import { exportOdysseyModelAscii } from '@engine/odyssey/export/odysseyModelAscii';
+import { editRoomModelFiles, isResRef, ModelTurnError, modelTextures, renameModel, turnModel } from '@engine/odyssey/edit/editRoomModel';
 import { buildTestModelBuffers, TEST_QUAD_ORIENTATION, TEST_QUAD_POSITION } from '@/tests/helpers/testOdysseyModel';
 
 const ROOM = buildTestModelBuffers({ name: 'm01aa_01a', meshName: 'm01aa_01aa', texture: 'lmy_floor' });
@@ -36,6 +37,12 @@ describe('editRoomModel', () => {
     expect(quad(copy).name).toBe('newmod_01aa');
     // The copy draws with the same images.
     expect(quad(copy).textureMap1).toBe('lmy_floor');
+  });
+
+  it('keeps every node in the text of a renamed model', () => {
+    const model = read(ROOM);
+    renameModel(model, 'newmod_01a');
+    expect(exportOdysseyModelAscii(model)).toBe(exportOdysseyModelAscii(read(editRoomModelFiles(ROOM, { name: 'newmod_01a' }))));
   });
 
   it('refuses a name the game can\'t use', () => {

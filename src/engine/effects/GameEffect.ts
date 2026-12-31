@@ -124,6 +124,9 @@ export class GameEffect {
     }
   }
 
+  /** Whether something it shows is still on its way. */
+  get isLoadingModels(): boolean { return false; }
+
   loadModel(){
     return;
   }
