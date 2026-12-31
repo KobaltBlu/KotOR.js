@@ -17,6 +17,7 @@ import { gameInput } from "@engine/controls/gameKeyTarget";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GameState } from "@engine/runtime/GameState";
 import { GameStateEvents } from "@engine/runtime/GameStateEvents";
+import { HeldPicture } from "@engine/spell-stage/HeldPicture";
 import { StageCamera } from "@engine/spell-stage/StageCamera";
 import { makeStageModule, STAGE_ENEMIES, STAGE_FRIENDS, STAGE_NAME, STAGE_TARGET } from "@engine/spell-stage/makeStageModule";
 import { EffectVisualEffect } from "@engine/effects/EffectVisualEffect";
@@ -39,8 +40,14 @@ const NAMES: Record<string, string> = {
 /** Under the floor, further down than a spell reaches. */
 const AWAY = -60;
 const RECORD_SEED = 1;
+/** The same each time, so that a moment looks the same whenever it is gone to. */
+const SEEK_SEED = 1;
+/** Seconds that make no difference: half a step. */
+const SAME_MOMENT = 1 / 120;
 /** How long an area stays on the ground, in seconds. */
 const REACH_SECONDS = 1;
+
+const isSame = (a?: Uint8Array, b?: Uint8Array): boolean => a === b || (!!a && a.length === b?.length && a.every((byte, i) => byte === b[i]));
 
 const tagOf = (creature: Creature): string => creature.getTag() || '';
 
@@ -79,9 +86,14 @@ export class SpellStage {
   #played = 0;
   #hasCrowd = true;
   readonly #drafts = new Set<string>();
+  readonly #picture = new HeldPicture();
+  #tables: TableFiles;
+  /** The script it plays, while nothing it shows was changed since. */
+  #playing: ({ ncs: Uint8Array } & Required<StagePlay>) | undefined;
 
-  private constructor(session: CombatSimSession, private readonly giveBack: () => void){
+  private constructor(session: CombatSimSession, private readonly giveBack: () => void, tables: TableFiles){
     this.#session = session;
+    this.#tables = tables;
     this.#session.onChange = () => this.onChange?.();
     this.#session.onCastEnd = () => this.onEnd?.();
     GameStateEvents.addEventListener('afterUpdate', this.#placeCamera);
@@ -123,7 +135,7 @@ export class SpellStage {
       });
       // Shown at once, not coming out of the black as when a player arrives.
       GameState.FadeOverlayManager.FadeIn(0, 0, 0, 0);
-      const stage = new SpellStage(session, giveBack);
+      const stage = new SpellStage(session, giveBack, tables);
       for (const friend of stage.#others()) if (STAGE_FRIENDS.includes(tagOf(friend))) setFaction(friend, StandardFaction.FRIENDLY_1);
       stage.#setCrowd(false);
       return stage;
@@ -142,6 +154,7 @@ export class SpellStage {
   /** Clear the stage and play a compiled script, run by the caster at the target, until the last of it has faded. */
   play(ncs: Uint8Array, { crowd = false, saves = 'fail' }: StagePlay = {}): void {
     this.#cast('target', { script: { name: 'spellpreview', ncs }, saves, until: 'faded' }, crowd);
+    this.#playing = { ncs, crowd, saves };
   }
 
   /** Clear the stage and have the caster use one of the game's powers, with everyone there, until the last of it has faded. */
@@ -160,7 +173,7 @@ export class SpellStage {
     caster.setHP(Math.max(1, Math.floor(caster.getMaxHP() / 2)));
     const record = this.#session.castRecord!;
     const people: StageCast['people'] = new Map();
-    for (const creature of [caster, ...GameState.module.area.creatures]) {
+    for (const creature of this.#everyone()) {
       const tag = tagOf(creature);
       const role = creature === caster ? 'caster' : tag === STAGE_TARGET ? 'target' : STAGE_FRIENDS.includes(tag) ? 'friend' : 'enemy';
       const { x, y, z } = creature.position;
@@ -175,6 +188,7 @@ export class SpellStage {
 
   #cast(aim: StageAim, order: Omit<CastOrder, 'by' | 'at' | 'quiet'>, crowd: boolean): void {
     this.#played++;
+    this.#playing = undefined;
     this.#setCrowd(crowd);
     const people = this.#session.people();
     const caster = people.find(({ hero }) => hero === 1);
@@ -183,14 +197,32 @@ export class SpellStage {
     this.#session.cast({ ...order, by: caster.id, at: (aim === 'caster' ? caster : target).id, quiet: true });
   }
 
-  /** Play a script up to `seconds` in, unheard and at once, and pause there. It can go on from there. */
+  /**
+   * Show a script as it is `seconds` in, unheard, and pause there. It can go on from there.
+   * One that is already playing and not yet there only goes on; any other begins anew, and nothing of the way is seen.
+   */
   async playTo(ncs: Uint8Array, seconds: number, how: StagePlay = {}): Promise<boolean> {
-    this.play(ncs, how);
-    const played = this.#played;
-    return this.#session.runAhead(seconds, {
-      beforeDraw: this.#placeCamera,
-      isOff: () => played !== this.#played,
-    });
+    const letGo = this.#picture.hold();
+    try {
+      if (!this.#isOnTheWay(ncs, seconds, how)) {
+        this.play(ncs, how);
+        // An effect hangs from someone who breathes, and is where they are in it.
+        for (const { model } of this.#everyone()) if (model) model.animationManager.currentAnimation = undefined;
+      }
+      const played = this.#played;
+      return await this.#session.runAhead(seconds, {
+        beforeDraw: this.#placeCamera,
+        isOff: () => played !== this.#played,
+        seed: SEEK_SEED,
+      });
+    } finally {
+      letGo();
+    }
+  }
+
+  #isOnTheWay(ncs: Uint8Array, seconds: number, { crowd = false, saves = 'fail' }: StagePlay): boolean {
+    const now = this.#playing;
+    return !!now && this.isPlaying && now.crowd === crowd && now.saves === saves && isSame(now.ncs, ncs) && this.seconds < seconds + SAME_MOMENT;
   }
 
   /** Vitality that what it plays has taken from each, or given back when less than nothing. */
@@ -199,6 +231,10 @@ export class SpellStage {
     for (const { on, amount } of this.#session.castRecord?.hits ?? []) lost.set(on, (lost.get(on) ?? 0) + amount);
     const people = lost.size ? this.#session.people() : [];
     return people.filter(({ id }) => lost.has(id)).map(({ id, tag }) => ({ name: NAMES[tag] ?? 'Caster', amount: lost.get(id)! }));
+  }
+
+  #everyone(): Creature[] {
+    return [...GameState.PartyManager.party as Creature[], ...GameState.module.area.creatures];
   }
 
   #others(): Creature[] {
@@ -220,13 +256,19 @@ export class SpellStage {
   }
 
   /** Use other tables from the next play on. */
-  setTables(tables: TableFiles): void { this.#session.setTables(tables); }
+  setTables(tables: TableFiles): void {
+    const names = new Set([...Object.keys(this.#tables), ...Object.keys(tables)] as (keyof TableFiles)[]);
+    if ([...names].some((name) => !isSame(this.#tables[name], tables[name]))) this.#playing = undefined;
+    this.#tables = tables;
+    this.#session.setTables(tables);
+  }
   /**
    * From the next play on, show this model under `name`, saved or not. It is
    * written and read again first, so what shows is what its file would hold.
    * Later changes to `model` need another call. Without one, the file is used.
    */
   setModel(name: string, model?: OdysseyModel): void {
+    this.#playing = undefined;
     if (!model) {
       MDLLoader.loader.setDraft(name);
       this.#drafts.delete(name);
@@ -257,13 +299,14 @@ export class SpellStage {
   }
 
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
-  step(): void { this.#session.step(); }
+  step(): void { this.#session.step(this.#placeCamera); }
   setSpeed(speed: number): void { this.#session.setSpeed(speed); }
   setShown(shown: boolean): void { this.#session.setShown(shown); }
 
   /** Take everything off the stage and stop. */
   clear(): void {
     this.#played++;
+    this.#playing = undefined;
     this.#session.resetStage();
     this.#session.setPaused(true);
   }

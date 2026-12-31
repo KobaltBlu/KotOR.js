@@ -39,4 +39,15 @@ describe('steps with chance and the clock of their own', () => {
     expect(performance.now).toBe(now);
     expect(Date.now).toBe(date);
   });
+
+  it('goes on from a step with the numbers it would have had by then', () => {
+    const run = (steps: SteadySteps, count: number) => Array.from({ length: count }, () => {
+      let roll = 0;
+      steps.run(() => { roll = Math.random(); });
+      return roll;
+    });
+    expect(run(new SteadySteps(3, 0.05, 2), 3)).toEqual(run(new SteadySteps(3, 0.05), 5).slice(2));
+    const now = performance.now();
+    new SteadySteps(3, 0.05, 1000).run(() => expect(performance.now() - now).toBeLessThan(1000));
+  });
 });

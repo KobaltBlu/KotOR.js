@@ -1043,7 +1043,8 @@ export class GpuAreaView {
     if (!this.captureTarget) this.shownFocus = this.depthOfField.state && { ...this.depthOfField.state };
     this.overbrighten.enabled = passes.overbrighten || (!!this.picture?.overbrighten && this.picture.effectAmount >= 0.5);
     const now = this.frameClock();
-    this.frameDelta = this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0;
+    // A fixed step as it is: taken from the clock it is off by a hair, enough for a particle to be born a frame sooner or later.
+    this.frameDelta = GpuAreaView.fixedFrameDelta ?? (this.lastFrameTime ? (now - this.lastFrameTime) / 1000 : 0);
     this.lastFrameTime = now;
     this.syncFilmGrain(now);
     this.syncAberration();

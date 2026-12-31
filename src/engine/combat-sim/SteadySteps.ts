@@ -15,14 +15,17 @@ export function seededRandom(seed: number, step: number): () => number {
  * within one, so a busy computer changes nothing. Both are back in between.
  */
 export class SteadySteps {
-  #step = 0;
+  #step: number;
   readonly #startedAt = performance.now();
   readonly #startedOn = Date.now();
 
-  constructor(private readonly seed: number, private readonly stepSeconds: number){}
+  /** `first` is the number of the step it begins with, for going on from one. */
+  constructor(private readonly seed: number, private readonly stepSeconds: number, private readonly first = 0){
+    this.#step = first;
+  }
 
   run(work: () => void): void {
-    const ms = this.#step * this.stepSeconds * 1000;
+    const ms = (this.#step - this.first) * this.stepSeconds * 1000;
     const real = { random: Math.random, now: performance.now, date: Date.now };
     Math.random = seededRandom(this.seed, this.#step++);
     performance.now = () => this.#startedAt + ms;

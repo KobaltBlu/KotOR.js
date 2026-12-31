@@ -194,7 +194,8 @@ export class OdysseyParticleEmitter implements IAnimatedEmitter {
   private pendingBlast: { radius: number; length: number } | null = null;
   protected disabled = false;
 
-  constructor(node: OdysseyModelNodeEmitter, protected readonly random: () => number = Math.random) {
+  // Asked for each time, not kept: chance can be swapped for a while (SteadySteps).
+  constructor(node: OdysseyModelNodeEmitter, protected readonly random: () => number = () => Math.random()) {
     this.node = node;
     this.renderMode = node.renderMode;
     this.updateMode = node.updateMode;

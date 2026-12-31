@@ -447,6 +447,14 @@ export class TabSpellBuilderState extends TabState {
     void this.#play();
   }
 
+  /** Pause, and let one sixtieth of a second go by. */
+  step(): void {
+    if(!this.stage?.isPlaying || this.#isSeeking) return;
+    this.stage.step();
+    if(this.showing === "spell") this.held = this.stage.seconds;
+    this.#changed();
+  }
+
   /** Show the spell as it is `seconds` in, and wait there. */
   seek(seconds: number): void {
     this.showing = "spell";
