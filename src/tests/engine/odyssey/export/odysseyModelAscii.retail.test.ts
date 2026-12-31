@@ -308,6 +308,11 @@ describe('ASCII models keep everything the model holds', () => {
     expect(second.rootNode.children.map((child) => child.nodeType & OdysseyModelNodeType.Emitter)).toContain(OdysseyModelNodeType.Emitter);
   });
 
+  it('reads NULL as no chunk model, which the games keep as an empty name', () => {
+    const chunk = (name: string) => part<{ chunkResRef: string }>(parseOdysseyModelAscii(asciiModel('emitter', [`chunkname ${name}`, 'loop 1']))).chunkResRef;
+    expect([chunk('NULL'), chunk('null'), chunk('plc_chunkybit01')]).toEqual(['', '', 'plc_chunkybit01']);
+  });
+
   it('writes a curved key as its value and two handles', () => {
     const { exported, second } = roundTrip(emitterModel([
       'positionbezierkey',

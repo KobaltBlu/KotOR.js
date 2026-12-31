@@ -63,14 +63,18 @@ export class ParticleStore {
     this.ranges.free(range.start, recordsFor(range.capacity));
   }
 
-  /** Swap a range for a larger one that starts with the same records. */
-  enlarge(range: ParticleRange, capacity: number): ParticleRange {
+  /** Swap a range for a larger one with the same records in it, its particles from `first` on first and those before it after them. */
+  enlarge(range: ParticleRange, capacity: number, first = 0): ParticleRange {
     const larger = this.allocate(capacity);
     // A copy cannot read and write one buffer: go by way of another.
     const between = this.device.createBuffer({ label: 'emitter-grow', size: range.size, usage: BufferUsage.COPY_SRC | BufferUsage.COPY_DST });
     const encoder = this.device.createCommandEncoder({ label: 'emitter-grow' });
     encoder.copyBufferToBuffer(this.buffer, range.offset, between, 0, range.size);
-    encoder.copyBufferToBuffer(between, 0, this.buffer, larger.offset, range.size);
+    const header = HEADER_RECORDS * PARTICLE_RECORD_BYTES;
+    const before = first * PARTICLE_RECORD_BYTES;
+    encoder.copyBufferToBuffer(between, 0, this.buffer, larger.offset, header);
+    encoder.copyBufferToBuffer(between, header + before, this.buffer, larger.offset + header, range.size - header - before);
+    if (before) encoder.copyBufferToBuffer(between, header, this.buffer, larger.offset + range.size - before, before);
     this.device.queue.submit([encoder.finish()]);
     between.destroy();
     this.free(range);
