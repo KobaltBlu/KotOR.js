@@ -136,6 +136,22 @@ describe('prepareModelForBinary', () => {
     expect(reread.radius).toBeCloseTo(Math.SQRT2);
   });
 
+  it('says how each mesh is drawn, as the games need', () => {
+    const drawn = (mesh: OdysseyModelNodeMesh) => {
+      const { offset, count, count2 } = mesh.InvertedCountArrayDefDuplicate;
+      return { secondList: [offset | 0, count | 0, count2], kind: mesh.saberBytes, textures: mesh.textureCount };
+    };
+    const expected = { secondList: [-1, -1, 0], kind: [3, 0, 0, 0, 0, 0, 0, 0], textures: 1 };
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(asciiQuad(), { game: OdysseyModelEngine.K1 });
+    expect(drawn(firstMesh(OdysseyModel.FromBuffers(mdl, mdx)))).toEqual(expected);
+
+    // A file written without them is put right when it is written again.
+    const old = OdysseyModel.FromBuffers(mdl, mdx);
+    Object.assign(firstMesh(old), { InvertedCountArrayDefDuplicate: { offset: 0, count: 0, count2: 0 }, saberBytes: new Array(8).fill(0), textureCount: 0 });
+    const again = OdysseyModelBinaryWriter.write(old, { preferSourceMdl: false });
+    expect(drawn(firstMesh(OdysseyModel.FromBuffers(again.mdl, again.mdx)))).toEqual(expected);
+  });
+
   it('gives every node below the root a position and orientation key', () => {
     const model = asciiQuad();
     const mesh = firstMesh(model);
