@@ -743,7 +743,11 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "render") em.renderMode = s.take().text;
     else if (w === "blend") em.blendMode = s.take().text;
     else if (w === "texture") em.textureResRef = cleanName(s.take().text);
-    else if (w === "chunkname") em.chunkResRef = cleanName(s.take().text);
+    else if (w === "chunkname") {
+      // None is an empty name in the games' own models: they give up on a model whose chunk "null" they cannot find.
+      const name = cleanName(s.take().text);
+      em.chunkResRef = name === "null" ? "" : name;
+    }
     else if (w === "twosidedtex") em.twoSidedTex = s.takeInt();
     else if (w === "loop") em.loop = s.takeInt();
     else if (w === "renderorder") em.renderOrder = s.takeInt();

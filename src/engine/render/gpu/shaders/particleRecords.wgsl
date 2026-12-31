@@ -11,7 +11,7 @@ struct EmitterParams {
   colorEnd: vec4<f32>,
   // alpha start / mid / end, w particleRot (rad/s)
   opacity: vec4<f32>,
-  // size start / mid / end, w 1 when the Y sizes apply
+  // size start / mid / end
   sizes: vec4<f32>,
   // Y size start / mid / end, w fps
   sizesY: vec4<f32>,
@@ -25,8 +25,9 @@ struct EmitterParams {
   axisY: vec4<f32>,
   // emitter world Z axis, w particle life (below 0 = forever)
   axisZ: vec4<f32>,
-  // rgb unused, w soft-particle fade distance
-  tint: vec4<f32>,
+  // x slot drawn first, y 1 or -1: the way through the slots from it,
+  // z slots there are, w soft-particle fade distance
+  draw: vec4<f32>,
 };
 
 struct Particle {

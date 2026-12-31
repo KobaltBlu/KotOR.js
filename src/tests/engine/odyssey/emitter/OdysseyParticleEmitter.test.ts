@@ -3,7 +3,7 @@ import { Matrix4, Quaternion, Vector3 } from "@math";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import {
   OdysseyParticleEmitter, PARTICLE_AGE, PARTICLE_FLOATS, PARTICLE_FRAME, PARTICLE_NEWBORN, PARTICLE_POSITION, PARTICLE_RESTING, PARTICLE_SERIAL, PARTICLE_STATE,
-  PARTICLE_TAIL, PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_LOOP, SIM_WIND, SIM_WEATHER, SIM_ROTATE_INHERIT, SIM_SINGLE,
+  PARTICLE_TAIL, PARTICLE_VELOCITY, SIM_BOUNCE, SIM_INHERIT, SIM_LOOP, SIM_SHEET_LOOP, SIM_WIND, SIM_WEATHER, SIM_ROTATE_INHERIT, SIM_SINGLE,
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import { AREA_WIND_FLOATS, MAX_POINT_WINDS, packAreaWind, WIND_NOISE_CELLS } from "@engine/render/gpu/GpuAreaWind";
 import { chunkResRef, EMITTER_HEADER_FLOATS, packEmitterHeader, packSimParams, particleRenderMode } from "@engine/render/gpu/GpuParticles";
@@ -102,7 +102,6 @@ describe("OdysseyParticleEmitter", () => {
     expect(d[PARTICLE_VELOCITY + 2]).toBeCloseTo(2);
     expect(d[PARTICLE_AGE]).toBe(0);
     expect(e.liveCount).toBe(e.writeSlots.length);
-    expect(e.highWater).toBe(e.writeSlots.length);
   });
 
   it("frees slots once they outlive their life, in float32 like the simulation", () => {
@@ -120,7 +119,49 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.liveCount).toBe(3);
     e.tick(0.1, at(0));
     expect(e.liveCount).toBe(0);
-    expect(e.highWater).toBe(0);
+    expect(e.first).toBe(0);
+  });
+
+  it("keeps its live particles in one run of slots, oldest first, past the last slot and through growing", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({}, [
+      [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1],
+    ]), seeded());
+    // What a renderer holds: when each slot's particle was born.
+    let born = new Array<number>(e.capacity).fill(-1);
+    let births = 0, wrapped = 0, grown = 0, turned = 0;
+    for (let i = 0; i < 400; i++) {
+      if (i === 250) e.birthRate = 90;
+      e.tick(0.03, at(0));
+      if (e.capacity > born.length) {
+        const turn = e.takeTurn();
+        grown++;
+        if (turn) turned++;
+        born = [...born.slice(turn), ...born.slice(0, turn), ...new Array<number>(e.capacity - born.length).fill(-1)];
+      }
+      for (const slot of e.writeSlots) born[slot] = births++;
+      if (e.first + e.liveCount > e.capacity) wrapped++;
+      const order = Array.from({ length: e.liveCount }, (_, n) => born[(e.first + n) % e.capacity]);
+      expect(order).toEqual(order.map((_, n) => births - e.liveCount + n));
+    }
+    expect(wrapped).toBeGreaterThan(5);
+    expect(grown).toBeGreaterThan(0);
+    expect(turned).toBeGreaterThan(0);
+    expect(e.takeTurn()).toBe(0);
+  });
+
+  it("spreads its births over an area as large as its object, but not a single particle's", () => {
+    const reach = (updateMode: string, scale: number) => {
+      const e = new OdysseyParticleEmitter(emitterNode({ updateMode }, [
+        [OdysseyModelControllerType.BirthRate, 1], [OdysseyModelControllerType.LifeExp, 1], [OdysseyModelControllerType.XSize, 200],
+      ]), () => 0.75);
+      e.detonate();
+      e.tick(0.1, at(0), { object: new Matrix4().makeScale(scale, scale, scale) });
+      expect(e.liveCount).toBe(1);
+      return e.writeData[PARTICLE_POSITION];
+    };
+    expect(reach('Explosion', 1)).toBeCloseTo(0.5);
+    expect(reach('Explosion', 3)).toBeCloseTo(1.5);
+    expect(reach('Single', 3)).toBeCloseTo(0.5);
   });
 
   it("keeps one looping particle in single mode and kills it at birthRate 0", () => {
@@ -137,8 +178,10 @@ describe("OdysseyParticleEmitter", () => {
     e.birthRate = 0;
     e.tick(0.1, at(0));
     expect(e.liveCount).toBe(0);
+    e.birthRate = 1;
+    e.tick(0.1, at(0));
+    expect(e.liveCount).toBe(1);
     expect(e.writeSlots).toEqual([0]);
-    expect(e.writeData[PARTICLE_STATE]).toBe(0);
   });
 
   it("reports the emitter's motion for inheriting emitters", () => {
@@ -339,19 +382,36 @@ describe("particles moved with their emitter", () => {
 });
 
 describe("texture sheets", () => {
-  const frames = (extra: Record<string, unknown>, start: number, end: number, steps: number, life = 50, fps = 10) => {
+  const frames = (extra: Record<string, unknown>, start: number, end: number, steps: number, life = 50, fps = 10, sheetsLoop = false) => {
     const e = new OdysseyParticleEmitter(emitterNode({ renderMode: 'Linked', updateMode: 'Explosion', gridX: 4, gridY: 4, ...extra }, [
       [OdysseyModelControllerType.BirthRate, 1], [OdysseyModelControllerType.LifeExp, life], [OdysseyModelControllerType.FPS, fps],
       [OdysseyModelControllerType.FrameStart, start], [OdysseyModelControllerType.FrameEnd, end],
     ]), seeded());
     e.detonate();
     const out: number[] = [];
-    for (let i = 0; i < steps; i++) { e.tick(0.1, at(0)); out.push(e.writeData[PARTICLE_FRAME]); }
+    for (let i = 0; i < steps; i++) { e.tick(0.1, at(0), { sheetsLoop }); out.push(e.writeData[PARTICLE_FRAME]); }
     return out;
   };
 
   it("play from the first frame and hold the last", () => {
     expect(frames({ loop: 0 }, 0, 3, 7, 50, 9.9)).toEqual([0, 0, 1, 2, 3, 3, 3]);
+  });
+
+  it("hold the last frame of a looping emitter in K1 and start over in TSL", () => {
+    expect(frames({ loop: 1 }, 0, 3, 7, 50, 9.9)).toEqual([0, 0, 1, 2, 3, 3, 3]);
+    // Its clock goes back to the sheet's start with it, so the time since then runs past the end again.
+    expect(frames({ loop: 1 }, 0, 3, 7, 50, 9.9, true)).toEqual([0, 0, 1, 2, 3, 0, 0]);
+    // A particle that lives forever counts its age afresh at every step, and so plays on.
+    const endless = frames({ loop: 1 }, 0, 3, 60, -1, 9.9, true);
+    expect(endless.filter((frame, i) => frame === 0 && endless[i - 1] === 3).length).toBeGreaterThan(1);
+    const held = frames({ loop: 1 }, 0, 3, 60, -1, 9.9);
+    expect(held.at(-1)).toBe(3);
+    expect(frames({ loop: 0 }, 0, 3, 7, 50, 9.9, true)).toEqual([0, 0, 1, 2, 3, 3, 3]);
+    const e = new OdysseyParticleEmitter(emitterNode());
+    e.tick(0.1, at(0));
+    expect(e.step.flags & (SIM_LOOP | SIM_SHEET_LOOP)).toBe(SIM_LOOP);
+    e.tick(0.1, at(0), { sheetsLoop: true });
+    expect(e.step.flags & (SIM_LOOP | SIM_SHEET_LOOP)).toBe(SIM_LOOP | SIM_SHEET_LOOP);
   });
 
   it("linger on a first frame part way down the sheet", () => {
@@ -388,14 +448,39 @@ describe("GPU particle packing", () => {
     expect(header[28]).toBe(2); // grid x
     expect(header[39]).toBe(1); // render mode 'Normal'
     expect(header[43]).toBe(-1); // life: forever
-    // The tinted flag leaves particle colour alone: no ambient tint is packed.
-    expect(Array.from(header.slice(44, 47))).toEqual([0, 0, 0]);
     const sim = packSimParams(e, new Float32Array(36));
     expect(sim[0]).toBeCloseTo(0.1);
     expect(sim[1]).toBeCloseTo(9.81);
     expect(Array.from(sim.slice(4, 7))).toEqual([2, 3, 4]);
     expect(sim[19]).toBe(-1);
     expect(PARTICLE_FLOATS).toBe(24);
+  });
+
+  it("draws quads from the newest particle back, streaks and links from the oldest on", () => {
+    const draw = (renderMode: string) => {
+      const e = new OdysseyParticleEmitter(emitterNode({ renderMode }, [
+        [OdysseyModelControllerType.BirthRate, 10], [OdysseyModelControllerType.LifeExp, 1],
+      ]), seeded());
+      for (let i = 0; i < 40; i++) e.tick(0.05, at(i));
+      expect(e.liveCount).toBeGreaterThan(5);
+      const [first, step, slots] = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS)).slice(44, 47);
+      expect(slots).toBe(e.capacity);
+      return Array.from({ length: e.liveCount }, (_, i) => ((first + step * i + slots) % slots - e.first + slots) % slots);
+    };
+    const oldestFirst = (order: number[]) => order.map((_, i) => i);
+    for (const mode of ['Normal', 'Billboard_to_World_Z', 'Aligned_to_Particle_Dir']) expect(draw(mode)).toEqual(oldestFirst(draw(mode)).reverse());
+    for (const mode of ['Motion_Blur', 'Linked']) expect(draw(mode)).toEqual(oldestFirst(draw(mode)));
+  });
+
+  it("scales particle sizes with the object the emitter belongs to", () => {
+    const e = new OdysseyParticleEmitter(emitterNode({}, [
+      [OdysseyModelControllerType.SizeStart, 0.5], [OdysseyModelControllerType.SizeEnd, 2], [OdysseyModelControllerType.SizeStart_Y, 1],
+    ]));
+    const turn = new Quaternion().setFromAxisAngle(new Vector3(0.6, 0, 0.8), 0.7);
+    e.tick(0.05, at(0), { object: new Matrix4().compose(new Vector3(), turn, new Vector3(1.5, 1.5, 1.5)) });
+    const header = packEmitterHeader(e, new Float32Array(EMITTER_HEADER_FLOATS));
+    expect(Array.from(header.slice(16, 19))).toEqual([0.75, 0, 3]);
+    expect(header[20]).toBe(1.5);
   });
 });
 

@@ -6,6 +6,8 @@ import {
 } from "@engine/odyssey/emitter/OdysseyParticleEmitter";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import type { GpuTextureCache, GpuTextureEntry } from "@engine/render/gpu/GpuTextureCache";
+import { GameState } from "@engine/runtime/GameState";
+import { GameEngineType } from "@core/enums/engine/GameEngineType";
 import { TXIBlending } from "@core/enums/graphics/txi/TXIBlending";
 import odysseyParticleSource from "@engine/render/gpu/shaders/odysseyParticle.wgsl";
 import odysseyParticleSimSource from "@engine/render/gpu/shaders/odysseyParticleSim.wgsl";
@@ -297,6 +299,14 @@ export function particleRenderMode(renderMode: string): number {
   }
 }
 
+/**
+ * Streaks and links draw from the oldest particle to the newest; quads the
+ * other way, so older smoke lies over newer.
+ */
+function drawsOldestFirst(mode: number): boolean {
+  return mode === particleRenderMode('Motion_Blur') || mode === particleRenderMode('Linked');
+}
+
 /** The mode whose quads lie along the emitter's own axes. */
 const MODE_LOCAL_Z = particleRenderMode('Billboard_to_Local_Z');
 const NO_AXES = new Float64Array(9);
@@ -332,8 +342,9 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   put(out, 8, ce.r, ce.g, ce.b, draw.alphaRef ?? 0);
   put(out, 12, emitter.opacity[0], emitter.opacity[1], emitter.opacity[2], emitter.angle);
   const sizesY = emitter.sizesY;
-  put(out, 16, emitter.sizes[0], emitter.sizes[1], emitter.sizes[2], sizesY[0] !== 0 || sizesY[1] !== 0 || sizesY[2] !== 0 ? 1 : 0);
-  put(out, 20, sizesY[0], sizesY[1], sizesY[2], emitter.fps > 0 ? emitter.fps : 0);
+  const { sizes, objectScale: scale } = emitter;
+  put(out, 16, sizes[0] * scale, sizes[1] * scale, sizes[2] * scale, 0);
+  put(out, 20, sizesY[0] * scale, sizesY[1] * scale, sizesY[2] * scale, emitter.fps > 0 ? emitter.fps : 0);
   put(out, 24, emitter.percentStart, emitter.percentMid, emitter.percentEnd, node.loop ?? 1);
   put(out, 28, emitter.gridX, emitter.gridY, emitter.frameStart, emitter.frameEnd);
   const mode = particleRenderMode(node.renderMode);
@@ -344,7 +355,9 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
   put(out, 40, axes[6], axes[7], axes[8], emitter.lifeExp);
   // Particle colour is the colour curve alone: neither game lights or tints
   // billboards by the area ambient, whatever the emitter's tinted flag says.
-  put(out, 44, 0, 0, 0, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
+  const oldestFirst = drawsOldestFirst(mode);
+  const { first, liveCount, capacity } = emitter;
+  put(out, 44, oldestFirst ? first : (first + Math.max(0, liveCount - 1)) % capacity, oldestFirst ? 1 : -1, capacity, node.flags?.isDepthTexture ? SOFT_PARTICLE_DISTANCE : 0);
   return out;
 }
 
@@ -352,7 +365,7 @@ export function packEmitterHeader(emitter: OdysseyParticleEmitter, out: Float32A
 export function packSimParams(emitter: OdysseyParticleEmitter, out: Float32Array, at = 0): Float32Array {
   const s = emitter.step;
   const v = emitter.motionValues();
-  out[at] = s.delta; out[at + 1] = v.mass * 9.81; out[at + 2] = s.flags; out[at + 3] = emitter.highWater;
+  out[at] = s.delta; out[at + 1] = v.mass * 9.81; out[at + 2] = s.flags; out[at + 3] = 0;
   out[at + 4] = s.position.x; out[at + 5] = s.position.y; out[at + 6] = s.position.z; out[at + 7] = s.blur;
   out[at + 8] = s.previousPosition.x; out[at + 9] = s.previousPosition.y; out[at + 10] = s.previousPosition.z; out[at + 11] = Math.abs(1 - s.delta);
   out[at + 12] = s.deltaRotation.x; out[at + 13] = s.deltaRotation.y; out[at + 14] = s.deltaRotation.z; out[at + 15] = s.deltaRotation.w;
@@ -433,13 +446,18 @@ export class GpuParticleSystem implements ComputeJob {
       if (count <= 0) continue;
       steps.reserve((stepped + 1) * SIM_FLOATS);
       packSimParams(emitter.control, steps.floats, stepped * SIM_FLOATS);
-      tasks.reserve((groups + Math.ceil(count / WORKGROUP)) * TASK_WORDS);
-      for (let slot = 0; slot < count; slot += WORKGROUP) {
+      // Room for the live run to pass the last slot and carry on at the first.
+      tasks.reserve((groups + Math.ceil(count / WORKGROUP) + 1) * TASK_WORDS);
+      const { first, capacity } = emitter.control;
+      for (let done = 0; done < count;) {
+        const slot = (first + done) % capacity;
+        const run = Math.min(WORKGROUP, count - done, capacity - slot);
         const at = groups++ * TASK_WORDS;
         tasks.put(at, stepped);
         tasks.put(at + 1, emitter.firstRecord + slot);
-        tasks.put(at + 2, Math.min(WORKGROUP, count - slot));
+        tasks.put(at + 2, run);
         tasks.put(at + 3, slot);
+        done += run;
       }
       stepped++;
     }
@@ -488,7 +506,7 @@ export function createParticleQuad(): Geometry {
  * An MDL emitter on the GPU: its OdysseyParticleEmitter decides births and
  * lifetimes; the particle records live in its range of the system's store
  * (EmitterParams header first) that the compute pass moves and the mesh draws,
- * one instance per slot. Point-to-point, linked and lightning emitters
+ * one instance per live particle. Point-to-point, linked and lightning emitters
  * place their particles themselves, their records uploaded each tick; a
  * linked one draws an instance per pair of neighbours.
  */
@@ -601,18 +619,19 @@ export class GpuEmitter implements GpuEmitterHandle {
     surroundings.object = object;
     surroundings.collision = collision.loaded;
     surroundings.trace = collision.trace;
+    surroundings.sheetsLoop = GameState.GameKey === GameEngineType.TSL;
     if (this.warmFirst) {
       this.warmFirst = false;
       control.warmUp(matrixWorld, surroundings);
-      if (control.capacity > this.range.capacity) this.grow(control.capacity);
+      this.fit();
       this.writeRecords();
     }
     control.tick(delta, matrixWorld, surroundings);
     const blast = control.takeBlast();
     if (blast) env.onBlast?.(control.step.position, blast.radius, blast.length);
-    if (control.capacity > this.range.capacity) this.grow(control.capacity);
-    if (!control.selfMoved) this.pendingCount = control.highWater;
-    const drawn = control.renderMode === 'Linked' ? Math.max(0, control.highWater - 1) : control.highWater;
+    this.fit();
+    if (!control.selfMoved) this.pendingCount = control.liveCount;
+    const drawn = control.renderMode === 'Linked' ? Math.max(0, control.liveCount - 1) : control.liveCount;
     const count = control.drawable && !this.chunks ? drawn : 0;
     this.mesh.instances!.count = count;
     for (const pass of this.framePasses) pass.instances!.count = count;
@@ -623,7 +642,7 @@ export class GpuEmitter implements GpuEmitterHandle {
       return;
     }
     // Between bursts nothing steps or draws: the header is packed when something next does.
-    if (control.highWater <= 0) return;
+    if (control.liveCount <= 0) return;
     this.writeRecords();
     this.packHeader();
     if (_headerChanged || !this.headerSent) {
@@ -696,9 +715,11 @@ export class GpuEmitter implements GpuEmitterHandle {
     }
   }
 
-  /** Move the live records into a larger range. */
-  private grow(capacity: number): void {
-    this.range = this.system.store.enlarge(this.range, capacity);
+  /** Move the live records into a larger range once the emitter needs one. */
+  private fit(): void {
+    const { control } = this;
+    if (control.capacity <= this.range.capacity) return;
+    this.range = this.system.store.enlarge(this.range, control.capacity, control.takeTurn());
     this.headerSent = false;
     this.bindInstances();
   }

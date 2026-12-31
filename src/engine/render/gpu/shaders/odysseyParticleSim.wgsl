@@ -36,7 +36,7 @@
 #include <odyssey_particle_records>
 
 struct SimParams {
-  // x dt, y mass * 9.81, z flags, w the emitter's slots in use
+  // x dt, y mass * 9.81, z flags
   step: vec4<f32>,
   // xyz emitter position, w motion-blur fraction
   position: vec4<f32>,
@@ -73,6 +73,7 @@ const SIM_MOTION_BLUR: u32 = 16u;
 const SIM_SINGLE: u32 = 32u;
 const SIM_ROTATE_INHERIT: u32 = 64u;
 const SIM_LOOP: u32 = 128u;
+const SIM_SHEET_LOOP: u32 = 256u;
 const SIM_BOUNCE: u32 = 512u;
 const SIM_WEATHER: u32 = 1024u;
 const SIM_WIND: u32 = 2048u;
@@ -281,7 +282,7 @@ fn step_sheet(p: ptr<function, Particle>, flags: u32, life: f32, slot: u32) {
       number = number + count;
       if (number > last) {
         if (wraps) { number = number - ceil((number - last) / span) * span; }
-        else { number = select(last, first, (flags & SIM_LOOP) != 0u); }
+        else { number = select(last, first, (flags & SIM_SHEET_LOOP) != 0u); }
       }
     } else {
       number = number - count;

@@ -45,6 +45,8 @@ export const SIM_SINGLE = 32;
 export const SIM_ROTATE_INHERIT = 64;
 /** The node's loop value is set (the single particle's life and ordered sheets start over). */
 export const SIM_LOOP = 128;
+/** An ordered sheet that has run out starts over (TSL only: K1 holds its last frame). */
+export const SIM_SHEET_LOOP = 256;
 /** Bounce off the area walkmesh (floors and walls); slow particles come to rest on it. */
 export const SIM_BOUNCE = 512;
 /** Weather: live particles wrap in X/Y around the camera (WEATHER_WRAP_HALF either side). */
@@ -157,7 +159,7 @@ export function stepSheetFrame(d: Float32Array, o: number, v: EmitterMotionValue
     if (v.frameStart <= v.frameEnd) {
       frame += count;
       if (wraps) while (frame > last) frame -= last - first + 1;
-      else if (frame > last) frame = flags & SIM_LOOP ? first : last;
+      else if (frame > last) frame = flags & SIM_SHEET_LOOP ? first : last;
     } else {
       frame -= count;
       if (wraps) while (frame < last) frame += first - last + 1;
