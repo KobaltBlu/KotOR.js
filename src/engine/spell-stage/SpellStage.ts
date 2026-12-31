@@ -204,11 +204,7 @@ export class SpellStage {
   async playTo(ncs: Uint8Array, seconds: number, how: StagePlay = {}): Promise<boolean> {
     const letGo = this.#picture.hold();
     try {
-      if (!this.#isOnTheWay(ncs, seconds, how)) {
-        this.play(ncs, how);
-        // An effect hangs from someone who breathes, and is where they are in it.
-        for (const { model } of this.#everyone()) if (model) model.animationManager.currentAnimation = undefined;
-      }
+      if (!this.#isOnTheWay(ncs, seconds, how)) this.play(ncs, how);
       const played = this.#played;
       return await this.#session.runAhead(seconds, {
         beforeDraw: this.#placeCamera,

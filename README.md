@@ -1,7 +1,7 @@
 # KotOR.js
 ![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?style=for-the-badge&logo=typescript&logoColor=white)
 ![JavaScript](https://img.shields.io/badge/JavaScript-323330?style=for-the-badge&logo=javascript&logoColor=F7DF1E)
-![THREE JS](https://img.shields.io/badge/ThreeJs-black?style=for-the-badge&logo=three.js&logoColor=white)
+![WebGPU](https://img.shields.io/badge/WebGPU-005A9C?style=for-the-badge&logo=webgpu&logoColor=white)
 ![Electron](https://img.shields.io/badge/Electron-2B2E3A?style=for-the-badge&logo=electron&logoColor=9FEAF9)
 ![Node JS](https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![NPM](https://img.shields.io/badge/npm-CB3837?style=for-the-badge&logo=npm&logoColor=white)
@@ -12,15 +12,48 @@
 
 **A remake of the Odyssey Game Engine that powered KotOR I &amp; II written in JS (TypeScript)**
 
-KotOR.js is a TypeScript-based reimplementation of the Odyssey Game Engine that powered the original Star Wars: Knights of the Old Republic (KotOR) and its sequel, KotOR II: The Sith Lords (TSL). The project aims to support the complete feature set of the original engine. While still in the early stages of development, many systems are already online in some form or fashion.
+KotOR.js is a TypeScript reimplementation of the Odyssey Game Engine behind Star Wars: Knights of the Old Republic (KotOR) and KotOR II: The Sith Lords (TSL). It runs both games from your own copy, in a browser or as a desktop app.
 
-In addition to the game engine, the project includes an early attempt at a modding suite called KotOR Forge. 
+The project also includes KotOR Forge, a modding suite built on the same engine.
+
+## Project Status
+
+Both games are playable, new versions come out as [regular releases](https://github.com/KobaltBlu/KotOR.js/releases), and the work now is matching the original games more closely and fixing bugs found in play.
+
+These parts of the games are in place:
+
+- Character creation, levelling, feats, skills and Force powers
+- Round-based combat, party members and their AI
+- Conversations with voice-over, lip sync and cutscene cameras
+- Inventory, equipment, stores, item upgrades and the journal
+- Saving and loading, including saves made by the original games
+- Pazaak, swoop racing and the turret minigame
+- Mouse and keyboard, controller and touch controls
+
+KotOR I has had more play testing than KotOR II, so expect more rough edges in KotOR II. Keep a backup of any save you care about, and please [report bugs](https://github.com/KobaltBlu/KotOR.js/issues) with the game, the area and what you were doing.
+
+### Beyond the original games
+
+These are optional:
+
+- Enhanced Graphics settings, with presets from Original to Ultra. They cover ambient occlusion, reflections, water, grass, volumetric fog, anti-aliasing and AI upscaling for textures and movies.
+- Sharper menu text and scaled menus for high-resolution screens.
+- A machinima studio for filming in the game, with camera tracks, titles, sound and 4K recording.
+
+### KotOR Forge
+
+- Module editor for areas, walkmeshes, paths and the objects placed in them
+- Model editor that saves binary MDL/MDX files
+- Script editor with an NWScript compiler and decompiler
+- Editors for dialogue, lip sync, 2DA, TLK, GFF, blueprints, journals, archives, GUIs and save games
+- Combat Simulator, Spell Builder and Spell Designer
 
 ## Technologies
-- The code has been re-written in TypeScript and compiles down into JavaScript. 
-- THREE.js is used for the base of the rendering engine. 
-- Electron is used to package and publish a desktop application. 
-- Tauri (`src-tauri/`) builds the same desktop app on the system webview, as a much smaller download. 
+- The code is written in TypeScript and compiles to JavaScript.
+- The engine has its own WebGPU renderer. There is no WebGL fallback, so your browser and graphics card must support WebGPU.
+- React is used for the launcher, Forge and the script debugger. The in-game menus are drawn by the engine.
+- Electron is used to package the desktop application.
+- Tauri (`src-tauri/`) builds the same desktop app on the system webview, as a much smaller download.
 
 [Discussion Thread](https://deadlystream.com/topic/6608-wip-kotor-js-a-game-engine-for-k1-k2-written-in-javascript/)  
 [KotOR.js Youtube Channel](https://www.youtube.com/channel/UC7b4RL2mj0WJ7fEvbJePDbA)
@@ -28,24 +61,25 @@ In addition to the game engine, the project includes an early attempt at a moddi
 [![OpenKotOR Discord](https://discordapp.com/api/guilds/739590575359262792/widget.png?style=banner2)](https://discord.gg/cxuF4xRD66)
 
 ## Supported Games
-The following games are currently supported:
+The following games are supported:
 - [x] [Star Wars: Knights of the Old Republic (PC)](https://en.wikipedia.org/wiki/Star_Wars:_Knights_of_the_Old_Republic)
 - [x] [Star Wars: Knights of the Old Republic II The Sith Lords (PC)](https://en.wikipedia.org/wiki/Star_Wars_Knights_of_the_Old_Republic_II:_The_Sith_Lords)
 
 ## Requirements
 You will need a valid copy of either KotOR I or KotOR II installed on your system if you want to use KotOR.js to interface with the files of either game. No game files are distributed with this project.
 
-## Web Compatibility (NEW)
+## Web Compatibility
 
-[Browser Compatibility Table](https://github.com/KobaltBlu/KotOR.js/wiki/Browser-Support)
+KotOR.js runs in current desktop versions of Chrome, Edge, Firefox and Safari that have WebGPU. The game checks your browser when it starts and tells you if something is missing.
 
-The recent transition to TypeScript has brought many improvements to the codebase, including Chrome support. When the project is compiled, the contents of the `dist` folder can be uploaded to a web server. The only requirement is that the site must be accessed from behind a valid SSL certificate. Using the latest version of Chrome is recommended.
+Chrome and Edge can use your game folder directly, so saves go in that folder. Firefox and Safari can only read the folder, so saves are kept in the browser's own storage. The [browser compatibility table](https://github.com/KobaltBlu/KotOR.js/wiki/Browser-Support) has the details.
 
+To host it yourself, run `npm run build:web` and upload the contents of the `dist` folder to a web server. The site must be served over HTTPS (or from `localhost`).
 
 [![Demo Icon]][Demo Link]
 
-[Demo Link]: https://play.swkotor.net/ 'Online Playable Demo'
-[Demo Icon]: https://img.shields.io/badge/Online_Playable_Demo-37a779?style=for-the-badge&logoColor=white&logo=google-chrome
+[Demo Link]: https://play.swkotor.net/ 'Play in your browser'
+[Demo Icon]: https://img.shields.io/badge/Play_in_your_browser-37a779?style=for-the-badge&logoColor=white&logo=google-chrome
 
 ## Desktop App
 
@@ -195,11 +229,15 @@ Notes:
 
 <div align="center">
 
-| **KotOR.js Launcher** | **KotOR - Taris: Undercity** | **KotOR - Dantooine** |
-|:-------------------------:|:-------------------------:|:-------------------------:|
-| ![KotOR.js Launcher](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/KotOR-js-Launcher-001.jpg) | ![KotOR - Taris: Undercity](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K1-Screen-001.jpg) | ![KotOR - Dantooine](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K1-Screen-003.jpg) |
-| **KotOR II - TSL: Awaken Scene** | **KotOR II - TSL: Awaken Scene 2** |  |
-| ![KotOR II - TSL: Awaken Scene](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K2-Screen-001.jpg) | ![KotOR II - TSL: Awaken Scene 2](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K2-Screen-002.jpg) |
+| **KotOR - Dantooine** | **KotOR - Tatooine: Anchorhead** | **KotOR - Taris: Undercity** |
+|:---:|:---:|:---:|
+| ![KotOR - Dantooine](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K1-Screen-003.jpg) | ![KotOR - Tatooine: Anchorhead](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K1-Screen-002.jpg) | ![KotOR - Taris: Undercity](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K1-Screen-001.jpg) |
+| **KotOR II - Dantooine** | **KotOR II - Telos: Restoration Zone** | **KotOR II - Onderon** |
+| ![KotOR II - Dantooine](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K2-Screen-001.jpg) | ![KotOR II - Telos: Restoration Zone](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K2-Screen-002.jpg) | ![KotOR II - Onderon](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/K2-Screen-003.jpg) |
+| **KotOR Forge - Module Editor** | **KotOR Forge - Model Editor** | **KotOR Forge - Dialog Editor** |
+| ![KotOR Forge - Module Editor](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/Forge-Screen-001.jpg) | ![KotOR Forge - Model Editor](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/Forge-Screen-002.jpg) | ![KotOR Forge - Dialog Editor](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/Forge-Screen-003.jpg) |
+| **Launcher - KotOR** | **Launcher - KotOR II** | **Launcher - KotOR Forge** |
+| ![Launcher - KotOR](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/KotOR-js-Launcher-001.jpg) | ![Launcher - KotOR II](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/KotOR-js-Launcher-002.jpg) | ![Launcher - KotOR Forge](https://raw.githubusercontent.com/KobaltBlu/KotOR.js/master/images/screenshots/KotOR-js-Launcher-003.jpg) |
 
 </div>
 
