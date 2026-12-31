@@ -40,6 +40,25 @@ describe("OdysseyParticleEmitter", () => {
     expect(e.capacity).toBe(40);
   });
 
+  it("goes by the chance there is as it runs, not as it was made", () => {
+    const run = () => {
+      const e = new OdysseyParticleEmitter(emitterNode({}, [
+        [OdysseyModelControllerType.BirthRate, 30], [OdysseyModelControllerType.LifeExp, 2], [OdysseyModelControllerType.XSize, 100], [OdysseyModelControllerType.YSize, 100],
+      ]));
+      const { random } = Math;
+      Math.random = seeded();
+      try{
+        for (let i = 0; i < 10; i++) e.tick(0.05, at(0));
+      }finally{
+        Math.random = random;
+      }
+      return Array.from(e.writeData.slice(0, e.liveCount * PARTICLE_FLOATS));
+    };
+    const first = run();
+    expect(first.length).toBeGreaterThan(0);
+    expect(run()).toEqual(first);
+  });
+
   it("reports its pose and turn the same whether it moves or stands", () => {
     const e = new OdysseyParticleEmitter(emitterNode());
     const turn = new Quaternion().setFromAxisAngle(new Vector3(0.6, 0, 0.8), 0.7);

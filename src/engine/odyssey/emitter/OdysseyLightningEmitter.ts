@@ -159,7 +159,7 @@ export class OdysseyLightningEmitter extends OdysseyParticleEmitter {
   private aimed = false;
   private sheetsLoop = false;
 
-  constructor(node: OdysseyModelNodeEmitter, random: () => number = Math.random) {
+  constructor(node: OdysseyModelNodeEmitter, random: () => number = () => Math.random()) {
     super(node, random);
     this.branches = Array.from({ length: Math.max(0, node.branchCount || 0) }, () => {
       const branch = new LightningStrip(true);

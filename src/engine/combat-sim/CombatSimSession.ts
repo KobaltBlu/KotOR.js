@@ -81,6 +81,8 @@ interface RunningCast {
   recorder: CastRecorder;
   /** Puts back what was changed for the cast alone. */
   undo: () => void;
+  /** What chance goes by when it was run ahead, so that a step from there is the one it would have run. */
+  seed?: number;
 }
 
 export type CombatSimPhase = 'loading' | 'fighting' | 'over' | 'left' | 'stopped';
@@ -424,8 +426,26 @@ export class CombatSimSession {
     this.#rest.wake();
   }
 
-  /** Pause, and let one sixtieth of a second of the game go by. */
-  step(): void {
+  /** Pause, let one sixtieth of a second of the game go by, and draw it. `beforeDraw` can place the camera. */
+  step(beforeDraw?: () => void): void {
+    if (!this.#playable || this.#isAhead) return;
+    const { game, look } = this.#chance(this.#cast?.seed);
+    game(() => this.#advance());
+    if (!this.#playable) return;
+    beforeDraw?.();
+    look(drawStep);
+  }
+
+  /** Runs what a step does, and what drawing it does, with chance and the clock its own when there is a seed. */
+  #chance(seed: number | undefined): Record<'game' | 'look', (work: () => void) => void> {
+    if (seed === undefined) return { game: (work) => work(), look: (work) => work() };
+    const first = Math.round((this.castRecord?.length ?? 0) / STEP_SECONDS);
+    const [game, look] = [new SteadySteps(seed, STEP_SECONDS, first), new SteadySteps(~seed, STEP_SECONDS, first)];
+    return { game: (work) => game.run(work), look: (work) => look.run(work) };
+  }
+
+  /** Pause, and let a step go by unseen. */
+  #advance(): void {
     if (!this.#playable) return;
     this.setPaused(true);
     this.wake();
@@ -593,7 +613,7 @@ export class CombatSimSession {
   #isAhead = false;
 
   /**
-   * Run the cast on to `seconds` after it began, without its sounds and as fast as it goes, and pause there.
+   * Run the cast on from where it is to `seconds` after it began, without its sounds and as fast as it goes, and pause there.
    * Particles only move when they are drawn, so each step is. False when it was called off or the cast ended first.
    * With a `seed` chance is the same each time.
    */
@@ -605,32 +625,36 @@ export class CombatSimSession {
     // One that was called off has to put the loop back first.
     while (this.#isAhead) await nextTask();
     if (!goesOn()) return false;
+    cast!.seed = seed;
+    const isThere = () => cast!.recorder.record.length >= seconds - STEP_SECONDS / 2;
+    // The first step is what puts anything on the stage.
+    if (cast!.recorder.record.length > 0 && isThere()) {
+      this.setPaused(true);
+      return true;
+    }
     this.#isAhead = true;
-    const { holdTick, fixedDelta } = GameLoop;
+    const { holdTick } = GameLoop;
     let patience = LONGEST_LOAD;
-    const steady = seed === undefined ? undefined : new SteadySteps(seed, STEP_SECONDS);
+    const { game, look } = this.#chance(seed);
     GameLoop.holdTick = () => true;
-    GameLoop.fixedDelta = STEP_SECONDS;
     AudioEmitter.skipOneShots = true;
     try {
       this.setPaused(true);
       for (let i = 1; goesOn(); i++) {
-        if (steady) steady.run(() => this.step());
-        else this.step();
+        game(() => this.#advance());
         const began = performance.now();
         while (goesOn() && this.#awaitsModels() && performance.now() - began < patience) await nextTask();
         patience -= performance.now() - began;
         if (i % STEPS_AT_ONCE === 0) await nextTask();
         if (!goesOn()) break;
         beforeDraw?.();
-        drawRunning();
-        if (cast!.recorder.record.length >= seconds - STEP_SECONDS / 2) return true;
+        look(drawStep);
+        if (isThere()) return true;
       }
       return false;
     } finally {
       this.#isAhead = false;
       AudioEmitter.skipOneShots = false;
-      GameLoop.fixedDelta = fixedDelta;
       GameLoop.holdTick = this.phase === 'stopped' ? null : holdTick;
       this.wake();
     }
@@ -848,13 +872,16 @@ export class CombatSimSession {
   }
 }
 
-/** Draw the game as it is while it runs: a paused one's particles stand still. */
-function drawRunning(): void {
+/** Draw the game with a step gone by since it was last drawn. Particles move only as they are drawn, and a paused game's stand still. */
+function drawStep(): void {
   const { State } = GameState;
+  const { fixedDelta } = GameLoop;
   GameState.State = EngineState.RUNNING;
+  GameLoop.fixedDelta = STEP_SECONDS;
   try {
     GameLoop.present();
   } finally {
+    GameLoop.fixedDelta = fixedDelta;
     GameState.State = State;
   }
 }

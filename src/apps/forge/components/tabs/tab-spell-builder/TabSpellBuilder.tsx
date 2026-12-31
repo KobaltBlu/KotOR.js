@@ -166,7 +166,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
           <ForgeButton disabled={!stage?.isPlaying || isBusy} onClick={() => tab.togglePause()}>
             {stage?.isPlaying && stage.paused ? "Resume" : "Pause"}
           </ForgeButton>
-          <ForgeButton disabled={!stage?.isPlaying || isBusy} title="Pause, and let one sixtieth of a second go by" onClick={() => stage?.step()}>Step</ForgeButton>
+          <ForgeButton disabled={!stage?.isPlaying || isBusy} title="Pause, and let one sixtieth of a second go by" onClick={() => tab.step()}>Step</ForgeButton>
           <label htmlFor={`${id}-speed`}>Speed</label>
           <ForgeSelect id={`${id}-speed`} value={tab.speed} onChange={(e) => tab.setSpeed(Number(e.target.value))}>
             {SPEEDS.map((speed) => <option key={speed} value={speed}>{speed}x</option>)}
