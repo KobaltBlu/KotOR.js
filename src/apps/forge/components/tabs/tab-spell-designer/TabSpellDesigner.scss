@@ -1,0 +1,342 @@
+.tab-spell-designer__seconds {
+  width: 70px;
+}
+
+.part-list {
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+  }
+
+  &__all {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  &__row {
+    display: flex;
+    align-items: stretch;
+
+    &:hover {
+      background: color-mix(in srgb, var(--forge-text) 7%, transparent);
+    }
+
+    &.is-picked {
+      background: color-mix(in srgb, var(--forge-accent) 28%, transparent);
+    }
+
+    &.is-silent .part-list__name span:first-child {
+      color: var(--forge-text-muted);
+      text-decoration: line-through;
+    }
+  }
+
+  &__name {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    padding: 5px 8px 5px 10px;
+    border: 0;
+    background: none;
+    color: var(--forge-text);
+    text-align: left;
+    cursor: pointer;
+
+    span:first-child {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  &__kind {
+    flex: none;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  &__row.is-picked &__kind {
+    color: inherit;
+  }
+
+  &__toggle {
+    flex: 0 0 26px;
+    margin: 2px 2px 2px 0;
+    padding: 0;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--forge-border);
+      color: var(--forge-text);
+    }
+
+    &[aria-pressed="true"] {
+      border-color: var(--forge-text);
+      background: var(--forge-text);
+      color: var(--forge-bg);
+      font-weight: 700;
+    }
+  }
+
+  &__silent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-top: 1px solid var(--forge-border);
+
+    .forge-btn {
+      flex: none;
+    }
+  }
+}
+
+.part-details {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 16px;
+  overflow: auto;
+
+  h2 {
+    padding: 10px 8px 6px;
+    font-size: 15px;
+  }
+
+  h3 {
+    padding: 14px 8px 4px;
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+  }
+
+  &__say {
+    padding: 6px 8px;
+    color: var(--forge-text-muted);
+  }
+}
+
+.part-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+
+  > * {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .forge-btn {
+    flex: none;
+  }
+}
+
+.part-details,
+.part-ages {
+  input[type="color"] {
+    width: 100%;
+    height: 24px;
+    padding: 1px;
+    border: 1px solid var(--forge-border);
+    background: none;
+    cursor: pointer;
+  }
+}
+
+.part-ages {
+  width: calc(100% - 16px);
+  margin: 8px;
+  table-layout: fixed;
+
+  th,
+  td {
+    padding: 2px;
+    font-weight: 400;
+    text-align: left;
+  }
+
+  th {
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  .property-editor-input {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.part-changes {
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--forge-border);
+
+  summary {
+    cursor: pointer;
+  }
+
+  &__about {
+    margin-left: 6px;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  li {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    padding: 2px 0 2px 14px;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.all-settings {
+  margin-top: 16px;
+  border-top: 1px solid var(--forge-border);
+
+  // Here the colour has its three numbers beside it.
+  .property-editor-value input[type="color"]:not(:only-child) {
+    flex: none;
+    width: 32px;
+  }
+
+  > summary {
+    padding: 8px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+
+.effect-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 88px;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+}
+
+// The game's effects are the long list, so they get the height. The example is what a newcomer opens first.
+.effect-start {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px 24px;
+  overflow: auto;
+
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+  }
+
+  h1 {
+    font-size: 20px;
+  }
+
+  h2 {
+    font-size: 15px;
+  }
+
+  h3 {
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+  }
+
+  &__problem {
+    color: var(--forge-danger-text);
+  }
+
+  &__ways {
+    display: grid;
+    flex: 1;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(280px, 380px) minmax(0, 1fr);
+    gap: 32px;
+    min-height: 460px;
+  }
+
+  &__quick {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  &__example,
+  &__empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  &__example img {
+    background: #000;
+  }
+
+  &__empty {
+    label {
+      margin: 0;
+    }
+
+    .forge-input {
+      max-width: 220px;
+    }
+  }
+
+  &__game {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+
+    .tab-spell-builder__find,
+    .tab-spell-builder__count,
+    .tab-spell-builder__none {
+      padding-inline: 0;
+    }
+  }
+
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--forge-border);
+  }
+}
+
+@media (max-width: 900px) {
+  .effect-start__ways {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+  }
+
+  .effect-start__game {
+    flex: 0 0 420px;
+  }
+
+  .part-details {
+    overflow: visible;
+  }
+}

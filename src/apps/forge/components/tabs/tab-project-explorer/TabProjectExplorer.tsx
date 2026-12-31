@@ -2,7 +2,7 @@ import { askConfirm, askText, notifyError } from "@apps/forge/messages/ForgeMess
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { useEffectOnce } from "@apps/forge/helpers/useEffectOnce";
-import { TabGFFEditorState, TabProjectExplorerState } from "@apps/forge/states/tabs";
+import { TabGFFEditorState, TabProjectExplorerState, TabSpellDesignerState } from "@apps/forge/states/tabs";
 import { FileTypeManager } from "@apps/forge/FileTypeManager";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { FileBrowserNode } from "@apps/forge/FileBrowserNode";
@@ -474,6 +474,13 @@ export const TabProjectExplorer = function (props: BaseTabProps) {
             },
           },
         );
+        if (/\.mdl$/i.test(node.data.path)) {
+          items.push({
+            id: "open-with-designer",
+            label: "Open in Spell Designer",
+            onClick: () => TabSpellDesignerState.OpenFile(new EditorFile({ path: node.data!.path, useProjectFileSystem: true })),
+          });
+        }
         if (canOpenWithGff) {
           items.push({
             id: "open-with-gff",

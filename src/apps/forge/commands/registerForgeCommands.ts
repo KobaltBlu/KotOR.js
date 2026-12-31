@@ -14,6 +14,7 @@ import { registerCommand } from "@apps/forge/commands/forgeCommands";
 import { CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
 import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
 import { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
+import { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
 import { ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
@@ -748,6 +749,22 @@ export function registerForgeCommands(): void {
     category: "View",
     keywords: ["effect", "visual", "beam", "vfx", "sound", "power", "script"],
     run: () => TabSpellBuilderState.Open(),
+  });
+
+  registerCommand({
+    id: "forge.view.openSpellDesigner",
+    title: "Spell Designer",
+    category: "View",
+    keywords: ["effect", "visual", "particle", "emitter", "vfx", "model", "eclipse"],
+    run: () => TabSpellDesignerState.Open(),
+  });
+
+  registerCommand({
+    id: "forge.project.newEffectModel",
+    title: "New Effect Model",
+    category: "Project",
+    keywords: ["effect", "visual", "particle", "emitter", "vfx", "mdl", "eclipse", "example"],
+    run: () => TabSpellDesignerState.OpenNew(),
   });
 
   registerCommand({

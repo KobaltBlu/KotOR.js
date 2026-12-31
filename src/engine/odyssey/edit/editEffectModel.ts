@@ -1,10 +1,13 @@
 import type { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
+import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import type { IOdysseyControllerFrameGeneric } from "@core/interface/odyssey/controller/IOdysseyControllerFrameGeneric";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
-import { animationNodeFor, keyValueCount, trackController } from "@engine/odyssey/edit/editModelAnimation";
+import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
+import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
+import { animationNodeFor, deleteTrack, keyValueCount, trackController } from "@engine/odyssey/edit/editModelAnimation";
 import { isNodeName } from "@engine/odyssey/edit/editModelNode";
 import { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 
@@ -63,4 +66,30 @@ export function setTrackKeys(model: OdysseyModel, animation: OdysseyModelAnimati
   });
   controller.frameCount = controller.data.length;
   node.controllers.set(type, controller);
+}
+
+const EMITTER_SHOWS = [
+  OdysseyModelControllerType.BirthRate, OdysseyModelControllerType.RandomBirthRate,
+  OdysseyModelControllerType.AlphaStart, OdysseyModelControllerType.AlphaMid, OdysseyModelControllerType.AlphaEnd,
+  OdysseyModelControllerType.SizeStart, OdysseyModelControllerType.SizeMid, OdysseyModelControllerType.SizeEnd,
+];
+const LIGHT_SHOWS = [OdysseyModelControllerType.Multiplier, OdysseyModelControllerType.Radius];
+
+/** Have a part show nothing. The parts under it go on as they are. Its look can't be got back, so do this to a copy. */
+export function silenceNode(model: OdysseyModel, node: OdysseyModelNode): void {
+  if(node.nodeType & OdysseyModelNodeType.Mesh){
+    const mesh = node as OdysseyModelNodeMesh;
+    mesh.flagRender = false;
+    mesh.flagShadow = false;
+    return;
+  }
+  const isEmitter = !!(node.nodeType & OdysseyModelNodeType.Emitter);
+  const shows = isEmitter ? EMITTER_SHOWS : node.nodeType & OdysseyModelNodeType.Light ? LIGHT_SHOWS : [];
+  // These are models of their own, whatever the size of the particles.
+  if(isEmitter) (node as OdysseyModelNodeEmitter).chunkResRef = '';
+  for(const type of shows){
+    node.controllers.delete(type);
+    putRestKey(node, type, [0]);
+    for(const animation of model.animations ?? []) deleteTrack(animation, node.name, type);
+  }
 }

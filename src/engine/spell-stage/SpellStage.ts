@@ -256,6 +256,11 @@ export class SpellStage {
     this.giveBack();
   }
 
+  /** Look at the target alone and at what is over it, now and when the view is reset. */
+  watchTarget(): void {
+    this.camera.startAt({ x: 0, y: APART, z: 1.7 }, 6.5);
+  }
+
   readonly #placeCamera = () => {
     if (!GameState.currentCamera || !GameState.module) return;
     this.camera.place(GameState.currentCamera);
