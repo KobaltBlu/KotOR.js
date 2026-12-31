@@ -116,4 +116,6 @@ export interface CastOrder {
   saves: 'roll' | 'pass' | 'fail';
   /** Everyone's own scripts stay quiet, so only the cast is seen. */
   quiet: boolean;
+  /** Goes on until the last of what it shows has faded, not only until nothing more happens. */
+  toTheEnd?: boolean;
 }

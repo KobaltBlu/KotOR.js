@@ -1,0 +1,122 @@
+import React, { useEffect, useId, useRef, useState } from "react";
+import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
+import type { EffectKind, StageEffect } from "@apps/forge/spell-builder/effectList";
+import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
+
+const KINDS: Record<EffectKind, string> = {
+  flash: "Plays once and ends by itself",
+  lasting: "Stays for as long as the script says",
+  beam: "A beam from the caster's hand to the target",
+};
+const COPIED_MS = 1500;
+
+function CopyButton({ text, what }: { text: string; what: string }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    setState("idle");
+    return () => clearTimeout(timer.current);
+  }, [text]);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setState("copied");
+    } catch {
+      setState("failed");
+    }
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setState("idle"), COPIED_MS);
+  };
+  return (
+    <span className="tab-spell-builder__copy">
+      <ForgeButton size="sm" onClick={() => void copy()}>Copy {what}</ForgeButton>
+      <span role="status">{state === "copied" ? "Copied" : state === "failed" ? "The browser did not allow it" : ""}</span>
+    </span>
+  );
+}
+
+function Names({ title, names, missing = [] }: { title: string; names: string[]; missing?: string[] }) {
+  if (!names.length) return null;
+  return (
+    <>
+      <dt>{title}</dt>
+      <dd>
+        <ul>
+          {names.map((name) => <li key={name}>{name}{missing.includes(name) && <strong> (not in the game)</strong>}</li>)}
+        </ul>
+      </dd>
+    </>
+  );
+}
+
+function EffectFacts({ effect }: { effect: StageEffect }) {
+  return (
+    <>
+      {effect.isEmpty && <p className="tab-spell-builder__note">The game's table has nothing to show for this one.</p>}
+      {effect.missing.length > 0 && (
+        <p className="tab-spell-builder__note">
+          {effect.missing.length === effect.models.length
+            ? "The game does not have the model this uses, so there may be nothing to see."
+            : "The game does not have every model this uses, so part of it is not shown."}
+        </p>
+      )}
+      <dl>
+        <dt>Number</dt>
+        <dd>{effect.id}</dd>
+        <dt>Plays</dt>
+        <dd>{KINDS[effect.kind]}</dd>
+        {effect.places.length > 0 && <><dt>Shows on</dt><dd>{effect.places.join(", ")}</dd></>}
+        {effect.shakes && <><dt>Camera</dt><dd>Shakes</dd></>}
+        <Names title="Models" names={effect.models} missing={effect.missing} />
+        <Names title="Sounds" names={effect.sounds} />
+      </dl>
+    </>
+  );
+}
+
+/** What is known of the picked effect or sound, and what to write in a script for it. */
+export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
+  const id = useId();
+  const [typed, setTyped] = useState(String(tab.seconds));
+  const { picked, line } = tab;
+  if (!picked || !line) return null;
+  const effect = "effect" in picked ? picked.effect : undefined;
+  const name = effect ? effect.constant ?? String(effect.id) : (picked as { sound: string }).sound;
+
+  return (
+    <section className="tab-spell-builder__details" aria-label="Details">
+      <h2>{effect?.name ?? name}</h2>
+      <CopyButton text={name} what={effect ? (effect.constant ? "Constant" : "Number") : "Name"} />
+      {effect && !effect.constant && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}
+      {effect && <EffectFacts effect={effect} />}
+      {effect && effect.kind !== "flash" && (
+        <form
+          className="tab-spell-builder__seconds"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void tab.play();
+          }}
+        >
+          <label htmlFor={`${id}-seconds`}>Seconds</label>
+          <ForgeInput
+            id={`${id}-seconds`}
+            type="number"
+            min={0.1}
+            max={20}
+            step={0.1}
+            value={typed}
+            onChange={(e) => {
+              setTyped(e.target.value);
+              tab.setSeconds(Number(e.target.value));
+            }}
+            onBlur={() => setTyped(String(tab.seconds))}
+          />
+        </form>
+      )}
+      <h3>In a script</h3>
+      <pre tabIndex={0} aria-label="Line of script"><code>{line}</code></pre>
+      <CopyButton text={line} what="Line" />
+      {effect && <p className="tab-spell-builder__note">In a spell script, <code>object oTarget = GetSpellTargetObject();</code> comes before it.</p>}
+    </section>
+  );
+}

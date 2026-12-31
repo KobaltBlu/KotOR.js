@@ -13,6 +13,7 @@ import { Project } from "@apps/forge/Project";
 import { registerCommand } from "@apps/forge/commands/forgeCommands";
 import { CommandPaletteState } from "@apps/forge/commands/CommandPaletteState";
 import { TabSearchState } from "@apps/forge/states/tabs/TabSearchState";
+import { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
 import { ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
@@ -739,6 +740,14 @@ export function registerForgeCommands(): void {
     keywords: ["sidebar", "project", "resources"],
     keybinding: "Mod+B",
     run: () => ForgeState.toggleExplorerPane(),
+  });
+
+  registerCommand({
+    id: "forge.view.openSpellBuilder",
+    title: "Spell Builder",
+    category: "View",
+    keywords: ["effect", "visual", "beam", "vfx", "sound", "power", "script"],
+    run: () => TabSpellBuilderState.Open(),
   });
 
   registerCommand({

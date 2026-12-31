@@ -181,7 +181,7 @@ export class ModulePreviewSession {
       return { ok: false, reason: "Preview is already running." };
     }
     if(KotOR.CombatSimSession.current){
-      return { ok: false, reason: "A combat simulator fight is running. Stop it first." };
+      return { ok: false, reason: KotOR.CombatSimSession.current.inUse };
     }
     if(!ForgeState.hasGameData){
       return {

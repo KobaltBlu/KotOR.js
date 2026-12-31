@@ -111,6 +111,10 @@ export interface CombatSimOptions {
   scripts: ReadonlyMap<string, Uint8Array>;
   /** Tables to use in place of the game's. */
   tables?: TableFiles;
+  /** Where the module comes from, when the game has none by the scenario's name for it. */
+  archives?: () => Promise<ERFObject[]>;
+  /** What someone else who wants the game is told. */
+  inUse?: string;
 }
 
 /**
@@ -121,6 +125,9 @@ export interface CombatSimOptions {
 export class CombatSimSession {
   /** The fight being run. There is one game to a page, so only one at a time. */
   static current: CombatSimSession | null = null;
+
+  /** What someone else who wants the game is told meanwhile. */
+  readonly inUse: string;
 
   /** Told when something other than the time and vitality changed. */
   onChange: (() => void) | null = null;
@@ -135,6 +142,7 @@ export class CombatSimSession {
   notes: string[] = [];
 
   readonly #rest = new LoopRest(() => this.#phase === 'loading' || this.#phase === 'stopped' ? 'loading' : this.paused ? 'still' : 'moving');
+  readonly #ownArchives: CombatSimOptions['archives'];
   #phase: CombatSimPhase = 'loading';
   #speed = 1;
   #scenario: CombatScenario;
@@ -165,7 +173,9 @@ export class CombatSimSession {
   #clockOffset = 0;
   #before: { playerTemplate: GFFObject; actualPlayerTemplate: GFFObject; skipAutoSave: boolean; saves: SaveGame[] };
 
-  private constructor({ scenario, builds, scripts }: CombatSimOptions){
+  private constructor({ scenario, builds, scripts, archives, inUse }: CombatSimOptions){
+    this.inUse = inUse ?? 'A combat simulator fight is running. Stop it first.';
+    this.#ownArchives = archives;
     this.#scenario = scenario;
     this.#builds = builds;
     this.#scripts = new Map(scripts);
@@ -181,7 +191,7 @@ export class CombatSimSession {
 
   /** Load the scenario and begin. `host` is the element the game is shown in. */
   static async start(host: HTMLElement, options: CombatSimOptions): Promise<CombatSimSession> {
-    if (CombatSimSession.current) throw new Error('A fight is already running.');
+    if (CombatSimSession.current) throw new Error(CombatSimSession.current.inUse);
     if (GameState.module || GameState.loadingModule) throw new Error('The game is already running a module. Stop that first.');
     CombatSimSession.checkGame(options.scenario);
 
@@ -351,7 +361,7 @@ export class CombatSimSession {
   /** The module's own archives, with the scenario's scripts in one that comes first. */
   async #archives() {
     const { module } = this.#scenario;
-    const archives = await GameState.Module.GetModuleArchives(module);
+    const archives = await (this.#ownArchives?.() ?? GameState.Module.GetModuleArchives(module));
     if (!archives.some((archive) => archive.hasResource('module', ResourceTypes.ifo))) {
       throw new Error(`There is no module "${module}" in the game.`);
     }
@@ -405,11 +415,16 @@ export class CombatSimSession {
     this.#rest.setShown(shown);
   }
 
+  /** Draw again for a moment: something changed that a paused game shows. */
+  wake(): void {
+    this.#rest.wake();
+  }
+
   /** Pause, and let one sixtieth of a second of the game go by. */
   step(): void {
     if (!this.#playable) return;
     this.setPaused(true);
-    this.#rest.wake();
+    this.wake();
     const update = GameState.Mode === EngineMode.INGAME ? GameLoop.UpdateIngame
       : GameState.Mode === EngineMode.DIALOG ? GameLoop.UpdateDialog : undefined;
     if (!update) return;

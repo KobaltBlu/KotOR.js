@@ -1,0 +1,45 @@
+import { describe, expect, jest, test } from '@jest/globals';
+jest.mock('@engine/managers/CameraShakeManager', () => ({ CameraShakeManager: { cacheCamera: undefined as unknown, cache: {} } }));
+import { StageCamera } from '@engine/spell-stage/StageCamera';
+import { PerspectiveCamera } from '@gpu/scene/Camera';
+import { Vector3 } from '@math';
+
+const seen = (stage: StageCamera, aspect: number, point: Vector3) => {
+  const camera = new PerspectiveCamera(65, aspect, 0.1, 100);
+  stage.place(camera);
+  return point.project(camera);
+};
+
+describe('the camera of the spell stage', () => {
+  test.each([2, 1.3, 0.6])('has the caster on the left and the target on the right, at a width of %s', (aspect) => {
+    const stage = new StageCamera();
+    const caster = seen(stage, aspect, new Vector3(0, -3, 1));
+    const target = seen(stage, aspect, new Vector3(0, 3, 1));
+    expect(caster.x).toBeLessThan(-0.2);
+    expect(target.x).toBeGreaterThan(0.2);
+    expect(Math.max(Math.abs(caster.x), Math.abs(target.x))).toBeLessThan(1);
+  });
+
+  test('never goes under the floor, nor closer or further than it can be of use', () => {
+    const stage = new StageCamera();
+    stage.turn(0, -10);
+    const camera = new PerspectiveCamera(65, 1.5, 0.1, 100);
+    stage.place(camera);
+    expect(camera.position.z).toBeGreaterThan(0);
+    for (let i = 0; i < 50; i++) stage.zoom(0.5);
+    expect(stage.view.distance).toBe(1.5);
+    for (let i = 0; i < 50; i++) stage.zoom(2);
+    expect(stage.view.distance).toBe(14);
+  });
+
+  test('tells when it was moved, and goes back to where it began', () => {
+    const moved = jest.fn();
+    const stage = new StageCamera(moved);
+    const begun = { ...stage.view };
+    stage.turn(1, 0.2);
+    stage.zoom(1.5);
+    stage.reset();
+    expect(stage.view).toEqual(begun);
+    expect(moved).toHaveBeenCalledTimes(3);
+  });
+});

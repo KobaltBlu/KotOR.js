@@ -53,6 +53,8 @@ export class CastRecorder {
   /** The entry of every effect seen; none for the ones from before. */
   readonly #effects = new Map<GameEffect, number | undefined>();
   readonly #health = new Map<number, number>();
+  readonly #toTheEnd: boolean;
+  readonly #shownBefore: ReadonlySet<GameEffect>;
   #flight: SpellCastInstance | undefined;
   #shapeReach: CastReach | undefined;
   #lastChange = 0;
@@ -64,6 +66,8 @@ export class CastRecorder {
     this.#people = people;
     this.#root = root;
     this.#power = order.power;
+    this.#toTheEnd = !!order.toTheEnd;
+    this.#shownBefore = new Set([...people.flatMap(({ effects }) => effects), ...GameState.module.effects]);
     this.record = {
       caster: caster.id,
       target: target.id,
@@ -242,7 +246,7 @@ export class CastRecorder {
       }
       this.#checkHealth(creature);
     }
-    let lasting = false;
+    let lasting = this.#toTheEnd && this.#isShowing();
     for (const [effect, id] of this.#effects) {
       if (id === undefined) continue;
       const entry = record.effects[id];
@@ -257,6 +261,13 @@ export class CastRecorder {
     }
     if (at >= LONGEST_SECONDS) this.stop('too long');
     else if (!lasting && !this.#pending(at) && at - this.#lastChange >= QUIET_SECONDS) this.stop('done');
+  }
+
+  /** Whether something the cast began can still be seen. */
+  #isShowing(): boolean {
+    const began = (effect: GameEffect) => !this.#shownBefore.has(effect) && effect.getDurationType() !== GameEffectDurationType.PERMANENT;
+    return GameState.module.effects.some(began)
+      || this.#people.some(({ effects, endingVisuals }) => endingVisuals.length > 0 || effects.some((effect) => effect && began(effect)));
   }
 
   #pending(at: number): boolean {

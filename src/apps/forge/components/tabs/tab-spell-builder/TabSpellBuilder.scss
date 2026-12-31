@@ -1,0 +1,304 @@
+.tab-spell-builder {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  background: var(--forge-bg);
+  color: var(--forge-text);
+  font-size: var(--forge-font-size);
+
+  h2,
+  h3,
+  p,
+  dl,
+  dd,
+  ul {
+    margin: 0;
+  }
+
+  ul {
+    padding: 0;
+    list-style: none;
+  }
+
+  &--empty {
+    padding: 24px;
+  }
+
+  &__browse {
+    display: flex;
+    flex: 0 0 300px;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--forge-border);
+  }
+
+  &__find {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 8px;
+    padding: 8px 10px 6px;
+
+    label {
+      margin: 0;
+    }
+  }
+
+  &__count {
+    padding: 0 10px 6px;
+    color: var(--forge-text-muted);
+  }
+
+  &__none {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 10px;
+    overflow-wrap: anywhere;
+  }
+
+  &__show {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  &__bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    background: var(--forge-bg-elevated);
+
+    .forge-select {
+      width: auto;
+    }
+
+    label {
+      margin: 0 0 0 6px;
+    }
+  }
+
+  &__check {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+  }
+
+  &__stage-buttons {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+  }
+
+  &__problem {
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--forge-border);
+    color: var(--forge-danger-text);
+  }
+
+  &__stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background: #000;
+  }
+
+  // The game sizes its own canvas to this box.
+  &__game {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+
+    canvas {
+      display: block;
+      max-width: none;
+      max-height: none;
+    }
+  }
+
+  // Over the game, so that the mouse moves the camera and not the caster.
+  &__glass {
+    position: absolute;
+    inset: 0;
+    cursor: grab;
+    touch-action: none;
+
+    &:active {
+      cursor: grabbing;
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  &__idle {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    background: var(--forge-bg);
+    color: var(--forge-text-muted);
+    text-align: center;
+  }
+
+  &__details {
+    display: flex;
+    flex: 0 0 290px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 12px;
+    overflow: auto;
+    border-left: 1px solid var(--forge-border);
+
+    h2 {
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+
+    h3 {
+      margin-top: 8px;
+      font-size: var(--forge-font-size);
+      font-weight: 600;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 10px;
+    }
+
+    dt {
+      color: var(--forge-text-muted);
+      font-weight: 400;
+    }
+
+    dd {
+      overflow-wrap: anywhere;
+    }
+
+    pre {
+      width: 100%;
+      margin: 0;
+      padding: 8px;
+      border: 1px solid var(--forge-border);
+      background: var(--forge-bg-elevated);
+      color: var(--forge-text);
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+  }
+
+  &__copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  &__note {
+    color: var(--forge-text-muted);
+  }
+
+  &__seconds {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+
+    label {
+      margin: 0;
+    }
+
+    .forge-input {
+      width: 80px;
+    }
+  }
+}
+
+.spell-pick-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--forge-border);
+
+  &:focus-visible {
+    outline-offset: -2px;
+  }
+
+  &__all {
+    position: relative;
+  }
+
+  &__row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 10px;
+    line-height: 1.3;
+    cursor: pointer;
+
+    &:hover {
+      background: color-mix(in srgb, var(--forge-text) 7%, transparent);
+    }
+
+    &.is-picked {
+      background: color-mix(in srgb, var(--forge-accent) 28%, transparent);
+    }
+  }
+
+  &__name,
+  &__about {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__about {
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  &__row.is-picked &__about {
+    color: inherit;
+  }
+}
+
+// In a narrow window the list goes above the stage and the details below it.
+@media (max-width: 900px) {
+  .tab-spell-builder {
+    flex-direction: column;
+    overflow: auto;
+
+    &--empty {
+      display: block;
+    }
+
+    &__browse {
+      flex: 0 0 240px;
+      border-right: 0;
+      border-bottom: 1px solid var(--forge-border);
+    }
+
+    &__show {
+      flex: 1 0 320px;
+    }
+
+    &__details {
+      flex: none;
+      border-top: 1px solid var(--forge-border);
+      border-left: 0;
+      overflow: visible;
+    }
+  }
+}

@@ -10,6 +10,9 @@
  * @file gameKeyTarget.ts
  * @license {@link https://www.gnu.org/licenses/gpl-3.0.txt|GPLv3}
  */
+/** Set while a page that only shows the game keeps keys and pad from it. */
+export const gameInput = { off: false };
+
 export function isGameKeyTarget(target: EventTarget | null, canvas: Element | null | undefined): boolean {
   if(!target || target === canvas) return true;
   if(typeof Element === 'undefined' || !(target instanceof Element)) return true;
