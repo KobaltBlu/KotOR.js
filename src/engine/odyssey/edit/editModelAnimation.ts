@@ -194,8 +194,9 @@ const THREE_VALUES = new Set<number>([
   OdysseyModelControllerType.ColorEnd,
 ]);
 
-/** How many values a key of this type holds. */
-export function keyValueCount(type: number): number {
+/** How many values a key of this type holds on a node of `nodeType`: the number of a mesh's glow is an emitter's drag and a light's displacement. */
+export function keyValueCount(type: number, nodeType: number): number {
+  if(type === OdysseyModelControllerType.SelfIllumColor && nodeType & (OdysseyModelNodeType.Emitter | OdysseyModelNodeType.Light)) return 1;
   if(type === OdysseyModelControllerType.Orientation) return 4;
   return THREE_VALUES.has(type) ? 3 : 1;
 }
@@ -244,7 +245,7 @@ function restValue(model: OdysseyModel, nodeName: string, type: number): Partial
     return { x: q?.x ?? 0, y: q?.y ?? 0, z: q?.z ?? 0, w: q?.w ?? 1 };
   }
   const rest = node?.controllers.get(type)?.data?.[0];
-  if(keyValueCount(type) === 3) return { x: rest?.x ?? 1, y: rest?.y ?? 1, z: rest?.z ?? 1 };
+  if(keyValueCount(type, node?.nodeType ?? 0) === 3) return { x: rest?.x ?? 1, y: rest?.y ?? 1, z: rest?.z ?? 1 };
   return { value: typeof rest?.value === 'number' ? rest.value : (type === OdysseyModelControllerType.Scale ? 1 : 0) };
 }
 
@@ -264,7 +265,7 @@ export function addTrack(model: OdysseyModel, animation: OdysseyModelAnimation, 
 export function trackController(type: number, nodeType: number){
   return OdysseyControllerFactory.From({
     type, nodeType, frameCount: 0, timeKeyIndex: 0, dataValueIndex: 0,
-    columnCount: keyValueCount(type), supermodelLink: -1, data: [],
+    columnCount: keyValueCount(type, nodeType), supermodelLink: -1, data: [],
   });
 }
 

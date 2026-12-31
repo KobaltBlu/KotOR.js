@@ -10,6 +10,9 @@ import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { StandardFaction } from "@core/enums/nwscript/StandardFaction";
 import { TwoDAManager } from "@core/managers/TwoDAManager";
 import { applyLocalJump } from "@engine/actions/ActionJumpToPoint";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
+import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
 import { gameInput } from "@engine/controls/gameKeyTarget";
 import { GpuAreaView } from "@engine/render/gpu/GpuAreaView";
 import { GameState } from "@engine/runtime/GameState";
@@ -72,6 +75,7 @@ export class SpellStage {
   /** Counts plays, so that running ahead stops for a newer one. */
   #played = 0;
   #hasCrowd = true;
+  readonly #drafts = new Set<string>();
 
   private constructor(session: CombatSimSession, private readonly giveBack: () => void){
     this.#session = session;
@@ -214,6 +218,22 @@ export class SpellStage {
 
   /** Use other tables from the next play on. */
   setTables(tables: TableFiles): void { this.#session.setTables(tables); }
+  /**
+   * From the next play on, show this model under `name`, saved or not. It is
+   * written and read again first, so what shows is what its file would hold.
+   * Later changes to `model` need another call. Without one, the file is used.
+   */
+  setModel(name: string, model?: OdysseyModel): void {
+    if (!model) {
+      MDLLoader.loader.setDraft(name);
+      this.#drafts.delete(name);
+      return;
+    }
+    const game = GameState.GameKey === GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1;
+    const { mdl, mdx } = OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false, game });
+    MDLLoader.loader.setDraft(name, OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false }));
+    this.#drafts.add(name);
+  }
   setPaused(paused: boolean): void { this.#session.setPaused(paused); }
   step(): void { this.#session.step(); }
   setSpeed(speed: number): void { this.#session.setSpeed(speed); }
@@ -228,6 +248,7 @@ export class SpellStage {
 
   close(): void {
     this.#played++;
+    for (const name of [...this.#drafts]) this.setModel(name);
     GameStateEvents.removeEventListener('afterUpdate', this.#placeCamera);
     this.#session.onChange = null;
     this.#session.onCastEnd = null;

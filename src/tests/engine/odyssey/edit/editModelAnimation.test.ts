@@ -93,7 +93,14 @@ describe('editModelAnimation', () => {
     const mesh = trackTypesFor(OdysseyModelNodeType.Header | OdysseyModelNodeType.Mesh).map((t) => t.label);
     expect(mesh).toEqual(expect.arrayContaining(['alpha', 'selfillumcolor']));
     expect(mesh).not.toContain('radius');
-    expect(keyValueCount(OdysseyModelControllerType.Color)).toBe(3);
-    expect(keyValueCount(OdysseyModelControllerType.Orientation)).toBe(4);
+    expect(keyValueCount(OdysseyModelControllerType.Color, OdysseyModelNodeType.Light)).toBe(3);
+    expect(keyValueCount(OdysseyModelControllerType.Orientation, OdysseyModelNodeType.Header)).toBe(4);
+  });
+
+  it('gives drag one value, though a glow colour has the same number', () => {
+    const header = OdysseyModelNodeType.Header;
+    expect(keyValueCount(OdysseyModelControllerType.Drag, header | OdysseyModelNodeType.Emitter)).toBe(1);
+    expect(keyValueCount(OdysseyModelControllerType.VerticalDisplacement, header | OdysseyModelNodeType.Light)).toBe(1);
+    expect(keyValueCount(OdysseyModelControllerType.SelfIllumColor, header | OdysseyModelNodeType.Mesh)).toBe(3);
   });
 });

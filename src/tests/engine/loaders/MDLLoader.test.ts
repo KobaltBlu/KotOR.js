@@ -65,6 +65,19 @@ describe('MDLLoader', () => {
     expect(parse).toHaveBeenCalledTimes(3);
   });
 
+  test('a draft stands in for the file until it is taken away', async () => {
+    jest.spyOn(ResourceLoader, 'loadResource').mockResolvedValue(new Uint8Array(4));
+    const file = {} as OdysseyModel;
+    const draft = {} as OdysseyModel;
+    jest.spyOn(OdysseyModel, 'FromBuffers').mockReturnValue(file);
+    await MDLLoader.loader.load('v_spark');
+    MDLLoader.loader.setDraft('V_Spark', draft);
+    MDLLoader.loader.forget(['v_spark']);
+    expect(await MDLLoader.loader.load('v_spark')).toBe(draft);
+    MDLLoader.loader.setDraft('v_spark');
+    expect(await MDLLoader.loader.load('v_spark')).toBe(file);
+  });
+
   test('a failed load is not cached and can be retried', async () => {
     const read = jest.spyOn(ResourceLoader, 'loadResource')
       .mockRejectedValueOnce(new Error('missing'))

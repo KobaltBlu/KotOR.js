@@ -592,10 +592,10 @@ function emitKeyedController(
   return s;
 }
 
-function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode, nl: string, opts: ExportOdysseyModelAsciiOptions): string {
+function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode, nl: string, opts: ExportOdysseyModelAsciiOptions, parent?: OdysseyModelAnimationNode): string {
   let s = "";
   s += nl + "    node " + (anode.animMesh ? "animmesh " : "dummy ") + anode.name;
-  s += nl + "      parent " + (anode.parent ? anode.parent.name : "NULL");
+  s += nl + "      parent " + (parent ? parent.name : "NULL");
   if (anode.animMesh) {
     if (anode.animMesh.vertices?.length) s += emitMeshAscii(anode.animMesh, model, nl + "    ");
     s += emitAnimMesh(anode.animMesh, nl + "    ");
@@ -606,7 +606,7 @@ function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode
   }
   s += nl + "    endnode";
   for (const ch of anode.children) {
-    s += emitAnimationNode(model, ch, nl, opts);
+    s += emitAnimationNode(model, ch, nl, opts, anode);
   }
   return s;
 }
