@@ -8,6 +8,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
 import type { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import { animationNodeFor, deleteTrack, keyValueCount, trackController } from "@engine/odyssey/edit/editModelAnimation";
+import { clipMeshes } from "@engine/odyssey/binary/clipMeshes";
 import { isNodeName } from "@engine/odyssey/edit/editModelNode";
 import { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 
@@ -66,6 +67,23 @@ export function setTrackKeys(model: OdysseyModel, animation: OdysseyModelAnimati
   });
   controller.frameCount = controller.data.length;
   node.controllers.set(type, controller);
+}
+
+/** Have a model be written for another game from now on, also one that was read from a file of this one. */
+export function setModelEngine(model: OdysseyModel, engine: OdysseyModelEngine): void {
+  model.engine = engine;
+  // Without the words its headers begin with, it gets those of the game it is written for.
+  model.geometryHeader.functionPointer0 = 0;
+  model.geometryHeader.functionPointer1 = 0;
+  const clear = (node: OdysseyModelNode): void => {
+    if(node.nodeType & OdysseyModelNodeType.Mesh) (node as OdysseyModelNodeMesh).functionPointer0 = 0;
+    node.children?.forEach(clear);
+  };
+  if(model.rootNode) clear(model.rootNode);
+  for(const animation of model.animations ?? []){
+    animation.functionPointer0 = 0;
+    clipMeshes(animation).forEach(clear);
+  }
 }
 
 const EMITTER_SHOWS = [

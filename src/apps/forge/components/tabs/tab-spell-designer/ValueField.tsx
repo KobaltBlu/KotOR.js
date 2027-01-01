@@ -25,7 +25,7 @@ export interface ValueInputProps {
   onCommit: (values: number[]) => void;
 }
 
-/** One number, a place or a colour. */
+/** One number, a place or a color. */
 export function ValueInput({ name, values, isColor, scale = 1, min, max, step = 0.1, onCommit }: ValueInputProps) {
   if (isColor) {
     const [r, g, b] = values;
@@ -132,7 +132,7 @@ function Change({ tab, node, type, label, unit, title, animation: name, keys, is
         </>
       )}
       <details open={(!hasGraph && keys.length <= FEW) || (how.isColor && keys.length <= FEW) || undefined}>
-        <summary>{how.isColor ? "Colours" : "Numbers"} ({keys.length})</summary>
+        <summary>{how.isColor ? "Colors" : "Numbers"} ({keys.length})</summary>
         <ul>
           {keys.map(({ frame, time, values }, i) => {
             const when = `${Number(time.toFixed(3))} s`;

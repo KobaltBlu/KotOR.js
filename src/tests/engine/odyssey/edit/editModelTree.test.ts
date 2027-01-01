@@ -86,6 +86,18 @@ describe('editModelTree', () => {
     expect(again.nodes.get('floor')!.position.x).toBeCloseTo(worldBefore.x - 1, 4);
   });
 
+  it('puts a node in another order among those beside it', () => {
+    const model = open();
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => addNode(model, model.rootNode, 'dummy', name));
+    const order = () => model.rootNode.children.filter((child) => [a, b, c].includes(child)).map(({ name }) => name).join('');
+    reparentNode(model, a, model.rootNode);
+    expect(order()).toBe('bca');
+    reparentNode(model, a, model.rootNode, model.rootNode.children.indexOf(c));
+    expect(order()).toBe('bac');
+    reparentNode(model, b, model.rootNode, model.rootNode.children.indexOf(c));
+    expect(order()).toBe('abc');
+  });
+
   it('moves a node in the clips along with the model, or they would leave it still', () => {
     const model = open();
     const clip = newAnimation(model, 'open');
@@ -96,6 +108,25 @@ describe('editModelTree', () => {
     const moved: string[] = [];
     matchClipBones(again, again.animations[0], (bone, node) => { if(bone.controllers.size) moved.push(node.name); });
     expect(moved).toEqual(['floor']);
+  });
+
+  it('moves both of a node\'s tracks in a clip, and not those of another node of its name', () => {
+    const model = open();
+    const clip = newAnimation(model, 'open');
+    addTrack(model, clip, 'floor', OdysseyModelControllerType.Position);
+    const [first] = clip.nodes.filter(({ name }) => name === 'floor');
+    const floor = model.nodes.get('floor')!;
+    first.nodeNumber = floor.nodeNumber;
+    const like = (nodeNumber: number) => {
+      const copy = Object.assign(Object.create(Object.getPrototypeOf(first)) as typeof first, first, { nodeNumber, children: [], parent: clip.rootNode });
+      clip.nodes.push(copy);
+      clip.rootNode.children.push(copy);
+      return copy;
+    };
+    const [second, other] = [like(floor.nodeNumber), like(99)];
+    const hook = addNode(model, model.rootNode, 'dummy', 'hook');
+    reparentNode(model, floor, hook);
+    expect([first, second, other].map(({ parent }) => parent.name)).toEqual(['hook', 'hook', clip.rootNode.name]);
   });
 
   it('pastes a copied node into another model', () => {

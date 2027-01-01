@@ -68,7 +68,8 @@ function areaInfo(): Uint8Array {
     ['CEXOSTRING', 'Tag', STAGE_NAME],
     ['DWORD', 'DynAmbientColor', colour(120, 120, 130)],
     ['DWORD', 'SunAmbientColor', colour(90, 90, 100)],
-    ['DWORD', 'SunDiffuseColor', colour(180, 180, 180)],
+    // With the one above, too little for pale clothes to glow, which would hide the colors of an effect.
+    ['DWORD', 'SunDiffuseColor', colour(90, 90, 90)],
     ['BYTE', 'SunFogOn', 0], ['FLOAT', 'AlphaTest', 0.2], ['INT', 'CameraStyle', 0],
     ['BYTE', 'Unescapable', 0], ['BYTE', 'DisableTransit', 1], ['BYTE', 'StealthXPEnabled', 0], ['DWORD', 'Flags', 0],
     ['RESREF', 'DefaultEnvMap', ''], ['RESREF', 'Grass_TexName', ''], ['FLOAT', 'Grass_Density', 0],

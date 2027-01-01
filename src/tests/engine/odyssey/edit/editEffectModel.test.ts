@@ -8,7 +8,7 @@ import { OdysseyModelClass } from '@core/enums/odyssey/OdysseyModelClass';
 import { OdysseyModelControllerType as Key } from '@core/enums/odyssey/OdysseyModelControllerType';
 import { OdysseyModelEngine } from '@core/enums/odyssey/OdysseyModelEngine';
 import { OdysseyModelBinaryWriter } from '@engine/odyssey/binary/OdysseyModelBinaryWriter';
-import { newEffectModel, putRestKey, setTrackKeys } from '@engine/odyssey/edit/editEffectModel';
+import { newEffectModel, putRestKey, setModelEngine, setTrackKeys } from '@engine/odyssey/edit/editEffectModel';
 import { newAnimation } from '@engine/odyssey/edit/editModelAnimation';
 import { setNodeRestPosition } from '@engine/odyssey/edit/editModelNode';
 import { addGlowingMesh, addNode } from '@engine/odyssey/edit/editModelTree';
@@ -19,6 +19,25 @@ const written = (model: OdysseyModel, game: OdysseyModelEngine) => {
   const { mdl, mdx } = OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false, game });
   return OdysseyModel.FromBuffers(mdl, mdx, { preserveSourceBinary: false });
 };
+
+describe('an effect read from a file of one game', () => {
+  it('is written for the other as if it was made for that', () => {
+    const make = (game: OdysseyModelEngine) => {
+      const model = newEffectModel('v_spark', game);
+      newAnimation(model, 'impact', 1);
+      addNode(model, model.rootNode, 'emitter', 'sparks');
+      addGlowingMesh(model, model.rootNode, 'ring', { texture: 'fx_ring', vertices: [[0, 0, 0], [1, 0, 0], [0, 1, 0]], uvs: [[0, 0], [1, 0], [0, 1]], faces: [[0, 1, 2]] });
+      return model;
+    };
+    const bytes = (model: OdysseyModel, game: OdysseyModelEngine) => OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false, game });
+    const read = written(make(OdysseyModelEngine.K1), OdysseyModelEngine.K1);
+    setModelEngine(read, OdysseyModelEngine.K2);
+    const moved = bytes(read, OdysseyModelEngine.K2);
+    const meant = bytes(written(make(OdysseyModelEngine.K2), OdysseyModelEngine.K2), OdysseyModelEngine.K2);
+    expect(Buffer.from(moved.mdl).equals(Buffer.from(meant.mdl))).toBe(true);
+    expect(Buffer.from(moved.mdx).equals(Buffer.from(meant.mdx))).toBe(true);
+  });
+});
 
 describe.each([['K1', OdysseyModelEngine.K1], ['TSL', OdysseyModelEngine.K2]])('a new effect for %s', (_name, game) => {
   it('is an empty effect that no fog covers', () => {

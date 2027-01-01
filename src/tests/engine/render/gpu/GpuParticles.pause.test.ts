@@ -27,6 +27,7 @@ function emitterNode(extra: Record<string, unknown> = {}, controls: [number, num
 function fakeSystem() {
   const writes: number[] = [];
   const system = {
+    loadingChunks: new Set(),
     device: {
       queue: { writeBuffer: () => { writes.push(1); } },
       createBuffer: () => ({ destroy() {} }),

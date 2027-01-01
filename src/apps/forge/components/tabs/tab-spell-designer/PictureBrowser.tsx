@@ -3,7 +3,7 @@ import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanv
 import { ForgeButton, ForgeDialog, ForgeInput } from "@apps/forge/components/ui";
 import { listPictures, PICTURE_SOURCES, type PictureSource } from "@apps/forge/spell-designer/loadPictures";
 import type { PictureUse } from "@apps/forge/spell-designer/pictures";
-import { ECLIPSE } from "@apps/forge/spell-designer/startEffect";
+import { FORGE_PICTURES } from "@apps/forge/spell-designer/startEffect";
 
 const SIDE = 88;
 /** More than anyone looks through. Searching finds the rest. */
@@ -66,7 +66,7 @@ export function PictureBrowser({ current, onPick, onHide }: { current: string; o
           {shown.map((picture) => {
             const { name, columns = 1, rows = 1 } = picture;
             const isSheet = columns * rows > 1;
-            const url = source === "forge" ? ECLIPSE.pictures.find((each) => each.name === name)?.url : undefined;
+            const url = source === "forge" ? FORGE_PICTURES.find((each) => each.name === name)?.url : undefined;
             return (
               <button key={`${source}:${name}`} type="button" aria-pressed={name === current} title={isSheet ? `${name}, a sheet of ${columns} by ${rows}` : name} onClick={() => onPick(picture, source)}>
                 {url ? <img src={url} width={SIDE} height={SIDE} alt="" /> : <Thumb name={name} />}
