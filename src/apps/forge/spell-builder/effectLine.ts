@@ -25,7 +25,7 @@ export interface NumberNames {
 }
 
 /** What does a layer, without the semicolon, for a script with whoever it happens to in `oTarget`. */
-export function layerCall({ kind, what, on, seconds, amount = 0, from }: Omit<NewLayer, "at">, names: NumberNames = {}): string {
+export function layerCall({ kind, what, on, seconds, amount = 0, from, under }: Omit<NewLayer, "at">, names: NumberNames = {}): string {
   const lasts = names.seconds ?? float(seconds ?? 0);
   const who = on === "caster" ? "OBJECT_SELF" : "oTarget";
   if (kind === "code") return `${what}(${who})`;
@@ -42,9 +42,9 @@ export function layerCall({ kind, what, on, seconds, amount = 0, from }: Omit<Ne
   }[kind];
   const duration = seconds === undefined ? "DURATION_TYPE_INSTANT" : "DURATION_TYPE_TEMPORARY";
   const time = seconds === undefined ? "" : `, ${lasts}`;
-  if (on === "ground") return `ApplyEffectAtLocation(${duration}, ${made}, GetLocation(oTarget)${time})`;
+  if (on === "ground") return `ApplyEffectAtLocation(${duration}, ${made}, GetLocation(${under ? "OBJECT_SELF" : "oTarget"})${time})`;
   return `ApplyEffectToObject(${duration}, ${made}, ${who}${time})`;
 }
 
 /** Whether that needs the script to have found its target. */
-export const needsTarget = ({ on }: Pick<NewLayer, "on">): boolean => on !== "caster";
+export const needsTarget = ({ on, under }: Pick<NewLayer, "on" | "under">): boolean => on !== "caster" && !under;

@@ -97,7 +97,7 @@ describe('the layers of an effect', () => {
 });
 
 describe('the settings of a layer', () => {
-  const all: LayerSettings = { size: 2, amount: 3, speed: 1.5, starts: 0.4, lasts: 2.5, color: [0.1, 1, 0.2], endColor: [0, 0, 1] };
+  const all: LayerSettings = { size: 2, amount: 3, speed: 1.5, starts: 0.4, lasts: 2.5, turn: 40, tilt: 25, color: [0.1, 1, 0.2], endColor: [0, 0, 1] };
 
   it('leave the effect exactly as it came once each is back where it was', () => {
     const model = eclipse();

@@ -130,6 +130,21 @@ describe('the Spell Builder', () => {
     expect(other.selected).toBe(other.spell.layers[0].id);
   });
 
+  it('has what is for everyone near reach the same people as the last that was', () => {
+    const near = { around: 'caster', within: 7, who: 'everyone', spares: true } as const;
+    tab.addLayer({ deed: 'push' }, 'near');
+    tab.changeLayer(tab.selected!, { near });
+    tab.addLayer({ deed: 'damage' }, 'near');
+    expect(tab.layer?.near).toEqual(near);
+    tab.addLayer({ deed: 'stun' }, 'target');
+    expect(tab.layer?.near).toBeUndefined();
+    tab.changeLayer(tab.selected!, { on: 'near' });
+    expect(tab.layer?.near).toEqual(near);
+    // Friends are healed, whoever was hurt before.
+    tab.addLayer({ deed: 'heal' }, 'near');
+    expect(tab.layer?.near?.who).toBe('friends');
+  });
+
   it('keeps what was added picked in the list, and lets go of the layer first', () => {
     tab.picked = { sound: 'boom' };
     tab.addLayer({ sound: 'boom' });

@@ -32,7 +32,7 @@ export interface NearBy {
   around: "target" | "caster";
   /** Meters. */
   within: number;
-  who: "enemies" | "friends";
+  who: "enemies" | "friends" | "everyone";
   /** Meters a second at which it gets further from the middle. All at once without. */
   speed?: number;
   /** Not the one in the middle. */
@@ -70,6 +70,8 @@ export interface SpellLayer {
   from?: BeamOrigin;
   /** For the ones near. */
   near?: NearBy;
+  /** For the ground: under the caster. Under the target without. */
+  under?: "caster";
   repeats?: Repeats;
   /** What whoever it happens to can roll to be spared. */
   save?: SavingThrow;
@@ -137,7 +139,7 @@ export const tidyRepeats = ({ times, every }: Repeats): Repeats | undefined =>
 /** What a game has: KotOR has no Crush. */
 export const deedsOf = (game: Spell["game"]): DeedKind[] => DEED_KINDS.filter((kind) => kind !== "crush" || game === "k2");
 /** Whether the one in the middle is one of those it is for. */
-export const isMiddleReached = ({ around, who }: NearBy): boolean => (around === "target") === (who === "enemies");
+export const isMiddleReached = ({ around, who }: NearBy): boolean => who === "everyone" || (around === "target") === (who === "enemies");
 export const isHold = (kind: LayerKind): kind is HoldKind => kind in HOLDS;
 export const isDeed = (kind: LayerKind): kind is DeedKind => kind in DEEDS;
 /** Whether whoever a layer happens to can be given a saving throw against it. */
@@ -199,6 +201,7 @@ export function movedTo<T extends NewLayer>(layer: T, on: EffectPlace): T {
   const moved: T = { ...layer, on };
   if (on !== "near") delete moved.near;
   else moved.near ??= { around: "target", within: 5, who: layer.kind === "heal" ? "friends" : "enemies" };
+  if (on !== "ground") delete moved.under;
   if (!canBeSaved(moved)) {
     delete moved.save;
     delete moved.saveStops;
@@ -323,11 +326,12 @@ function readLayer(entry: Record<string, unknown> | null, index: number): SpellL
     layer.near = {
       around: oneOf(around, '"around"', ["target", "caster"] as const),
       within: number(within, '"within"', 0.5, FURTHEST),
-      who: oneOf(who, 'for "who"', ["enemies", "friends"] as const),
+      who: oneOf(who, 'for "who"', ["enemies", "friends", "everyone"] as const),
       ...(speed === undefined ? {} : { speed: number(speed, '"speed"', 0.5, FASTEST) }),
       ...(spares === true ? { spares } : {}),
     };
   }
+  if (on === "ground" && entry.under !== undefined) layer.under = oneOf(entry.under, 'for "under"', ["caster"] as const);
   if (entry.repeats !== undefined) {
     const { times, every } = (entry.repeats ?? {}) as Record<string, unknown>;
     layer.repeats = { times: Math.round(number(times, '"times"', 2, MOST_TIMES)), every: number(every, '"every"', SHORTEST, LONGEST) };

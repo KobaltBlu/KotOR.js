@@ -124,6 +124,20 @@ function SecondsRow({ tab, layer, which, label, title, value }: LayerProps & { w
   );
 }
 
+const TURNS = [["turn", "Turned", "Round to one side"], ["tilt", "Tilted", "Over toward the way they face. 90 stands a flat shape up"]] as const;
+
+function DegreesRow({ tab, layer, which, label, title }: LayerProps & { which: typeof TURNS[number][0]; label: string; title: string }) {
+  const id = useId();
+  const [least, most] = SETTING_LIMITS[which];
+  const value = layer.settings[which] ?? 0;
+  return (
+    <Row label={label} title={title} htmlFor={id} isSet={value !== 0} onReset={() => void tab.changeLayer(layer.name, { [which]: undefined })}>
+      <ForgeNumberField id={id} className="forge-input" min={least} max={most} step="5" value={value} onCommit={(next) => void tab.changeLayer(layer.name, { [which]: next || undefined })} />
+      <span className="layer-panel__note">degrees</span>
+    </Row>
+  );
+}
+
 const AXES = [["Sideways", "To the right is more"], ["Forward", "Away from who it is on, the way they face"], ["Up", "Less goes into the floor"]] as const;
 
 /** Keep a layer, to add to other effects in any project. */
@@ -216,6 +230,7 @@ export function LayerPanel({ tab, layer }: LayerProps) {
           <span className="layer-panel__note">meters</span>
         </Row>
       ))}
+      {TURNS.filter(([which]) => offered.has(which)).map(([which, label, title]) => <DegreesRow key={which} tab={tab} layer={layer} which={which} label={label} title={title} />)}
     </div>
   );
 }

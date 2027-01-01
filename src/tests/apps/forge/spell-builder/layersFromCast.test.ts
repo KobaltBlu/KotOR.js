@@ -72,9 +72,9 @@ describe("a cast as layers", () => {
     ]);
   });
 
-  it("puts what is at a place on whoever is closer to it", () => {
+  it("puts what is at a place on the ground under whoever is closer to it", () => {
     const { layers } = copy(cast([[flash, 0, [0, 3]], [flash, 1, [0, -3]]]));
-    expect(layers.map(({ on, at }) => [on, at])).toEqual([["ground", 0], ["caster", 1]]);
+    expect(layers.map(({ on, under, at }) => [on, under, at])).toEqual([["ground", undefined, 0], ["ground", "caster", 1]]);
   });
 
   it("makes one that repeats of three or more evenly apart", () => {

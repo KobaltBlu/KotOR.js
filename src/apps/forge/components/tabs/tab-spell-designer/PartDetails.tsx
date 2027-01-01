@@ -256,6 +256,33 @@ function ShapeSides({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.Ody
   );
 }
 
+/** How its picture runs over a shape. */
+function Flow({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeMesh }) {
+  const speed = (key: "fUVDirectionX" | "fUVDirectionY", label: string, title: string) => {
+    const value = node.nAnimateUV ? node[key] ?? 0 : 0;
+    return (
+      <PropRow label={label} title={title}>
+        <ForgeNumberField
+          aria-label={label} step="0.1" min={-20} max={20} value={Number(value.toFixed(3))}
+          onCommit={(next) => tab.editModel(`flow:${key}:${node.uuid}`, `Flow of ${node.name}`, () => {
+            const other = key === "fUVDirectionX" ? "fUVDirectionY" : "fUVDirectionX";
+            const beside = node.nAnimateUV ? node[other] ?? 0 : 0;
+            node[key] = next;
+            node[other] = beside;
+            node.nAnimateUV = next !== 0 || beside !== 0;
+          }, "look", node)}
+        />
+      </PropRow>
+    );
+  };
+  return (
+    <>
+      {speed("fUVDirectionX", "Flows along (/s)", "How many lengths of its picture go by each second, from side to side. Less than 0 goes the other way")}
+      {speed("fUVDirectionY", "Flows up (/s)", "How many heights of its picture go by each second. Less than 0 goes the other way")}
+    </>
+  );
+}
+
 function ShapeControls({ tab, part }: PartProps) {
   const node = part.node as KotOR.OdysseyModelNodeMesh;
   return (
@@ -268,6 +295,7 @@ function ShapeControls({ tab, part }: PartProps) {
       <ValueField tab={tab} node={node} type={Values.Alpha} label="Opacity" unit="%" scale={100} min={0} max={100} step={5} otherwise={[1]} />
       <ValueField tab={tab} node={node} type={Values.Scale} label="Size" min={0} otherwise={[1]} title="1 is as it was made" />
       <ShapeSides tab={tab} node={node} />
+      <Flow tab={tab} node={node} />
     </>
   );
 }

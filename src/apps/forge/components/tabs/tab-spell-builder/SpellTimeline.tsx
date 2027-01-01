@@ -22,7 +22,7 @@ const LANES: readonly { id: LaneId; name: string; empty: string }[] = [
   { id: "beam", name: "Caster to target", empty: "Beams" },
   { id: "target", name: "Target", empty: "Effects and animations of the target" },
   { id: "near", name: "Everyone near", empty: "What happens to everyone near someone" },
-  { id: "ground", name: "Ground", empty: "Effects at the target's feet" },
+  { id: "ground", name: "Ground", empty: "Effects that stay where they begin" },
   { id: "sound", name: "Sounds", empty: "Sounds" },
 ];
 

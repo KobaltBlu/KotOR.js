@@ -12,14 +12,15 @@ import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/Scrip
 import { SpellTimeline } from "@apps/forge/components/tabs/tab-spell-builder/SpellTimeline";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
-import { matches, type EffectKind } from "@apps/forge/spell-builder/effectList";
+import { matches, startsWords, type EffectKind } from "@apps/forge/spell-builder/effectList";
 import { DEEDS, deedsOf, endOf, STAGE_STOPS } from "@apps/forge/spell-builder/spell";
 import type { ListPick, TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
 import "@/apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder.scss";
 
-type Shown = "effects" | EffectKind | "sounds" | "animations" | "deeds" | "powers" | "own";
+type Shown = "all" | "effects" | EffectKind | "sounds" | "animations" | "deeds" | "powers" | "own";
 
 const SHOWN: Record<Shown, string> = {
+  all: "Everything",
   effects: "All effects",
   flash: "Effects that play once",
   lasting: "Effects that last",
@@ -35,16 +36,34 @@ const KINDS: Record<EffectKind, string> = { flash: "Once", lasting: "Lasts", bea
 const SAVES = { fail: "Fail", pass: "Succeed", roll: "Are rolled" };
 const SPEEDS = [0.1, 0.25, 0.5, 1, 2];
 
-const NOUNS: Partial<Record<Shown, string>> = { sounds: "sound", animations: "animation", beam: "beam", deeds: "thing", powers: "Force power" };
+const NOUNS: Partial<Record<Shown, string>> = { all: "thing", sounds: "sound", animations: "animation", beam: "beam", deeds: "thing", powers: "Force power" };
 
 const keyOf = (pick: ListPick): string => ("power" in pick ? `p:${pick.power.id}` : "sound" in pick ? `s:${pick.sound}` : "animation" in pick ? `a:${pick.animation}` : "deed" in pick ? `d:${pick.deed}` : `e:${pick.effect.id}`);
 
-function Row({ pick }: { pick: ListPick }) {
+/** What a pick is found by. What it is called comes first. */
+function wordsOf(pick: ListPick): (string | number | undefined)[] {
+  if ("power" in pick) return [pick.power.name, pick.power.id, pick.power.label];
+  if ("deed" in pick) return [DEEDS[pick.deed], ABOUT_DEEDS[pick.deed]];
+  if ("sound" in pick) return [pick.sound];
+  if ("animation" in pick) return [pick.animation];
+  const { name, id, models, sounds, places } = pick.effect;
+  return [name, id, ...models, ...sounds, ...places];
+}
+
+/** Those a search finds, and first of them those whose names have a word that begins with it. */
+function find(all: readonly ListPick[], typed: string): ListPick[] {
+  const found = all.filter((pick) => matches(typed, ...wordsOf(pick)));
+  if (!typed.trim()) return found;
+  const isMeant = (pick: ListPick): boolean => startsWords(typed, String(wordsOf(pick)[0]));
+  return [...found.filter(isMeant), ...found.filter((pick) => !isMeant(pick))];
+}
+
+function Row({ pick, isMixed }: { pick: ListPick; isMixed: boolean }) {
   if ("power" in pick) {
     return (
       <>
         <span className="spell-pick-list__name">{pick.power.name}</span>
-        <span className="spell-pick-list__about">{pick.power.id} · {pick.power.aim === "target" ? "On the target" : "On the caster"}</span>
+        <span className="spell-pick-list__about">{isMixed ? "Force power" : pick.power.id} · {pick.power.aim === "target" ? "On the target" : "On the caster"}</span>
       </>
     );
   }
@@ -56,7 +75,14 @@ function Row({ pick }: { pick: ListPick }) {
       </>
     );
   }
-  if (!("effect" in pick)) return <span className="spell-pick-list__name">{"sound" in pick ? pick.sound : pick.animation}</span>;
+  if (!("effect" in pick)) {
+    return (
+      <>
+        <span className="spell-pick-list__name">{"sound" in pick ? pick.sound : pick.animation}</span>
+        {isMixed && <span className="spell-pick-list__about">{"sound" in pick ? "Sound" : "Animation"}</span>}
+      </>
+    );
+  }
   const { effect } = pick;
   const about = effect.isEmpty ? "Shows nothing" : effect.missing.length ? "Model missing" : effect.places.join(", ");
   return (
@@ -67,15 +93,37 @@ function Row({ pick }: { pick: ListPick }) {
   );
 }
 
+/** Ways to begin a spell that has nothing in it yet. */
+function Begin({ onShow }: { onShow: (shown: Shown) => void }) {
+  const ways: { shown: Shown; label: string; about: string }[] = [
+    { shown: "effects", label: "Show Effects", about: "What it looks like: pick one to see it, then add it. What your project has of its own comes first." },
+    { shown: "deeds", label: "Show Damage and More", about: "What it does: damage, healing, pushes, stuns. Each can be for the target, the caster or everyone near." },
+    { shown: "powers", label: "Show Force Powers", about: "Or take one of the game's powers apart into layers, and change those." },
+  ];
+  return (
+    <>
+      <h2>Build a Spell</h2>
+      <p className="tab-spell-builder__note">A spell is a stack of layers, each at its own time on the timeline.</p>
+      {ways.map(({ shown, label, about }) => (
+        <React.Fragment key={shown}>
+          <div className="tab-spell-builder__buttons"><ForgeButton size="sm" onClick={() => onShow(shown)}>{label}</ForgeButton></div>
+          <p className="tab-spell-builder__note">{about}</p>
+        </React.Fragment>
+      ))}
+    </>
+  );
+}
+
 export function TabSpellBuilder(props: BaseTabProps) {
   const tab = props.tab as TabSpellBuilderState;
   const id = useId();
   const hasGameData = useForgeHasGameData();
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const [typed, setTyped] = useState("");
-  const [shown, setShown] = useState<Shown>("effects");
+  const [shown, setShown] = useState<Shown>("all");
   const hostRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const findRef = useRef<HTMLInputElement>(null);
   const { effects, sounds, animations, powers, picked, layer, spell, stage } = tab;
   const isBusy = tab.isOpening || tab.isCopying;
 
@@ -91,14 +139,19 @@ export function TabSpellBuilder(props: BaseTabProps) {
   }, [tab, hasGameData]);
 
   const items = useMemo<ListPick[]>(() => {
-    if (shown === "powers") return powers.filter(({ name, id: row, label }) => matches(typed, name, row, label)).map((power) => ({ power }));
-    if (shown === "deeds") return deedsOf(spell.game).filter((deed) => matches(typed, DEEDS[deed], ABOUT_DEEDS[deed])).map((deed) => ({ deed }));
-    if (shown === "animations") return animations.filter((animation) => matches(typed, animation)).map((animation) => ({ animation }));
-    if (shown === "sounds") return sounds.filter((sound) => matches(typed, sound)).map((sound) => ({ sound }));
-    return effects
-      .filter((effect) => (shown === "effects" || effect.kind === shown || (shown === "own" && effect.own !== undefined))
-        && matches(typed, effect.name, effect.id, ...effect.models, ...effect.sounds, ...effect.places))
-      .map((effect) => ({ effect }));
+    const own = effects.filter((effect) => effect.own !== undefined).map((effect) => ({ effect }));
+    const shownEffects = effects.filter(({ kind }) => shown === "effects" || shown === "all" || kind === shown).map((effect) => ({ effect }));
+    const others = {
+      powers: powers.map((power) => ({ power })),
+      deeds: deedsOf(spell.game).map((deed) => ({ deed })),
+      animations: animations.map((animation) => ({ animation })),
+      sounds: sounds.map((sound) => ({ sound })),
+      own,
+    };
+    if (shown in others) return find(others[shown as keyof typeof others], typed);
+    if (shown !== "all") return find(shownEffects, typed);
+    const { deeds } = others;
+    return find([...own, ...deeds, ...shownEffects.filter(({ effect }) => effect.own === undefined), ...others.powers, ...others.animations, ...others.sounds], typed);
   }, [effects, sounds, animations, powers, spell.game, shown, typed]);
 
   if (!hasGameData) {
@@ -125,7 +178,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
       <div className="tab-spell-builder__browse">
         <div className="tab-spell-builder__find">
           <label htmlFor={`${id}-find`}>Find</label>
-          <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name, number, model or sound" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => onFindKey(e, listRef.current, isListed ? undefined : () => tab.pick(items[0]))} />
+          <ForgeInput ref={findRef} id={`${id}-find`} type="search" value={typed} placeholder="Effect, sound, stun, damage..." onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => onFindKey(e, listRef.current, isListed ? undefined : () => tab.pick(items[0]))} />
           <label htmlFor={`${id}-shown`}>Show</label>
           <ForgeSelect id={`${id}-shown`} value={shown} onChange={(e) => setShown(e.target.value as Shown)}>
             {Object.entries(SHOWN).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -160,7 +213,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
             onAdd={add}
             onDrag={shown === "powers" ? undefined : (pick) => tab.drag(pick && !("power" in pick) ? pick : undefined)}
           >
-            {(pick) => <Row pick={pick} />}
+            {(pick) => <Row pick={pick} isMixed={shown === "all"} />}
           </PickList>
         )}
       </div>
@@ -235,7 +288,8 @@ export function TabSpellBuilder(props: BaseTabProps) {
             : layer ? <LayerDetails key={layer.id} tab={tab} layer={layer} />
               : picked && "power" in picked ? <PowerDetails tab={tab} power={picked.power} />
                 : picked ? <PickDetails tab={tab} />
-                  : <p className="tab-spell-builder__note">Pick an effect in the list to see it, and add it to the spell. Pick a layer on the timeline to change it.</p>}
+                  : spell.layers.length ? <p className="tab-spell-builder__note">Pick something in the list to add it, or a layer on the timeline to change it.</p>
+                    : <Begin onShow={(next) => { setShown(next); setTyped(""); findRef.current?.focus(); }} />}
         </div>
       </section>
     </div>

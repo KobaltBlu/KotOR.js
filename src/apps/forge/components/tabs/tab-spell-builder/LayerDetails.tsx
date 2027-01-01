@@ -86,12 +86,17 @@ function OwnCode({ tab, layer }: { tab: TabSpellBuilderState; layer: SpellLayer 
 
 /** What is set for the picked layer of the spell. */
 export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer: SpellLayer }) {
-  const { id, kind, what, on, at, seconds, amount, from = "hand", near, repeats, save, saveStops, muted } = layer;
+  const { id, kind, what, on, at, seconds, amount, from = "hand", near, repeats, save, saveStops, muted, under } = layer;
   const effect = tab.effectOf(layer);
   const places = placesOfLayer(tab, layer);
   const line = lineOf(layer);
   const isUnknown = (kind === "effect" || kind === "beam") && tab.effects.length > 0 && !effect;
   const setNear = (change: Partial<NearBy>, key?: string) => near && tab.changeLayer(id, { near: { ...near, ...change } }, key);
+  /** Nobody means to hurt the caster, so a blast of theirs leaves them out until told otherwise. */
+  const setMiddle = (change: Partial<Pick<NearBy, "who" | "around">>) => {
+    const next = { ...near!, ...change };
+    setNear({ ...change, ...(next.who === "everyone" && next.around === "caster" && kind !== "heal" ? { spares: true } : {}) });
+  };
 
   return (
     <>
@@ -112,10 +117,13 @@ export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer:
         label={kind === "beam" ? "To" : "On"} value={on} choices={Object.fromEntries(places.map((place) => [place, PLACES[place]])) as Partial<Record<EffectPlace, string>>}
         onChange={(value) => tab.changeLayer(id, { on: value })}
       />
+      {on === "ground" && (
+        <ChoiceRow label="Under" value={under ?? "target"} choices={{ target: "The target", caster: "The caster" }} onChange={(who) => tab.changeLayer(id, { under: who === "caster" ? who : undefined })} />
+      )}
       {near && (
         <>
-          <ChoiceRow label="Who" value={near.who} choices={{ enemies: "The caster's enemies", friends: "The caster's friends" }} onChange={(who) => setNear({ who })} />
-          <ChoiceRow label="Around" value={near.around} choices={{ target: "The target", caster: "The caster" }} onChange={(around) => setNear({ around })} />
+          <ChoiceRow label="Who" value={near.who} choices={{ enemies: "The caster's enemies", friends: "The caster's friends", everyone: "Everyone, friend or foe" }} onChange={(who) => setMiddle({ who })} />
+          <ChoiceRow label="Around" value={near.around} choices={{ target: "The target", caster: "The caster" }} onChange={(around) => setMiddle({ around })} />
           {isMiddleReached(near) && (
             <ChoiceRow
               label="Reaches" value={near.spares ? "others" : "all"}

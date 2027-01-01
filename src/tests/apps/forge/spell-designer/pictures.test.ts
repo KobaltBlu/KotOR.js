@@ -32,7 +32,9 @@ describe('drawing a picture', () => {
       let most = 0;
       for (let y = 0; y < 64; y++) {
         for (let x = 0; x < 64; x++) {
-          const isEdge = x % side === 0 || x % side === side - 1 || y % side === 0 || y % side === side - 1;
+          const isBeside = x % side === 0 || x % side === side - 1;
+          // A ribbon goes on from side to side.
+          const isEdge = (isBeside && shape !== 'ribbon') || y % side === 0 || y % side === side - 1;
           const alpha = alphaAt(pixels, 64, x, y);
           if (isEdge) expect(alpha).toBeLessThanOrEqual(3);
           most = Math.max(most, alpha);
@@ -40,6 +42,12 @@ describe('drawing a picture', () => {
       }
       expect(most).toBeGreaterThan(100);
     }
+  });
+
+  it('has the ends of a ribbon meet, so that it can flow for ever', () => {
+    const size = 256;
+    const pixels = drawPicture(recipe({ shape: 'ribbon', size, uneven: 1, glows: false }));
+    for (let y = 0; y < size; y++) expect(Math.abs(alphaAt(pixels, size, 0, y) - alphaAt(pixels, size, size - 1, y))).toBeLessThan(25);
   });
 
   it('draws the same again from the same recipe, and another from another seed', () => {

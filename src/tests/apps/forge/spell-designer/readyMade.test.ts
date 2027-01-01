@@ -18,6 +18,7 @@ jest.mock('@apps/forge/spell-builder/copyModel', () => ({ readGameModel: jest.fn
 jest.mock('@apps/forge/spell-designer/putTints', () => ({ coloredOf: async (): Promise<string[]> => [], putTints: async (): Promise<string[]> => [] }));
 
 import * as KotOR from '@apps/forge/KotOR';
+import { Quaternion, Vector3 } from '@math';
 import { ProjectFileSystem } from '@apps/forge/ProjectFileSystem';
 import { copyLayer } from '@apps/forge/spell-designer/copyLayer';
 import { deleteLayer } from '@apps/forge/spell-designer/editLayers';
@@ -65,7 +66,7 @@ describe('a ready-made layer', () => {
 
   it('draws only with pictures that both games or Forge have', () => {
     const own = new Set(FORGE_PICTURES.map(({ name }) => name));
-    const games = new Set(['fx_dot01', 'fx_flare01', 'fx_flare02', 'fx_lightning', 'fx_white', 'fx_smoke', 'fx_star', 'fx_explode_01', 'fx_crystal01', 'fx_tex_13', 'null']);
+    const games = new Set(['fx_dot01', 'fx_flare01', 'fx_flare02', 'fx_lightning', 'fx_white', 'fx_smoke', 'fx_star', 'fx_explode_01', 'fx_crystal01', 'fx_tex_13', 'm36_rock', 'null']);
     for (const name of ready) {
       const { from, layer, pictures = [] } = named(name);
       for (const part of partsIn(from, layer)) {
@@ -76,6 +77,19 @@ describe('a ready-made layer', () => {
       }
     }
   });
+});
+
+it('tilts a layer toward where it faces, round where it stands', () => {
+  const { model, effect } = effectWith('Rune Circle');
+  const [layer] = effect.layers;
+  const circle = partsIn(model, layer).find(({ name }) => name.startsWith('circle'))!;
+  const up = () => new Vector3(0, 0, 1).applyQuaternion(circle.quaternion);
+  const turned = () => valuesOf(model, circle).changes.impact[Values.Orientation].map(({ x = 0, y = 0, z = 0, w = 1 }) => new Vector3(0, 0, 1).applyQuaternion(new Quaternion(x, y, z, w)));
+  changeSettings(model, effect, layer, { tilt: 90 });
+  // It goes on turning, now standing up.
+  for (const way of [up(), ...turned()]) expect([way.x, way.y, way.z].map((value) => Number(value.toFixed(4)) + 0)).toEqual([0, 1, 0]);
+  changeSettings(model, effect, layer, { turn: 90 });
+  for (const way of [up(), ...turned()]) expect([way.x, way.y, way.z].map((value) => Number(value.toFixed(4)) + 0)).toEqual([-1, 0, 0]);
 });
 
 describe('shuffle', () => {

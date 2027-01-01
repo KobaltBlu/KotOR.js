@@ -19,7 +19,7 @@ import { planSpellExport, writeSpellExport, type OwnEffect, type SpellFolder, ty
 import { makeOwnScript, SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import {
   isHostile, LATEST, layerFrom, layerName, movedTo, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLayer, tidyTime, writeSpell,
-  type NewLayer, type Spell, type SpellLayer, type SpellPick,
+  type NearBy, type NewLayer, type Spell, type SpellLayer, type SpellPick,
 } from "@apps/forge/spell-builder/spell";
 import {
   addLook, bodyLooks, copyRow, EMPTY_LOOK, freeLookName, isOwnEffect, labelOf, lookNameProblem, putRow, readLook, removeLook, soundsIn, writeLook,
@@ -825,7 +825,8 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
 
   /** Put a pick into the spell, at the playhead unless told where. It stays picked in the list, to add it again. */
   addLayer(pick: SpellPick, on: EffectPlace = this.placed, at = this.playhead): void {
-    const layer = { id: newLayerId(), ...layerFrom(pick, { on, at, seconds: this.seconds }) };
+    const layer: SpellLayer = { id: newLayerId(), ...layerFrom(pick, { on, at, seconds: this.seconds }) };
+    if(layer.near) layer.near = this.#nearBefore(layer) ?? layer.near;
     this.#edit(`Add ${layerName(layer)}`, () => {
       this.spell.layers.push(layer);
       // Saves someone who only wanted to look from having to press Play Spell to see it.
@@ -834,6 +835,12 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
     this.selected = layer.id;
     this.panel = "details";
     this.#changed();
+  }
+
+  /** The people that the last blast before this layer reached. A blast is often several things that happen to the same ones. */
+  #nearBefore({ id, kind }: SpellLayer): NearBy | undefined {
+    const before = this.spell.layers.filter((each) => each.near && each.id !== id).pop()?.near;
+    return before && (kind === "heal") === (before.who === "friends") ? { ...before } : undefined;
   }
 
   /** Use a power unseen, and put what it did into the spell as layers, from the playhead on. */
@@ -895,7 +902,8 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
   changeLayer(id: number, change: Partial<Omit<SpellLayer, "id" | "kind">>, key?: string): void {
     const layer = this.spell.layers.find((each) => each.id === id);
     if(!layer) return;
-    const next = tidyLayer(movedTo({ ...layer, ...change }, change.on ?? layer.on));
+    const near = change.on === "near" && !layer.near ? this.#nearBefore(layer) : undefined;
+    const next = tidyLayer(movedTo({ ...layer, ...(near && { near }), ...change }, change.on ?? layer.on));
     if(JSON.stringify(next) === JSON.stringify(layer)) return;
     this.#edit(`Change ${layerName(layer)}`, () => {
       this.spell.layers = this.spell.layers.map((each) => (each === layer ? next : each));

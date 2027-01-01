@@ -21,6 +21,9 @@ export interface LayerSettings {
   /** In seconds. */
   starts?: number;
   lasts?: number;
+  /** Round to one side, and then over toward where they face, in degrees. */
+  turn?: number;
+  tilt?: number;
   /** The same kind of thing in another shape: each number makes one of its own. */
   shuffle?: number;
   /** The pictures of its particles that have a color of their own, which goes before they take another. */

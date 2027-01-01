@@ -183,7 +183,10 @@ export function writeSpellScript(spell: Pick<Spell, "name" | "script" | "own" | 
     const [each, spread] = [`${called.function}Near${nth}`, `${called.function}Spreads${nth}`];
     const reach = numbers.add("float", "REACH", within, "Meters");
     const pace = speed ? numbers.add("float", "SPEED", speed, "Meters a second") : undefined;
-    const one = who === "enemies" ? "enemy" : "friend";
+    const one = { enemies: "enemy", friends: "friend", everyone: "person" }[who];
+    const isMeant = [
+      spares && "oNear != oMiddle", { enemies: "GetIsEnemy(oNear)", friends: "GetIsFriend(oNear)", everyone: undefined }[who], "!GetIsDead(oNear)",
+    ].filter(Boolean).join(" && ");
     functions.push(`// What happens to each ${one} near.\nvoid ${each}(object oTarget${pace ? ", float fLater" : ""})\n{\n${indented(happensTo(own, pace && "fLater"))}}\n`);
     functions.push(`// Finds every living ${one} near someone${pace ? ". It gets to the nearest first" : ""}.
 void ${spread}(object oMiddle)
@@ -192,7 +195,7 @@ void ${spread}(object oMiddle)
     object oNear = GetFirstObjectInShape(SHAPE_SPHERE, ${reach}, lMiddle);
     while (GetIsObjectValid(oNear))
     {
-        if (${spares ? "oNear != oMiddle && " : ""}${who === "enemies" ? "GetIsEnemy" : "GetIsFriend"}(oNear) && !GetIsDead(oNear))
+        if (${isMeant})
             ${each}(oNear${pace ? `, GetDistanceBetween(oMiddle, oNear) / ${pace}` : ""});
         oNear = GetNextObjectInShape(SHAPE_SPHERE, ${reach}, lMiddle);
     }
@@ -205,7 +208,7 @@ void ${spread}(object oMiddle)
   if (layers.some(({ kind }) => kind === "code")) parts.push(`// ${DEEDS.code}.\n#include "${ownNameOf(spell)}"\n`);
   if (numbers.lines.length) parts.push(numbers.lines.join(""));
   parts.push(...functions);
-  const aimed = layers.some(({ on, near }) => (near ? near.around === "target" : on !== "caster"));
+  const aimed = layers.some((layer) => (layer.near ? layer.near.around === "target" : needsTarget(layer)));
   const cast = castName(called.function, layers);
   parts.push(`// The whole spell. Whoever runs it (OBJECT_SELF) is the caster.\nvoid ${cast}(${aimed ? "object oTarget" : ""})\n{\n${indented(again.length ? [COUNT, "", ...steps] : steps)}}\n`);
   parts.push(`void main()\n{\n    ${cast}(${aimed ? "GetSpellTargetObject()" : ""});\n}\n`);

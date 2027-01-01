@@ -96,6 +96,9 @@ class Maker {
     return shape;
   }
 
+  /** Have a shape's picture run along it, so many times a second. */
+  flow(shape: Part, along: number): void { Object.assign(shape, { nAnimateUV: true, fUVDirectionX: -along, fUVDirectionY: 0 }); }
+
   /** Where point to point particles and bolts go. */
   end(on: Part, x: number, y: number, z: number): void {
     const end = KotOR.addNode(this.model, on, "reference", "far_end") as KotOR.OdysseyModelNodeReference;
@@ -177,6 +180,104 @@ function ball(radius: number): Omit<KotOR.NewMesh, "texture"> {
   return { vertices, uvs, faces };
 }
 
+/** Seen from below too, for what hangs in the air. */
+const FLAT_BOTH: Omit<KotOR.NewMesh, "texture"> = { ...FLAT, faces: [...FLAT.faces, [2, 1, 0], [3, 2, 0]] };
+
+/** A band that winds up round the middle and narrows to nothing at both ends. Its picture runs along it. */
+function coil({ from, to, tall, turns, wide, begin }: { from: number; to: number; tall: number; turns: number; wide: number; begin: number }): Omit<KotOR.NewMesh, "texture"> {
+  const count = Math.round(20 * turns) + 8;
+  const vertices: [number, number, number][] = [];
+  const uvs: [number, number][] = [];
+  const faces: [number, number, number][] = [];
+  for (let i = 0; i <= count; i++) {
+    const along = i / count;
+    const turn = begin + along * turns * FULL_TURN;
+    const away = from + (to - from) * along + 0.05 * Math.sin(along * FULL_TURN * 2.3 + begin);
+    const half = (wide * Math.max(0, Math.sin(Math.PI * along)) ** 0.6) / 2;
+    for (const side of [-1, 1]) {
+      vertices.push([Math.cos(turn) * away, Math.sin(turn) * away, 0.05 + tall * along + side * half]);
+      uvs.push([along * turns * 1.6, (side + 1) / 2]);
+    }
+    const at = i * 2;
+    if (i) faces.push([at - 2, at, at + 1], [at - 2, at + 1, at - 1], [at + 1, at, at - 2], [at - 1, at + 1, at - 2]);
+  }
+  return { vertices, uvs, faces };
+}
+
+/** Two thin sheets through one another from one place up to another. */
+function string([x, y, z]: readonly number[], [toX, toY, toZ]: readonly number[], half: number): Omit<KotOR.NewMesh, "texture"> {
+  const vertices: [number, number, number][] = [];
+  const uvs: [number, number][] = [];
+  const faces: [number, number, number][] = [];
+  for (const [dx, dy] of [[half, 0], [0, half]]) {
+    const at = vertices.length;
+    vertices.push([x - dx, y - dy, z], [x + dx, y + dy, z], [toX + dx, toY + dy, toZ], [toX - dx, toY - dy, toZ]);
+    uvs.push([0, 0], [0, 1], [1.5, 1], [1.5, 0]);
+    faces.push([at, at + 1, at + 2], [at, at + 2, at + 3], [at + 2, at + 1, at], [at + 3, at + 2, at]);
+  }
+  return { vertices, uvs, faces };
+}
+
+/** Standing lights in a ring, every other one taller. */
+function stalks(count: number, away: number): Omit<KotOR.NewMesh, "texture"> {
+  const vertices: [number, number, number][] = [];
+  const uvs: [number, number][] = [];
+  const faces: [number, number, number][] = [];
+  for (let i = 0; i < count; i++) {
+    const turn = (i * FULL_TURN) / count;
+    const one = sheets(2, 0.3, i % 2 ? 1.4 : 2.3);
+    const at = vertices.length;
+    vertices.push(...one.vertices.map(([x, y, z]): [number, number, number] => [x + Math.cos(turn) * away, y + Math.sin(turn) * away, z]));
+    uvs.push(...one.uvs.map(([u, v]): [number, number] => [u, v]));
+    faces.push(...one.faces.map(([a, b, c]): [number, number, number] => [a + at, b + at, c + at]));
+  }
+  return { vertices, uvs, faces };
+}
+
+/** Jagged slabs of floor that lean outward, side by side on a piece of a ring. */
+function slabs(away: number, middle: number, tall: number, wide: number, random: () => number): Omit<KotOR.NewMesh, "texture"> {
+  const between = (least: number, most: number): number => least + (most - least) * random();
+  const vertices: [number, number, number][] = [];
+  const uvs: [number, number][] = [];
+  const faces: [number, number, number][] = [];
+  const slab = (turn: number, far: number, half: number, height: number): void => {
+    const facing = turn + between(-0.5, 0.5);
+    const lean = between(0.35, 0.8);
+    const [long, spin] = [between(1, 1.7), random() * 6];
+    const place = ([x, y, z]: readonly number[]): [number, number, number] => {
+      const out = x + Math.max(0, z) * lean;
+      return [Math.cos(turn) * far + Math.cos(facing) * out - Math.sin(facing) * y, Math.sin(turn) * far + Math.sin(facing) * out + Math.cos(facing) * y, z];
+    };
+    const sides = 5;
+    const around = Array.from({ length: sides }, (_, i) => {
+      const at = spin + (i * FULL_TURN) / sides;
+      const reach = half * between(0.75, 1.15);
+      const narrow = between(0.35, 0.85);
+      const [x, y] = [Math.cos(at) * reach * 0.75, Math.sin(at) * reach * long];
+      return { low: [x, y, -0.7], high: [x * narrow, y * narrow, height * between(0.45, 0.95)] };
+    });
+    const peak = [between(-0.1, 0.1) * half, between(-0.3, 0.3) * half * long, height * between(1.05, 1.3)];
+    // Corners are not shared, so that its sides stay flat.
+    const side = (corners: readonly (readonly number[])[], u: number): void => {
+      const at = vertices.length;
+      vertices.push(...corners.map(place));
+      const [[fromX, fromY], [toX, toY]] = corners;
+      const long = Math.hypot(toX - fromX, toY - fromY) || 1;
+      uvs.push(...corners.map(([x, y, z]): [number, number] => [u + (((x - fromX) * (toX - fromX) + (y - fromY) * (toY - fromY)) / long) * 0.55, z * 0.55]));
+      faces.push([at, at + 1, at + 2]);
+    };
+    around.forEach(({ low, high }, i) => {
+      const next = around[(i + 1) % sides];
+      side([low, next.low, next.high], i * 0.37);
+      side([low, next.high, high], i * 0.37);
+      side([high, next.high, peak], i * 0.37);
+    });
+  };
+  for (const i of [-1, 0, 1]) slab(middle + (i * wide * 1.55) / away, away + between(-0.3, 0.3), wide * (i ? 0.75 : 1), tall * (i ? between(0.45, 0.75) : 1));
+  for (let i = 0; i < 3; i++) slab(middle + (between(-1, 1) * wide * 2.6) / away, away + between(-0.7, 0.7), wide * between(0.25, 0.45), tall * between(0.1, 0.25));
+  return { vertices, uvs, faces };
+}
+
 const sparks = (color: Rgb, speed: number): Amounts => ({
   LifeExp: 0.8, Velocity: speed, RandomVelocity: speed / 2, Spread: FULL_TURN, Mass: 0.75, XSize: 10, YSize: 10, PercentMid: 0.6, SizeStart: 0.1, SizeMid: 0.08, SizeEnd: 0.01, BlurLength: 0.09, AlphaMid: 1, ColorStart: [1, 1, 0.95], ColorMid: color, ColorEnd: color,
 });
@@ -224,6 +325,23 @@ export const READY_MADE: { name: string; layers: Preset[] }[] = [
         make.stream("rocks", { ...ROCKS, chunkResRef: "fx_srock01" }, { ...debris(5), Spread: 1.2, XSize: 200, YSize: 200 }, [170, 0, 0.1], 0.2);
         make.stream("dust", SMOKE, { ...smoke(DUST, 1.5, [0.7, 1.9], 0.4), XSize: 240, YSize: 240 }, [60, 0, 0.35], 0.2);
       }, ["fx_frgcrack"]),
+      ready("Rising Rocks", "Slabs of floor break through in rings, and sink back", 3.4, (make) => {
+        const random = seededRandom(11);
+        for (const [ring, [away, count, tall, wide]] of ([[1.8, 4, 0.5, 0.4], [3.2, 6, 0.75, 0.48], [4.7, 8, 0.95, 0.54]] as const).entries()) {
+          const turn = random() * FULL_TURN;
+          for (let i = 0; i < count; i++) {
+            const deep = tall * 1.7 + 0.35;
+            const at = ring * 0.12 + random() * 0.05;
+            const down = 2.6 + random() * 0.15;
+            const slab = make.shape("slab", { ...slabs(away, turn + (i * FULL_TURN) / count, tall, wide, random), texture: "m36_rock" }, [[0, 1]], [[0, 0], [at, 0], [at + 0.02, 1], [down + 0.55, 1], [down + 0.6, 0]], -deep);
+            (slab as KotOR.OdysseyModelNodeMesh).transparencyHint = false;
+            // No darker than this, whatever the light of the room.
+            setRestValue(slab, Values.SelfIllumColor, [0.04, 0.04, 0.04]);
+            make.keys(slab, Values.Position, [[0, 0, 0, 0], [at, 0, 0, 0], [at + 0.07, 0, 0, deep * 0.8], [at + 0.12, 0, 0, deep + 0.1], [at + 0.2, 0, 0, deep - 0.03], [at + 0.28, 0, 0, deep], [down, 0, 0, deep], [down + 0.6, 0, 0, 0]].map(([time, x, y, z]): Key => [time, x, y, z - deep]));
+          }
+        }
+        make.stream("dust", SMOKE, { ...smoke(DUST, 1.5, [0.8, 2.4], 0.4), XSize: 900, YSize: 900 }, [90, 0, 0.5], 0.2);
+      }),
       ready("Ice Burst", "Spikes of ice shoot up, with splinters and cold mist", 2.8, (make) => {
         const ice = make.shape("spikes", { ...spikes(13), texture: "fx_crystal01" }, [[0, 0.05], [0.12, 1.15], [0.2, 1], [2.6, 1]], [[0, 1], [1.8, 1], [2.5, 0]], 0);
         setRestValue(ice, Values.SelfIllumColor, [0.7, 0.88, 1]);
@@ -244,6 +362,13 @@ export const READY_MADE: { name: string; layers: Preset[] }[] = [
     layers: [
       ready("Swirl", "Glowing trails that wind up and in", 2.4, (make) => make.comets(4, [1, 0.75, 0.4], [0, 1.8], { radius: 1.9, endRadius: 0.1, turns: 1.4, rise: 2.2, pace: "faster" }, 0.1)),
       ready("Orbit", "Trails that go round someone", 2.8, (make) => make.comets(3, [0.45, 0.8, 1], [0, 2.2], { radius: 0.9, endRadius: 0.9, turns: 2, rise: 0.5, pace: "even" }, 0.8)),
+      ready("Coil", "Ribbons of light that wind up round someone", 3, (make) => {
+        for (const [i, [begin, from, wide]] of ([[0, 0.78, 0.5], [2.1, 0.88, 0.42], [4.2, 0.7, 0.36]] as const).entries()) {
+          const band = make.shape("band", { ...coil({ from, to: from - 0.35, tall: 1.9, turns: 1.5 + i * 0.35, wide, begin }), texture: "fx_frgribbon" }, [[0, 1]], [[0, 0], [i * 0.1, 0], [0.35 + i * 0.1, 1], [2.4, 0.9], [2.9, 0]], 0);
+          make.flow(band, 0.8 + i * 0.25);
+          make.spin(band, 95 + i * 28);
+        }
+      }, ["fx_frgribbon"]),
       ready("Vortex", "A column of smoke that turns", 3.2, (make) => {
         for (const [i, [radius, height]] of ([[1.3, 0.2], [0.9, 0.9], [0.6, 1.7]] as const).entries()) {
           const way = make.point("turning");
@@ -282,6 +407,17 @@ export const READY_MADE: { name: string; layers: Preset[] }[] = [
         make.stream("smoke", SMOKE, { ...smoke([0.16, 0.15, 0.15], 1.1, [0.6, 1.5], 0.35), Velocity: 1.5, Spread: 0.3 }, [10, 0.2, 1.9], 1.4);
         make.light(FIRE, [[0, 0], [0.2, 7], [0.5, 6], [0.8, 7.5], [1.2, 6], [1.5, 7.5], [2, 6.5], [2.5, 0]], [[0, 0], [0.2, 1.4], [2, 1.3], [2.5, 0]], 1);
       }),
+      ready("Strings", "Threads of light from above, as if someone hung from them", 3, (make) => {
+        for (const [i, [x, y, z]] of ([[-0.42, 0.05, 1.05], [0.42, 0.05, 1.05], [-0.16, 0, 1.6], [0.17, 0, 1.58], [0, -0.06, 1.85]] as const).entries()) {
+          const at = i * 0.06;
+          const thread = make.shape("thread", { ...string([x, y, z], [x * 1.3, y * 4, 2.6], 0.075), texture: "fx_frgribbon" }, [[0, 1]], [[0, 0], [at, 0], [at + 0.12, 1], [2.85, 1], [2.9, 0]], 0);
+          make.flow(thread, -0.9);
+        }
+      }, ["fx_frgribbon"]),
+      ready("Ghosts", "Faces that rise and fade", 3.6, (make) => {
+        make.stream("ghosts", { textureResRef: "fx_frgghost", gridX: 2, gridY: 2, nFlags: PLAIN | Flags.RANDOM },
+          { LifeExp: 1.6, Velocity: 0.8, RandomVelocity: 0.35, Spread: 0.3, Mass: -0.01, XSize: 260, YSize: 260, PercentMid: 0.35, FrameStart: 0, FrameEnd: 3, FPS: 0, SizeStart: 0.4, SizeMid: 0.9, SizeEnd: 1.3, AlphaStart: 0, AlphaMid: 0.95, AlphaEnd: 0, ColorStart: [1, 1, 1], ColorMid: [1, 1, 1], ColorEnd: [0.5, 0.7, 0.8] }, [6, 0, 1.9], 0.5);
+      }, ["fx_frgghost"]),
       ready("Mist", "Hangs low over the floor and drifts up in the middle", 3.6, (make) => {
         make.stream("low", SMOKE, mist([0.65, 0.75, 0.8], 320), [18, 0, 1.8], 0.3);
         make.stream("rising", SMOKE, { ...smoke([0.7, 0.8, 0.85], 1.5, [0.5, 1.4], 0.25), Velocity: 1, Spread: 0.3 }, [10, 0, 1.8], 0.2);
@@ -300,6 +436,17 @@ export const READY_MADE: { name: string; layers: Preset[] }[] = [
         make.spin(disc, 30);
         make.stream("embers", {}, motes(FIRE, 280, 0.8), [45, 0.1, 1.9], 0.05);
       }, ["fx_eclsigil"]),
+      ready("Rune Circle", "A circle of signs that turns, with a smaller one against it", 3.2, (make) => {
+        const keys = (bright: number): Key[] => [[0, 0], [0.35, bright], [2.4, bright * 0.9], [3.1, 0]];
+        const outer = make.shape("circle", { ...FLAT_BOTH, texture: "fx_frgrune" }, [[0, 1], [0.4, 1.9], [3.1, 1.9]], keys(0.95), 0.05);
+        make.spin(outer, 20);
+        const inner = make.shape("circle_within", { ...FLAT_BOTH, texture: "fx_frgrune" }, [[0, 0.5], [0.5, 0.85], [3.1, 0.85]], keys(0.7), 0.09);
+        make.spin(inner, -40);
+      }, ["fx_frgrune"]),
+      ready("Light Stalks", "Lights that stand in a ring", 3.2, (make) => {
+        const ring = make.shape("stalks", { ...stalks(12, 1.9), texture: "fx_frgstalk" }, [[0, 1]], [[0, 0], [0.35, 1], [1, 0.65], [1.6, 1], [2.3, 0.7], [3.1, 0]], 0);
+        make.spin(ring, 14);
+      }, ["fx_frgstalk"]),
       ready("Pillar", "A beam that shoots up, with sparks around it", 2, (make) => {
         make.shape("beam", { ...sheets(3, 0.8, 6.2), texture: "fx_eclbeam" }, [[0, 1]], [[0, 0], [0.08, 0.95], [0.6, 0.7], [1.3, 0]], 0);
         make.stream("sparks", {}, { ...motes(FIRE, 110, 4), LifeExp: 0.8 }, [90, 0, 0.9], 0.1);
