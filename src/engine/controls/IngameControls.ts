@@ -832,7 +832,7 @@ export class IngameControls {
     if(!clickCaptured && (GameState.Mode != EngineMode.DIALOG)){
       if(GameState.Mode == EngineMode.INGAME && !turnsCamera && GameState.MenuManager.GetCurrentMenu() == GameState.MenuManager.InGameOverlay){
         const gameObject = isWalkingToTalk(GameState.PartyManager.getCurrentPlayer())
-          ? undefined : GameState.CursorManager.onMouseHitInteractive();
+          ? undefined : GameState.CursorManager.getObjectUnderMouse(this.MenuGetActiveUIElements());
         if(BitWise.InstanceOf(gameObject?.objectType, GameObjectType.GameObject)){
           if(gameObject.isUseable() && gameObject != GameState.PartyManager.getCurrentPlayer()){
 

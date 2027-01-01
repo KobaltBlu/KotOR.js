@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { layOutTimeline, type TimelineSpan } from "@apps/forge/combat-sim/layOutTimeline";
 import { placesOfLayer } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
+import { useTimelineZoom } from "@apps/forge/components/tabs/tab-spell-builder/timelineZoom";
 import type { EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import { endOf, LATEST, layerName, shownTwice, startsOf, tidyLength, tidyTime, movedTo, type SpellLayer, type SpellPick } from "@apps/forge/spell-builder/spell";
 import type { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderState";
@@ -21,7 +22,7 @@ const LANES: readonly { id: LaneId; name: string; empty: string }[] = [
   { id: "beam", name: "Caster to target", empty: "Beams" },
   { id: "target", name: "Target", empty: "Effects and animations of the target" },
   { id: "near", name: "Everyone near", empty: "What happens to everyone near someone" },
-  { id: "ground", name: "Ground", empty: "Effects at the target's feet" },
+  { id: "ground", name: "Ground", empty: "Effects that stay where they begin" },
   { id: "sound", name: "Sounds", empty: "Sounds" },
 ];
 
@@ -56,13 +57,13 @@ interface Drag {
   moved: boolean;
 }
 
-function Playhead({ tab, scale }: { tab: TabSpellBuilderState; scale: number }) {
+function Playhead({ tab, scale, scrolled }: { tab: TabSpellBuilderState; scale: number; scrolled: number }) {
   const ref = useRef<HTMLDivElement>(null);
   const isMoving = tab.showing === "spell" && tab.held === undefined && !!tab.stage?.isPlaying && !tab.stage.paused;
   useEffect(() => {
     let frame = 0;
     const place = () => {
-      if (ref.current) ref.current.style.transform = `translateX(${tab.playhead * scale}px)`;
+      if (ref.current) ref.current.style.transform = `translateX(${tab.playhead * scale - scrolled}px)`;
       if (isMoving) frame = requestAnimationFrame(place);
     };
     place();
@@ -127,9 +128,11 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
   }, []);
 
   const { spell, selected, soloed } = tab;
+  const fitting = (width - Math.min(ROOM, width * 0.35)) / Math.max(LEAST_SHOWN, endOf(spell.layers));
+  const { zoom, left: scrolled, inner, controls } = useTimelineZoom({ root, track, width, playhead: () => tab.playhead * fitting, held: drag ? undefined : tab.held });
   // The ruler keeps still under the pointer.
-  const scale = drag?.scale ?? (width - Math.min(ROOM, width * 0.35)) / Math.max(LEAST_SHOWN, endOf(spell.layers));
-  const shown = width / scale;
+  const scale = drag?.scale ?? fitting * zoom;
+  const shown = width * zoom / scale;
   const layers = spell.layers.map((layer) => (drag?.moved && drag.id === layer.id ? { ...movedTo(layer, drag.on), at: drag.at, seconds: drag.seconds } : layer));
   const twice = shownTwice(layers);
   const audible = new Set(tab.audible.map(({ id }) => id));
@@ -179,6 +182,16 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
     };
   }, [isDragging]);
 
+  // The keys go along from a layer to its copy, and stay here when it is deleted.
+  const count = spell.layers.length;
+  const before = useRef(count);
+  useEffect(() => {
+    const { activeElement } = document;
+    if (root.current?.contains(activeElement) && activeElement?.matches(".spell-timeline__layer:not(.is-picked)")) root.current.querySelector<HTMLElement>(".spell-timeline__layer.is-picked")?.focus();
+    else if (count < before.current && activeElement === document.body) root.current?.focus();
+    before.current = count;
+  }, [count, selected]);
+
   const onKeyDown = (e: React.KeyboardEvent, layer: SpellLayer) => {
     if (e.ctrlKey || e.metaKey) return;
     const letter = e.altKey ? "" : e.key.toLowerCase();
@@ -188,10 +201,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
     else if (way && !e.altKey) tab.changeLayer(layer.id, { at: layer.at + by }, "at");
     else if (letter === "m") tab.changeLayer(layer.id, { muted: !layer.muted || undefined });
     else if (letter === "s") tab.toggleSolo(layer.id);
-    else if (e.key === "Delete" || e.key === "Backspace") {
-      tab.removeLayer(layer.id);
-      root.current?.focus();
-    } else return;
+    else return;
     e.preventDefault();
   };
 
@@ -201,7 +211,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
         <div className="spell-timeline__lane is-ruler">
           <span className="spell-timeline__name">Seconds</span>
           <div className="spell-timeline__track" ref={track}>
-            <Ruler tab={tab} scale={scale} shown={shown} />
+            <div className="spell-timeline__inner" style={inner}><Ruler tab={tab} scale={scale} shown={shown} /></div>
           </div>
         </div>
         {LANES.map(({ id: lane, name, empty }) => {
@@ -220,7 +230,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
                   if (!place) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = "copy";
-                  const at = tidyTime(snap((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale));
+                  const at = tidyTime(snap((e.clientX - e.currentTarget.getBoundingClientRect().left + scrolled) / scale));
                   if (over?.lane !== lane || over.at !== at) setOver({ lane, at });
                 }}
                 onDragLeave={() => setOver(undefined)}
@@ -230,52 +240,64 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
                   setOver(undefined);
                 }}
               >
-                {!spans.length && <span className="spell-timeline__empty">{empty}</span>}
-                {pick && over?.lane === lane && <span className="spell-timeline__drop" style={{ left: over.at * scale }}>{over.at.toFixed(2)}</span>}
-                {placed.map(({ span: { layer, label }, row, left, width: wide }) => {
-                  const isPicked = layer.id === selected;
-                  const length = layer.seconds === undefined ? undefined : Math.max(4, layer.seconds * scale);
-                  const notes = [
-                    `${layer.at.toFixed(2)} s`, length === undefined ? undefined : `for ${layer.seconds} s`,
-                    layer.repeats && `${layer.repeats.times} times`, layer.save && `${layer.save} save`,
-                    layer.muted ? "muted" : undefined, soloed.has(layer.id) ? "soloed" : undefined,
-                    twice.has(layer.id) ? "shown there already" : undefined,
-                  ].filter(Boolean).join(", ");
-                  return (
-                    <React.Fragment key={layer.id}>
-                      <button
-                        type="button"
-                        className={`spell-timeline__layer is-${layer.kind}${isPicked ? " is-picked" : ""}${audible.has(layer.id) ? "" : " is-silent"}${twice.has(layer.id) ? " is-twice" : ""}`}
-                        style={{ left, top: row * ROW + 2, width: wide }}
-                        title={`${label}: ${notes}`}
-                        aria-label={`${label}, ${notes}`}
-                        aria-pressed={isPicked}
-                        onPointerDown={(e) => start(e, layer, "move")}
-                        onClick={() => tab.select(layer.id)}
-                        onKeyDown={(e) => onKeyDown(e, layer)}
-                      >
-                        <span className="spell-timeline__length" style={{ width: length ?? 4 }} />
-                        {startsOf(layer).slice(1).map((at) => <span key={at} className="spell-timeline__again" style={{ left: (at - layer.at) * scale, width: length ?? 2 }} />)}
-                        <span className="spell-timeline__label">{label}</span>
-                      </button>
-                      {length !== undefined && (
-                        <span
-                          className="spell-timeline__end"
-                          style={{ left: left + length, top: row * ROW + 2 }}
-                          title="Drag to change how long it lasts"
-                          aria-hidden="true"
-                          onPointerDown={(e) => start(e, layer, "length")}
-                        />
-                      )}
-                    </React.Fragment>
-                  );
-                })}
+                <div
+                  className="spell-timeline__inner" style={inner}
+                  onPointerDown={(e) => {
+                    // Where there is nothing. A layer sees to its own presses.
+                    if (e.button !== 0 || e.target !== e.currentTarget) return;
+                    tab.select(undefined);
+                    if (tab.audible.length) tab.seek((e.clientX - e.currentTarget.getBoundingClientRect().left) / scale);
+                  }}
+                >
+                  {!spans.length && <span className="spell-timeline__empty">{empty}</span>}
+                  {pick && over?.lane === lane && <span className="spell-timeline__drop" style={{ left: over.at * scale }}>{over.at.toFixed(2)}</span>}
+                  {placed.map(({ span: { layer, label }, row, left, width: wide }) => {
+                    const isPicked = layer.id === selected;
+                    const length = layer.seconds === undefined ? undefined : Math.max(4, layer.seconds * scale);
+                    const notes = [
+                      `${layer.at.toFixed(2)} s`, length === undefined ? undefined : `for ${layer.seconds} s`,
+                      layer.repeats && `${layer.repeats.times} times`, layer.save && `${layer.save} save`,
+                      layer.muted ? "muted" : undefined, soloed.has(layer.id) ? "soloed" : undefined,
+                      twice.has(layer.id) ? "shown there already" : undefined,
+                    ].filter(Boolean).join(", ");
+                    return (
+                      <React.Fragment key={layer.id}>
+                        <button
+                          type="button"
+                          className={`spell-timeline__layer is-${layer.kind}${isPicked ? " is-picked" : ""}${audible.has(layer.id) ? "" : " is-silent"}${twice.has(layer.id) ? " is-twice" : ""}`}
+                          style={{ left, top: row * ROW + 2, width: wide }}
+                          title={`${label}: ${notes}`}
+                          aria-label={`${label}, ${notes}`}
+                          aria-pressed={isPicked}
+                          onPointerDown={(e) => start(e, layer, "move")}
+                          onClick={() => tab.select(layer.id)}
+                          onFocus={() => layer.id !== selected && tab.select(layer.id)}
+                          onKeyDown={(e) => onKeyDown(e, layer)}
+                        >
+                          <span className="spell-timeline__length" style={{ width: length ?? 4 }} />
+                          {startsOf(layer).slice(1).map((at) => <span key={at} className="spell-timeline__again" style={{ left: (at - layer.at) * scale, width: length ?? 2 }} />)}
+                          <span className="spell-timeline__label">{label}</span>
+                        </button>
+                        {length !== undefined && (
+                          <span
+                            className="spell-timeline__end"
+                            style={{ left: left + length, top: row * ROW + 2 }}
+                            title="Drag to change how long it lasts"
+                            aria-hidden="true"
+                            onPointerDown={(e) => start(e, layer, "length")}
+                          />
+                        )}
+                      </React.Fragment>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           );
         })}
-        <Playhead tab={tab} scale={scale} />
+        <Playhead tab={tab} scale={scale} scrolled={scrolled} />
       </div>
+      {controls}
     </section>
   );
 }

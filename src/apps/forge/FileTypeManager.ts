@@ -93,7 +93,7 @@ export class FileTypeManager {
         ForgeState.tabManager.addTab(new TabCombatSimState({editorFile: res}));
       break;
       case 'spell':
-        ForgeState.tabManager.addTab(new TabSpellBuilderState({editorFile: res}));
+        TabSpellBuilderState.OpenFile(res);
       break;
       case 'shape':
         void ModalShapeState.Open(res);

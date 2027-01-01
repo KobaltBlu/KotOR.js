@@ -9,10 +9,10 @@ type Part = KotOR.OdysseyModelNode;
 export type CurveKey = Pick<PartKey, "time" | "values"> & Partial<Pick<PartKey, "frame">>;
 
 /** Between something being off and on, in seconds. The games have no jumps, only very steep slopes. */
-const JUMP = 0.01;
+export const JUMP = 0.01;
 /** The least a part can be there for. */
 export const SHORTEST_SPAN = 0.05;
-const LOOPS = "duration";
+export const LOOPS = "duration";
 const ENDS = "cessation";
 
 /** What a value is at a moment. The first key holds before it, and the last after it. */
@@ -79,7 +79,7 @@ export interface PartSpan {
 }
 
 /** The values that say whether a part shows, the one that says most first, and what the games take them as when the model has none. */
-function showsBy(model: KotOR.OdysseyModel, animation: Animation, node: Part): { types: number[]; otherwise: number } | undefined {
+export function showsBy(model: KotOR.OdysseyModel, animation: Animation, node: Part): { types: number[]; otherwise: number } | undefined {
   switch (kindOf(node)) {
     case "point": case "end": case "other": return undefined;
     case "shape": return { types: [Values.Alpha], otherwise: 1 };

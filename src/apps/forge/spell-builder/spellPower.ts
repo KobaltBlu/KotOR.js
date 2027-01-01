@@ -20,9 +20,9 @@ export interface SpellPower {
 /** The game's power most like a spell, by whom it reaches and what it does to them. */
 export function likePower(layers: readonly SpellLayer[]): string {
   const heard = layers.filter(({ muted }) => !muted);
-  if (heard.some((layer) => layer.near?.who === "enemies" && isHostile(layer))) return "FORCE_POWER_FORCE_WAVE";
+  if (heard.some((layer) => layer.near && layer.near.who !== "friends" && isHostile(layer))) return "FORCE_POWER_FORCE_WAVE";
   if (heard.some(isHostile)) return heard.some(({ kind }) => kind === "beam") ? "FORCE_POWER_LIGHTNING" : "FORCE_POWER_FORCE_PUSH";
-  if (heard.some(({ on }) => on !== "caster") && !heard.some(({ kind }) => kind === "heal")) return "FORCE_POWER_STUN";
+  if (heard.some(({ on, under }) => on !== "caster" && !under) && !heard.some(({ kind }) => kind === "heal")) return "FORCE_POWER_STUN";
   return "FORCE_POWER_CURE";
 }
 

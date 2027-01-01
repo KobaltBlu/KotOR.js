@@ -768,8 +768,8 @@ export async function applyOdysseyTextures(material: Material, map: string, ligh
       material.reflectedGlow = false;
     }
     if (a.decal) {
-      material.side = 'double';
-      // Decals glow at full white over whatever light reaches them.
+      // Decals glow at full white over whatever light reaches them. Like any other surface they
+      // show from one side: a mine's dome brings its own inside, and drawing both twice whites it out.
       material.params[34] = 1;
       // Static lighting starts decals at full white: they draw unlit.
       delete material.defines.USE_STATIC_LIGHT;

@@ -77,6 +77,9 @@ describe('going to a moment of what the stage plays', () => {
     await stage.playTo(ncs(2), 2);
     await stage.playTo(ncs(2), 2.1, { saves: 'pass' });
     expect(session.casts).toBe(changes.length + 3);
+    await stage.playTo(ncs(2), 2.2, { saves: 'pass', apart: 4 });
+    await stage.playTo(ncs(2), 2.3, { saves: 'pass', apart: 4 });
+    expect(session.casts).toBe(changes.length + 4);
   });
 
   it('begins anew when it was over', async () => {

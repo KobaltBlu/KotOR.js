@@ -235,6 +235,17 @@ describe("texture alpha", () => {
     expect(await draw("decal 1")).toEqual([true, true]);
     expect(await draw("blending additive")).toEqual([true, false]);
   });
+
+  it("shows decals from one side only, glowing or not", async () => {
+    for (const txi of ["decal 1", "blending additive\ndecal 1"]) {
+      const found = entry("fx_static", "2d");
+      found.alpha = alphaOf(txi, 1);
+      const material = new Material();
+      await applyOdysseyTextures(material, "fx_static", "", { load: async () => found, animate: (): void => undefined } as unknown as GpuTextureCache);
+      expect(found.alpha.decal).toBe(true);
+      expect(material.side).toBe("front");
+    }
+  });
 });
 
 describe("bump and normal maps", () => {

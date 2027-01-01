@@ -20,6 +20,16 @@ describe('the camera of the spell stage', () => {
     expect(Math.max(Math.abs(caster.x), Math.abs(target.x))).toBeLessThan(1);
   });
 
+  test.each([2, 1.4, 1.16, 0.6])('has room for a ring on the floor around the target, at a width of %s', (aspect) => {
+    const stage = new StageCamera();
+    const camera = new PerspectiveCamera(55, aspect, 0.1, 100);
+    stage.place(camera);
+    for (let turn = 0; turn < 2 * Math.PI; turn += 0.2) {
+      const edge = new Vector3(1.7 * Math.cos(turn), 3 + 1.7 * Math.sin(turn), 0).project(camera);
+      expect(Math.max(Math.abs(edge.x), Math.abs(edge.y))).toBeLessThan(0.95);
+    }
+  });
+
   test('never goes under the floor, nor closer or further than it can be of use', () => {
     const stage = new StageCamera();
     stage.turn(0, -10);

@@ -3,11 +3,16 @@
  * where it is while the mouse is on it and for half a second after.
  * @jest-environment node
  */
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 jest.mock('@engine/nwscript/NWScript', () => ({ NWScript: class {} }));
 import '@engine/module';
 import { GameState } from '@engine/runtime/GameState';
 import { InGameOverlay } from '@engine/games/kotor/menu/InGameOverlay';
+import { TARGET_MENU_EDGE } from '@engine/games/ingameOverlay';
+import { GUINode } from '@engine/gui/GUINode';
+import { ResolutionManager } from '@engine/managers/ResolutionManager';
+import { PerspectiveCamera } from '@gpu/scene/Camera';
+import { Node } from '@gpu/scene/Node';
 
 const gs = GameState as any;
 
@@ -127,5 +132,82 @@ describe('target menu under the mouse', () => {
     hud.LBL_TARGET2.hover = false;
     hud.UpdateTargetUIPanels(0.1);
     expect(hud.LBL_NAME.text.text).toBe('Sith Trooper');
+  });
+});
+
+describe.each([0.5, 1, 1.5, 2])('target menu at GUI Scale %s', (scale) => {
+  const WIDTH = 1920, HEIGHT = 954;
+  const MENU_BAR_BOTTOM = 35 * scale, PAUSE_TOP = HEIGHT - 136 * scale;
+  const saved = { resolution: gs.ResolutionManager, camera: gs.currentCamera, cursor: gs.CursorManager };
+  let hud: any;
+  let camera: PerspectiveCamera;
+
+  beforeEach(() => {
+    jest.spyOn(ResolutionManager, 'getViewportWidth').mockReturnValue(WIDTH);
+    jest.spyOn(ResolutionManager, 'getViewportHeight').mockReturnValue(HEIGHT);
+    gs.ResolutionManager = ResolutionManager;
+    gs.CursorManager = { reticle2: { visible: true } };
+    camera = gs.currentCamera = new PerspectiveCamera(60, WIDTH / HEIGHT, 0.1, 100);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld(true);
+    hud = new InGameOverlay();
+    hud.scale = scale;
+    hud.width = 800;
+    hud.height = 600;
+    hud.LBL_ARROW_MARGIN = { extent: { left: 3, top: 130, width: 794, height: 340 } };
+    // Docked controls say where they are on screen, from its middle and up.
+    hud.LBL_MENUBG = { updateBounds(){}, box: { min: { y: HEIGHT / 2 - MENU_BAR_BOTTOM } } };
+    hud.TB_PAUSE = { updateBounds(){}, box: { max: { y: HEIGHT / 2 - PAUSE_TOP } } };
+    hud.namePlateArrow = new GUINode();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+    Object.assign(gs, { ResolutionManager: saved.resolution, currentCamera: saved.camera, CursorManager: saved.cursor });
+  });
+
+  /** A target `x` across and `y` up, 10 m ahead. */
+  const targetAt = (x: number, y: number): any => {
+    const anchor = new Node();
+    anchor.position.set(x, y, -10);
+    anchor.updateMatrixWorld(true);
+    return { getReticleNode: () => anchor };
+  };
+
+  /** Where a target `x` across and `y` up shows on screen. */
+  const onScreen = (x: number, y: number) => {
+    const perMeter = HEIGHT / 2 / (10 * Math.tan(Math.PI / 6));
+    return { x: WIDTH / 2 + x * perMeter, y: HEIGHT / 2 - y * perMeter };
+  };
+
+  /** The menu's box in screen pixels, for a menu of 200 by 91. */
+  const placed = (target: any) => {
+    const at = hud.positionTargetMenu(hud.getTargetMenuPoint(target), 200, 91);
+    return { left: at.x * scale, right: (at.x + 200) * scale, top: at.y * scale, bottom: (at.y + 91) * scale };
+  };
+
+  it('sits centered just above its target', () => {
+    const box = placed(targetAt(3, -0.5)), target = onScreen(3, -0.5);
+    expect(Math.abs((box.left + box.right) / 2 - target.x)).toBeLessThanOrEqual(scale);
+    expect(Math.abs(box.bottom + TARGET_MENU_EDGE * scale - target.y)).toBeLessThanOrEqual(scale);
+  });
+
+  it('stays on screen, clear of the menu buttons and the portraits', () => {
+    for(const [x, y] of [[-30, 0], [30, 0], [0, 30], [0, -30]]){
+      const box = placed(targetAt(x, y));
+      expect(box.left).toBeGreaterThanOrEqual(0);
+      expect(box.right).toBeLessThanOrEqual(WIDTH);
+      expect(box.top).toBeGreaterThanOrEqual(MENU_BAR_BOTTOM - scale);
+      expect(box.bottom).toBeLessThanOrEqual(PAUSE_TOP + scale);
+    }
+  });
+
+  it('points at a target off to the side from that edge of the screen', () => {
+    const target = targetAt(30, 0);
+    hud.updateArrow(target, hud.getReticleScreenPoint(target));
+    const { position } = hud.namePlateArrow;
+    expect(hud.namePlateArrow.visible).toBe(true);
+    expect(WIDTH / 2 - (position.x + 16) * scale).toBeCloseTo(3 * scale, -1);
+    expect(Math.abs(position.y * scale)).toBeLessThanOrEqual(scale * 2);
   });
 });

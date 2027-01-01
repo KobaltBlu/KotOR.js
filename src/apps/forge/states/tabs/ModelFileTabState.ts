@@ -162,9 +162,14 @@ export abstract class ModelFileTabState<View extends ModelView = ModelView> exte
       return;
     }
     this.captureUndoSnapshot(undefined, 'Rename model');
-    KotOR.renameModel(this.odysseyModel, name);
+    this.renameModel(name);
     // Node names key the drawn model: draw it again under the new ones.
     await this.showModel(this.odysseyModel, { ...this.viewState(), nodeName: undefined });
+  }
+
+  /** Call the model something else, and the nodes that are named after it. */
+  protected renameModel(name: string): void {
+    KotOR.renameModel(this.odysseyModel, name);
   }
 
   /** Save the model over its file, in the format it was opened in (an MDX beside a binary MDL). */

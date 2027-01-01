@@ -12,7 +12,7 @@ const KINDS: Record<PathKind, string> = { line: "Line", circle: "Circle", spiral
 const PACES: Record<PathPace, string> = { even: "Even", faster: "Faster and faster", slower: "Slower and slower" };
 const MOST_COPIES = 36;
 /** Nearer to the middle than this, copies are on top of each other. */
-const OFF_CENTRE = 0.02;
+const OFF_CENTER = 0.02;
 
 interface ToolProps { tab: TabSpellDesignerState; part: EffectPart }
 
@@ -61,7 +61,7 @@ function PathTool({ tab, part: { node } }: ToolProps) {
     const { x, y, z } = node.position;
     const span = animation && spanOf(model, animation, node);
     const away = Math.hypot(x, y);
-    return { kind: "circle", from: span?.from ?? 0, to: span?.to ?? animation?.length ?? 1, pace: "even", end: [x, y, z + 2], radius: away > OFF_CENTRE ? away : 1.5, endRadius: 0, turns: 1, rise: 0 };
+    return { kind: "circle", from: span?.from ?? 0, to: span?.to ?? animation?.length ?? 1, pace: "even", end: [x, y, z + 2], radius: away > OFF_CENTER ? away : 1.5, endRadius: 0, turns: 1, rise: 0 };
   });
   if (!animation) return null;
   const set = (change: Partial<Path>) => setPath((was) => ({ ...was, ...change }));
@@ -101,7 +101,7 @@ function RingTool({ tab, part }: ToolProps) {
   const [ring, setRing] = useState<Ring>({ count: 6, later: 0, isTogether: false });
   if (!animation) return null;
   const set = (change: Partial<Ring>) => setRing((was) => ({ ...was, ...change }));
-  const isInMiddle = Math.hypot(node.position.x, node.position.y) < OFF_CENTRE && !keysIn(animation, node, Values.Position).some(({ values: [x, y] }) => Math.hypot(x, y) >= OFF_CENTRE);
+  const isInMiddle = Math.hypot(node.position.x, node.position.y) < OFF_CENTER && !keysIn(animation, node, Values.Position).some(({ values: [x, y] }) => Math.hypot(x, y) >= OFF_CENTER);
   const parts = partsOf(model);
   const at = parts.findIndex((each) => each.node === node);
   const after = parts.slice(at + 1);

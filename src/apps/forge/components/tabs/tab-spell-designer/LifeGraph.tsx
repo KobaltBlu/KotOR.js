@@ -23,7 +23,7 @@ const PLOTS = [
   { label: "Opacity", unit: "%", types: OPACITIES, scale: 100, max: 100 },
 ];
 
-/** How a particle's size, opacity and colour go from when it is new until it is gone. The games keep three points of each, and one middle for all. */
+/** How a particle's size, opacity and color go from when it is new until it is gone. The games keep three points of each, and one middle for all. */
 export function LifeGraph({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNode }) {
   const [ref, width] = useWidth<HTMLDivElement>(300);
   /** What is being dragged, until it is let go. */
@@ -56,7 +56,7 @@ export function LifeGraph({ tab, node }: { tab: TabSpellDesignerState; node: Kot
 
   return (
     <div className="life-graph" ref={ref}>
-      <div className="life-graph__colors" style={{ marginInline: EDGE, background: `linear-gradient(to right, ${shades.join(", ")})` }} title="Colour and opacity, from new until gone" />
+      <div className="life-graph__colors" style={{ marginInline: EDGE, background: `linear-gradient(to right, ${shades.join(", ")})` }} title="Color and opacity, from new until gone" />
       {PLOTS.map(({ label, unit, types, scale, max }) => {
         const values = types.map((type) => one(type) * scale);
         const high = types.includes(drag?.type ?? NaN) ? drag!.high : max ?? topOf(Math.max(...points.map((i) => values[i])));
