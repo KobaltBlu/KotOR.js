@@ -1105,28 +1105,29 @@ export class InGameOverlay extends GameMenu {
 
   /**
    * GetMenuPoint / object vtable.
-   * Returns top-left screen pixels and visibility status (1 front, 2 behind).
+   * Returns the point from the top left, in the panel's own units, and its
+   * visibility status (1 front, 2 behind).
    */
   getTargetMenuPoint(selectedObject: GameObject): TargetMenuPoint {
     return getTargetMenuPointUtil(
       selectedObject,
       GameState.currentCamera,
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
+      this.viewWidth,
+      this.viewHeight,
       this.#menuPointScratch,
     );
   }
 
   /**
    * GetReticlePoint screen projection for UpdateIndicator edge arrow
-   * (head / head_g / rootdummy — not GetMenuPoint Z offset).
+   * (head / head_g / rootdummy — not GetMenuPoint Z offset), in the panel's own units.
    */
   getReticleScreenPoint(selectedObject: GameObject): TargetMenuPoint {
     return getReticleScreenPointUtil(
       selectedObject,
       GameState.currentCamera,
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
+      this.viewWidth,
+      this.viewHeight,
       this.#menuPointScratch,
     );
   }
@@ -1134,21 +1135,23 @@ export class InGameOverlay extends GameMenu {
   /**
    * The area the floating target menu stays inside: LBL_ARROW_MARGIN's side
    * inset, below LBL_MENUBG and above TB_PAUSE, read from where those docked
-   * controls sit on screen.
+   * controls sit on screen. In the panel's own units, which GUI Scale grows.
    */
   getTargetMenuBounds(): TargetMenuBounds {
-    const vpW = GameState.ResolutionManager.getViewportWidth();
-    const vpH = GameState.ResolutionManager.getViewportHeight();
+    const vpW = this.viewWidth;
+    const vpH = this.viewHeight;
     const margin = this.LBL_ARROW_MARGIN, menuBar = this.LBL_MENUBG, pause = this.TB_PAUSE;
     let gutters: TargetMenuGutters | null = null;
     if (margin && menuBar && pause) {
       menuBar.updateBounds();
       pause.updateBounds();
-      const halfH = truncDiv(asExtentInt(vpH), 2);
+      // The controls' boxes are in screen pixels.
+      const scale = this.scale || 1;
+      const halfH = vpH / 2;
       gutters = {
         sideInset: margin.extent.left,
-        menuBarBottom: halfH - menuBar.box.min.y,
-        pauseTop: halfH - pause.box.max.y,
+        menuBarBottom: halfH - menuBar.box.min.y / scale,
+        pauseTop: halfH - pause.box.max.y / scale,
       };
     }
     return getTargetMenuBoundsUtil(vpW, vpH, gutters);
@@ -1156,15 +1159,15 @@ export class InGameOverlay extends GameMenu {
 
   /**
    * PositionMenu.
-   * Positions the floating target menu viewport origin (top-left screen pixels).
+   * Positions the floating target menu's top left corner, in the panel's own units.
    */
   positionTargetMenu(point: TargetMenuPoint, menuWidth: number, menuHeight: number): { x: number; y: number } {
     return positionTargetMenuUtil(
       point,
       menuWidth,
       menuHeight,
-      GameState.ResolutionManager.getViewportWidth(),
-      GameState.ResolutionManager.getViewportHeight(),
+      this.viewWidth,
+      this.viewHeight,
       TARGET_MENU_EDGE,
       this.getTargetMenuBounds(),
     );
@@ -1177,8 +1180,8 @@ export class InGameOverlay extends GameMenu {
    * layout insets from each edge rather than its layout coordinates.
    */
   getEdgeArrowBounds(): TargetMenuBounds {
-    const vpW = asExtentInt(GameState.ResolutionManager.getViewportWidth());
-    const vpH = asExtentInt(GameState.ResolutionManager.getViewportHeight());
+    const vpW = asExtentInt(this.viewWidth);
+    const vpH = asExtentInt(this.viewHeight);
     const margin = this.LBL_ARROW_MARGIN;
     if (margin && this.height > 0) {
       const left = asExtentInt(margin.extent.left);
@@ -1217,8 +1220,8 @@ export class InGameOverlay extends GameMenu {
       return;
     }
 
-    const vpW = asExtentInt(GameState.ResolutionManager.getViewportWidth());
-    const vpH = asExtentInt(GameState.ResolutionManager.getViewportHeight());
+    const vpW = asExtentInt(this.viewWidth);
+    const vpH = asExtentInt(this.viewHeight);
     const placed = placeEdgeArrow(point, this.getEdgeArrowBounds(), vpW, vpH);
     if(!placed){
       // Inside the arrow box: the world reticle shows instead
