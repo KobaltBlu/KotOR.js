@@ -192,6 +192,21 @@ function tintOf({ kind, type, values: { picture } }: PartCame, { color, endColor
 export const tintsOf = ({ parts }: LayerCame, settings: LayerSettings): PictureTint[] =>
   Object.values(parts).map((part) => tintOf(part, settings)).filter((tint) => tint !== undefined);
 
+/** The colors a layer came with, for one that has any but those of its pictures. */
+export function colorsOf({ parts }: LayerCame): Pick<LayerSettings, "color" | "endColor"> {
+  const most = ({ rest, changes }: PartValues, type: number): Rgb | undefined => {
+    const colors = [rest, ...Object.values(changes)].flatMap((tracks) => tracks[type] ?? []).map(({ x = 0, y = 0, z = 0 }): Rgb => [x, y, z]);
+    const color = colors.find((each) => Math.max(...each) > 0);
+    const bright = color && Math.max(...color);
+    return color && bright ? [color[0] / bright, color[1] / bright, color[2] / bright] : undefined;
+  };
+  const all = Object.values(parts).filter(({ type }) => type && !hasOwnColors(type));
+  const particles = all.find(({ kind }) => kind !== "shape" && kind !== "light");
+  if (particles) return { color: most(particles.values, Values.ColorStart), endColor: most(particles.values, Values.ColorEnd) };
+  const light = all.find(({ kind }) => kind === "light");
+  return { color: light && most(light.values, Values.Color) };
+}
+
 /** The pictures of a layer's particles, which are as they are or in a color. */
 export const particlePictures = ({ parts }: LayerCame): string[] =>
   [...new Set(Object.values(parts).filter(({ kind, type, values }) => values.picture && type && !hasOwnColors(type) && kind !== "shape" && kind !== "light").map(({ values }) => values.picture!.toLowerCase()))];
@@ -346,7 +361,7 @@ function build(model: Model, effect: LayeredEffect): Built {
         if (longer !== 1) scale(values, { [Values.LifeExp]: longer });
         const isMoved = when.was.some((time, i) => time !== when.now[i]);
         if (fact.kind === "burst" && isMoved) burstByStream(values, bursts.map((time) => time + when.now[0] - when.was[0]), length);
-        else if (fact.kind !== "burst" && (isMoved || length > came.length)) {
+        else if (fact.kind !== "burst" && (isMoved || length !== came.length)) {
           const tracks = { ...values.changes[BEGINS] };
           retime(tracks, values.rest, fact, when.was, when.now, length);
           if (Object.keys(tracks).length) values.changes[BEGINS] = tracks;
@@ -376,6 +391,36 @@ export function applySettings(model: Model, effect: LayeredEffect): void {
     delete effect.came;
     for (const layer of effect.layers) delete layer.came;
   }
+}
+
+/** Have an effect that plays once be this long, or as long as its layers need when that is longer. */
+export function changeLength(model: Model, effect: LayeredEffect, seconds: number): void {
+  for (const layer of effect.layers) layer.came ??= layerAsCame(model, layer);
+  effect.came = { length: seconds, bursts: effect.came?.bursts ?? burstTimes(model) };
+  applySettings(model, effect);
+}
+
+/** When the last of a layer is gone, in an effect that plays once. */
+export function goneAt(model: Model, layer: Layer): number {
+  const animation = timedIn(model);
+  if (!animation) return 0;
+  const ends = partsIn(model, layer).map((node) => {
+    const kind = kindOf(node);
+    const to = kind === "burst" ? Math.max(0, ...burstTimes(model)) : spanOf(model, animation, node)?.to ?? 0;
+    // A point shows nothing itself.
+    if (kind === "point" || kind === "end") return 0;
+    if (!isParticles(kind)) return to;
+    const values = valuesOf(model, node);
+    // With a life below 0 they stay until the effect is over.
+    return to + ((values.rest[Values.LifeExp] ?? []).some((frame) => numberIn(frame) < 0) ? Infinity : lifeOf(values));
+  });
+  return Math.min(animation.length, Math.max(0, ...ends));
+}
+
+/** How long something of a layer is still to be seen after it has stopped sending any out. */
+export function fadeOf(model: Model, layer: Layer): number {
+  const times = timesOf(model, layer);
+  return times ? Math.max(0, goneAt(model, layer) - times.starts - times.lasts) : 0;
 }
 
 /** Change a layer's settings. One that is undefined is as the layer came again. */

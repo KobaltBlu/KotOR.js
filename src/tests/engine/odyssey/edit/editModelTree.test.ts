@@ -86,6 +86,18 @@ describe('editModelTree', () => {
     expect(again.nodes.get('floor')!.position.x).toBeCloseTo(worldBefore.x - 1, 4);
   });
 
+  it('puts a node in another order among those beside it', () => {
+    const model = open();
+    const [a, b, c] = ['a', 'b', 'c'].map((name) => addNode(model, model.rootNode, 'dummy', name));
+    const order = () => model.rootNode.children.filter((child) => [a, b, c].includes(child)).map(({ name }) => name).join('');
+    reparentNode(model, a, model.rootNode);
+    expect(order()).toBe('bca');
+    reparentNode(model, a, model.rootNode, model.rootNode.children.indexOf(c));
+    expect(order()).toBe('bac');
+    reparentNode(model, b, model.rootNode, model.rootNode.children.indexOf(c));
+    expect(order()).toBe('abc');
+  });
+
   it('moves a node in the clips along with the model, or they would leave it still', () => {
     const model = open();
     const clip = newAnimation(model, 'open');

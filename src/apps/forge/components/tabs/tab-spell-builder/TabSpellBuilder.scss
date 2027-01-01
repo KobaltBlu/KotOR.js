@@ -360,9 +360,10 @@
 }
 
 .spell-timeline {
+  display: flex;
   flex: 0 1 auto;
+  flex-direction: column;
   max-height: 45%;
-  overflow: hidden auto;
   border-top: 1px solid var(--forge-border);
   background: var(--forge-bg);
   user-select: none;
@@ -371,8 +372,48 @@
     outline: none;
   }
 
+  // These scroll, and what zooms them stays.
   &__lanes {
     position: relative;
+    min-height: 0;
+    overflow: hidden auto;
+  }
+
+  &__inner {
+    position: relative;
+    height: 100%;
+  }
+
+  &__zoom {
+    flex: none;
+    border-top: 1px solid var(--forge-border);
+    border-bottom: 0;
+    background: var(--forge-bg-elevated);
+
+    .spell-timeline__name {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+
+      .forge-btn {
+        min-width: 24px;
+      }
+
+      .forge-btn:first-of-type {
+        margin-left: auto;
+      }
+    }
+  }
+
+  &__scroll {
+    flex: 1;
+    align-self: flex-end;
+    min-width: 0;
+    overflow: auto hidden;
+
+    > div {
+      height: 1px;
+    }
   }
 
   &__lane {

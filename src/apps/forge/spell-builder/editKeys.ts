@@ -11,7 +11,7 @@ export interface EditKeys {
 }
 
 /** Buttons that only select something, which a press of Space would do again. */
-const SELECTS = ".part-list__name, .spell-timeline__layer, .effect-timeline__bar, .effect-timeline__burst, .effect-timeline__name";
+const SELECTS = ".part-list__name, .stage-handles__grip, .spell-timeline__layer, .effect-timeline__bar, .effect-timeline__burst, .effect-timeline__name";
 
 const isAnyIn = (selector: string, target: Element): boolean => !!target.closest(selector);
 

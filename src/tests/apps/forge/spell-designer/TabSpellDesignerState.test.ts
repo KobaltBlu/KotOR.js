@@ -23,6 +23,8 @@ jest.mock('@apps/forge/helpers/ForgeNWScriptCompile', () => ({}));
 
 import * as KotOR from '@apps/forge/KotOR';
 import { EditorFile } from '@apps/forge/EditorFile';
+import { timesOf } from '@apps/forge/spell-designer/layerSettings';
+import { forgePieces } from '@apps/forge/spell-designer/pieces';
 import { ECLIPSE } from '@apps/forge/spell-designer/startEffect';
 import { TabSpellDesignerState } from '@apps/forge/states/tabs/TabSpellDesignerState';
 
@@ -200,5 +202,77 @@ describe('the Spell Designer', () => {
     expect(settings()).toEqual({});
     tab.undo();
     expect(settings()).toEqual({ size: 2 });
+  });
+
+  it('puts a piece in where the playhead is, or in place of a layer, each as one step', async () => {
+    const tab = await open();
+    const piece = forgePieces(tab.odysseyModel.engine).find(({ name }) => name === 'Smoke')!;
+    const before = tab.layers.map(({ name }) => name);
+    tab.seek(1);
+    tab.openGallery();
+    await tab.addPiece(piece);
+    expect([tab.problem, tab.picking]).toEqual([undefined, undefined]);
+    expect(tab.layers.map(({ name }) => name)).toEqual([...before, 'Smoke']);
+    expect(tab.selectedLayer).toBe('Smoke');
+    expect(timesOf(tab.odysseyModel, tab.layer!)!.starts).toBeCloseTo(1);
+
+    tab.openGallery(before[0]);
+    await tab.addPiece(piece);
+    expect(tab.layers.map(({ name }) => name)).toEqual(['Smoke 2', ...before.slice(1), 'Smoke']);
+    tab.undo();
+    tab.undo();
+    expect(tab.layers.map(({ name }) => name)).toEqual(before);
+  });
+
+  it('shows a piece without putting it in, until it is added', async () => {
+    const tab = await open();
+    const count = tab.odysseyModel.nodes.size;
+    tab.file.unsaved_changes = false;
+    const [piece] = forgePieces(tab.odysseyModel.engine);
+    tab.openGallery();
+    tab.tryPiece(piece);
+    await new Promise((done) => setTimeout(done, 300));
+    expect(tab.tried).toBe(piece.key);
+    expect(tab.odysseyModel.nodes.size).toBe(count);
+    expect(tab.deselect()).toBe(true);
+    expect([tab.picking, tab.tried, tab.file.unsaved_changes]).toEqual([undefined, undefined, false]);
+  });
+
+  it('pastes a layer into another effect', async () => {
+    const [from, to] = [await open(), await open()];
+    const spark = from.layers.find(({ type }) => type === 'spark')!.name;
+    from.selectLayer(spark);
+    expect(from.copySelected()).toBe(true);
+    const { length } = to.layers;
+    expect(to.paste()).toBe(true);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(to.layers).toHaveLength(length + 1);
+    expect(to.layer!.type).toBe('spark');
+    expect(from.layers).toHaveLength(length);
+  });
+
+  it('goes from the parts of a layer back to it, and then to the whole effect', async () => {
+    const tab = await open();
+    const orbit = tab.layers.find(({ type }) => type === 'orbit')!;
+    tab.openParts(orbit.name);
+    expect(tab.shownParts.length).toBeLessThan(tab.parts.length);
+    tab.select(tab.shownParts[0].node.name);
+    expect(tab.deselect()).toBe(true);
+    expect(tab.isInParts).toBe(true);
+    tab.deselect();
+    expect([tab.isInParts, tab.selectedLayer]).toEqual([false, orbit.name]);
+    tab.deselect();
+    expect(tab.selectedLayer).toBeUndefined();
+    expect(tab.deselect()).toBe(false);
+  });
+
+  it('adds to the layer whose parts are shown', async () => {
+    const tab = await open();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const count = tab.layers.length;
+    tab.openParts(name);
+    tab.addPart('light');
+    expect(tab.layers).toHaveLength(count);
+    expect(tab.shownParts.map(({ kind }) => kind)).toContain('light');
   });
 });

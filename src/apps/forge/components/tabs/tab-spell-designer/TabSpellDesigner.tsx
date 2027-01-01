@@ -4,7 +4,11 @@ import { EffectTimeline } from "@apps/forge/components/tabs/tab-spell-designer/E
 import { StageHandles } from "@apps/forge/components/tabs/tab-spell-designer/StageHandles";
 import { EffectDetails } from "@apps/forge/components/tabs/tab-spell-designer/EffectDetails";
 import { PartDetails } from "@apps/forge/components/tabs/tab-spell-designer/PartDetails";
+import { LayerHandle } from "@apps/forge/components/tabs/tab-spell-designer/LayerHandle";
+import { LayerList } from "@apps/forge/components/tabs/tab-spell-designer/LayerList";
+import { LayerPanel } from "@apps/forge/components/tabs/tab-spell-designer/LayerPanel";
 import { PartList } from "@apps/forge/components/tabs/tab-spell-designer/PartList";
+import { PieceGallery } from "@apps/forge/components/tabs/tab-spell-designer/PieceGallery";
 import { PanelEdge } from "@apps/forge/components/tabs/tab-spell-builder/PanelEdge";
 import { StageView } from "@apps/forge/components/tabs/tab-spell-builder/StageView";
 import { ForgeButton, ForgeNumberField, ForgeSelect } from "@apps/forge/components/ui";
@@ -24,7 +28,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
   const hasGameData = useForgeHasGameData();
   const [, refresh] = useReducer((count: number) => count + 1, 0);
   const hostRef = useRef<HTMLDivElement>(null);
-  const { stage, part } = tab;
+  const { stage, part, picking, isInParts } = tab;
   const isOpen = !!tab.odysseyModel;
 
   useEffect(() => {
@@ -48,9 +52,12 @@ export function TabSpellDesigner(props: BaseTabProps) {
   }
   if (!isOpen) return <EffectStart tab={tab} />;
 
+  const layer = isInParts ? undefined : tab.layer;
+  const canMove = stage && !tab.isOpening && !picking && tab.hasHandles;
+
   return (
     <div className="tab-spell-builder tab-spell-designer">
-      <PartList tab={tab} />
+      {picking ? <PieceGallery key={picking.instead ?? ""} tab={tab} picking={picking} /> : isInParts ? <PartList tab={tab} /> : <LayerList tab={tab} />}
 
       <PanelEdge panel="list" label="Width of the list" />
       <div className="tab-spell-builder__show">
@@ -66,7 +73,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
             <input type="checkbox" checked={tab.repeat} onChange={(e) => tab.setRepeat(e.target.checked)} />
             Loop
           </label>
-          <label className="tab-spell-builder__check" title="Move, aim and widen the selected part on the stage">
+          <label className="tab-spell-builder__check" title="Move the selected layer on the stage, or move, aim and widen the selected part">
             <input type="checkbox" checked={tab.hasHandles} onChange={(e) => tab.setHandles(e.target.checked)} />
             Handles
           </label>
@@ -94,15 +101,16 @@ export function TabSpellDesigner(props: BaseTabProps) {
           stage={tab.isOpening ? undefined : stage}
           idle={tab.isOpening ? "Loading the stage…" : "Press Play to see the effect here."}
         >
-          {stage && !tab.isOpening && part && part.kind !== "other" && tab.hasHandles && <StageHandles tab={tab} part={part} />}
+          {canMove && part && part.kind !== "other" && <StageHandles tab={tab} part={part} />}
+          {canMove && !part && layer && <LayerHandle tab={tab} layer={layer} />}
         </StageView>
         <EffectTimeline tab={tab} />
       </div>
 
       <PanelEdge panel="details" label="Width of the details" />
       <section className="tab-spell-builder__side" aria-label="Details">
-        {/* A fresh one for each part, so that what is being typed does not land on the next. */}
-        {part ? <PartDetails key={part.node.uuid} tab={tab} part={part} /> : <EffectDetails tab={tab} />}
+        {/* A fresh one for each, so that what is being typed does not land on the next. */}
+        {part ? <PartDetails key={part.node.uuid} tab={tab} part={part} /> : layer ? <LayerPanel key={layer.name} tab={tab} layer={layer} /> : <EffectDetails tab={tab} />}
       </section>
     </div>
   );

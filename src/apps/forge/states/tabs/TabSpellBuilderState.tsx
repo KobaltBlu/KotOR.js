@@ -645,8 +645,6 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
     if(!this.#host) return false;
     this.isOpening = true;
     this.#changed();
-    // Loading a module gives the game the keyboard; whoever had it goes on with it.
-    const focused = document.activeElement;
     try{
       const stage = await openStage(this, this.#host, { effects: this.#ownTable });
       if(this.isDestroyed){
@@ -661,7 +659,6 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
       return true;
     }finally{
       this.isOpening = false;
-      if(focused instanceof HTMLElement && focused.isConnected && this.visible) focused.focus({ preventScroll: true });
       this.#changed();
     }
   }

@@ -1,8 +1,9 @@
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { PictureTools } from "@apps/forge/components/tabs/tab-spell-designer/PictureTools";
 import { MotionTools, SpinRow } from "@apps/forge/components/tabs/tab-spell-designer/MotionTools";
 import { PropRow, TextProp } from "@apps/forge/components/tabs/tab-model-viewer/panels/ModelFields";
 import { AllSettings } from "@apps/forge/components/tabs/tab-spell-designer/AllSettings";
+import { Fold } from "@apps/forge/components/tabs/tab-spell-designer/Fold";
 import { LifeGraph } from "@apps/forge/components/tabs/tab-spell-designer/LifeGraph";
 import { ChangeList, ValueField, ValueInput, type ValueFieldProps } from "@apps/forge/components/tabs/tab-spell-designer/ValueField";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
@@ -97,8 +98,7 @@ const AGE_ROWS: AgeRow[] = [
 function Ages({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNode }) {
   const changing: { label: string; type: number; how: Omit<AgeRow, "label" | "types" | "otherwise"> }[] = [];
   return (
-    <>
-      <h3>Over a particle's life</h3>
+    <Fold name="Over a particle's life">
       <LifeGraph tab={tab} node={node} />
       <table className="part-ages">
         <thead><tr><td />{AGES.map((age) => <th key={age} scope="col">{age}</th>)}</tr></thead>
@@ -128,7 +128,7 @@ function Ages({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyMo
       </table>
       <p className="part-details__say">Color tints the picture, so a white or gray picture takes it best.</p>
       {changing.map(({ label, type, how }) => <ChangeList key={type} tab={tab} node={node} type={type} label={label} {...how} />)}
-    </>
+    </Fold>
   );
 }
 
@@ -149,8 +149,7 @@ function EmitterControls({ tab, part }: PartProps) {
       {node.renderMode === "Motion_Blur" && <ValueField {...value} type={Values.BlurLength} label="Streak length" min={0} step={0.01} />}
       <Ages {...value} />
       <Frames {...value} />
-      {kind === "lightning" ? <BoltControls {...value} /> : <>
-      <h3>How many</h3>
+      {kind === "lightning" ? <BoltControls {...value} /> : <Fold name="How many">
       {kind === "burst" && <BurstTimes tab={tab} />}
       <ValueField
         {...value} type={Values.BirthRate} min={0} step={1}
@@ -160,10 +159,9 @@ function EmitterControls({ tab, part }: PartProps) {
       {kind === "stream" && <ValueField {...value} type={Values.RandomBirthRate} label="At random, up to" min={0} step={1} title="More than this many a second are added now and then" />}
       <ValueField {...value} type={Values.LifeExp} label="Lives for" unit="s" min={-1} otherwise={[-1]} title="-1 for as long as the effect" />
       <ValueField {...value} type={Values.ParticleRot} label="Each one turns" unit="°/s" scale={DEGREES} step={5} title="Less than 0 turns the other way" />
-      </>}
+      </Fold>}
       {kind !== "single" && kind !== "lightning" && (
-        <>
-          <h3>Where from and where to</h3>
+        <Fold name="Where from and where to">
           <ValueField {...value} type={Values.XSize} label="Area, width" unit="m" scale={METERS} min={0} />
           <ValueField {...value} type={Values.YSize} label="Area, depth" unit="m" scale={METERS} min={0} />
           <ValueField {...value} type={Values.Velocity} label="Speed" unit="m/s" />
@@ -171,7 +169,7 @@ function EmitterControls({ tab, part }: PartProps) {
           <ValueField {...value} type={Values.Spread} label="Spread" unit="°" scale={DEGREES} min={0} max={360} step={5} title="0 goes straight up from the part, 360 goes everywhere" />
           <ValueField {...value} type={Values.Mass} label="Weight" title="More falls sooner. Less than 0 rises" />
           <ValueField {...value} type={Values.Drag} label="Slows down" min={0} />
-        </>
+        </Fold>
       )}
     </>
   );
@@ -191,8 +189,7 @@ function Frames({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.Odyssey
     </PropRow>
   );
   return (
-    <>
-      <h3>Sheet of pictures</h3>
+    <Fold name="Sheet of pictures" isOpen={false}>
       {side("Columns", "columns")}
       {side("Rows", "rows")}
       {frames > 1 && (
@@ -214,7 +211,7 @@ function Frames({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.Odyssey
           </PropRow>
         </>
       )}
-    </>
+    </Fold>
   );
 }
 
@@ -222,15 +219,14 @@ function Frames({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.Odyssey
 function BoltControls({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeEmitter }) {
   const value = { tab, node };
   return (
-    <>
-      <h3>The bolt</h3>
+    <Fold name="The bolt">
       <p className="part-details__say">It goes to the Far end under it in the list. Its size is how wide it is, and with no size it is off.</p>
       <ValueField {...value} type={Values.LightningRadius} label="Jagged by up to" unit="m" min={0} step={0.05} />
       <ValueField {...value} type={Values.LightningDelay} label="Jumps every" unit="s" min={0} step={0.01} />
       <ValueField {...value} type={Values.LightningSubDiv} label="Corners each meter" min={0} step={1} />
       <ValueField {...value} type={Values.ControlPTRadius} label="Bends by up to" unit="m" min={0} step={0.05} />
       <ValueField {...value} type={Values.ControlPTDelay} label="Bends anew every" unit="s" min={0} step={0.01} />
-    </>
+    </Fold>
   );
 }
 
@@ -286,11 +282,34 @@ function LightControls({ tab, part: { node } }: PartProps) {
   );
 }
 
+/** What a part hangs on, and goes along with. */
+function HangsOn({ tab, part: { node, kind }, part }: PartProps) {
+  const { layer, odysseyModel: model } = tab;
+  const isUnder = (each: KotOR.OdysseyModelNode | undefined): boolean => !!each && (each === node || isUnder(each.parent));
+  // A layer's own point holds all of it, and the far end of a bolt belongs to that.
+  if (kind === "end" || (layer?.isGrouped && layer.parts.includes(node.name))) return null;
+  const points = tab.shownParts.filter((each) => (each.kind === "point" || each.node === node.parent) && !isUnder(each.node));
+  const isInLayer = !!layer?.isGrouped;
+  return (
+    <PropRow label="Hangs on" title="It goes along with that, and stays where it is now">
+      <select className="input" aria-label="Hangs on" value={node.parent?.name} onChange={(e) => tab.movePart(part, model.nodes.get(e.target.value.toLowerCase())!)}>
+        {!isInLayer && <option value={model.rootNode.name}>{layer ? "The layer" : "The effect"}</option>}
+        {points.map((each) => <option key={each.node.uuid} value={each.node.name}>{isInLayer && each === points[0] ? "The layer" : each.node.name}</option>)}
+      </select>
+    </PropRow>
+  );
+}
+
+/** How far down the last part was looked at, so that the next one shows the same settings. */
+let lastScroll = 0;
+
 /** A part in plain words, and below that everything the file has of it. */
 export function PartDetails({ tab, part }: PartProps) {
   const { node, kind } = part;
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { ref.current!.scrollTop = lastScroll; }, []);
   return (
-    <div className="part-details mvp-node-properties">
+    <div className="part-details mvp-node-properties" ref={ref} onScroll={(e) => { lastScroll = e.currentTarget.scrollTop; }}>
       <h2>{PART_KINDS[kind]}</h2>
       <TextProp label="Name" value={node.name} editable maxLength={32} onCommit={(name) => tab.renameNode(node, name)} />
       {kind === "shape" ? <ShapeControls tab={tab} part={part} />
@@ -299,6 +318,7 @@ export function PartDetails({ tab, part }: PartProps) {
             : kind === "end" ? <p className="part-details__say">Where the lightning goes. Move it on the stage, or here below.</p>
               : kind !== "other" && <EmitterControls tab={tab} part={part} />}
       <h3>Place</h3>
+      <HangsOn tab={tab} part={part} />
       <ValueField tab={tab} node={node} type={Values.Position} label="From its parent" unit="m" title="X is to the side, Y is forward and Z is up" />
       {(kind === "shape" || kind === "point") && <SpinRow tab={tab} node={node} />}
       <MotionTools key={node.uuid} tab={tab} part={part} />

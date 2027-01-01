@@ -16,7 +16,7 @@ import * as KotOR from '@apps/forge/KotOR';
 import { copyLayer } from '@apps/forge/spell-designer/copyLayer';
 import { readEffect, writeEffect } from '@apps/forge/spell-designer/effectFile';
 import { beginLayers, findLayers, matchLayers, partsIn, pointOf, separateNames, type Layer, type LayeredEffect, type LayerSettings } from '@apps/forge/spell-designer/layers';
-import { applySettings, changeSettings, settingsFor, takeUpChanges, timesOf, tintsOf } from '@apps/forge/spell-designer/layerSettings';
+import { applySettings, changeSettings, goneAt, settingsFor, takeUpChanges, timesOf, tintsOf } from '@apps/forge/spell-designer/layerSettings';
 import { addPart, burstsOf, emptyEffect, setBurst, setRestValue } from '@apps/forge/spell-designer/parts';
 import { sameValues, valuesOf, type PartValues } from '@apps/forge/spell-designer/partValues';
 import { ECLIPSE } from '@apps/forge/spell-designer/startEffect';
@@ -240,7 +240,9 @@ describe('a layer of another effect', () => {
     const copy = copyLayer(from, orbit, model, effect);
     const [was, is] = [partsIn(from, orbit), partsIn(model, copy).slice(1)];
     expect(is.map((node, i) => sameValues(valuesOf(from, was[i]), valuesOf(model, node)))).toEqual(was.map(() => true));
-    expect(model.animations[0].length).toBeGreaterThanOrEqual(from.animations[0].length);
+    // As long as it needs, and not as what it was taken from needed for the rest.
+    expect(model.animations[0].length).toBeGreaterThanOrEqual(goneAt(from, orbit));
+    expect(model.animations[0].length).toBeLessThan(from.animations[0].length);
     expect(copyLayer(from, orbit, model, effect).name).not.toBe(copy.name);
   });
 

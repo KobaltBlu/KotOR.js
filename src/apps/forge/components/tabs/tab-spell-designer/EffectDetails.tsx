@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
-import { ForgeInput } from "@apps/forge/components/ui";
+import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { picturesOf } from "@apps/forge/spell-designer/parts";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
@@ -16,13 +16,15 @@ function LengthRow({ tab, animation }: { tab: TabSpellDesignerState; animation: 
   const commit = (): void => {
     const seconds = Number(typed);
     if (!typed.trim() || !(seconds > 0) || seconds > LONGEST) return setTyped(length);
-    if (typed !== length) tab.editModel(`length:${animation.name}`, `Length of ${animation.name}`, () => KotOR.setAnimationTiming(animation, { length: seconds }), "none");
+    if (typed !== length) tab.setLength(animation, seconds);
+    // It can be longer than what was asked for, when a layer needs that.
+    setTyped(String(Number(animation.length.toFixed(3))));
   };
   return (
     <div className="tab-spell-builder__field">
       <label htmlFor={id}>{animation.name}</label>
       <ForgeInput
-        id={id} type="number" min={0.1} max={LONGEST} step={0.1} value={typed} title="Shorter drops what comes after the new end"
+        id={id} type="number" min={0.1} max={LONGEST} step={0.1} value={typed} title={tab.isInParts || tab.lasts ? "Shorter drops what comes after the new end" : "No shorter than its layers need"}
         onChange={(e) => setTyped(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }}
       />
       <span>seconds</span>
@@ -34,10 +36,12 @@ function LengthRow({ tab, animation }: { tab: TabSpellDesignerState; animation: 
 export function EffectDetails({ tab }: { tab: TabSpellDesignerState }) {
   const model = tab.odysseyModel;
   const pictures = picturesOf(model);
+  const { isInParts } = tab;
   return (
     <div className="tab-spell-builder__details">
       <h2>{KotOR.modelName(model)}</h2>
-      <p>{tab.lasts ? "Lasts for as long as a spell says." : "Plays once."} Pick a part on the left to change it.</p>
+      <p>{tab.lasts ? "Lasts for as long as a spell says." : "Plays once."} Pick a {isInParts ? "part" : "layer"} on the left to change it.</p>
+      {!isInParts && tab.parts.length > 0 && <ForgeButton title="What it is made of, without layers" onClick={() => tab.openParts()}>Edit All Parts</ForgeButton>}
       {model.animations.length > 0 && <h3>Length</h3>}
       {model.animations.map((animation) => <LengthRow key={animation.name} tab={tab} animation={animation} />)}
       <h3>Pictures</h3>

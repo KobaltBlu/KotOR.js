@@ -1,7 +1,7 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { JUMP, LOOPS, setKeys, showsBy } from "@apps/forge/spell-designer/curves";
-import { layerName, POINT, separateNames, topsOf, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
-import { burstAt, changeSettings } from "@apps/forge/spell-designer/layerSettings";
+import { layerName, partsIn, POINT, pointOf, separateNames, topsOf, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
+import { burstAt, changeSettings, goneAt, timesOf as timesOfLayer } from "@apps/forge/spell-designer/layerSettings";
 import { BEGINS, burstsOf, isLasting, kindOf, setBurst } from "@apps/forge/spell-designer/parts";
 import { numberIn, tracksIn, type Frame } from "@apps/forge/spell-designer/partValues";
 
@@ -40,14 +40,34 @@ function pairUp(from: Model, to: Model): { source: Animation; target: Animation;
   });
 }
 
+const isSame = (a: Frame, b: Frame): boolean => (["value", "x", "y", "z", "w"] as const).every((each) => a[each] === b[each]);
+
+/** How long an animation has to be for a layer to do all it does until it is gone. */
+function neededBy(model: Model, animation: Animation, layer: Layer): number {
+  const tracks = partsIn(model, layer).flatMap((node) => [...tracksIn(animation, node)?.controllers.values() ?? []].map(({ data }) => data as unknown as Frame[]));
+  let until = Math.ceil((goneAt(model, layer) + JUMP) * 20) / 20;
+  // What is on its way to something by then would not be without the key it goes to. Before its first key it is as that says.
+  for (let isLonger = true; isLonger;) {
+    isLonger = false;
+    for (const frames of tracks) {
+      const next = frames.findIndex(({ time }) => time > until);
+      if (next < 0 || (next > 0 && isSame(frames[next - 1], frames[next]))) continue;
+      until = frames[next].time;
+      isLonger = true;
+    }
+  }
+  return Math.min(until, animation.length);
+}
+
 /**
  * Put a copy of another effect's layer into this one, with all it does over time. It comes in when it did there, or when
  * `settings` say. Returns the new layer.
  */
 export function copyLayer(from: Model, layer: Layer, model: Model, effect: LayeredEffect, settings: LayerSettings = {}): Layer {
   separateNames(from);
-  const tops = topsOf(from, layer);
-  const point = KotOR.addNode(model, model.rootNode, "dummy", POINT + layer.type);
+  // One that has a point comes with it, and with that where it is.
+  const held = pointOf(from, layer);
+  let point = held ? undefined : KotOR.addNode(model, model.rootNode, "dummy", POINT + layer.type);
   const pairs = pairUp(from, model);
   const isNewToTime = !isLasting(from) && isLasting(model);
   const bursts: Part[] = [];
@@ -77,11 +97,13 @@ export function copyLayer(from: Model, layer: Layer, model: Model, effect: Layer
     source.children.forEach((child, i) => copy.children[i] && follow(child, copy.children[i]));
   };
 
-  for (const top of tops) {
-    const pasted = KotOR.pasteNodeTree(model, point, KotOR.copyNodeTree(from, top), top.name);
-    const source = from.nodes.get(top.name.toLowerCase())!;
-    follow(source, pasted);
+  for (const top of topsOf(from, layer)) {
+    const pasted = KotOR.pasteNodeTree(model, point ?? model.rootNode, KotOR.copyNodeTree(from, top), top.name);
+    follow(top, pasted);
+    point ??= pasted;
   }
+  if (!point) throw new Error(`There is nothing in ${layer.name} to copy.`);
+  const wasLength = named(model, BEGINS)?.length ?? 0;
   for (const { source, target, every } of pairs) if (!every) target.length = Math.max(target.length, source.length);
 
   // All bursts of an effect go off together, so those that came with other times need their own.
@@ -96,6 +118,11 @@ export function copyLayer(from: Model, layer: Layer, model: Model, effect: Layer
 
   const copy: Layer = { name: layerName(layer.name, effect.layers), type: layer.type, parts: [point.name], isGrouped: true, settings: {} };
   effect.layers.push(copy);
-  if (effect.came || Object.keys(settings).length) changeSettings(model, effect, copy, settings);
+  // No longer than it needs, as the effect it is from may have gone on for other layers.
+  if (begins && begins.length > wasLength) KotOR.setAnimationTiming(begins, { length: Math.max(wasLength, neededBy(model, begins, copy)) });
+  const { starts } = settings;
+  const isThere = starts !== undefined && Math.abs((timesOfLayer(model, copy)?.starts ?? starts) - starts) < JUMP;
+  const wanted = isThere ? { ...settings, starts: undefined } : settings;
+  if (effect.came || Object.values(wanted).some((value) => value !== undefined)) changeSettings(model, effect, copy, wanted);
   return copy;
 }

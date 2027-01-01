@@ -117,6 +117,141 @@
   }
 }
 
+// Where a dragged row would go.
+.part-list__row {
+  position: relative;
+
+  &.is-before::before,
+  &.is-after::after {
+    position: absolute;
+    z-index: 1;
+    right: 0;
+    left: 0;
+    height: 2px;
+    background: var(--forge-accent-text);
+    content: "";
+    pointer-events: none;
+  }
+
+  &.is-before::before {
+    top: -1px;
+  }
+
+  &.is-after::after {
+    bottom: 0;
+  }
+
+  &.is-dragged {
+    opacity: 0.5;
+  }
+}
+
+.part-list__grip {
+  flex: 0 0 18px;
+  // Two columns of dots, as on other things that are dragged.
+  background: radial-gradient(circle, var(--forge-text-muted) 1px, transparent 1.5px) center / 5px 5px content-box;
+  padding: 7px 4px;
+  cursor: grab;
+  touch-action: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  + .part-list__name {
+    padding-left: 2px;
+  }
+}
+
+.part-list__back {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--forge-border);
+
+  h2 {
+    min-width: 0;
+    overflow: hidden;
+    font-size: var(--forge-font-size);
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .forge-btn {
+    flex: none;
+  }
+}
+
+.piece-gallery {
+  &__top {
+    padding: 10px 10px 2px;
+
+    h2 {
+      font-size: 15px;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .forge-select {
+    width: 100%;
+    min-width: 0;
+  }
+}
+
+.layer-panel {
+  &__row {
+    display: grid;
+    grid-template-columns: 74px minmax(0, 1fr) 62px 12px auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 2px 8px;
+
+    label {
+      margin: 0;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      min-width: 0;
+      cursor: pointer;
+    }
+
+    // One field and what it is measured in, in place of a slider with its number.
+    > .forge-input:nth-child(2),
+    > input[type="color"] {
+      width: 100%;
+    }
+
+    &.is-name .forge-input {
+      grid-column: 2 / -1;
+    }
+  }
+
+  &__note {
+    grid-column: 3 / 5;
+    color: var(--forge-text-muted);
+    font-size: 11px;
+  }
+
+  &__do {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+}
+
+.part-fold {
+  > summary {
+    padding: 14px 8px 4px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+}
+
 .part-details {
   flex: 1;
   min-height: 0;
@@ -327,6 +462,10 @@
     }
   }
 
+  .spell-timeline__lanes {
+    flex: 1;
+  }
+
   .spell-timeline__name .forge-select {
     width: 100%;
     height: 20px;
@@ -381,6 +520,19 @@
 
     polygon {
       fill: color-mix(in srgb, var(--forge-accent) 60%, transparent);
+    }
+
+    &.is-layer {
+      border-inline-width: 3px;
+      background: color-mix(in srgb, var(--forge-accent) 38%, transparent);
+
+      &:hover {
+        background: color-mix(in srgb, var(--forge-accent) 60%, transparent);
+      }
+    }
+
+    &.is-fixed {
+      cursor: default;
     }
 
     // It moves, and shows nothing itself.
@@ -828,6 +980,10 @@
     display: flex;
     flex-direction: column;
     gap: 28px;
+  }
+
+  &__about {
+    color: var(--forge-text-muted);
   }
 
   &__example,

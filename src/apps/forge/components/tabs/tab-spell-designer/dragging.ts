@@ -42,6 +42,28 @@ export function follow(e: React.PointerEvent, move: (dx: number, dy: number, e: 
   }, { signal: over.signal, capture: true });
 }
 
+/** Where a row being dragged would go: before the row of this number, or after the last. */
+export interface RowDrag { from: number; before: number }
+
+/** Put the rows of a list in another order by dragging one. `put` is told which row it was and the one it goes before. */
+export function useRowDrag(list: React.RefObject<HTMLElement | null>, selector: string, put: (from: number, before: number) => void): [RowDrag | undefined, (e: React.PointerEvent, from: number) => void] {
+  const [drag, setDrag] = useState<RowDrag>();
+  const press = (e: React.PointerEvent, from: number): void => {
+    e.preventDefault();
+    let before = from;
+    follow(e, (_dx, _dy, at) => {
+      const rows = [...list.current?.querySelectorAll(selector) ?? []].map((row) => row.getBoundingClientRect());
+      const next = rows.findIndex(({ top, height }) => at.clientY < top + height / 2);
+      before = next < 0 ? rows.length : next;
+      setDrag({ from, before });
+    }, (stays) => {
+      setDrag(undefined);
+      if (stays && before !== from && before !== from + 1) put(from, before);
+    });
+  };
+  return [drag, press];
+}
+
 /** How wide an element is, as it changes. */
 export function useWidth<T extends Element>(otherwise: number): [React.RefObject<T>, number] {
   const ref = useRef<T>(null);

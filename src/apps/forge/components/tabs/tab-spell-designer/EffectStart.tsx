@@ -3,7 +3,8 @@ import sigil from "@assets/forge/effects/eclipse/fx_eclsigil.png";
 import { onFindKey, PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import { matches } from "@apps/forge/spell-builder/effectList";
+import { matches, startsWords } from "@apps/forge/spell-builder/effectList";
+import type { StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 /** What to begin an effect with. */
@@ -12,12 +13,17 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
   const [typed, setTyped] = useState("");
   const [shown, setShown] = useState<"game" | "own">("game");
   const [picked, setPicked] = useState<string>();
-  const [name, setName] = useState("v_");
+  const [typedName, setName] = useState<string>();
+  const name = typedName ?? tab.freeName;
   const [isNamed, setIsNamed] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
   const { starts } = tab;
   const items = useMemo(
-    () => starts.filter(({ model, effect, isOwn }) => isOwn === (shown === "own") && matches(typed, model, effect)),
+    () => {
+      const all = starts.filter(({ model, effect, isOwn }) => isOwn === (shown === "own") && matches(typed, model, effect));
+      const isMeant = ({ model, effect }: StartingPoint): boolean => startsWords(typed, model, effect ?? "");
+      return [...all.filter(isMeant), ...all.filter((each) => !isMeant(each))];
+    },
     [starts, shown, typed],
   );
   const start = items.find(({ model }) => model === picked);
@@ -34,14 +40,6 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
 
       <div className="effect-start__ways">
         <div className="effect-start__quick">
-          <section className="effect-start__example" aria-labelledby={`${id}-example`}>
-            <h2 id={`${id}-example`}>Start from an Example</h2>
-            <img src={sigil} alt="" width={128} height={128} />
-            <h3>Eclipse</h3>
-            <p>Six comets circle a burning sigil and fall into a black sun, which bursts into a pillar of fire. Take it apart to see how it is made, and change what you like.</p>
-            <ForgeButton variant="primary" disabled={!canStart} onClick={() => void tab.startWithEclipse()}>Open a Copy of Eclipse</ForgeButton>
-          </section>
-
           <form
             className="effect-start__empty" aria-labelledby={`${id}-empty`}
             onSubmit={(e) => {
@@ -50,21 +48,31 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
               if (!nameProblem && canStart) void tab.startWithNothing(name);
             }}
           >
-            <h2 id={`${id}-empty`}>Start Empty</h2>
+            <h2 id={`${id}-empty`}>Build a New One</h2>
+            <p>Stack layers from every effect in the game, such as sparks, smoke and rings, and change their color, size and time.</p>
             <label htmlFor={`${id}-name`}>Name of the model</label>
             <ForgeInput
               id={`${id}-name`} value={name} maxLength={16} spellCheck={false} aria-invalid={isNamed && !!nameProblem} aria-describedby={`${id}-name-note`}
               onChange={(e) => setName(e.target.value.toLowerCase())}
             />
             <p id={`${id}-name-note`} className={isNamed && nameProblem ? "effect-start__problem" : "tab-spell-builder__note"} role={isNamed && nameProblem ? "alert" : undefined}>
-              {isNamed && nameProblem ? nameProblem : "The games' effects begin with v_."}
+              {isNamed && nameProblem ? nameProblem : "You can keep this one. The games' effects begin with v_."}
             </p>
-            <ForgeButton type="submit" disabled={!canStart}>Make an Empty Effect</ForgeButton>
+            <ForgeButton type="submit" variant="primary" disabled={!canStart}>Start Building</ForgeButton>
           </form>
+
+          <section className="effect-start__example" aria-labelledby={`${id}-example`}>
+            <h2 id={`${id}-example`}>Open an Example</h2>
+            <img src={sigil} alt="" width={128} height={128} />
+            <h3>Eclipse</h3>
+            <p>Six comets circle a burning sigil and fall into a black sun, which bursts into a pillar of fire. Take it apart to see how it is made, and change what you like.</p>
+            <ForgeButton disabled={!canStart} onClick={() => void tab.startWithEclipse()}>Open a Copy of Eclipse</ForgeButton>
+          </section>
         </div>
 
         <section className="effect-start__game" aria-labelledby={`${id}-game`}>
-          <h2 id={`${id}-game`}>Start from an Effect</h2>
+          <h2 id={`${id}-game`}>Change an Effect</h2>
+          <p className="effect-start__about">It opens taken apart into its layers, each with a few settings.</p>
           <div className="tab-spell-builder__find">
             <label htmlFor={`${id}-find`}>Find</label>
             <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name of the effect or its model" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => onFindKey(e, listRef.current, start ? undefined : () => setPicked(items[0].model))} />

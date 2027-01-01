@@ -356,7 +356,7 @@ export function reparentNode(model: OdysseyModel, node: OdysseyModelNode, parent
     const was = parent.children.indexOf(node);
     detach(node);
     let at = index ?? parent.children.length;
-    if(sameParent && was >= 0 && was < at) at--;
+    if(index !== undefined && sameParent && was >= 0 && was < at) at--;
     parent.children.splice(Math.max(0, Math.min(at, parent.children.length)), 0, node);
     node.parent = parent;
   });

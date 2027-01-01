@@ -21,17 +21,20 @@ import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { checkEffect, chunkOf, type EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
 import { loadEffectFile, saveEffectFile } from "@apps/forge/spell-designer/effectFile";
+import { copyLayer } from "@apps/forge/spell-designer/copyLayer";
+import { cloneModel, deleteLayer, duplicateLayer, findLayer, moveLayer, placeLayer, placeOf, renameLayer, swapLayer, type Place } from "@apps/forge/spell-designer/editLayers";
 import { effectWith, giveEffect, planExport, writeExport, type ExportPlan } from "@apps/forge/spell-designer/exportEffect";
-import { beginLayers, findLayers, matchLayers, renameInLayers, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
-import { changeSettings, layerAsCame, particlePictures, takeUpChanges, tintsOf, type PictureTint } from "@apps/forge/spell-designer/layerSettings";
+import { beginLayers, findLayers, matchLayers, partsIn, pointOf, renameInLayers, type Layer, type LayerCame, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
+import { changeLength, changeSettings, layerAsCame, particlePictures, takeUpChanges, tintsOf, type PictureTint } from "@apps/forge/spell-designer/layerSettings";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
+import type { Piece } from "@apps/forge/spell-designer/pieces";
 import type { Preset } from "@apps/forge/spell-designer/presets";
 import { coloredOf, putTints, removeTints, unusedInProject } from "@apps/forge/spell-designer/putTints";
 import { onPictureSaved, shapeNames } from "@apps/forge/spell-designer/shapes";
-import { effectNameProblem, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
+import { effectNameProblem, freeEffectName, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
 import { tintedName } from "@apps/forge/spell-designer/tints";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -41,6 +44,8 @@ import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge
 const REPEAT_MS = 500;
 /** A slider or a color being dragged is shown once it rests this long. */
 const SETTLE_MS = 120;
+/** Going through a list with the arrow keys shows what one rests on. */
+const TRY_MS = 150;
 const TITLE = "Spell Designer";
 
 function untitledFile(): EditorFile {
@@ -56,7 +61,17 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The layers go along with the model through undo. */
-interface DesignerView extends ModelView { effect?: LayeredEffect }
+interface DesignerView extends ModelView { effect?: LayeredEffect; layer?: string }
+
+/** Puts something into an effect, the one that is open or a copy of it to look at. Returns the name of the layer to select. */
+type LayerEdit = (model: KotOR.OdysseyModel, effect: LayeredEffect) => string | undefined;
+
+/** A piece being looked for, to add or to put in place of a layer. */
+export interface Picking {
+  instead?: string;
+  /** Seconds in, where the playhead was. What is added begins there. */
+  at: number;
+}
 
 /** Makes the models that spells show: particles, lights and shapes, played by the real engine as they are changed. */
 export class TabSpellDesignerState extends ModelFileTabState<DesignerView> implements EditKeys {
@@ -73,8 +88,16 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   isStarting = false;
   /** Why the last thing asked for did not happen. */
   problem?: string;
-  /** The part looked at. Without one it is the effect as a whole. */
+  /** The layer looked at. Without one it is the effect as a whole. */
+  selectedLayer?: string;
+  /** Its parts are shown, or all there are without a layer, and not the layers. */
+  isInParts = false;
+  /** The part looked at. */
   selected?: string;
+  /** There while the gallery is open. */
+  picking?: Picking;
+  /** The piece that is shown on the stage as if it were in the effect, by its key. */
+  tried?: string;
   /** Where on someone it is shown. */
   place: ModelPlace = "feet";
   /** How long an effect that lasts is shown, in seconds. */
@@ -97,8 +120,15 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** Those the saved effect has. */
   #savedTints: string[] = [];
 
+  /** The effect with the piece that is tried in it. */
+  #trial?: KotOR.OdysseyModel;
+  #trying?: ReturnType<typeof setTimeout>;
+  #tries = 0;
+
   /** The part that was copied, by name. */
   #copied?: string;
+  /** The layer that was copied last, in any effect, and that effect as it was then. */
+  static #copiedLayer?: { from: KotOR.OdysseyModel; layer: Layer; tab: TabSpellDesignerState };
   /** Parts that are not shown here, by name. The model keeps them. */
   readonly #muted = new Set<string>();
   readonly #soloed = new Set<string>();
@@ -212,17 +242,71 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** What the effect is made of, each to be changed as one. */
   get layers(): readonly Layer[] { return this.#effect?.layers ?? (this.odysseyModel ? findLayers(this.odysseyModel) : []); }
 
-  /** Change settings of a layer, by its name. One that is undefined is as the layer came again. */
-  async changeLayer(name: string, settings: Partial<LayerSettings>): Promise<void> {
-    if(!("color" in settings) && !("endColor" in settings)) return this.#changeLayer(name, settings);
+  get layer(): Layer | undefined { return this.selectedLayer === undefined ? undefined : this.layers.find(({ name }) => name === this.selectedLayer); }
+
+  selectLayer(name: string | undefined): void {
+    this.selectedLayer = name;
+    this.selected = undefined;
+    this.#changed();
+  }
+
+  /** Look at the parts of a layer, or at all there are. */
+  openParts(layer?: string): void {
+    this.selectedLayer = layer;
+    this.selected = undefined;
+    this.isInParts = true;
+    this.#changed();
+  }
+
+  closeParts(): void {
+    this.selected = undefined;
+    this.isInParts = false;
+    this.#changed();
+  }
+
+  /** The parts that are looked at: those of a layer, or all. */
+  get shownParts(): EffectPart[] {
+    const { layer } = this;
+    if(!layer) return this.parts;
+    const own = new Set(partsIn(this.odysseyModel, layer));
+    return this.parts.filter(({ node }) => own.has(node));
+  }
+
+  /**
+   * Do something to the layers, as a step to undo. Steps with the same `key` right after one another are one.
+   * Until now they may only have been found, so it makes them.
+   */
+  #editLayers(label: string, edit: LayerEdit, key = `layers:${++this.#treeEdits}`): boolean {
+    let after: string | undefined;
+    this.problem = super.editModel(key, label, () => {
+      const effect = this.#effect ? structuredClone(this.#effect) : { layers: beginLayers(this.odysseyModel) };
+      after = edit(this.odysseyModel, effect);
+      this.#effect = effect;
+    }, "none");
+    if(!this.problem) this.selectedLayer = after;
+    this.#forgetGone();
+    this.#changed();
+    return !this.problem;
+  }
+
+  /** Draw the copies of pictures that these settings need, and tell which of them have a color of their own. */
+  async #draw(came: LayerCame, settings: LayerSettings): Promise<string[] | undefined> {
+    if(!settings.color && !settings.endColor) return undefined;
+    const colored = await coloredOf(particlePictures(came));
+    for(const made of await putTints(tintsOf(came, { ...settings, colored }))) this.#drawn.add(made);
+    return colored;
+  }
+
+  /** Change settings of a layer, by its name. One that is undefined is as the layer came again. With `isStep` it is undone by itself. */
+  async changeLayer(name: string, settings: Partial<LayerSettings>, isStep = false): Promise<void> {
+    if(!("color" in settings) && !("endColor" in settings)) return this.#changeLayer(name, settings, isStep);
     const change = this.#coloring.then(async () => {
       const layer = this.layers.find((each) => each.name === name);
       if(!layer || this.isDestroyed) return;
       try{
         const came = layer.came ?? layerAsCame(this.odysseyModel, layer);
-        const colored = await coloredOf(particlePictures(came));
-        for(const made of await putTints(tintsOf(came, { ...layer.settings, ...settings, colored }))) this.#drawn.add(made);
-        if(!this.isDestroyed) this.#changeLayer(name, { ...settings, colored });
+        const colored = await this.#draw(came, { ...layer.settings, ...settings });
+        if(!this.isDestroyed) this.#changeLayer(name, { ...settings, colored }, isStep);
       }catch(e){
         console.error("TabSpellDesignerState.changeLayer", e);
         this.problem = `The color could not be changed. ${messageOf(e)}`;
@@ -233,21 +317,188 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     return change;
   }
 
-  #changeLayer(name: string, settings: Partial<LayerSettings>): void {
-    const key = `layer:${name}:${Object.keys(settings).join()}`;
-    this.problem = super.editModel(key, `Change ${name}`, () => {
-      const effect = this.#effect ? structuredClone(this.#effect) : { layers: beginLayers(this.odysseyModel) };
-      const layer = effect.layers.find((each) => each.name === name);
-      if(!layer) throw new Error(`${name} is not in the effect any more.`);
-      changeSettings(this.odysseyModel, effect, layer, settings);
-      this.#effect = effect;
-    }, "none");
+  #changeLayer(name: string, settings: Partial<LayerSettings>, isStep: boolean): void {
+    const { selectedLayer } = this;
+    this.#editLayers(`Change ${name}`, (model, effect) => {
+      changeSettings(model, effect, findLayer(effect, name), settings);
+      return selectedLayer;
+    }, isStep ? undefined : `layer:${name}:${Object.keys(settings).join()}`);
+  }
+
+  renameLayer(name: string, to: string): string | undefined {
+    if(name === to.trim()) return undefined;
+    if(!this.#editLayers(`Rename ${name}`, (_, effect) => {
+      renameLayer(effect, name, to);
+      return to.trim();
+    })){
+      const refused = this.problem;
+      this.problem = undefined;
+      return refused;
+    }
+    return undefined;
+  }
+
+  deleteLayer(name: string): void {
+    this.#editLayers(`Delete ${name}`, (model, effect) => {
+      const at = effect.layers.findIndex((each) => each.name === name);
+      deleteLayer(model, effect, name);
+      // The next one, so that a few can go one after the other.
+      return effect.layers[Math.min(at, effect.layers.length - 1)]?.name;
+    });
+  }
+
+  duplicateLayer(name: string): void {
+    this.#editLayers(`Duplicate ${name}`, (model, effect) => duplicateLayer(model, effect, name).name);
+  }
+
+  /** Put a layer elsewhere in the order. */
+  moveLayer(name: string, to: number): void {
+    const at = this.layers.findIndex((each) => each.name === name);
+    if(at < 0 || to < 0 || to >= this.layers.length || to === at) return;
+    this.#editLayers(`Move ${name}`, (model, effect) => {
+      moveLayer(model, effect, name, to);
+      return name;
+    });
+  }
+
+  placeOfLayer(layer: Layer): Place { return placeOf(this.odysseyModel, layer); }
+
+  /** Put a layer somewhere else. Places are from where it came, in meters. */
+  placeLayer(name: string, place: Place, isStep = false): void {
+    this.#editLayers(`Move ${name}`, (model, effect) => {
+      placeLayer(model, effect, name, place);
+      return name;
+    }, isStep ? undefined : `place:${name}`);
+  }
+
+  /** Whether the length of an animation is that of the layers, which stay as they are when it changes. */
+  #isLayered(animation: KotOR.OdysseyModelAnimation): boolean { return !this.isInParts && !this.lasts && animation.name.toLowerCase() === BEGINS; }
+
+  /** Have an animation be this long. In layers it stays long enough for them, and elsewhere what comes after the end goes. */
+  setLength(animation: KotOR.OdysseyModelAnimation, seconds: number, isStep = false): void {
+    const label = `Length of ${animation.name}`;
+    const key = `length:${animation.name}`;
+    const { selectedLayer } = this;
+    if(this.#isLayered(animation)) this.#editLayers(label, (model, effect) => {
+      changeLength(model, effect, seconds);
+      return selectedLayer;
+    }, isStep ? undefined : key);
+    else if(isStep) this.drop(label, () => KotOR.setAnimationTiming(animation, { length: seconds }));
+    else this.problem = this.editModel(key, label, () => KotOR.setAnimationTiming(animation, { length: seconds }), "none");
+  }
+
+  /** The parts of a layer that can be seen, by name. */
+  #seenIn(layer: Layer): string[] {
+    const own = new Set(partsIn(this.odysseyModel, layer));
+    return this.parts.filter(({ node, kind }) => own.has(node) && kind !== "point" && kind !== "end" && kind !== "other").map(({ node }) => node.name);
+  }
+
+  isLayerIn(which: "muted" | "soloed" | "silent", layer: Layer): boolean {
+    const names = this.#seenIn(layer);
+    const test = { muted: (name: string) => this.isMuted(name), soloed: (name: string) => this.isSoloed(name), silent: (name: string) => this.isSilent(name) }[which];
+    return names.length > 0 && names.every(test);
+  }
+
+  toggleLayer(which: "muted" | "soloed", layer: Layer): void {
+    const names = which === "muted" ? this.#muted : this.#soloed;
+    const isOn = this.isLayerIn(which, layer);
+    for(const name of this.#seenIn(layer)) if(isOn) names.delete(name);
+      else names.add(name);
+    this.#lookChanged();
+  }
+
+  /** Look for a piece to add, or for one to have in place of a layer. */
+  openGallery(instead?: string): void {
+    const { held } = this;
+    this.picking = { instead, at: held === undefined ? 0 : this.playheadHere ?? 0 };
     this.#changed();
+  }
+
+  closeGallery(): void {
+    if(!this.picking) return;
+    const { at } = this.picking;
+    const wasTrying = this.#trial;
+    this.#endTrial();
+    this.picking = undefined;
+    if(wasTrying && at > 0) this.seek(at);
+    else if(wasTrying && this.stage) void this.play();
+    this.#changed();
+  }
+
+  #endTrial(): void {
+    this.#tries++;
+    clearTimeout(this.#trying);
+    this.tried = undefined;
+    if(this.#trial) this.#sentAs = undefined;
+    this.#trial = undefined;
+  }
+
+  /** Get a piece ready to go into the effect: its pictures are put into the project. */
+  async #prepare({ from, layer, pictures }: Pick<Piece, "from" | "layer" | "pictures">, { instead, at }: Picking): Promise<LayerEdit> {
+    for(const picture of pictures ?? []) await putPicture(picture);
+    const was = this.layers.find(({ name }) => name === instead);
+    if(was){
+      const colored = await this.#draw(layerAsCame(from, layer), was.settings);
+      return (model, effect) => swapLayer(model, effect, was.name, from, layer, colored).name;
+    }
+    // A script says when one that lasts is over, so nothing in it has a time.
+    return (model, effect) => copyLayer(from, layer, model, effect, isLasting(model) ? {} : { starts: at }).name;
+  }
+
+  /** Show a piece as if it were in the effect, which stays as it is. */
+  tryPiece(piece: Piece): void {
+    const { picking } = this;
+    if(!picking || this.tried === piece.key) return;
+    this.#endTrial();
+    this.tried = piece.key;
+    const tries = this.#tries;
+    this.#changed();
+    this.#trying = setTimeout(async () => {
+      try{
+        const put = await this.#prepare(piece, picking);
+        if(tries !== this.#tries || this.isDestroyed) return;
+        const trial = cloneModel(this.odysseyModel);
+        const effect = this.#effect ? structuredClone(this.#effect) : { layers: beginLayers(trial) };
+        put(trial, effect);
+        this.#trial = trial;
+        this.#sentAs = undefined;
+        void this.play();
+      }catch(e){
+        if(tries !== this.#tries) return;
+        console.error("TabSpellDesignerState.tryPiece", e);
+        this.problem = `${piece.name} can't be shown. ${messageOf(e)}`;
+        this.#changed();
+      }
+    }, TRY_MS);
+  }
+
+  /** Put a piece into the effect, and close the gallery. */
+  async addPiece(piece: Piece): Promise<void> {
+    const { picking } = this;
+    if(!picking) return;
+    this.#endTrial();
+    this.picking = undefined;
+    await this.#putPiece(piece, picking, picking.instead ? `Swap ${picking.instead}` : `Add ${piece.layer.name}`);
+  }
+
+  async #putPiece(piece: Pick<Piece, "from" | "layer" | "pictures">, picking: Picking, label: string): Promise<void> {
+    try{
+      const put = await this.#prepare(piece, picking);
+      if(this.isDestroyed) return;
+      this.held = undefined;
+      if(this.#editLayers(label, put)) void this.play();
+    }catch(e){
+      console.error("TabSpellDesignerState.putPiece", e);
+      this.problem = messageOf(e);
+      this.#changed();
+    }
   }
 
   /** What is done to the parts themselves is how their layer is from then on. */
   override editModel(key: string, label: string, edit: () => void, redraw: ModelRedraw, node?: KotOR.OdysseyModelNode): string | undefined {
     return super.editModel(key, label, () => {
+      // One whose parts are worked on stays a layer, whatever they look like by then.
+      if(this.isInParts && this.selectedLayer !== undefined) this.#effect ??= { layers: beginLayers(this.odysseyModel) };
       edit();
       if(!this.#effect) return;
       matchLayers(this.odysseyModel, this.#effect);
@@ -361,9 +612,14 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     return this.#start("Eclipse", () => startFromEclipse(this.#taken));
   }
 
-  startWithNothing(name: string): Promise<void> {
-    return this.#start(name, () => startEmpty(name));
+  /** Make one that has nothing in it, and look for the first piece. */
+  async startWithNothing(name: string): Promise<void> {
+    await this.#start(name, () => startEmpty(name));
+    if(this.odysseyModel && !this.parts.length) this.openGallery();
   }
+
+  /** A name for a new effect that none has. */
+  get freeName(): string { return freeEffectName("v_neweffect", this.#taken); }
 
   /** Work on a copy of a game's effect, or on the project's own. */
   startWith({ model, place, isOwn }: StartingPoint): Promise<void> {
@@ -434,17 +690,29 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
 
   /** Add a part under the point that is selected, or to the effect itself. */
   addPart(kind: NewPartKind): void {
-    const { part } = this;
-    const parent = part?.kind === "point" ? part.node : this.odysseyModel.rootNode;
-    this.#editTree("Add part", () => addPart(this.odysseyModel, parent, kind));
+    this.#editTree("Add part", () => addPart(this.odysseyModel, this.#holdsNew(), kind));
+  }
+
+  /** What a new part hangs on. In a layer that is its point, which it gets if it has none. */
+  #holdsNew(): KotOR.OdysseyModelNode {
+    const { part, selectedLayer } = this;
+    if(part?.kind === "point") return part.node;
+    if(!this.isInParts || selectedLayer === undefined || !this.#effect) return this.odysseyModel.rootNode;
+    return pointOf(this.odysseyModel, findLayer(this.#effect, selectedLayer)) ?? this.odysseyModel.rootNode;
+  }
+
+  /** Hang a part on another, or put it elsewhere among those beside it. It stays where it is on the stage. */
+  movePart({ node }: EffectPart, parent: KotOR.OdysseyModelNode, index?: number): void {
+    this.#editTree(`Move ${node.name}`, () => {
+      KotOR.reparentNode(this.odysseyModel, node, parent, index);
+      return node;
+    });
   }
 
   /** Add something ready-made where a part would go, once its pictures are in the project. */
   async addPreset(preset: Preset): Promise<void> {
     if(!(await this.putPictures(preset.pictures ?? []))) return;
-    const { part } = this;
-    const parent = part?.kind === "point" ? part.node : this.odysseyModel.rootNode;
-    this.#editTree(`Add ${preset.name}`, () => preset.add(this.odysseyModel, parent));
+    this.#editTree(`Add ${preset.name}`, () => preset.add(this.odysseyModel, this.#holdsNew()));
   }
 
   /** Copy pictures that come with Forge into the project. */
@@ -494,25 +762,42 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   }
 
   removeSelected(): boolean {
-    const { part } = this;
+    const { part, layer } = this;
     if(part) this.deletePart(part);
-    return !!part;
-  }
-
-  duplicateSelected(): boolean {
-    const { part } = this;
-    if(part) this.duplicatePart(part);
-    return !!part;
-  }
-
-  copySelected(): boolean {
-    if(!this.part) return false;
-    this.#copied = this.selected;
+    else if(layer && !this.isInParts) this.deleteLayer(layer.name);
+    else return false;
     return true;
   }
 
-  /** Another of the part that was copied, beside it. */
+  duplicateSelected(): boolean {
+    const { part, layer } = this;
+    if(part) this.duplicatePart(part);
+    else if(layer && !this.isInParts) this.duplicateLayer(layer.name);
+    else return false;
+    return true;
+  }
+
+  copySelected(): boolean {
+    const { part, layer } = this;
+    if(part){
+      this.#copied = this.selected;
+      TabSpellDesignerState.#copiedLayer = undefined;
+    }else if(layer && !this.isInParts){
+      this.#copied = undefined;
+      TabSpellDesignerState.#copiedLayer = { from: cloneModel(this.odysseyModel), layer: structuredClone(layer), tab: this };
+    }else return false;
+    return true;
+  }
+
+  /** Another of what was copied: a part beside it, or a layer, which can be from another effect. */
   paste(): boolean {
+    const copied = TabSpellDesignerState.#copiedLayer;
+    if(copied && !this.isInParts){
+      const { from, layer, tab } = copied;
+      if(tab === this && this.layers.some(({ name }) => name === layer.name)) this.duplicateLayer(layer.name);
+      else void this.#putPiece({ from, layer: { ...layer, settings: {}, came: undefined } }, { at: this.held === undefined ? 0 : this.playheadHere ?? 0 }, `Paste ${layer.name}`);
+      return true;
+    }
     if(this.#copied === undefined) return false;
     const part = this.parts.find(({ node }) => node.name === this.#copied);
     if(part) this.duplicatePart(part);
@@ -524,8 +809,11 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   }
 
   deselect(): boolean {
-    if(this.selected === undefined) return false;
-    this.select(undefined);
+    if(this.picking) this.closeGallery();
+    else if(this.selected !== undefined) this.select(undefined);
+    else if(this.isInParts) this.closeParts();
+    else if(this.selectedLayer !== undefined) this.selectLayer(undefined);
+    else return false;
     return true;
   }
 
@@ -570,6 +858,9 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     const names = new Set(this.parts.map(({ node }) => node.name));
     for(const silent of [this.#muted, this.#soloed]) for(const name of silent) if(!names.has(name)) silent.delete(name);
     if(this.selected !== undefined && !names.has(this.selected)) this.selected = undefined;
+    if(this.selectedLayer === undefined || this.layer) return;
+    this.selectedLayer = undefined;
+    this.isInParts = false;
   }
 
   /** The animation whose timing is shown. */
@@ -597,12 +888,15 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** The panels ask for the animation a node is shown in, which is none here. */
   readonly currentAnimation: undefined = undefined;
 
-  protected override viewState(): DesignerView { return { nodeName: this.selected, effect: structuredClone(this.#effect) }; }
+  protected override viewState(): DesignerView { return { nodeName: this.selected, effect: structuredClone(this.#effect), layer: this.selectedLayer }; }
 
   protected override async showModel(model: KotOR.OdysseyModel, view?: DesignerView): Promise<void> {
     this.odysseyModel = model;
     // A step of undo can be come back to, so its own are left as they are.
     this.#effect = structuredClone(view?.effect);
+    this.selectedLayer = view?.layer;
+    this.#endTrial();
+    this.picking = undefined;
     this.#drawAgain();
     this.selected = view?.nodeName;
     this.#forgetGone();
@@ -830,10 +1124,11 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** Give the stage the model as it is now, unless it has it. It shows from the next play on. */
   #send(): void {
     clearTimeout(this.#settling);
-    const name = KotOR.modelName(this.odysseyModel);
+    const name = this.modelName;
     if(!this.stage || this.#sentAs === name) return;
+    const own = new Set(this.parts.map(({ node }) => node.name));
     if(this.#lastSent && this.#lastSent !== name) this.stage.setModel(this.#lastSent);
-    this.stage.setModel(name, withSilent(this.odysseyModel, (part) => this.isSilent(part)));
+    this.stage.setModel(name, withSilent(this.#trial ?? this.odysseyModel, (part) => own.has(part) && this.isSilent(part)));
     this.#sentAs = this.#lastSent = name;
   }
 
@@ -866,8 +1161,6 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   async #openStage(): Promise<boolean> {
     this.isOpening = true;
     this.#changed();
-    // Loading a module gives the game the keyboard; whoever had it goes on with it.
-    const focused = document.activeElement;
     try{
       const stage = await openStage(this, this.#host!, {});
       if(this.isDestroyed || !this.#host){
@@ -884,7 +1177,6 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
       return true;
     }finally{
       this.isOpening = false;
-      if(focused instanceof HTMLElement && focused.isConnected && this.visible) focused.focus({ preventScroll: true });
       this.#changed();
     }
   }
@@ -900,6 +1192,7 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     this.#asked++;
     clearTimeout(this.#settling);
     clearTimeout(this.#repeating);
+    clearTimeout(this.#trying);
     this.#pausedByHiding = false;
     this.#isWanted = false;
     this.held = undefined;
