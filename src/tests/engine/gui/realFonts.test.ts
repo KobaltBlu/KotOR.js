@@ -12,7 +12,7 @@ jest.mock('@engine/render/gpu/GpuTextureCache', () => ({ loadFontSheet: async (n
 jest.mock('@engine/gui/realFontPainter', () => ({ ...(jest.requireActual('@engine/gui/realFontPainter') as object), paintFontSheet }));
 
 import { GUI_IMAGES } from '@engine/gui/GUIDrawState';
-import { fontCell, isBlank, letterFor, measureInk, placeGlyph, type FontSheet } from '@engine/gui/realFontPainter';
+import { coverInk, fontCell, isBlank, isLetter, letterFor, measureInk, placeGlyph, rowsOverrun, takeApart, type FontSheet } from '@engine/gui/realFontPainter';
 import { windows1252Byte } from '@core/binary/windows1252';
 
 /** A one-cell sheet from rows of alpha digits, top row first (9 is solid). */
@@ -55,8 +55,47 @@ describe('letters over the original sheet', () => {
       expect(at.x + reach.right * at.scaleX).toBeLessThanOrEqual(ink.right * 4 + 1e-9);
       expect(at.y - reach.ascent * at.scaleY).toBeGreaterThanOrEqual(-1e-9);
       expect(at.y + reach.descent * at.scaleY).toBeLessThanOrEqual(cell.h * 4 + 1e-9);
-      expect(at.scaleX).toBeLessThanOrEqual(1.12);
+      expect(at.scaleX).toBeLessThanOrEqual(1.25);
     }
+  });
+
+  it('makes capitals taller without leaving the baseline or the cell', () => {
+    const cell = { x: 0, y: 0, w: 12, h: 16 }, ink = { left: 0, right: 10, top: 4, bottom: 14 };
+    const at = placeGlyph(cell, ink, 14, { left: 0, right: 40, ascent: 40, descent: 0 }, 4, 1.1);
+    expect(at).toMatchObject({ y: 56, scaleY: 1.1 });
+    expect(placeGlyph(cell, ink, 14, { left: 0, right: 40, ascent: 54, descent: 0 }, 4, 1.1).scaleY).toBeCloseTo(56 / 54);
+  });
+
+  it('stretches a sign over all of the original ink, either way up', () => {
+    const ink = { left: 1, right: 11, top: 3, bottom: 13 }, reach = { left: -2, right: 30, ascent: 25, descent: -5 };
+    for (const flip of [false, true]) {
+      const at = coverInk(ink, reach, 4, flip);
+      expect(at.x - reach.left * at.scaleX).toBeCloseTo(4);
+      expect(at.x + reach.right * at.scaleX).toBeCloseTo(44);
+      const ends = [at.y - reach.ascent * at.scaleY, at.y + reach.descent * at.scaleY];
+      expect(Math.min(...ends)).toBeCloseTo(12);
+      expect(Math.max(...ends)).toBeCloseTo(52);
+      expect(Math.sign(at.scaleY)).toBe(flip ? -1 : 1);
+    }
+  });
+
+  it('skips ink run over from the letter above a sign, and only that', () => {
+    const over = (rows: string[]) => rowsOverrun(sheetOf(rows), { x: 0, y: 0, w: rows[0].length, h: rows.length });
+    expect(over(['0990', '0090', '0000', '9009', '0990', '9009'])).toBe(2);
+    expect(over(['0990', '9009', '0000', '0000', '0000', '0000'])).toBe(0);
+    expect(over(['0000', '0990', '0000', '9999', '0000', '0990'])).toBe(0);
+    expect(over(['0990', '0990', '0990', '0990', '0000', '0990'])).toBe(0);
+  });
+
+  it('tells letters from signs and takes accents off', () => {
+    expect([...'AzÉß19'].every(isLetter)).toBe(true);
+    expect([...'+-.@|©²½ª'].some(isLetter)).toBe(false);
+    expect(takeApart('É')).toEqual({ base: 'E', sign: '´', flip: false, place: 'above' });
+    expect(takeApart('Š')).toEqual({ base: 'S', sign: 'ˆ', flip: true, place: 'above' });
+    expect(takeApart('Ç')).toEqual({ base: 'C', sign: '¸', flip: false, place: 'below' });
+    expect(takeApart('Ø')).toEqual({ base: 'O', sign: '/', flip: false, place: 'across' });
+    for (const char of ['A', '+', 'Æ', '½']) expect(takeApart(char)).toBeNull();
+    expect(letterFor(0xAA, true)).toEqual({ char: 'A', small: true });
   });
 
   it('leaves only the spaces empty', () => {

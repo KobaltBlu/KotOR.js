@@ -13,8 +13,8 @@ import { loadFontSheet } from "@engine/render/gpu/GpuTextureCache";
 
 export type RealFont = 'menu' | 'bold' | 'regular';
 
-const FACES: Record<RealFont, RealFontFace> = {
-  menu: { family: 'KotOR Menu', weight: 475, smallCapitals: true },
+export const FACES: Record<RealFont, RealFontFace> = {
+  menu: { family: 'KotOR Menu', weight: 475, smallCapitals: true, signs: { family: 'KotOR Text', weight: 400 } },
   bold: { family: 'KotOR Text', weight: 700, smallCapitals: false },
   regular: { family: 'KotOR Text', weight: 400, smallCapitals: false },
 };
@@ -83,11 +83,12 @@ export function realFontPicture(font: string, scale: number, ready: (texture: st
 }
 
 async function paint(font: string, kind: RealFont, ready: (texture: string) => Promise<void>): Promise<string | null> {
-  const [sheet, loaded] = await Promise.all([loadFontSheet(font), loadFace(kind)]);
+  const face = FACES[kind];
+  const [sheet, loaded, signs] = await Promise.all([loadFontSheet(font), loadFace(kind), face.signs ? loadFace('regular') : false]);
   if(!sheet || !loaded || !isOriginalSheet(sheetHash(sheet.stored))) return null;
   const finer = finerFontPicture(font, Infinity);
   const pictures = finer ? await loadFontSheet(finer) : null;
-  const image = paintFontSheet(sheet, FACES[kind], FACTOR, pictures ?? undefined);
+  const image = paintFontSheet(sheet, signs ? face : { ...face, signs: undefined }, FACTOR, pictures ?? undefined);
   if(!image) return null;
   const name = `__font_${font}`;
   GUI_IMAGES.set(name, { pixels: image.data, width: image.width, height: image.height, oneLevel: true });
@@ -98,6 +99,7 @@ async function paint(font: string, kind: RealFont, ready: (texture: string) => P
 function loadFace(kind: RealFont): Promise<boolean> {
   let face = faces.get(kind);
   if(!face){
+    if(!urls.has(kind)) return Promise.resolve(false);
     const { family, weight } = FACES[kind];
     const file = new FontFace(family, `url("${urls.get(kind)}")`, { weight: String(weight) });
     faces.set(kind, face = file.load().then(() => { document.fonts.add(file); return true; }, (error) => {

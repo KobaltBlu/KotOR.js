@@ -276,7 +276,7 @@ KotOR.js has no analytics or accounts. Your game files and saves stay on your co
 Without these people below I couldn't have gotten this far.  
 [xoreos](https://xoreos.org/)  
 [The KotOR Modding Community](https://deadlystream.com/)   
-[Science Gothic](https://github.com/googlefonts/science-gothic) and [Arimo](https://github.com/googlefonts/arimo), the Sharp Text fonts (SIL Open Font License)  
+[Science Gothic](https://github.com/googlefonts/science-gothic) and [Arimo](https://github.com/googlefonts/arimo), the Sharp Text fonts, cut down to the characters the games use and with the foot taken off Arimo's 1 (SIL Open Font License)  
   
 And many many more!
 
