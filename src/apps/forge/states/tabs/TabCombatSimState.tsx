@@ -19,7 +19,6 @@ import { TabCombatSim } from "@apps/forge/components/tabs/tab-combat-sim/TabComb
 import { editorFileProjectRelativePath, normalizeProjectRel } from "@apps/forge/helpers/editorFileProjectPath";
 import { decodeGameText, encodeGameText } from "@apps/forge/helpers/gameText";
 import { functionAt, type NssSite, type NssSites } from "@apps/forge/helpers/nssSource";
-import { projectAssets } from "@apps/forge/helpers/projectAssets";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { askSaveChanges } from "@apps/forge/messages/ForgeMessages";
 import { ModulePreviewSession } from "@apps/forge/module-editor/ModulePreviewSession";
@@ -706,8 +705,6 @@ export class TabCombatSimState extends TabState {
       }
 
       this.#wait('Loading the fight');
-      // Only the module and the scenario's scripts count, as in the game.
-      projectAssets.paused = true;
       const { scripts } = compiled;
       const tables = await this.workshop.tables.read();
       if (this.session && this.running) {
@@ -732,7 +729,6 @@ export class TabCombatSimState extends TabState {
       return { scenario, builds, scripts };
     } catch (e) {
       console.error('TabCombatSimState.startFight', e);
-      if (!this.running) projectAssets.paused = false;
       this.#say('problem', e instanceof Error ? e.message : String(e));
       return undefined;
     } finally {
@@ -769,7 +765,6 @@ export class TabCombatSimState extends TabState {
     this.session.onCastEnd = null;
     this.session.stop();
     this.session = undefined;
-    projectAssets.paused = false;
     this.outOfDate = false;
     this.#pausedByHiding = false;
     this.#changed();
