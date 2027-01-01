@@ -6,6 +6,7 @@ import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { type OdysseyController } from "@engine/odyssey/controllers/OdysseyController";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
+import { keepWritten } from "@engine/odyssey/writtenNames";
 import { OdysseyModelControllerDecoder } from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
 
 /**
@@ -38,6 +39,8 @@ export class OdysseyModelNode {
   /** Where the node's header was in the binary file it was read from. */
   nodePosition: number;
   name: string;
+  /** The names above as the file spelled them, by field. */
+  written?: Record<string, string>;
   padding: number;
   offsetToRoot: number;
   offsetToParent: number;
@@ -129,6 +132,7 @@ export class OdysseyModelNode {
 
     if (this.nameIndex < this.odysseyModel.names.length){
       this.name = this.odysseyModel.names[this.nameIndex].replace(/\0[\s\S]*$/g,'').toLowerCase();
+      keepWritten(this, 'name', this.odysseyModel.writtenNames?.[this.nameIndex] ?? this.name);
     }else{
       this.name = '';
     }

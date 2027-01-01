@@ -13,6 +13,7 @@ import {
   addTrack, copyAnimation, deleteAnimation, deleteAnimationEvent, deleteTrack, freeAnimationName, keyValueCount,
   newAnimation, renameAnimation, setAnimationEvent, setAnimationTiming, trackTypesFor,
 } from '@engine/odyssey/edit/editModelAnimation';
+import { unpackQuaternion } from '@engine/odyssey/binary/packedQuaternion';
 import { buildTestModelBuffers } from '@/tests/helpers/testOdysseyModel';
 
 const files = buildTestModelBuffers({ name: 'm01aa_01a', meshName: 'floor', texture: 'lmy_floor' });
@@ -102,5 +103,50 @@ describe('editModelAnimation', () => {
     expect(keyValueCount(OdysseyModelControllerType.Drag, header | OdysseyModelNodeType.Emitter)).toBe(1);
     expect(keyValueCount(OdysseyModelControllerType.VerticalDisplacement, header | OdysseyModelNodeType.Light)).toBe(1);
     expect(keyValueCount(OdysseyModelControllerType.SelfIllumColor, header | OdysseyModelNodeType.Mesh)).toBe(3);
+  });
+
+  it('leaves the other keys of a packed track as they were when one is changed', () => {
+    const made = open(), anim = newAnimation(made, 'walk', 2);
+    addTrack(made, anim, 'floor', OdysseyModelControllerType.Orientation, 0);
+    const keys = anim.nodes[1].controllers.get(OdysseyModelControllerType.Orientation)!.data;
+    keys.push({ ...keys[0], time: 1 });
+    const plain = reread(made), node = plain.animations[0].nodes[1], turns = node.controllers.get(OdysseyModelControllerType.Orientation)!;
+    // Two words that unpack to turns the packer would write another way, past the edge of what a turn can be.
+    const words = [0xffffffff, 0x00000000], source = node.controllerSource!, key = source.keys.find((each) => each.type === OdysseyModelControllerType.Orientation)!;
+    source.data = Uint32Array.from([...key.times, ...words]);
+    Object.assign(key, { columnCount: 2, values: Uint32Array.from(words), timeKeyIndex: 0, dataValueIndex: 2 });
+    source.keys = [key];
+    words.forEach((word, i) => { const [x, y, z, w] = unpackQuaternion(word); Object.assign(turns.data[i], { x, y, z, w }); });
+    const packed = reread(plain), track = (model: OdysseyModel) => model.animations[0].nodes[1].controllerSource!.keys[0];
+    expect([...track(packed).values]).toEqual(words);
+
+    Object.assign(packed.animations[0].nodes[1].controllers.get(OdysseyModelControllerType.Orientation)!.data[1], { x: 0, y: 0, z: 0, w: 1 });
+    const again = track(reread(packed));
+    expect([again.columnCount, again.values[0]]).toEqual([2, words[0]]);
+    expect(again.values[1]).not.toBe(words[1]);
+  });
+
+  it('keeps every key of a curved track when one is added in front', () => {
+    const model = open(), anim = newAnimation(model, 'walk', 2);
+    addTrack(model, anim, 'floor', OdysseyModelControllerType.Position, 1);
+    const track = anim.nodes[1].controllers.get(OdysseyModelControllerType.Position) as any;
+    Object.assign(track.data[0], { x: 3, y: 4, z: 5, isBezier: true, a: { x: 3, y: 4, z: 5 }, b: { x: 1, y: 0, z: 0 }, c: { x: 0, y: 1, z: 0 } });
+    const read = reread(model), curved = read.animations[0].nodes[1].controllers.get(OdysseyModelControllerType.Position) as any;
+    expect(read.animations[0].nodes[1].controllerSource!.keys[0].columnCount).toBe(0x13);
+    curved.data.unshift({ time: 0, x: 7, y: 8, z: 9, value: 0 });
+    const after = reread(read).animations[0].nodes[1].controllers.get(OdysseyModelControllerType.Position) as any;
+    expect(after.data.map((key: any) => [key.time, key.x, key.y, key.z])).toEqual([[0, 7, 8, 9], [1, 3, 4, 5]]);
+  });
+
+  it("drops keys past the end that the bone's kind has no use for", () => {
+    const model = open(), anim = newAnimation(model, 'open', 4);
+    addTrack(model, anim, 'floor', OdysseyModelControllerType.Position, 0);
+    const keys = anim.nodes[1].controllers.get(OdysseyModelControllerType.Position)!.data;
+    keys.push({ ...keys[0], time: 3 });
+    const read = reread(model), node = read.animations[0].nodes[1], key = node.controllerSource!.keys[0];
+    key.controller = undefined;
+    node.controllers.clear();
+    setAnimationTiming(read.animations[0], { length: 2 });
+    expect([key.frameCount, key.times.length, key.values.length, node.controllerSource!.data.length]).toEqual([1, 1, 3, 4]);
   });
 });

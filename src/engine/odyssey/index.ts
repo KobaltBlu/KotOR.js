@@ -37,6 +37,7 @@ export * from "@engine/odyssey/binary/packedQuaternion";
 export * from "@engine/odyssey/edit/editRoomModel";
 export * from "@engine/odyssey/edit/editModelNode";
 export * from "@engine/odyssey/edit/editModelTree";
+export * from "@engine/odyssey/edit/numberNodes";
 export * from "@engine/odyssey/edit/editModelAnimation";
 export * from "@engine/odyssey/edit/editEffectModel";
 export * from "@engine/odyssey/edit/editModelGeometry";

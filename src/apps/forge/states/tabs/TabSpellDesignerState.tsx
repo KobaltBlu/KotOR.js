@@ -149,7 +149,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
     if(!this.file.canReread() && !this.file.buffer?.length) return;
     await this.loadEditorFile(this.file, undefined, async (response) => {
       this.clearUndoHistory();
-      await this.showModel(this.readModelFiles(this.file, response));
+      await this.showModel(await this.readModelFiles(this.file, response));
     });
   }
 

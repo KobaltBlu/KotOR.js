@@ -16,6 +16,7 @@ import { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeMesh } from "@engine/odyssey/OdysseyModelNodeMesh";
 import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
+import { asWritten, keepWritten, writtenName } from "@engine/odyssey/writtenNames";
 
 export class ModelTurnError extends Error {}
 
@@ -71,7 +72,10 @@ export function renameModel(model: OdysseyModel, name: string): void {
     const lower = String(value ?? "").toLowerCase();
     return old && lower.startsWith(old) ? next + lower.slice(old.length) : value;
   };
+  // The rest of a name keeps the file's spelling.
+  const renameWritten = (value: string) => rename(value) === value ? value : next + value.slice(old.length);
   if(model.names?.length){
+    model.writtenNames = model.names.map((n, i) => renameWritten(asWritten(n, model.writtenNames?.[i])));
     model.names = model.names.map((n) => rename(n));
   }
   const renameNode = (node: OdysseyModelNode) => {
@@ -82,7 +86,11 @@ export function renameModel(model: OdysseyModel, name: string): void {
   // A text model is written from these, by name.
   model.nodes = new Map([...model.nodes].map(([key, node]) => [rename(key), node]));
   for(const animation of model.animations ?? []){
-    if(animation.animRoot) animation.animRoot = rename(animation.animRoot);
+    if(animation.animRoot){
+      const written = renameWritten(writtenName(animation, 'animRoot'));
+      animation.animRoot = rename(animation.animRoot);
+      keepWritten(animation, 'animRoot', written);
+    }
     if(animation.modelName) animation.modelName = rename(animation.modelName);
     if(animation.rootNode) renameNode(animation.rootNode);
   }

@@ -129,7 +129,8 @@ function setDrawFields(mesh: OdysseyModelNodeMesh): void {
   mesh.saberBytes = [TRIANGLE_LIST, 0, 0, 0, 0, 0, 0, 0];
   // Only as many sets of texture coordinates as this says are used.
   const F = OdysseyModelMDXFlag;
-  mesh.textureCount = [F.UV1, F.UV2, F.UV3, F.UV4].filter((flag) => mesh.MDXDataBitmap & flag).length;
+  // A saber's are in the MDL, so nothing flags them.
+  mesh.textureCount = mesh instanceof OdysseyModelNodeSaber ? 1 : [F.UV1, F.UV2, F.UV3, F.UV4].filter((flag) => mesh.MDXDataBitmap & flag).length;
 }
 
 /**

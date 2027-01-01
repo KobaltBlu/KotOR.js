@@ -16,6 +16,7 @@ function isSameBone(node: OdysseyModelNode, bone: OdysseyModelAnimationNode): bo
 
 /** The part of a model its clips may move: this node and everything below it. */
 export function animationRootOf(model: OdysseyModel): OdysseyModelNode {
+  if(model.animationRoot) return model.animationRoot;
   const offset = model.modelHeader?.animRootOffset;
   const find = (node: OdysseyModelNode): OdysseyModelNode | undefined => {
     if(node.nodePosition === offset) return node;

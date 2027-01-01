@@ -2,8 +2,9 @@
  * Edits to a model's node tree: adding, removing, copying and moving nodes.
  *
  * A node is known to the game by the entry its name index points at in the
- * model's name list, and its node number matches that index. A new node
- * takes the next free entry; a removed node's name stays in the list
+ * model's name list, and its node number matches that index, or in a model
+ * with a supermodel one past every number in use. A new node takes the next
+ * free entry; a removed node's name stays in the list
  * (shipped models carry names no node uses), so no other node's index moves.
  *
  * A skin names its bones by their place in a depth-first walk of the node
@@ -23,6 +24,8 @@ import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBin
 import { parseOdysseyModelAscii } from "@engine/odyssey/export/odysseyModelAsciiParser";
 import { animationNodeFor } from "@engine/odyssey/edit/editModelAnimation";
 import { isNodeName, setNodeRestOrientation, setNodeRestPosition } from "@engine/odyssey/edit/editModelNode";
+import { hasSupermodel } from "@engine/odyssey/edit/numberNodes";
+import { writtenName } from "@engine/odyssey/writtenNames";
 import { Matrix4, Quaternion, Vector3 } from "@math";
 
 /** Kinds of node that can be added empty. Meshes come from copies or imports. */
@@ -107,20 +110,33 @@ export function changeNodeTree(model: OdysseyModel, change: () => void): void {
     for(const [slot, bone] of bones) skin.bone_parts[slot] = placeAfter.get(bone)!;
   }
 
-  if(model.geometryHeader) model.geometryHeader.nodeCount = after.length;
+  // A model with a supermodel counts its nodes too, and an animation counts
+  // its model's, so each count moves by what was added or taken away.
+  const more = after.length - before.length;
+  const header = model.geometryHeader;
+  if(header) header.nodeCount = header.nodeCount ? header.nodeCount + more : after.length;
+  for(const animation of model.animations ?? []) if(animation.nodeCount) animation.nodeCount += more;
 }
 
 /** Give a node a place in the model's name list: its name's unused entry, else a new one. */
-function claimName(model: OdysseyModel, node: OdysseyModelNode, taken: Set<number>): void {
+function claimName(model: OdysseyModel, node: OdysseyModelNode, taken: Set<number>, added: OdysseyModelNode[]): void {
   model.names ??= [];
   let index = model.names.findIndex((name, i) => String(name).toLowerCase() === node.name && !taken.has(i));
   if(index < 0){
     index = model.names.length;
     model.names.push(node.name);
+    (model.writtenNames ??= [])[index] = writtenName(node, 'name');
   }
   taken.add(index);
   node.nameIndex = index;
   node.nodeNumber = index;
+  if(hasSupermodel(model)){
+    // A number the supermodel has for another node would let its clips move this one.
+    let last = (model.geometryHeader?.nodeCount ?? 0) - 1;
+    for(const other of model.nodes.values()) if(other !== node && typeof other.nodeNumber === 'number' && other.nodeNumber !== 0xffff) last = Math.max(last, other.nodeNumber);
+    for(const other of added) last = Math.max(last, other.nodeNumber);
+    node.nodeNumber = last + 1;
+  }
   node.uuid = '';
 }
 
@@ -161,7 +177,7 @@ function graft(model: OdysseyModel, parent: OdysseyModelNode, top: OdysseyModelN
     node.odysseyModel = model;
     // Where it sat in the file it came from means nothing in this one.
     (node as { nodePosition?: number }).nodePosition = -1;
-    claimName(model, node, taken);
+    claimName(model, node, taken, nodes.slice(0, nodes.indexOf(node)));
   }
   top.parent = parent;
   if(index === undefined || index < 0 || index > parent.children.length) parent.children.push(top);

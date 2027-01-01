@@ -796,14 +796,14 @@ export class TabModelViewerState extends ModelFileTabState<ModelViewerViewState>
         if(this.file != file) this.file = file;
         this.tabName = this.file.getFilename();
 
-        this.loadEditorFile(file, undefined, (response) => {
+        this.loadEditorFile(file, undefined, async (response) => {
           if(!isNonEmptyEditorBuffer(response?.buffer)){
             console.warn('TabModelViewerState: empty MDL buffer', this.file?.getFilename());
             this.processEventListener('onEditorFileLoad', [this]);
             resolve(this.model);
             return;
           }
-          const odysseyModel = this.readModelFiles(file!, response);
+          const odysseyModel = await this.readModelFiles(file!, response);
           this.clearUndoHistory();
           this.showModel(odysseyModel).then((model) => {
             resolve(model ?? this.model);

@@ -24,6 +24,7 @@ import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyControllerFactory } from "@engine/odyssey/controllers/OdysseyControllerFactory";
 import { OdysseyModelBinaryWriter } from "@engine/odyssey/binary/OdysseyModelBinaryWriter";
 import { controllerTypeToAscii } from "@engine/odyssey/export/odysseyModelAsciiValues";
+import { writtenName } from "@engine/odyssey/writtenNames";
 
 /** Animation names: one word, up to 32 characters, as the file holds them. */
 export function isAnimationName(name: string): boolean {
@@ -56,7 +57,7 @@ export function freeAnimationName(model: OdysseyModel, wanted: string): string {
 }
 
 /** The model's name-list entry for a node name, added if it has none. */
-function nameEntry(model: OdysseyModel, name: string): number {
+function nameEntry(model: OdysseyModel, name: string, written: string = name): number {
   model.names ??= [];
   const n = String(name ?? '').toLowerCase();
   const node = model.nodes.get(n);
@@ -65,17 +66,25 @@ function nameEntry(model: OdysseyModel, name: string): number {
   if(index < 0){
     index = model.names.length;
     model.names.push(n);
+    (model.writtenNames ??= [])[index] = written;
   }
   return index;
 }
 
 /** Point an animation's nodes at this model's name list and node numbers. */
 function bindAnimationNodes(model: OdysseyModel, animation: OdysseyModelAnimation): void {
+  const numbers = new Set([...model.nodes.values()].map((node) => node.nodeNumber));
+  let freeNumber = Math.max(model.names?.length ?? 0, model.geometryHeader?.nodeCount ?? 0);
   const visit = (node: OdysseyModelAnimationNode) => {
     node.name = String(node.name ?? '').toLowerCase();
-    node.nameIndex = nameEntry(model, node.name);
+    // Two nodes' names can differ only in case: a clip copied within its model keeps the one it had.
+    const own = node.nameIndex, written = writtenName(node, 'name');
+    const keeps = typeof own === 'number' && String(model.names?.[own] ?? '').toLowerCase() === node.name && model.writtenNames?.[own] === written;
+    node.nameIndex = keeps ? own : nameEntry(model, node.name, written);
     const modelNode = model.nodes.get(node.name);
-    node.nodeNumber = typeof modelNode?.nodeNumber === 'number' ? modelNode.nodeNumber : node.nameIndex;
+    if(modelNode && modelNode.nameIndex === node.nameIndex && typeof modelNode.nodeNumber === 'number') node.nodeNumber = modelNode.nodeNumber;
+    // A bone this model lacks keeps its number, unless a node here has it and would be moved by it.
+    else if(typeof node.nodeNumber !== 'number' || (!modelNode && numbers.has(node.nodeNumber))) node.nodeNumber = freeNumber++;
     node.animation = animation;
     node.odysseyModel = model;
     node.uuid = '';
@@ -155,6 +164,7 @@ export function setAnimationTiming(animation: OdysseyModelAnimation, timing: { l
         controller.data = controller.data.filter((key) => key.time <= length + 1e-6);
         controller.frameCount = controller.data.length;
       }
+      cutUnreadKeys(node, length);
     }
     animation.events = (animation.events ?? []).filter((event) => event.length <= length + 1e-6);
   }
@@ -164,6 +174,24 @@ export function setAnimationTiming(animation: OdysseyModelAnimation, timing: { l
     if(!/^[^\s]{1,32}$/.test(root)) throw new Error(`"${timing.animRoot}" isn't a node name.`);
     animation.animRoot = root;
   }
+}
+
+/** Keys of a kind the node's type has no use for aren't read into frames, and are saved as the file had them. */
+function cutUnreadKeys(node: OdysseyModelAnimationNode, length: number): void {
+  const source = node.controllerSource;
+  if(!source?.keys.some((key) => key.frameCount && !key.controller?.data?.length)) return;
+  const words: number[] = [];
+  for(const key of source.keys){
+    const times = new Float32Array(Uint32Array.from(key.times).buffer), width = key.values.length / (key.frameCount || 1);
+    const kept = key.controller?.data?.length ? [...times.keys()] : [...times.keys()].filter((i) => times[i] <= length + 1e-6);
+    key.values = Uint32Array.from(kept.flatMap((i) => [...key.values.slice(i * width, (i + 1) * width)]));
+    key.times = Uint32Array.from(kept.map((i) => key.times[i]));
+    key.frameCount = kept.length;
+    key.timeKeyIndex = words.length;
+    key.dataValueIndex = words.length + kept.length;
+    words.push(...key.times, ...key.values);
+  }
+  source.data = Uint32Array.from(words);
 }
 
 /** Events: a name the game acts on (a footstep, a hit) at a time. Kept in time order. */

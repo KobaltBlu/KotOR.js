@@ -15,5 +15,7 @@ export interface IOdysseyModelFlare {
   sizes: number[],
   positions: number[],
   colorShifts: ColorRGB[],
-  textures: string[]
+  textures: string[],
+  /** The texture names as the file spelled them, by place. */
+  written?: Record<string, string>
 }

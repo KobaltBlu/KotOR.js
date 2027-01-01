@@ -26,6 +26,7 @@ import {
   prepareFloat,
   quaternionToAxisAngleFromXYZW,
 } from "./odysseyModelAsciiValues";
+import { asWritten, writtenName } from "@engine/odyssey/writtenNames";
 
 export {
   classificationToAscii,
@@ -133,10 +134,11 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
   // "texture1" as the second, the lightmap. It has no names for the last two
   // slots; "texture2" and "texture3" carry them for our own parser and are
   // skipped by the game.
-  if (mesh.textureMap1) s += nl + "  bitmap " + mesh.textureMap1;
-  if (mesh.textureMap2) s += nl + "  texture1 " + mesh.textureMap2;
-  if (mesh.textureMap3) s += nl + "  texture2 " + mesh.textureMap3;
-  if (mesh.textureMap4) s += nl + "  texture3 " + mesh.textureMap4;
+  const [texture1, texture2, texture3, texture4] = (["textureMap1", "textureMap2", "textureMap3", "textureMap4"] as const).map((field) => writtenName(mesh, field));
+  if (texture1) s += nl + "  bitmap " + texture1;
+  if (texture2) s += nl + "  texture1 " + texture2;
+  if (texture3) s += nl + "  texture2 " + texture3;
+  if (texture4) s += nl + "  texture3 " + texture4;
 
   const verts = mesh.vertices;
   const vertFloats = verts.length;
@@ -246,6 +248,9 @@ function emitMeshAscii(mesh: OdysseyModelNodeMesh, model: OdysseyModel, nl: stri
 
 function emitSkinWeights(skin: OdysseyModelNodeSkin, model: OdysseyModel, nl: string): string {
   const nVerts = skin.verticesCount;
+  const walk: OdysseyModelNode[] = [];
+  const visit = (node: OdysseyModelNode): void => { walk.push(node); node.children.forEach(visit); };
+  if (model.rootNode) visit(model.rootNode);
   let s = nl + "  weights " + nVerts;
   for (let vi = 0; vi < nVerts; vi++) {
     s += nl + "    ";
@@ -254,10 +259,10 @@ function emitSkinWeights(skin: OdysseyModelNodeSkin, model: OdysseyModel, nl: st
       const w = skin.weights[vi * 4 + j];
       if (w <= 0) continue;
       const slot = Math.round(skin.boneIdx[vi * 4 + j]);
-      const nameIdx = skin.bone_parts[slot];
-      if (nameIdx === undefined || nameIdx >= model.names.length) continue;
-      const boneName = model.names[nameIdx];
-      s += " " + boneName + " " + prepareFloat(w);
+      // A skin counts its bones by a depth-first walk of the tree, which the name list needn't follow.
+      const bone = walk[skin.bone_parts[slot]];
+      if (!bone) continue;
+      s += " " + nodeName(model, bone) + " " + prepareFloat(w);
       any = true;
     }
     if (!any) {
@@ -266,7 +271,12 @@ function emitSkinWeights(skin: OdysseyModelNodeSkin, model: OdysseyModel, nl: st
   }
   // The bind pose: each bone's inverse rotation (axis-angle) and translation,
   // and the bone constants, one row per model node.
-  const quats = skin.bone_quaternions ?? [];
+  // These have a row for each node. Text lists nodes by name index, so its tree can put children in another order.
+  const listed = walkAsListed(model);
+  function rows<T>(values: ArrayLike<T>): T[] {
+    return values.length === walk.length && listed.length === walk.length ? listed.map((node) => values[walk.indexOf(node)]) : Array.from(values);
+  }
+  const quats = rows(skin.bone_quaternions ?? []);
   if (quats.length) {
     s += nl + "  qbone_ref_inv " + quats.length;
     for (const q of quats) {
@@ -274,12 +284,12 @@ function emitSkinWeights(skin: OdysseyModelNodeSkin, model: OdysseyModel, nl: st
       s += nl + "    " + prepareFloat(aa.ax) + " " + prepareFloat(aa.ay) + " " + prepareFloat(aa.az) + " " + prepareFloat(aa.angle);
     }
   }
-  const positions = skin.bone_translations ?? [];
+  const positions = rows(skin.bone_translations ?? []);
   if (positions.length) {
     s += nl + "  tbone_ref_inv " + positions.length;
     for (const t of positions) s += nl + "    " + prepareFloat(t.x) + " " + prepareFloat(t.y) + " " + prepareFloat(t.z);
   }
-  const constants = skin.bone_constants ?? [];
+  const constants = rows(skin.bone_constants ?? []);
   if (constants.length) {
     s += nl + "  boneconstantindices " + constants.length;
     // Signed, as the game reads them.
@@ -328,13 +338,13 @@ function emitEmitter(em: OdysseyModelNodeEmitter, nl: string): string {
   s += nl + "  update " + em.updateMode;
   s += nl + "  render " + em.renderMode;
   s += nl + "  blend " + em.blendMode;
-  s += nl + "  texture " + em.textureResRef;
-  s += nl + "  chunkname " + em.chunkResRef;
+  s += nl + "  texture " + writtenName(em, "textureResRef");
+  s += nl + "  chunkname " + writtenName(em, "chunkResRef");
   s += nl + "  twosidedtex " + em.twoSidedTex;
   s += nl + "  loop " + em.loop;
   s += nl + "  renderorder " + em.renderOrder;
   s += nl + "  m_bFrameBlending " + em.frameBlending;
-  s += nl + "  m_sDepthTextureName " + (em.depthTextureName || "NULL");
+  s += nl + "  m_sDepthTextureName " + (writtenName(em, "depthTextureName") || "null");
   const F = OdysseyModelEmitterFlag;
   const nf = em.nFlags;
   s += nl + "  p2p " + (nf & F.P2P ? 1 : 0);
@@ -364,7 +374,7 @@ function emitLight(light: OdysseyModelNodeLight, nl: string): string {
   s += nl + "  fadinglight " + light.fadingLightFlag;
   s += nl + "  flareradius " + prepareFloat(light.flare.radius);
   s += nl + "  texturenames " + light.flare.textures.length;
-  for (const t of light.flare.textures) s += nl + "    " + t;
+  light.flare.textures.forEach((t, i) => { s += nl + "    " + asWritten(t, light.flare.written?.[i]); });
   s += nl + "  flaresizes " + light.flare.sizes.length;
   for (const z of light.flare.sizes) s += nl + "    " + z;
   s += nl + "  flarepositions " + light.flare.positions.length;
@@ -376,9 +386,14 @@ function emitLight(light: OdysseyModelNodeLight, nl: string): string {
   return s;
 }
 
-function parentNameOrNull(node: OdysseyModelNode): string {
+/** A node's name as its file spelled it. */
+function nodeName(model: OdysseyModel, node: OdysseyModelNode): string {
+  return asWritten(node.name, model.writtenNames?.[node.nameIndex]);
+}
+
+function parentNameOrNull(model: OdysseyModel, node: OdysseyModelNode): string {
   if (!node.parent) return "NULL";
-  return node.parent.name || "NULL";
+  return nodeName(model, node.parent) || "NULL";
 }
 
 function emitGeometryControllers(node: OdysseyModelNode, nl: string): string {
@@ -442,8 +457,8 @@ function nodeHeaderKeyword(node: OdysseyModelNode): string {
 function emitGeometryNode(model: OdysseyModel, node: OdysseyModelNode, nl: string): string {
   let s = "";
   const kw = nodeHeaderKeyword(node);
-  s += nl + "node " + kw + " " + node.name;
-  s += nl + "  parent " + parentNameOrNull(node);
+  s += nl + "node " + kw + " " + nodeName(model, node);
+  s += nl + "  parent " + parentNameOrNull(model, node);
   s += emitGeometryControllers(node, nl);
   if (node instanceof OdysseyModelNodeMesh) {
     const mesh = node as OdysseyModelNodeMesh;
@@ -472,7 +487,7 @@ function emitGeometryNode(model: OdysseyModel, node: OdysseyModelNode, nl: strin
   if (node instanceof OdysseyModelNodeLight) s += emitLight(node, nl);
   if (node instanceof OdysseyModelNodeReference) {
     const ref = node as OdysseyModelNodeReference;
-    s += nl + "  refModel " + ref.modelName;
+    s += nl + "  refModel " + writtenName(ref, "modelName");
     s += nl + "  reattachable " + ref.reattachable;
   }
   s += nl + "endnode";
@@ -498,6 +513,24 @@ function geometryNodesByNameIndex(model: OdysseyModel): Map<number, OdysseyModel
   };
   if (model.rootNode) walk(model.rootNode);
   return byIndex;
+}
+
+/** The nodes in the order a walk of the tree meets them once the text is read back. */
+function walkAsListed(model: OdysseyModel): OdysseyModelNode[] {
+  const nodesByIndex = geometryNodesByNameIndex(model);
+  const nodes = model.names.flatMap((_, index) => nodesByIndex.get(index) ?? []);
+  // A parent is found by name: of several with that name, it is the nearest one above.
+  const children = new Map<OdysseyModelNode, OdysseyModelNode[]>(), above = new Map<string, OdysseyModelNode>();
+  for (const node of nodes) {
+    const name = cleanedName(node.parent?.name);
+    const parent = node.parent && (above.get(name) ?? nodes.find((each) => cleanedName(each.name) === name));
+    if (parent && parent !== node) children.set(parent, [...(children.get(parent) ?? []), node]);
+    above.set(cleanedName(node.name), node);
+  }
+  const out: OdysseyModelNode[] = [];
+  const visit = (node: OdysseyModelNode): void => { out.push(node); children.get(node)?.forEach(visit); };
+  if (model.rootNode) visit(model.rootNode);
+  return out;
 }
 
 function cleanedName(name: string | undefined): string {
@@ -594,8 +627,8 @@ function emitKeyedController(
 
 function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode, nl: string, opts: ExportOdysseyModelAsciiOptions, parent?: OdysseyModelAnimationNode): string {
   let s = "";
-  s += nl + "    node " + (anode.animMesh ? "animmesh " : "dummy ") + anode.name;
-  s += nl + "      parent " + (parent ? parent.name : "NULL");
+  s += nl + "    node " + (anode.animMesh ? "animmesh " : "dummy ") + nodeName(model, anode);
+  s += nl + "      parent " + (parent ? nodeName(model, parent) : "NULL");
   if (anode.animMesh) {
     if (anode.animMesh.vertices?.length) s += emitMeshAscii(anode.animMesh, model, nl + "    ");
     s += emitAnimMesh(anode.animMesh, nl + "    ");
@@ -613,11 +646,11 @@ function emitAnimationNode(model: OdysseyModel, anode: OdysseyModelAnimationNode
 
 function emitAnimation(model: OdysseyModel, anim: OdysseyModelAnimation, nl: string, opts: ExportOdysseyModelAsciiOptions): string {
   let s = "";
-  const geomName = model.geometryHeader.modelName;
-  s += nl + "newanim " + anim.name + " " + geomName;
+  const geomName = writtenName(model.geometryHeader, "modelName");
+  s += nl + "newanim " + writtenName(anim, "name") + " " + geomName;
   s += nl + "  length " + prepareFloat(anim.length);
   s += nl + "  transtime " + prepareFloat(anim.transition);
-  const ar = anim.animRoot || anim.modelName || geomName;
+  const ar = writtenName(anim, "animRoot") || anim.modelName || geomName;
   s += nl + "  animroot " + ar;
   for (const ev of anim.events) {
     s += nl + "  event " + prepareFloat(ev.length) + " " + ev.name;
@@ -625,7 +658,7 @@ function emitAnimation(model: OdysseyModel, anim: OdysseyModelAnimation, nl: str
   if (anim.rootNode) {
     s += emitAnimationNode(model, anim.rootNode, nl, opts);
   }
-  s += nl + "doneanim " + anim.name + " " + geomName;
+  s += nl + "doneanim " + writtenName(anim, "name") + " " + geomName;
   return s;
 }
 
@@ -635,8 +668,8 @@ function emitAnimation(model: OdysseyModel, anim: OdysseyModelAnimation, nl: str
 export function exportOdysseyModelAscii(model: OdysseyModel, options: ExportOdysseyModelAsciiOptions = {}): string {
   const includeAnimations = options.includeAnimations !== false;
   const nl = NL;
-  const geomName = model.geometryHeader.modelName;
-  const superName = model.modelHeader.superModelName || "null";
+  const geomName = writtenName(model.geometryHeader, "modelName");
+  const superName = writtenName(model.modelHeader, "superModelName") || "null";
   const headLink =
     model.asciiHeadLink !== undefined
       ? model.asciiHeadLink
@@ -683,7 +716,7 @@ export function exportOdysseyModelAscii(model: OdysseyModel, options: ExportOdys
   model.names.forEach((entryName, index) => {
     const nodes = nodesByIndex.get(index);
     if (!nodes) {
-      out += nl + "name " + entryName;
+      out += nl + "name " + asWritten(entryName, model.writtenNames?.[index]);
       return;
     }
     for (const node of nodes) out += emitGeometryNode(model, node, nl);

@@ -299,7 +299,7 @@ describe('ASCII models keep everything the model holds', () => {
       'endmodelgeom rain',
       'donemodel rain',
     ].join(NL));
-    expect(exported.match(/node \w+ \w+/g)).toEqual(['node dummy rain', 'node emitter rain', 'node dummy hand', 'node dummy arm', 'node reference hand']);
+    expect(exported.match(/node \w+ \w+/g)).toEqual(['node dummy Rain', 'node emitter rain', 'node dummy hand', 'node dummy arm', 'node reference hand']);
     const hands: string[] = [];
     const walk = (node: OdysseyModel['rootNode']): void => {
       if (node.name === 'hand') hands.push(node.parent.name);

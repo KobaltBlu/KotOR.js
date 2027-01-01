@@ -4,6 +4,7 @@ import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { OdysseyModelAnimation } from "@engine/odyssey/OdysseyModelAnimation";
 import { OdysseyModelFactory } from "@engine/odyssey/OdysseyModelFactory";
 import type { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
+import { keepWritten, lookupName } from "@engine/odyssey/writtenNames";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import {
   MDL_FN_PTR_K1_PC,
@@ -11,11 +12,6 @@ import {
   MDL_FN_PTR_K2_PC,
   MDL_FN_PTR_K2_XBOX,
 } from "@engine/odyssey/binary/OdysseyModelBinaryLayout";
-
-const mdlStringCleaner = (str: string = ''): string => {
-  const cleaned = str.replace(/\0[\s\S]*$/g,'').toLowerCase().trim();
-  return cleaned != 'null' ? cleaned : '';
-};
 
 export type OdysseyModelBinaryReadOptions = {
   preserveSourceBinary?: boolean;
@@ -84,7 +80,9 @@ export class OdysseyModelBinaryReader {
       break;
     }
 
-    model.geometryHeader.modelName = mdlStringCleaner(model.mdlReader.readChars(32));
+    const modelName = model.mdlReader.readChars(32);
+    model.geometryHeader.modelName = lookupName(modelName);
+    keepWritten(model.geometryHeader, 'modelName', modelName);
     model.geometryHeader.rootNodeOffset = model.mdlReader.readUInt32();
     model.geometryHeader.nodeCount = model.mdlReader.readUInt32();
 
@@ -119,7 +117,9 @@ export class OdysseyModelBinaryReader {
     model.modelHeader.boundingMaxZ = model.mdlReader.readSingle();
     model.modelHeader.radius = model.mdlReader.readSingle();
     model.modelHeader.scale = model.mdlReader.readSingle();
-    model.modelHeader.superModelName = mdlStringCleaner(model.mdlReader.readChars(32));
+    const superModelName = model.mdlReader.readChars(32);
+    model.modelHeader.superModelName = lookupName(superModelName);
+    keepWritten(model.modelHeader, 'superModelName', superModelName);
 
     model.modelHeader.animRootOffset = model.mdlReader.readUInt32();
     model.modelHeader.headerPaddingAC = model.mdlReader.readUInt32();
@@ -137,10 +137,8 @@ export class OdysseyModelBinaryReader {
       model.namesArrayDefinition.count,
     );
 
-    model.names = OdysseyModelUtility.ReadStrings(model.mdlReader, model.nameOffsetsArray, model.fileHeader.modelDataOffset);
-    for(let i = 0, namesLen = model.names.length; i < namesLen; i++){
-      model.names[i] = mdlStringCleaner(model.names[i]);
-    }
+    model.writtenNames = OdysseyModelUtility.ReadStrings(model.mdlReader, model.nameOffsetsArray, model.fileHeader.modelDataOffset);
+    model.names = model.writtenNames.map(lookupName);
 
     /*
      * Nodes
