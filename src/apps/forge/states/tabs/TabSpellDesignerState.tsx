@@ -34,6 +34,8 @@ import type { Piece } from "@apps/forge/spell-designer/pieces";
 import type { Preset } from "@apps/forge/spell-designer/presets";
 import { coloredOf, putTints, removeTints, unusedInProject } from "@apps/forge/spell-designer/putTints";
 import { onPictureSaved, shapeNames } from "@apps/forge/spell-designer/shapes";
+import { startFromStarter } from "@apps/forge/spell-designer/startFromStarter";
+import type { Starter } from "@apps/forge/spell-designer/starters";
 import { effectNameProblem, freeEffectName, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
 import { tintedName } from "@apps/forge/spell-designer/tints";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
@@ -610,6 +612,11 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
 
   startWithEclipse(): Promise<void> {
     return this.#start("Eclipse", () => startFromEclipse(this.#taken));
+  }
+
+  /** Make one of the effects that come with Forge, from its layers. */
+  startWithStarter(starter: Starter): Promise<void> {
+    return this.#start(starter.name, () => startFromStarter(starter, this.#taken));
   }
 
   /** Make one that has nothing in it, and look for the first piece. */

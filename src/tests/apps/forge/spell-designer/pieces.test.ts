@@ -13,6 +13,7 @@ import * as KotOR from '@apps/forge/KotOR';
 import { findLayers } from '@apps/forge/spell-designer/layers';
 import { forgePieces, loadPieces, plainName } from '@apps/forge/spell-designer/pieces';
 import { PRESETS } from '@apps/forge/spell-designer/presets';
+import { READY_MADE } from '@apps/forge/spell-designer/readyMade';
 import { ECLIPSE } from '@apps/forge/spell-designer/startEffect';
 
 const eclipse = () => KotOR.parseOdysseyModelAscii(ECLIPSE.model);
@@ -29,8 +30,9 @@ describe('the pieces to add', () => {
     const all = forgePieces(eclipse().engine);
     expect(all.length).toBeGreaterThan(10);
     for (const { from, layer } of all) expect(layer.parts.every((name) => from.nodes.has(name.toLowerCase()))).toBe(true);
-    const names = PRESETS.flatMap(({ presets }) => presets).map(({ name }) => name);
-    for (const { name } of all) expect(names).toContain(name);
+    const names = [...PRESETS.flatMap(({ presets }) => presets), ...READY_MADE.flatMap(({ layers }) => layers)].map(({ name }) => name);
+    // An empty point shows nothing and is no layer.
+    expect(all.map(({ name }) => name).sort()).toEqual(names.filter((name) => name !== 'Point').sort());
   });
 
   it('are listed once when two effects have the same, and go on without an effect that can not be read', async () => {

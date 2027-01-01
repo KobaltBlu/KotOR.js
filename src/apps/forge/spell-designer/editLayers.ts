@@ -1,4 +1,5 @@
 import * as KotOR from "@apps/forge/KotOR";
+import { setBends } from "@apps/forge/spell-designer/parts";
 import { copyLayer } from "@apps/forge/spell-designer/copyLayer";
 import { groupLayers, layerName, partsIn, pointOf, topsOf, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { applySettings, changeSettings, settingsFor, timesOf } from "@apps/forge/spell-designer/layerSettings";
@@ -37,6 +38,7 @@ export function deleteLayer(model: Model, effect: LayeredEffect, name: string): 
   const layer = findLayer(effect, name);
   for (const top of topsOf(model, layer)) KotOR.deleteNode(model, top);
   effect.layers = effect.layers.filter((each) => each !== layer);
+  if (layer.type === "bend" && !effect.layers.some(({ type }) => type === "bend")) setBends(model, false);
   applySettings(model, effect);
 }
 

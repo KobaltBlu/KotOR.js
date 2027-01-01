@@ -5,8 +5,9 @@ import { findLayers, separateNames, type Layer } from "@apps/forge/spell-designe
 import { layerAsCame } from "@apps/forge/spell-designer/layerSettings";
 import type { StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { emptyEffect } from "@apps/forge/spell-designer/parts";
-import { PRESETS } from "@apps/forge/spell-designer/presets";
-import type { PieceType } from "@apps/forge/spell-designer/pieceTypes";
+import { PRESETS, type Preset } from "@apps/forge/spell-designer/presets";
+import { READY_MADE } from "@apps/forge/spell-designer/readyMade";
+import { PIECE_TYPES, type PieceType } from "@apps/forge/spell-designer/pieceTypes";
 
 type Model = KotOR.OdysseyModel;
 
@@ -20,13 +21,48 @@ export interface Piece {
   /** What else it can be found by. */
   about: string;
   type: PieceType;
+  /** What it was found to be, for one that was moved to another type. */
+  ownType?: PieceType;
   source: PieceSource;
   /** How many other effects have the same. */
   others: number;
   from: Model;
   layer: Layer;
+  /** A few parts that go well together, and what for. */
+  group?: string;
   /** Pictures that come with Forge, which the project needs first. */
   pictures?: readonly string[];
+}
+
+const TYPES_KEY = "forge.spellDesigner.pieceTypes";
+
+/** Pieces that someone moved to another type, by key. */
+function movedTypes(): Record<string, PieceType> {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(TYPES_KEY) ?? "{}");
+    return Object.fromEntries(Object.entries(kept as object).filter(([, type]) => Object.hasOwn(PIECE_TYPES, type))) as Record<string, PieceType>;
+  } catch {
+    return {};
+  }
+}
+
+const gameOf = (): string => String(KotOR.GameState.GameKey);
+/** The pieces as they are listed for this person. */
+export function asListed(pieces: readonly Piece[]): Piece[] {
+  const moved = movedTypes();
+  return pieces.map((piece) => {
+    const type = moved[`${gameOf()}:${piece.key}`] ?? piece.ownType ?? piece.type;
+    if (type === piece.type) return piece;
+    const { layer } = piece;
+    const isNamed = !layer.name.startsWith(PIECE_TYPES[layer.type]);
+    return { ...piece, type, ownType: piece.ownType ?? piece.type, layer: { ...layer, type, ...(!isNamed && { name: PIECE_TYPES[type] }) } };
+  });
+}
+
+/** List a piece under another type from now on. */
+export function movePiece({ key, type, ownType = type }: Piece, to: PieceType): void {
+  const { [`${gameOf()}:${key}`]: _, ...others } = movedTypes();
+  localStorage.setItem(TYPES_KEY, JSON.stringify(to === ownType ? others : { ...others, [`${gameOf()}:${key}`]: to }));
 }
 
 /** How many models are read at once. */
@@ -34,7 +70,7 @@ const AT_ONCE = 8;
 
 /** What an effect is called, without what every name in the table has. */
 export function plainName(effect: string): string {
-  const words = effect.replace(/^(?:VFX|BEAM)_(?:(?:IMP|FNF|COM|DUR|PRO|ARD|CON|BEAM)_)?/i, "").split("_").filter(Boolean);
+  const words = effect.replace(/\s*\(\d+\)\s*$/, "").replace(/^(?:VFX|BEAM)_(?:(?:IMP|FNF|COM|DUR|PRO|ARD|CON|BEAM)_)?/i, "").split("_").filter(Boolean);
   return words.map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase()).join(" ") || effect;
 }
 
@@ -49,7 +85,7 @@ function piecesOf(from: Model, { model, effect, isOwn }: StartingPoint): Piece[]
 }
 
 /** What a piece looks and acts like, so that the same one in two effects is listed once. */
-const lookOf = ({ type, from, layer }: Piece): string => type + JSON.stringify(Object.values(layerAsCame(from, layer).parts), (_, value) => (typeof value === "number" ? Number(value.toPrecision(5)) : value));
+export const lookOf = ({ type, from, layer }: Piece): string => type + JSON.stringify(Object.values(layerAsCame(from, layer).parts), (_, value) => (typeof value === "number" ? Number(value.toPrecision(5)) : value));
 
 /** Each look once, by the first effect that has it. */
 export function withoutTwins(pieces: readonly Piece[]): Piece[] {
@@ -67,13 +103,15 @@ export function withoutTwins(pieces: readonly Piece[]): Piece[] {
 
 /** The pieces that come with Forge. */
 export function forgePieces(engine: Model["engine"]): Piece[] {
-  return PRESETS.flatMap(({ presets }) => presets).flatMap(({ name, about, pictures, add }) => {
+  const ready = READY_MADE.flatMap(({ name: group, layers }) => layers.map((each) => ({ ...each, group })));
+  const all: (Preset & { group?: string })[] = [...ready, ...PRESETS.flatMap(({ presets }) => presets)];
+  return all.flatMap(({ name, about, pictures, add, group }) => {
     const from = emptyEffect("piece", engine);
     add(from, from.rootNode);
     const [found] = findLayers(from);
     if (!found) return [];
     const layer: Layer = { ...found, name, parts: from.rootNode.children.map((top) => top.name) };
-    return [{ key: `forge:${name}`, name, about, type: layer.type, source: "forge" as const, others: 0, from, layer, ...(pictures && { pictures }) }];
+    return [{ key: group ? `ready:${name}` : `forge:${name}`, name, ...(group && { group }), about, type: layer.type, source: "forge" as const, others: 0, from, layer, ...(pictures && { pictures }) }];
   });
 }
 

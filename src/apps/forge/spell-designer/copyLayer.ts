@@ -1,8 +1,8 @@
 import * as KotOR from "@apps/forge/KotOR";
-import { JUMP, LOOPS, setKeys, showsBy } from "@apps/forge/spell-designer/curves";
+import { JUMP, LOOPS, setKeys, showsBy, spanOf } from "@apps/forge/spell-designer/curves";
 import { layerName, partsIn, POINT, pointOf, separateNames, topsOf, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { burstAt, changeSettings, goneAt, timesOf as timesOfLayer } from "@apps/forge/spell-designer/layerSettings";
-import { BEGINS, burstsOf, isLasting, kindOf, setBurst } from "@apps/forge/spell-designer/parts";
+import { BEGINS, burstsOf, isLasting, kindOf, setBends, setBurst } from "@apps/forge/spell-designer/parts";
 import { numberIn, tracksIn, type Frame } from "@apps/forge/spell-designer/partValues";
 
 type Model = KotOR.OdysseyModel;
@@ -24,14 +24,25 @@ function repeated(frames: readonly Frame[], every: number, length: number): Fram
   return all;
 }
 
+/** The animation in which a layer does the most, such as the one of a mine going off. */
+function busiest(model: Model, layer: Layer): Animation | undefined {
+  const parts = partsIn(model, layer);
+  const shown = (animation: Animation): number => {
+    const isSetOff = burstsOf(model).some((burst) => burst.animation === animation);
+    return parts.filter((node) => (kindOf(node) === "burst" ? isSetOff : kindOf(node) !== "point" && kindOf(node) !== "end" && spanOf(model, animation, node))).length;
+  };
+  // Of those that are as good, the first.
+  return [...model.animations].map((animation) => ({ animation, much: shown(animation) })).sort((a, b) => b.much - a.much)[0]?.animation;
+}
+
 /** Which animation of the one goes into each of the other, and how long a round of it is when it has to go on. */
-function pairUp(from: Model, to: Model): { source: Animation; target: Animation; every?: number }[] {
+function pairUp(from: Model, layer: Layer, to: Model): { source: Animation; target: Animation; every?: number }[] {
   const begins = named(from, BEGINS);
   const loops = named(from, LOOPS);
   if (!isLasting(to)) {
     const target = named(to, BEGINS);
-    // Something for the hand is called after how it is cast.
-    const source = loops ?? begins ?? from.animations[0];
+    // Something for the hand is called after how it is cast, and a mine has one for each thing it does.
+    const source = loops ?? begins ?? busiest(from, layer);
     return source && target ? [{ source, target, ...(loops && { every: loops.length }) }] : [];
   }
   return to.animations.flatMap((target) => {
@@ -68,7 +79,7 @@ export function copyLayer(from: Model, layer: Layer, model: Model, effect: Layer
   // One that has a point comes with it, and with that where it is.
   const held = pointOf(from, layer);
   let point = held ? undefined : KotOR.addNode(model, model.rootNode, "dummy", POINT + layer.type);
-  const pairs = pairUp(from, model);
+  const pairs = pairUp(from, layer, model);
   const isNewToTime = !isLasting(from) && isLasting(model);
   const bursts: Part[] = [];
 
@@ -108,16 +119,17 @@ export function copyLayer(from: Model, layer: Layer, model: Model, effect: Layer
 
   // All bursts of an effect go off together, so those that came with other times need their own.
   const begins = named(model, BEGINS);
-  const timesOf = (each: Model): number[] => [...new Set(burstsOf(each).map(({ time }) => time))];
-  const wantedTimes = timesOf(from);
+  const timesOf = (each: Model, within: readonly Animation[]): number[] => [...new Set(burstsOf(each).filter(({ animation }) => within.includes(animation)).map(({ time }) => time))];
+  const wantedTimes = timesOf(from, pairs.map(({ source }) => source));
   if (bursts.length && begins && wantedTimes.length) {
-    const times = timesOf(model);
+    const times = timesOf(model, [begins]);
     if (!times.length) for (const time of wantedTimes) setBurst({ animation: begins }, Math.min(time, begins.length));
     else if (times.length !== wantedTimes.length || times.some((time, i) => Math.abs(time - wantedTimes[i]) > JUMP)) for (const node of bursts) burstAt(model, node, wantedTimes);
   }
 
   const copy: Layer = { name: layerName(layer.name, effect.layers), type: layer.type, parts: [point.name], isGrouped: true, settings: {} };
   effect.layers.push(copy);
+  if (effect.layers.every(({ type }) => type === "bend")) setBends(model, true);
   // No longer than it needs, as the effect it is from may have gone on for other layers.
   if (begins && begins.length > wasLength) KotOR.setAnimationTiming(begins, { length: Math.max(wasLength, neededBy(model, begins, copy)) });
   const { starts } = settings;

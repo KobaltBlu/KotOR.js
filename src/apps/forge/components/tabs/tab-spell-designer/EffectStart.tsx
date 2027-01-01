@@ -5,6 +5,7 @@ import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui"
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { matches, startsWords } from "@apps/forge/spell-builder/effectList";
 import type { StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
+import { STARTERS } from "@apps/forge/spell-designer/starters";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 /** What to begin an effect with. */
@@ -62,7 +63,19 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
           </form>
 
           <section className="effect-start__example" aria-labelledby={`${id}-example`}>
-            <h2 id={`${id}-example`}>Open an Example</h2>
+            <h2 id={`${id}-example`}>Start from One of These</h2>
+            <p className="effect-start__about">Each is made of layers you can recolor, move and swap.</p>
+            <ul className="effect-start__starters">
+              {STARTERS.map((starter) => (
+                <li key={starter.name}>
+                  <div>
+                    <h3>{starter.name}</h3>
+                    <p>{starter.about}</p>
+                  </div>
+                  <ForgeButton disabled={!canStart} aria-label={`Start from ${starter.name}`} onClick={() => void tab.startWithStarter(starter)}>Start</ForgeButton>
+                </li>
+              ))}
+            </ul>
             <img src={sigil} alt="" width={128} height={128} />
             <h3>Eclipse</h3>
             <p>Six comets circle a burning sigil and fall into a black sun, which bursts into a pillar of fire. Take it apart to see how it is made, and change what you like.</p>

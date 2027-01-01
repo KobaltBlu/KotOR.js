@@ -1,8 +1,10 @@
+import { Quaternion, Vector3 } from "@math";
 import * as KotOR from "@apps/forge/KotOR";
 import { JUMP, SHORTEST_SPAN, showsBy, spanOf } from "@apps/forge/spell-designer/curves";
+import { seededRandom } from "@apps/forge/helpers/seededRandom";
 import type { Rgb } from "@apps/forge/spell-designer/drawPicture";
 import { partsIn, pointOf, type Layer, type LayerCame, type LayeredEffect, type LayerSettings, type PartCame } from "@apps/forge/spell-designer/layers";
-import { numberIn, putValues, sameValues, scaleFrames, valuesOf, withNumber, type Frame, type PartValues, type Tracks } from "@apps/forge/spell-designer/partValues";
+import { numberIn, putValues, sameValues, scaleFrames, turnOf, valuesOf, withNumber, type Frame, type PartValues, type Tracks } from "@apps/forge/spell-designer/partValues";
 import { BEGINS, burstsOf, isLasting, kindOf, type PartKind } from "@apps/forge/spell-designer/parts";
 import { typeOfPart, type PieceType } from "@apps/forge/spell-designer/pieceTypes";
 import { tintedName } from "@apps/forge/spell-designer/tints";
@@ -13,7 +15,7 @@ type Part = KotOR.OdysseyModelNode;
 
 /** How far a setting goes. */
 export const SETTING_LIMITS = {
-  size: [0.1, 5], amount: [0.05, 5], speed: [0.1, 5], length: [0.1, 5], starts: [0, 20], lasts: [SHORTEST_SPAN, 20],
+  size: [0.1, 5], amount: [0.05, 5], speed: [0.1, 5], length: [0.1, 5], starts: [0, 20], lasts: [SHORTEST_SPAN, 20], shuffle: [1, 999999],
 } as const satisfies Partial<Record<keyof LayerSettings, readonly [number, number]>>;
 
 /** Fewer a second than this is one particle that is kept there, and there is no half of it. */
@@ -66,6 +68,8 @@ function factsOf(model: Model, layer: Layer, came: LayerCame): PartFacts[] {
 }
 
 const isParticles = (kind: PartKind): boolean => kind === "stream" || kind === "burst" || kind === "single";
+/** One sent out in one direction, which is as long as its particles are fast. */
+const isJet = ({ kind, type, values }: PartCame): boolean => type === "jet" && kind === "stream" && peakIn(values, Values.Velocity) > 0;
 /** The most of a value either way, in whichever keys count. */
 const peakIn = ({ rest, changes }: PartValues, type: number): number => {
   const keys = Object.values(changes).flatMap((tracks) => tracks[type] ?? []);
@@ -89,7 +93,8 @@ export function settingsFor(model: Model, layer: Layer): Set<keyof LayerSettings
   if (has((fact) => draws(fact) && bright(fact, Values.ColorEnd))) found.add("endColor");
   if (has((fact) => (fact.kind === "stream" || fact.kind === "burst") && peakIn(fact.values, Values.BirthRate) > FEW)) found.add("amount");
   if (has((fact) => fact.kind === "lightning" || (isParticles(fact.kind) && [Values.Velocity, Values.RandomVelocity, Values.Mass, Values.Gravity, Values.ParticleRot, Values.FPS].some((type) => peakIn(fact.values, type) > 0)))) found.add("speed");
-  if (has(({ kind }) => kind === "end")) found.add("length");
+  if (has((fact) => fact.kind === "end" || isJet(fact))) found.add("length");
+  if (found.has("size") || found.has("amount")) found.add("shuffle");
   const shown = facts.filter(({ span }) => span);
   if (shown.length) found.add("starts");
   if (shown.some(stretches)) found.add("lasts");
@@ -172,6 +177,49 @@ function hurry(values: PartValues, { kind }: PartFacts, by: number, span: PartCa
     ...(life > 0 && kind !== "single" && { [Values.LifeExp]: 1 / by }),
   });
   if (peakIn(values, Values.Gravity) > 0) mapTracks(values, (type, frames) => (type === Values.Drag ? frames.map((frame) => withNumber(frame, Math.max(0, numberIn(frame)) ** by)) : frames));
+}
+
+const UP = new Vector3(0, 0, 1);
+
+/** Turn a layer's parts round its middle, all by as much, and have each be a little larger or smaller, fuller or faster. */
+function shuffleParts(parts: readonly { fact: PartFacts; values: PartValues }[], seed: number, [x, y]: readonly number[]): void {
+  const random = seededRandom(seed);
+  const turn = new Quaternion().setFromAxisAngle(UP, random() * Math.PI * 2);
+  const about = (most: number): number => 1 + (random() * 2 - 1) * most;
+  for (const { fact: { kind, isTop }, values } of parts) {
+    const [size, amount, speed] = [about(0.2), about(0.25), about(0.15)];
+    if (isParticles(kind)) {
+      scale(values, {
+        [Values.SizeStart]: size, [Values.SizeMid]: size, [Values.SizeEnd]: size, [Values.Velocity]: speed, [Values.RandomVelocity]: speed,
+        ...(peakIn(values, Values.BirthRate) > FEW && { [Values.BirthRate]: amount }),
+      });
+    } else if (kind === "shape") {
+      values.rest[Values.Scale] ??= [{ time: 0, value: 1 }];
+      scale(values, { [Values.Scale]: about(0.08) });
+    }
+    // What hangs on something turns with it.
+    if (!isTop || kind === "end") continue;
+    const [px, py, pz] = values.place;
+    const place = new Vector3(px - x, py - y, pz).applyQuaternion(turn);
+    values.place = [place.x + x, place.y + y, place.z];
+    if (values.turn) values.turn = turn.clone().multiply(new Quaternion(...values.turn)).toArray() as typeof values.turn;
+    mapTracks(values, (type, frames) => {
+      if (type === Values.Orientation) {
+        return frames.map((frame) => {
+          const next = turn.clone().multiply(new Quaternion(frame.x ?? 0, frame.y ?? 0, frame.z ?? 0, frame.w ?? 1));
+          return { ...frame, x: next.x, y: next.y, z: next.z, w: next.w };
+        });
+      }
+      if (type !== Values.Position) return frames;
+      return frames.map((frame) => {
+        const turned = (from: { x?: number; y?: number; z?: number }): { x: number; y: number; z: number } => {
+          const next = new Vector3(from.x ?? 0, from.y ?? 0, from.z ?? 0).applyQuaternion(turn);
+          return { x: next.x, y: next.y, z: next.z };
+        };
+        return { ...frame, ...turned(frame), ...(frame.isBezier && { a: turned(frame.a ?? {}), b: turned(frame.b ?? {}), c: turned(frame.c ?? {}) }) };
+      });
+    });
+  }
 }
 
 /** A picture, and the color a copy of it is drawn in. */
@@ -348,12 +396,14 @@ function build(model: Model, effect: LayeredEffect): Built {
     // It grows up from where it stands, and to all sides.
     const middle = [0, 1].map((i) => tops.reduce((sum, place) => sum + place[i], 0) / (tops.length || 1)).concat(Math.min(...(tops.length ? tops.map(([, , z]) => z) : [0])));
     const { size = 1, amount = 1, speed = 1, length: reach = 1 } = settings;
-    for (const fact of facts) {
-      const values = structuredClone(fact.values);
+    const all = facts.map((fact) => ({ fact, values: structuredClone(fact.values) }));
+    if (settings.shuffle) shuffleParts(all, settings.shuffle, middle);
+    for (const { fact, values } of all) {
       if (amount !== 1 && (fact.kind === "stream" || fact.kind === "burst") && peakIn(values, Values.BirthRate) > FEW) scale(values, { [Values.BirthRate]: amount, [Values.RandomBirthRate]: amount });
       if (size !== 1) resize(values, fact, size, middle);
       if (speed !== 1) hurry(values, fact, speed, fact.span);
       if (reach !== 1 && fact.kind === "end") values.place = values.place.map((value) => value * reach) as PartValues["place"];
+      if (reach !== 1 && isJet(fact)) scale(values, { [Values.Velocity]: reach, [Values.RandomVelocity]: reach });
       recolor(values, fact, settings);
       const when = times.get(fact.node);
       if (when) {
@@ -382,7 +432,11 @@ export function applySettings(model: Model, effect: LayeredEffect): void {
     if (effect.layers.every(isPlain)) return;
     effect.came = { length: begins?.length ?? 0, bursts: burstTimes(model) };
   }
-  for (const layer of effect.layers) layer.came ??= layerAsCame(model, layer);
+  for (const layer of effect.layers) {
+    layer.came ??= layerAsCame(model, layer);
+    // No setting had turned anything when these were not kept.
+    for (const { node, values } of factsOf(model, layer, layer.came)) values.turn ??= turnOf(node);
+  }
   const { parts, length } = build(model, effect);
   if (begins && timedIn(model)) begins.length = length;
   for (const [node, values] of parts) putValues(model, node, values);

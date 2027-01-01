@@ -3,6 +3,7 @@ export * from '@engine/odyssey';
 export { OdysseyModelControllerType } from '@core/enums/odyssey/OdysseyModelControllerType';
 export { OdysseyModelNodeType } from '@core/enums/odyssey/OdysseyModelNodeType';
 export { OdysseyModelEmitterFlag } from '@core/enums/odyssey/OdysseyModelEmitterFlag';
+export { OdysseyModelClass } from '@core/enums/odyssey/OdysseyModelClass';
 export { OdysseyModelEngine } from '@core/enums/odyssey/OdysseyModelEngine';
 export { GameEngineType } from '@core/enums/engine/GameEngineType';
 export { BinaryReader } from '@core/binary/BinaryReader';

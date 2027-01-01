@@ -5,6 +5,7 @@ import type { Rgb } from "@apps/forge/spell-designer/drawPicture";
 import type { Place } from "@apps/forge/spell-designer/editLayers";
 import { partsIn, pointOf, type Layer, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { colorsOf, layerAsCame, SETTING_LIMITS, settingsFor, timesOf } from "@apps/forge/spell-designer/layerSettings";
+import { isBending } from "@apps/forge/spell-designer/parts";
 import { PIECE_TYPES } from "@apps/forge/spell-designer/pieceTypes";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
@@ -139,6 +140,8 @@ export function LayerPanel({ tab, layer }: LayerProps) {
       {refused && <p id={`${id}-refused`} className="part-details__say tab-spell-builder__warning" role="alert">{refused}</p>}
       <div className="layer-panel__do">
         <ForgeButton title="Another piece in its place, with its time and settings" onClick={() => tab.openGallery(layer.name)}>Swap...</ForgeButton>
+        {offered.has("shuffle") && <ForgeButton title="Turn it and change it a little, for another one of the same kind" onClick={() => void tab.changeLayer(layer.name, { shuffle: 1 + Math.floor(Math.random() * SETTING_LIMITS.shuffle[1]) }, true)}>Shuffle</ForgeButton>}
+        {layer.settings.shuffle !== undefined && <ForgeButton title="As it came" onClick={() => void tab.changeLayer(layer.name, { shuffle: undefined }, true)}>Undo Shuffle</ForgeButton>}
         <ForgeButton title="Every value of what it is made of" onClick={() => tab.openParts(layer.name)}>Edit Parts ({count})</ForgeButton>
       </div>
 
@@ -146,6 +149,7 @@ export function LayerPanel({ tab, layer }: LayerProps) {
       {offered.has("color") && <ColorRow tab={tab} layer={layer} which="color" label="Color" title="What it begins as" came={colors.color} />}
       {offered.has("endColor") && <ColorRow tab={tab} layer={layer} which="endColor" label="End color" title="What its particles fade into" came={colors.endColor} />}
 
+      {layer.type === "bend" && !isBending(model) && <p className="part-details__say tab-spell-builder__warning" role="status">This is drawn as a plain picture here. Bend only works in an effect with nothing else in it, which a spell can play along with this one.</p>}
       {TIMES.some(([which]) => offered.has(which)) && <h3>How Much</h3>}
       {TIMES.filter(([which]) => offered.has(which)).map(([which, label, title]) => <TimesRow key={which} tab={tab} layer={layer} which={which} label={label} title={title} />)}
 

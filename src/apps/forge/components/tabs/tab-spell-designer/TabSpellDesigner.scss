@@ -185,6 +185,41 @@
 }
 
 .piece-gallery {
+  &__picture {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    aspect-ratio: 1;
+    overflow: hidden;
+    background: #1a1d24;
+    color: #aeb6c2;
+    font-size: 11px;
+
+    img {
+      width: 100%;
+      height: 100%;
+    }
+  }
+
+  &__listed {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px 0;
+
+    label {
+      margin: 0;
+    }
+  }
+
+  &__say {
+    margin: 0;
+    padding: 6px 10px 0;
+    font-size: 12px;
+  }
+
   &__top {
     padding: 10px 10px 2px;
 
@@ -992,6 +1027,28 @@
     flex-direction: column;
     align-items: flex-start;
     gap: 8px;
+  }
+
+  &__starters {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    width: 100%;
+    margin: 0 0 8px;
+    padding: 0;
+    list-style: none;
+
+    li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    p {
+      margin: 0;
+      color: var(--forge-text-muted);
+    }
   }
 
   &__example img {

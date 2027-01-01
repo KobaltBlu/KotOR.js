@@ -43,14 +43,14 @@ function fromBurst(model: Model, keys: readonly (readonly [seconds: number, ...v
 const change = (model: Model, node: Part, type: number, keys: readonly CurveKey[]): void => setKeys(model, animationFor(model), node, type, keys);
 
 /** A square lying flat, a meter from its middle to each side. */
-const FLAT: Omit<KotOR.NewMesh, "texture"> = {
+export const FLAT: Omit<KotOR.NewMesh, "texture"> = {
   vertices: [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]],
   uvs: [[0, 0], [1, 0], [1, 1], [0, 1]],
   faces: [[0, 1, 2], [0, 2, 3]],
 };
 
 /** Upright sheets through one another, so that it has a width from any side. Each is seen from both. */
-function sheets(count: number, radius: number, height: number): Omit<KotOR.NewMesh, "texture"> {
+export function sheets(count: number, radius: number, height: number): Omit<KotOR.NewMesh, "texture"> {
   const vertices: [number, number, number][] = [];
   const uvs: [number, number][] = [];
   const faces: [number, number, number][] = [];

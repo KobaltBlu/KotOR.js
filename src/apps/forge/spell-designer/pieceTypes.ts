@@ -77,6 +77,7 @@ function typeOfEmitter(model: Model, emitter: KotOR.OdysseyModelNodeEmitter, kin
   const curves = !!(emitter.nFlags & Flags.P2P_SEL);
   const isLinked = emitter.renderMode === "Linked";
   const isStreaky = emitter.renderMode === "Motion_Blur";
+  const isPlain = (emitter.blendMode ?? "").toLowerCase() === "normal";
 
   if (emitter.chunkResRef) return "debris";
   if (!picture || picture === "null" || PROP_PICTURES.test(picture)) return undefined;
@@ -91,11 +92,14 @@ function typeOfEmitter(model: Model, emitter: KotOR.OdysseyModelNodeEmitter, kin
   if (life < 0) return "mark";
   if (/^fx_(explode|fireball)/.test(picture) || picture === "fx_chunks") return "fireball";
   if (picture === "fx_rip" || picture === "fx_muzflash") return "flash";
-  if (SLASHES.includes(picture)) return "ring";
+  if (SLASHES.includes(picture) && !(isStreaky && speed > 1)) return "ring";
   if (picture === "fx_sand") return "smoke";
   if (picture === "fx_lensring") return "debris";
   if (picture === "fx_goo02" || picture === "fx_adhfrags") return "mark";
   if (picture.startsWith("fx_smoke")) {
+    // Smoke that shines is fire, or a glow when there is little of it.
+    if (kind === "burst" && !isPlain) return "fireball";
+    if (!isPlain && largest < 0.5 && speed < 0.2) return "glow";
     if (area >= 300) return "mist";
     return (speed >= 3 && spread < 1) || (speed < 1 && spread < 0.1 && end < 0.5) ? "jet" : "smoke";
   }

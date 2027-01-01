@@ -47,9 +47,10 @@ function readTracks(value: unknown, what: string): Tracks {
 
 function readValues(value: unknown, what: string): PartValues {
   need(isObject(value) && isObject(value.changes), what);
-  const { place, rest, changes, picture, updateMode } = value;
+  const { place, turn, rest, changes, picture, updateMode } = value;
   return {
     place: numbers(place, 3, what) as PartValues["place"],
+    ...(turn !== undefined && { turn: numbers(turn, 4, what) as PartValues["turn"] }),
     rest: readTracks(rest, what),
     changes: Object.fromEntries(Object.entries(changes).map(([name, tracks]) => [name, readTracks(tracks, what)])),
     ...(isText(picture) && { picture }),

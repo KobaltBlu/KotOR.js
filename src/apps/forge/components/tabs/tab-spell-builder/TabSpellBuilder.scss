@@ -618,6 +618,13 @@
     }
   }
 
+  &__row.is-tile {
+    right: auto;
+    justify-content: flex-start;
+    padding: 5px;
+    text-align: center;
+  }
+
   &__name,
   &__about {
     overflow: hidden;

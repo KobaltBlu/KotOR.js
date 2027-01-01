@@ -6,6 +6,7 @@ import mote from "@assets/forge/effects/eclipse/fx_eclmote.png";
 import ring from "@assets/forge/effects/eclipse/fx_eclring.png";
 import sigil from "@assets/forge/effects/eclipse/fx_eclsigil.png";
 import eclipse from "@assets/forge/effects/eclipse/v_eclipse.mdl.ascii";
+import crack from "@assets/forge/effects/pictures/fx_frgcrack.png";
 import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import * as KotOR from "@apps/forge/KotOR";
 import { write } from "@apps/forge/combat-sim/ProjectTables";
@@ -28,8 +29,11 @@ export const ECLIPSE = {
   ],
 };
 
+/** Every picture that comes with Forge. */
+export const FORGE_PICTURES = [...ECLIPSE.pictures, { name: "fx_frgcrack", url: crack, txi: GLOWS }];
+
 const LONGEST_NAME = 16;
-const loadedEngine = (): OdysseyModelEngine => (KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1);
+export const loadedEngine = (): OdysseyModelEngine => (KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? OdysseyModelEngine.K2 : OdysseyModelEngine.K1);
 
 /** Why an effect can't be called something, if it can't. */
 export function effectNameProblem(name: string, taken: readonly string[]): string | undefined {
@@ -47,7 +51,7 @@ export function freeEffectName(wanted: string, taken: readonly string[]): string
   }
 }
 
-async function writeModel(model: KotOR.OdysseyModel, name: string): Promise<string> {
+export async function writeModel(model: KotOR.OdysseyModel, name: string): Promise<string> {
   const { mdl, mdx } = KotOR.OdysseyModelBinaryWriter.write(model, { preferSourceMdl: false, game: loadedEngine() });
   const path = `${GAME_OVERRIDE_DIR}/${name}.mdl`;
   // Last, since a model is only found once it is there.
@@ -64,7 +68,7 @@ export function startEmpty(name: string): Promise<string> {
 
 /** Put a picture that comes with Forge into the project, unless it has one by that name: that may have been changed on purpose. */
 export async function putPicture(name: string): Promise<void> {
-  const picture = ECLIPSE.pictures.find((each) => each.name === name);
+  const picture = FORGE_PICTURES.find((each) => each.name === name);
   if (!picture) throw new Error(`Forge has no picture ${name}.`);
   const there = await Promise.all(["tga", "tpc", "dds"].map((ext) => ProjectFileSystem.locate(`${name}.${ext}`)));
   if (there.some(Boolean)) return;

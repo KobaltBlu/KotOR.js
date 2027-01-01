@@ -1,7 +1,10 @@
 import { GPUContext } from "@gpu";
 import { GpuGUI3DView, type GUI3DViewSource } from "@engine/render/gpu/GpuGUI3DView";
+import { RingDistortionTexture } from "@engine/render/gpu/GpuDistortionTexture";
+import { TXI } from "@core/resource/TXI";
 import { GpuTextureCache } from "@engine/render/gpu/GpuTextureCache";
 import { GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
+import { MDLLoader } from "@engine/loaders";
 import type { GameModelOptions } from "@engine/render/gpu/GameModels";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 
@@ -35,7 +38,17 @@ export class GpuSceneThumbnailer {
           onDeviceLost: () => { GpuSceneThumbnailer.instance = null; },
         }).then((gpu): GpuSceneThumbnailer => {
           const textures = new GpuTextureCache(gpu.device, gpu.capabilities.textureCompressionBC);
-          return new GpuSceneThumbnailer(new GpuGUI3DView(gpu, textures), textures);
+          const view = new GpuGUI3DView(gpu, textures);
+          // What warps the picture does so as in the game, with its rings standing still.
+          view.renderer.environment.distortion.texture = new RingDistortionTexture(gpu.device).texture;
+          view.particleSystem.chunkLoader = async (resref): Promise<GpuOdysseyModel | null> => {
+            const mdl = await MDLLoader.loader.load(resref);
+            if (!mdl) return null;
+            const model = await GpuOdysseyModel.create(mdl, textures, { particles: view.particleSystem, lighting: true });
+            model.animatedByOwner = true;
+            return model;
+          };
+          return new GpuSceneThumbnailer(view, textures);
         })
           .catch((error): null => { console.warn('GpuSceneThumbnailer: no WebGPU device', error); return null; })
         : Promise.resolve(null);
@@ -63,7 +76,29 @@ export class GpuSceneThumbnailer {
     return run;
   }
 
-  private async captureNow(source: ThumbnailSource, width: number, height: number): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+  /** The same scene at several moments, in seconds and in order, once its models are in. `update` moves them on. */
+  film(source: ThumbnailSource, size: number, moments: readonly number[], update: (delta: number) => void): Promise<Uint8ClampedArray<ArrayBuffer>[]> {
+    const run = this.queue.then(() => this.inLight(source, () =>
+      this.view.film({ width: size, height: size, visible: true, scene: source.scene, currentCamera: source.currentCamera }, moments, update)));
+    this.queue = run.catch((): void => undefined);
+    return run;
+  }
+
+  /** Put a picture under a name, for models that are photographed from then on. */
+  async definePicture(name: string, pixels: Uint8Array, width: number, height: number, txi: string): Promise<void> {
+    await this.textures.define(name, pixels, width, height, new TXI(txi));
+  }
+
+  /** Read a picture's file again for the next model that has it. */
+  forgetPicture(name: string): void {
+    this.textures.forget(name);
+  }
+
+  private captureNow(source: ThumbnailSource, width: number, height: number): Promise<Uint8ClampedArray<ArrayBuffer> | null> {
+    return this.inLight(source, () => this.view.capture({ width, height, visible: true, scene: source.scene, currentCamera: source.currentCamera }));
+  }
+
+  private async inLight<T>(source: ThumbnailSource, take: () => Promise<T>): Promise<T> {
     const env = this.view.renderer.environment;
     const { clearColor: c, ambient: a, sun: s } = source;
     env.clearColor.setRGB(c.r, c.g, c.b);
@@ -71,7 +106,7 @@ export class GpuSceneThumbnailer {
     env.sun.enabled = true;
     env.sun.color.setRGB(s.r, s.g, s.b);
     try {
-      return await this.view.capture({ width, height, visible: true, scene: source.scene, currentCamera: source.currentCamera });
+      return await take();
     } finally {
       // Let the models go: the next capture is a different scene.
       this.view.models.clear();

@@ -14,6 +14,8 @@ export type Tracks = Record<number, Frame[]>;
 export interface PartValues {
   /** Where it rests, from what it hangs on. */
   place: [number, number, number];
+  /** How it is turned at rest. Effects that were saved before it was kept do not have it. */
+  turn?: [number, number, number, number];
   rest: Tracks;
   /** By the name of the animation, in small letters. */
   changes: Record<string, Tracks>;
@@ -40,11 +42,15 @@ export const tracksIn = (animation: Animation, node: Part) => animation.nodes.fi
 const isShape = (node: Part): node is KotOR.OdysseyModelNodeMesh => !!(node.nodeType & Nodes.Mesh);
 const isEmitter = (node: Part): node is KotOR.OdysseyModelNodeEmitter => !!(node.nodeType & Nodes.Emitter);
 
+export const turnOf = ({ quaternion: { x, y, z, w } }: Part): NonNullable<PartValues["turn"]> => [x, y, z, w];
+/** One turn can be written two ways. */
+const sameTurn = (a: PartValues["turn"], b: PartValues["turn"]): boolean => !a || !b || [1, -1].some((way) => a.every((value, i) => Math.abs(value - b[i] * way) < 1e-5));
+
 export function valuesOf(model: KotOR.OdysseyModel, node: Part): PartValues {
   const tracks = (controllers: Part["controllers"], isRest: boolean): Tracks => {
     const all: Tracks = {};
     for (const [type, { data }] of controllers) {
-      // A part's own place is kept apart, and no setting turns it.
+      // A part's own place and turn are kept apart.
       if (!data?.length || (isRest && (type === Values.Position || type === Values.Orientation))) continue;
       all[type] = (data as KotOR.IOdysseyControllerFrameGeneric[]).map(plain);
     }
@@ -57,6 +63,7 @@ export function valuesOf(model: KotOR.OdysseyModel, node: Part): PartValues {
   }
   return {
     place: [node.position.x, node.position.y, node.position.z],
+    turn: turnOf(node),
     rest: tracks(node.controllers, true),
     changes,
     ...(isShape(node) && { picture: node.textureMap1 }),
@@ -65,7 +72,7 @@ export function valuesOf(model: KotOR.OdysseyModel, node: Part): PartValues {
 }
 
 /** Have a part be as these values say, and nothing else. */
-export function putValues(model: KotOR.OdysseyModel, node: Part, { place, rest, changes, picture, updateMode }: PartValues): void {
+export function putValues(model: KotOR.OdysseyModel, node: Part, { place, turn, rest, changes, picture, updateMode }: PartValues): void {
   const put = (controllers: Part["controllers"], tracks: Tracks, isRest: boolean): void => {
     for (const type of [...controllers.keys()]) {
       if (!(type in tracks) && !(isRest && (type === Values.Position || type === Values.Orientation))) controllers.delete(type);
@@ -79,6 +86,7 @@ export function putValues(model: KotOR.OdysseyModel, node: Part, { place, rest, 
     }
   };
   if ([node.position.x, node.position.y, node.position.z].some((value, i) => value !== place[i])) KotOR.setNodeRestPosition(node, { x: place[0], y: place[1], z: place[2] });
+  if (turn && !sameTurn(turn, turnOf(node))) KotOR.setNodeRestOrientation(node, { x: turn[0], y: turn[1], z: turn[2], w: turn[3] });
   put(node.controllers, rest, true);
   for (const animation of model.animations) {
     const tracks = changes[animation.name.toLowerCase()];
@@ -113,7 +121,7 @@ function sameTracks(a: Tracks, b: Tracks): boolean {
 /** Whether two are the same, give or take what saving a model rounds off. */
 export function sameValues(a: PartValues, b: PartValues): boolean {
   const animations = Object.keys(a.changes);
-  return a.place.every((value, i) => near(value, b.place[i])) && sameTracks(a.rest, b.rest)
+  return a.place.every((value, i) => near(value, b.place[i])) && sameTurn(a.turn, b.turn) && sameTracks(a.rest, b.rest)
     && animations.length === Object.keys(b.changes).length && animations.every((name) => !!b.changes[name] && sameTracks(a.changes[name], b.changes[name]))
     && (a.picture ?? "").toLowerCase() === (b.picture ?? "").toLowerCase() && a.updateMode === b.updateMode;
 }

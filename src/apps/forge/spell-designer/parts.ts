@@ -126,6 +126,12 @@ export function missingValues(node: KotOR.OdysseyModelNode): { type: number; lab
 /** Whether a script says how long it stays. */
 export const isLasting = (model: KotOR.OdysseyModel): boolean => model.animations.some(({ name }) => name.toLowerCase() === LOOPS);
 
+/** Whether an effect bends what is behind it. The games do that by the kind of model, with all of its particles or with none. */
+export const isBending = ({ modelHeader }: KotOR.OdysseyModel): boolean => modelHeader.classification === KotOR.OdysseyModelClass.TILE;
+export function setBends({ modelHeader }: KotOR.OdysseyModel, bends: boolean): void {
+  modelHeader.classification = bends ? KotOR.OdysseyModelClass.TILE : KotOR.OdysseyModelClass.EFFECT;
+}
+
 /** When the bursts go off, by animation. */
 export function burstsOf(model: KotOR.OdysseyModel): { animation: KotOR.OdysseyModelAnimation; index: number; time: number }[] {
   return model.animations.flatMap((animation) => (animation.events ?? [])

@@ -16,11 +16,13 @@ export interface LayerSettings {
   size?: number;
   amount?: number;
   speed?: number;
-  /** From one end of a beam or a bolt to the other. */
+  /** From one end of a beam or a bolt to the other, or how far a jet goes. */
   length?: number;
   /** In seconds. */
   starts?: number;
   lasts?: number;
+  /** The same kind of thing in another shape: each number makes one of its own. */
+  shuffle?: number;
   /** The pictures of its particles that have a color of their own, which goes before they take another. */
   colored?: string[];
 }
