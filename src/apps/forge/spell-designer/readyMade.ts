@@ -106,7 +106,7 @@ class Maker {
   /** A bolt or a straight beam, there while the keys give it a width. */
   bolt(name: string, color: Rgb, widths: readonly Key[], to: readonly [number, number, number], height: number, { picture = "fx_lightning", isStraight = false } = {}): Part {
     const bolt = this.at(addEmitter(this.model, this.parent, name,
-      { updateMode: "Lightning", renderMode: "Linked", textureResRef: picture, twoSidedTex: 1, nFlags: PLAIN, branchCount: 1, controlPTSmoothing: 0 },
+      { updateMode: "Lightning", renderMode: "Linked", textureResRef: picture, twoSidedTex: 1, nFlags: PLAIN, branchCount: isStraight ? 0 : 1, controlPTSmoothing: 0 },
       {
         BirthRate: 0, LifeExp: 1, Velocity: 0, RandomVelocity: 0, Spread: 0, XSize: 0, YSize: 0, SizeStart: 0, SizeMid: 0, SizeEnd: 0, AlphaMid: 1, AlphaEnd: 1, ColorStart: color, ColorMid: color, ColorEnd: color,
         ...(isStraight

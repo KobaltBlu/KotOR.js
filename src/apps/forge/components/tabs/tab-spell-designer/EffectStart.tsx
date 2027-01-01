@@ -1,5 +1,6 @@
 import React, { useId, useMemo, useRef, useState } from "react";
 import sigil from "@assets/forge/effects/eclipse/fx_eclsigil.png";
+import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import { onFindKey, PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
@@ -35,6 +36,7 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
   return (
     <div className="tab-spell-builder effect-start">
       <h1>New Effect Model</h1>
+      <ForgeButton className="effect-start__help" onClick={() => void executeCommand("forge.help.effects")}>How to Make Effects</ForgeButton>
       {!hasProject && <p className="effect-start__say" role="status">Effects are kept in a project. Use File, Open Project or New Project first.</p>}
       {tab.problem && <p className="effect-start__say effect-start__problem" role="alert">{tab.problem}</p>}
       {tab.isStarting && <p className="effect-start__say" role="status">Putting it into the project…</p>}

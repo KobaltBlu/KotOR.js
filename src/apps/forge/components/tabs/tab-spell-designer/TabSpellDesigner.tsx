@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useReducer, useRef } from "react";
+import { executeCommand } from "@apps/forge/commands/forgeCommands";
 import { EffectStart } from "@apps/forge/components/tabs/tab-spell-designer/EffectStart";
 import { EffectTimeline } from "@apps/forge/components/tabs/tab-spell-designer/EffectTimeline";
 import { StageHandles } from "@apps/forge/components/tabs/tab-spell-designer/StageHandles";
@@ -15,7 +16,7 @@ import { ForgeButton, ForgeNumberField, ForgeSelect } from "@apps/forge/componen
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
 import type { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import type { ModelPlace } from "@apps/forge/spell-builder/ownEffects";
-import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
+import { APART_LIMITS, type TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 import "@/apps/forge/components/tabs/tab-spell-builder/TabSpellBuilder.scss";
 import "@/apps/forge/components/tabs/tab-spell-designer/TabSpellDesigner.scss";
 
@@ -81,6 +82,16 @@ export function TabSpellDesigner(props: BaseTabProps) {
           <ForgeSelect id={`${id}-place`} value={tab.place} title="On the stage. Each spell has its own say in this" onChange={(e) => tab.setPlace(e.target.value as ModelPlace)}>
             {Object.entries(PLACES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </ForgeSelect>
+          <label className="tab-spell-builder__check" title="Show who an effect goes to, for beams and jets">
+            <input type="checkbox" checked={tab.isToSomeone} onChange={(e) => tab.setToSomeone(e.target.checked)} />
+            Second Person
+          </label>
+          {tab.isToSomeone && (
+            <>
+              <ForgeNumberField id={`${id}-apart`} aria-label="Meters to the second person" className="forge-input tab-spell-designer__seconds" min={APART_LIMITS[0]} max={APART_LIMITS[1]} step="0.5" value={tab.apart} onCommit={(apart) => tab.setApart(apart)} />
+              <label htmlFor={`${id}-apart`}>meters away</label>
+            </>
+          )}
           {tab.lasts && (
             <>
               <label htmlFor={`${id}-seconds`}>For</label>
@@ -88,12 +99,11 @@ export function TabSpellDesigner(props: BaseTabProps) {
               <span>seconds</span>
             </>
           )}
-          {stage && (
-            <span className="tab-spell-builder__stage-buttons">
-              <ForgeButton onClick={() => stage.camera.reset()}>Reset View</ForgeButton>
-              <ForgeButton title="Let the game go, for a fight or a module preview" onClick={() => tab.closeStage()}>Close Stage</ForgeButton>
-            </span>
-          )}
+          <span className="tab-spell-builder__stage-buttons">
+            {stage && <ForgeButton onClick={() => stage.camera.reset()}>Reset View</ForgeButton>}
+            {stage && <ForgeButton title="Let the game go, for a fight or a module preview" onClick={() => tab.closeStage()}>Close Stage</ForgeButton>}
+            <ForgeButton title="How to make effects" onClick={() => void executeCommand("forge.help.effects")}>Help</ForgeButton>
+          </span>
         </div>
         {tab.problem && <p className="tab-spell-builder__problem" role="alert">{tab.problem}</p>}
         <StageView

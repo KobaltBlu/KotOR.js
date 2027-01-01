@@ -5,6 +5,7 @@ import type { Rgb } from "@apps/forge/spell-designer/drawPicture";
 import type { Place } from "@apps/forge/spell-designer/editLayers";
 import { partsIn, pointOf, type Layer, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { colorsOf, layerAsCame, SETTING_LIMITS, settingsFor, timesOf } from "@apps/forge/spell-designer/layerSettings";
+import { lengthFor, reachOf } from "@apps/forge/spell-designer/reach";
 import { isBending } from "@apps/forge/spell-designer/parts";
 import { PIECE_SOURCES } from "@apps/forge/spell-designer/pieces";
 import { keepTemplate, listTemplates, LONGEST_NAME, templateNamed, templateNameProblem } from "@apps/forge/spell-designer/templates";
@@ -61,6 +62,22 @@ function TimesRow({ tab, layer, which, label, title }: LayerProps & { which: typ
       <ForgeNumberField className="forge-input" aria-label={`${label}, percent`} min={least * 100} max={most * 100} step="5" value={percent} onCommit={(next) => next > 0 && set(next / 100)} />
       <span>%</span>
     </Row>
+  );
+}
+
+/** How far a layer's beams go. What a spell plays can't be stretched, so it has to be far enough here. */
+function ReachNote({ tab, layer }: LayerProps) {
+  const reach = reachOf(tab.odysseyModel, layer);
+  if (!reach) return null;
+  const { apart, isToSomeone } = tab;
+  const [least, most] = SETTING_LIMITS.length;
+  const length = Number(Math.min(most, Math.max(least, lengthFor(reach, layer.settings.length ?? 1, apart))).toFixed(3));
+  const isThere = Math.abs(reach.to - apart) < 0.05;
+  return (
+    <div className="layer-panel__reach">
+      <span>It goes {Number(reach.to.toFixed(1))} meters forward, however far away the target is.</span>
+      {isToSomeone && !isThere && <ForgeButton size="sm" title={`Make it ${apart} meters long`} onClick={() => void tab.changeLayer(layer.name, { length }, true)}>Reach Second Person</ForgeButton>}
+    </div>
   );
 }
 
@@ -183,6 +200,7 @@ export function LayerPanel({ tab, layer }: LayerProps) {
       {layer.type === "bend" && !isBending(model) && <p className="part-details__say tab-spell-builder__warning" role="status">This is drawn as a plain picture here. Bend only works in an effect with nothing else in it, which a spell can play along with this one.</p>}
       {TIMES.some(([which]) => offered.has(which)) && <h3>How Much</h3>}
       {TIMES.filter(([which]) => offered.has(which)).map(([which, label, title]) => <TimesRow key={which} tab={tab} layer={layer} which={which} label={label} title={title} />)}
+      {offered.has("length") && <ReachNote tab={tab} layer={layer} />}
 
       <h3>Time</h3>
       {times && offered.has("starts") && <SecondsRow tab={tab} layer={layer} which="starts" label="Starts" title="After the effect begins" value={times.starts} />}

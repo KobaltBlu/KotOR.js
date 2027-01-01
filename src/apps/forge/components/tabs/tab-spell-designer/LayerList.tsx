@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { useRowDrag } from "@apps/forge/components/tabs/tab-spell-designer/dragging";
 import { EffectOut } from "@apps/forge/components/tabs/tab-spell-designer/EffectOut";
 import { onArrow } from "@apps/forge/components/tabs/tab-spell-designer/PartList";
+import { ProblemCount } from "@apps/forge/components/tabs/tab-spell-designer/EffectProblems";
 import { ForgeButton } from "@apps/forge/components/ui";
 import { PIECE_TYPES } from "@apps/forge/spell-designer/pieceTypes";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
@@ -78,6 +79,7 @@ export function LayerList({ tab }: { tab: TabSpellDesignerState }) {
           <ForgeButton size="sm" onClick={() => tab.showAll()}>Show All</ForgeButton>
         </div>
       )}
+      <ProblemCount tab={tab} />
       <EffectOut tab={tab} />
     </div>
   );

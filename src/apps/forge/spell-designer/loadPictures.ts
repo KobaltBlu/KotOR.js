@@ -1,6 +1,6 @@
 import * as KotOR from "@apps/forge/KotOR";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
-import type { PictureFacts } from "@apps/forge/spell-designer/checkEffect";
+import type { ModelFacts, PictureFacts } from "@apps/forge/spell-designer/checkEffect";
 import { fitSize, picturesIn, type EffectPicture, type PictureUse } from "@apps/forge/spell-designer/pictures";
 import { FORGE_PICTURES } from "@apps/forge/spell-designer/startEffect";
 import { listDirectoryResrefs, ModalResRefBrowserState } from "@apps/forge/states/modal/ModalResRefBrowserState";
@@ -84,4 +84,13 @@ export async function lookUpPictures(names: readonly string[]): Promise<Map<stri
     return [name, [TPC, TGA].some((type) => KotOR.ResourceLoader.hasOverrideFile(type, name)) ? { isLoose: true } : { isMissing: true }];
   }));
   return new Map(facts);
+}
+
+/** Where each model that an effect throws is. */
+export async function lookUpModels(names: readonly string[]): Promise<Map<string, ModelFacts>> {
+  const game = new Set(ModalResRefBrowserState.loadKeyResrefs("mdl").map((name) => name.toLowerCase()));
+  return new Map(await Promise.all(names.map(async (name): Promise<[string, ModelFacts]> => {
+    if (game.has(name) || await ProjectFileSystem.locate(`${name}.mdl`)) return [name, {}];
+    return [name, KotOR.ResourceLoader.hasOverrideFile(KotOR.ResourceTypes.mdl, name) ? { isLoose: true } : { isMissing: true }];
+  })));
 }

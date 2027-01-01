@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useState } from "react";
 import { TextureCanvas } from "@apps/forge/components/texture-canvas/TextureCanvas";
+import { EffectProblems } from "@apps/forge/components/tabs/tab-spell-designer/EffectProblems";
 import { ForgeButton, ForgeInput } from "@apps/forge/components/ui";
 import * as KotOR from "@apps/forge/KotOR";
 import { picturesOf } from "@apps/forge/spell-designer/parts";
@@ -42,6 +43,7 @@ export function EffectDetails({ tab }: { tab: TabSpellDesignerState }) {
       <h2>{KotOR.modelName(model)}</h2>
       <p>{tab.lasts ? "Lasts for as long as a spell says." : "Plays once."} Pick a {isInParts ? "part" : "layer"} on the left to change it.</p>
       {!isInParts && tab.parts.length > 0 && <ForgeButton title="What it is made of, without layers" onClick={() => tab.openParts()}>Edit All Parts</ForgeButton>}
+      {tab.problems.length > 0 && <><h3>To Look At</h3><EffectProblems tab={tab} problems={tab.problems} /></>}
       {model.animations.length > 0 && <h3>Length</h3>}
       {model.animations.map((animation) => <LengthRow key={animation.name} tab={tab} animation={animation} />)}
       <h3>Pictures</h3>

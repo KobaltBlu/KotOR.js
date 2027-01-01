@@ -50,6 +50,12 @@ export function PickList<T>({ label, items, keyOf, picked, onPick, onAdd, listRe
     return () => observer.disconnect();
   }, [measure, ref]);
 
+  // Another search begins at the top, where what fits best is.
+  const shown = `${items.length} ${items.length ? keyOf(items[0]) : ""}`;
+  useLayoutEffect(() => {
+    if (ref.current) ref.current.scrollTop = 0;
+  }, [shown, ref]);
+
   // What is picked stays in view, when it is picked and when the list gets shorter.
   useEffect(() => {
     const el = ref.current;

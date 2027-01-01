@@ -18,6 +18,7 @@ import { onEditKey, type EditKeys } from "@apps/forge/spell-builder/editKeys";
 import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
+import { goesToSomeone } from "@apps/forge/spell-designer/reach";
 import { checkEffect, chunkOf, type EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
 import { loadEffectFile, saveEffectFile } from "@apps/forge/spell-designer/effectFile";
@@ -27,7 +28,7 @@ import { effectWith, giveEffect, planExport, writeExport, type ExportPlan } from
 import { beginLayers, findLayers, matchLayers, partsIn, pointOf, renameInLayers, type Layer, type LayerCame, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { changeLength, changeSettings, layerAsCame, particlePictures, takeUpChanges, tintsOf, type PictureTint } from "@apps/forge/spell-designer/layerSettings";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
-import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
+import { lookUpModels, lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
 import { filmPiece } from "@apps/forge/spell-designer/filmPiece";
@@ -49,6 +50,10 @@ import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge
 const REPEAT_MS = 500;
 /** A slider or a color being dragged is shown once it rests this long. */
 const SETTLE_MS = 120;
+/** How long nothing has to change before it is looked over. */
+const CHECK_MS = 500;
+/** Meters that two people on the stage can be from one another. */
+export const APART_LIMITS = [2, 10] as const;
 /** Going through a list with the arrow keys shows what one rests on. */
 const TRY_MS = 150;
 const TITLE = "Spell Designer";
@@ -111,6 +116,10 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** How long an effect that lasts is shown, in seconds. */
   seconds = 4;
   repeat = true;
+  /** Meters to the second person, while there is one to be seen. */
+  apart = 5;
+  /** What will not be in the game as it was meant, as of a moment ago. */
+  problems: EffectProblem[] = [];
   speed = 1;
   /** Whether the stage has handles to move, aim and widen the selected part. */
   hasHandles = true;
@@ -127,6 +136,14 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   readonly #drawn = new Set<string>();
   /** Those the saved effect has. */
   #savedTints: string[] = [];
+
+  /** Whether someone it goes to is shown, once that was chosen. */
+  #isToSomeone?: boolean;
+  /** How far apart the two are that the camera looks at. It looks at one alone without it. */
+  #framed?: number;
+  #checking?: ReturnType<typeof setTimeout>;
+  /** Counts the checks, so that an older one does not come after a newer. */
+  #checks = 0;
 
   /** The effect with the piece that is tried in it. */
   #trial?: KotOR.OdysseyModel;
@@ -255,6 +272,9 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** What the effect is made of, each to be changed as one. */
   get layers(): readonly Layer[] { return this.#effect?.layers ?? (this.odysseyModel ? findLayers(this.odysseyModel) : []); }
 
+  layerWith(part: string): Layer | undefined {
+    return this.layers.find((layer) => partsIn(this.odysseyModel, layer).some(({ name }) => name === part));
+  }
   get layer(): Layer | undefined { return this.selectedLayer === undefined ? undefined : this.layers.find(({ name }) => name === this.selectedLayer); }
 
   selectLayer(name: string | undefined): void {
@@ -984,6 +1004,28 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   /** Whether the effect stays for as long as a script says. */
   get lasts(): boolean { return !!this.odysseyModel && isLasting(this.odysseyModel); }
 
+  /** Whether the stage shows a second person in front of who the effect is on. Beams and jets have one unless it was turned off. */
+  get isToSomeone(): boolean { return this.#isToSomeone ?? (!!this.odysseyModel && goesToSomeone(this.#trial ?? this.odysseyModel)); }
+  setToSomeone(isToSomeone: boolean): void {
+    this.#isToSomeone = isToSomeone;
+    this.#restart();
+  }
+  setApart(apart: number): void {
+    const [least, most] = APART_LIMITS;
+    this.apart = Math.min(most, Math.max(least, apart));
+    this.#restart();
+  }
+
+  /** How far apart the two should be seen, if both should. */
+  get #apart(): number | undefined { return this.isToSomeone ? this.apart : undefined; }
+  #frame(): void {
+    const apart = this.#apart;
+    if(!this.stage || apart === this.#framed) return;
+    this.#framed = apart;
+    if(apart === undefined) this.stage.watchTarget();
+    else this.stage.watchBoth(apart);
+  }
+
   setPlace(place: ModelPlace): void {
     this.place = place;
     this.#restart();
@@ -1126,11 +1168,30 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     return [...rest, { name: `${modelName}.mdx`, bytes: mdx }, { name: `${modelName}.mdl`, bytes: mdl }];
   }
 
+  async #findProblems(): Promise<EffectProblem[]> {
+    const chunks = [...new Set(this.parts.map(({ node }) => chunkOf(node)).filter(Boolean))];
+    const [pictures, models] = await Promise.all([lookUpPictures(picturesOf(this.odysseyModel)), lookUpModels(chunks)]);
+    return checkEffect(this.odysseyModel, this.modelName, (name) => pictures.get(name) ?? {}, (name) => models.get(name) ?? {});
+  }
+  /** Look it over while it is worked on. One with nothing in it yet has nothing wrong. */
+  async #check(): Promise<void> {
+    const check = ++this.#checks;
+    if(this.isDestroyed || !this.odysseyModel || !ProjectFileSystem.hasRoot()) return;
+    try{
+      const problems = this.parts.length ? await this.#findProblems() : [];
+      if(check !== this.#checks || this.isDestroyed) return;
+      this.problems = problems;
+      this.#changed();
+    }catch(e){
+      console.error("TabSpellDesignerState.check", e);
+    }
+  }
+
   /** What to look at before it is exported, and the files that would go. */
   async checkExport(): Promise<{ problems: EffectProblem[]; files: string[] }> {
     if(!ProjectFileSystem.hasRoot()) throw new Error("Effects are kept in a project. Open one first.");
-    const [pictures, files] = await Promise.all([lookUpPictures(picturesOf(this.odysseyModel)), this.#exported()]);
-    return { problems: checkEffect(this.odysseyModel, this.modelName, (name) => pictures.get(name) ?? {}), files: [...files.map(({ name }) => name), "visualeffects.2da"] };
+    const [problems, files] = await Promise.all([this.#findProblems(), this.#exported()]);
+    return { problems, files: [...files.map(({ name }) => name), "visualeffects.2da"] };
   }
 
   /** Ask for a folder, and see what an export would do there. Nothing when none was picked. */
@@ -1176,8 +1237,10 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
       this.#send();
       this.stage.setTables({ effects: table.toExportBuffer() });
       this.#pausedByHiding = false;
-      if(this.held === undefined) this.stage.play(ncs);
-      else await this.stage.playTo(ncs, this.held);
+      this.#frame();
+      const how = { apart: this.#apart };
+      if(this.held === undefined) this.stage.play(ncs, how);
+      else await this.stage.playTo(ncs, this.held, how);
       if(!this.visible) this.#hidden();
     }catch(e){
       if(asked !== this.#asked) return;
@@ -1211,6 +1274,8 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     this.#sentAs = undefined;
     clearTimeout(this.#settling);
     if(this.stage) this.#settling = setTimeout(() => this.#showChange(), SETTLE_MS);
+    clearTimeout(this.#checking);
+    this.#checking = setTimeout(() => void this.#check(), CHECK_MS);
     this.#changed();
   }
 
@@ -1218,7 +1283,7 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     if(!this.stage) return;
     const { isPlaying } = this.stage;
     // Its name or how it plays may be new too, so that needs more than the model.
-    if(!isPlaying || this.held !== undefined || KotOR.modelName(this.odysseyModel) !== this.#lastSent){
+    if(!isPlaying || this.held !== undefined || this.#apart !== this.#framed || KotOR.modelName(this.odysseyModel) !== this.#lastSent){
       this.#showAgain();
       return;
     }
@@ -1245,6 +1310,7 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
       this.stage = stage;
       this.#sentAs = this.#lastSent = undefined;
       stage.watchTarget();
+      this.#framed = undefined;
       stage.setSpeed(this.speed);
       stage.onChange = () => this.#changed();
       stage.onEnd = () => this.#again();

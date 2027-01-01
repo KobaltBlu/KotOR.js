@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { EffectProblems } from "@apps/forge/components/tabs/tab-spell-designer/EffectProblems";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
 import type { EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import type { FileFate, PlannedFile } from "@apps/forge/spell-designer/exportEffect";
@@ -31,20 +32,6 @@ export function useDoing(name: string) {
   return { isBusy, refused, doing };
 }
 
-function Problems({ problems, onShow }: { problems: EffectProblem[]; onShow: (part: string) => void }) {
-  if (!problems.length) return <p role="status">Nothing looks wrong with it.</p>;
-  return (
-    <ul className="export-dialog__problems">
-      {problems.map(({ part, says }) => (
-        <li key={says}>
-          <span>{says}</span>
-          {part && <ForgeButton size="sm" aria-label={`Show ${part}`} onClick={() => onShow(part)}>Show Part</ForgeButton>}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 /** What to look at before the effect goes into the game, where it goes, and what that changes there. */
 export function ExportDialog({ tab, onHide }: { tab: TabSpellDesignerState; onHide: () => void }) {
   const [checked, setChecked] = useState<{ problems: EffectProblem[]; files: string[] }>();
@@ -67,7 +54,7 @@ export function ExportDialog({ tab, onHide }: { tab: TabSpellDesignerState; onHi
         {!isDone && checked && (
           <>
             <h3>Checks</h3>
-            <Problems problems={checked.problems} onShow={(part) => { tab.select(part); onHide(); }} />
+            {checked.problems.length ? <EffectProblems tab={tab} problems={checked.problems} onShow={onHide} /> : <p role="status">Nothing looks wrong with it.</p>}
           </>
         )}
         {!isDone && !plan && checked && (

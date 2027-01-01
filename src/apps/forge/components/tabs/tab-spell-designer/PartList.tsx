@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from "react";
 import { useRowDrag } from "@apps/forge/components/tabs/tab-spell-designer/dragging";
 import { EffectOut } from "@apps/forge/components/tabs/tab-spell-designer/EffectOut";
+import { ProblemCount } from "@apps/forge/components/tabs/tab-spell-designer/EffectProblems";
 import { ForgeButton, ForgeDropdown } from "@apps/forge/components/ui";
 import { PART_KINDS } from "@apps/forge/spell-designer/parts";
 import { PRESETS } from "@apps/forge/spell-designer/presets";
@@ -121,6 +122,7 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
           <ForgeButton size="sm" onClick={() => tab.showAll()}>Show All</ForgeButton>
         </div>
       )}
+      <ProblemCount tab={tab} />
       <EffectOut tab={tab} />
     </div>
   );
