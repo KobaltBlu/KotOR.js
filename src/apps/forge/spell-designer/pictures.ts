@@ -59,7 +59,7 @@ export function resize({ pixels, ...from }: Pixels, to: { width: number; height:
       for (const [row, high] of down[y]) {
         for (const [column, wide] of across[x]) {
           const at = (row * from.width + column) * 4;
-          // What can't be seen has no say in the colour.
+          // What can't be seen has no say in the color.
           const seen = (pixels[at + 3] / 255) * high * wide;
           for (let i = 0; i < 3; i++) sum[i] += pixels[at + i] * seen;
           sum[3] += seen;

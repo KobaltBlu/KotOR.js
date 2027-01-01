@@ -19,7 +19,9 @@ const keys = (id: string): string => {
   return shortcut ? ` (${shortcut})` : "";
 };
 
-const SECTIONS: Array<{ title: string; points: () => string[] }> = [
+interface GuideSection { title: string; points: () => string[] }
+
+const SECTIONS: GuideSection[] = [
   {
     title: "Look at the game's files",
     points: () => [
@@ -61,7 +63,52 @@ const SECTIONS: Array<{ title: string; points: () => string[] }> = [
   },
 ];
 
-function ModalGuide({ modal }: { modal: ModalState }) {
+const EFFECT_SECTIONS: GuideSection[] = [
+  {
+    title: "Start an effect",
+    points: () => [
+      "Effects are kept in a project, so open or make one first. Then choose Project > New Effect Model.",
+      "Start with nothing, with one of Forge's own, or with one of the game's effects. The game's own file is never changed: you work on a copy.",
+      "An effect from your project opens with its layers as you left them.",
+    ],
+  },
+  {
+    title: "Build it from layers",
+    points: () => [
+      "Add Layer opens the gallery. It has every layer of every effect in the game, Forge's own, and your templates. Pick one to see it with the rest, then press Add.",
+      "Each layer has a few settings, such as color, size, amount and when it starts. 100% is how it came, and Reset puts a setting back.",
+      "Swap puts another piece in a layer's place, and keeps its time and settings. Shuffle makes another one of the same kind.",
+      "Drag a layer on the stage to move it. Drag its bar under the stage to change when it shows.",
+      "M hides a layer and S shows it alone. That is only here: a hidden layer is still saved with the effect.",
+      "Double-click a layer to change its parts one by one.",
+    ],
+  },
+  {
+    title: "Beams and jets",
+    points: () => [
+      "Second Person shows who an effect goes to. It comes on by itself for a beam or a jet. Set how many meters away they are.",
+      "A beam that you make always goes as far as you made it, straight ahead of who it is on. Length changes how far, and Reach Second Person makes it just far enough.",
+      "For a beam that follows its target, add one of the game's own beams in the Spell Builder.",
+    ],
+  },
+  {
+    title: "Keep layers for later",
+    points: () => [
+      "Save as Template keeps a layer with its pictures. It is in the gallery in every project.",
+      "Export a template from the gallery to share it, and import one that somebody made.",
+    ],
+  },
+  {
+    title: "Before it goes into the game",
+    points: () => [
+      "A note under the list says when something may not look right in the game, such as a picture that is missing or too many particles. Show lists what it is.",
+      "Use in a Spell saves the effect and picks it in the Spell Builder, where you add sound, damage and camera shake.",
+      "Export puts the effect, its pictures and its number in visualeffects.2da into a folder, such as the game's Override folder. You see what changes first.",
+    ],
+  },
+];
+
+function ModalGuide({ modal, sections }: { modal: ModalState; sections: GuideSection[] }) {
   const [show, setShow] = useState(modal.visible);
   useEffect(() => {
     const sync = () => setShow(modal.visible);
@@ -76,7 +123,7 @@ function ModalGuide({ modal }: { modal: ModalState }) {
     <ForgeDialog show={show} onHide={() => modal.close()} size="lg" className="forge-guide">
       <ForgeDialog.Header closeButton><ForgeDialog.Title>{modal.title}</ForgeDialog.Title></ForgeDialog.Header>
       <ForgeDialog.Body>
-        {SECTIONS.map((section) => (
+        {sections.map((section) => (
           <section key={section.title}>
             <h3>{section.title}</h3>
             <ul>{section.points().map((point) => <li key={point}>{point}</li>)}</ul>
@@ -93,6 +140,16 @@ export class ModalGuideState extends ModalState {
 
   constructor() {
     super();
-    this.setView(<ModalGuide modal={this} />);
+    this.setView(<ModalGuide modal={this} sections={SECTIONS} />);
+  }
+}
+
+/** How the Spell Designer works. */
+export class ModalEffectGuideState extends ModalState {
+  title: string = "How to Make Effects";
+
+  constructor() {
+    super();
+    this.setView(<ModalGuide modal={this} sections={EFFECT_SECTIONS} />);
   }
 }

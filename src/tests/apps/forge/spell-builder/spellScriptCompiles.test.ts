@@ -29,6 +29,8 @@ function everyWay(kind: LayerKind): SpellLayer[] {
     if (save && !canBeSaved(layer)) continue;
     if (layer.near) Object.assign(layer.near, { speed, spares: isRepeated });
     layers.push({ ...layer, save });
+    if (on === 'ground') layers.push({ ...layer, id: layers.length, under: 'caster' });
+    if (layer.near) layers.push({ ...layer, id: layers.length, near: { ...layer.near, who: 'everyone' } });
   }
   return layers;
 }

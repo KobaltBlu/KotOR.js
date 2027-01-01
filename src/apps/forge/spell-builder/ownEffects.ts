@@ -117,6 +117,26 @@ export function removeLook(table: TwoDAObject, id: number): void {
   table.CellCount = table.ColumnCount * table.RowCount;
 }
 
+/** Everything the table has of an effect, to put it back later. */
+export type EffectRow = Readonly<Record<string, string>>;
+
+export function copyRow(table: TwoDAObject, id: number): EffectRow | undefined {
+  const row = rowOf(table, id);
+  if (row === undefined) return undefined;
+  const { __index, ...cells } = table.rows[row];
+  return cells;
+}
+
+/** Have an effect of one's own be as it was when its row was copied, or gone if there was none. */
+export function putRow(table: TwoDAObject, id: number, cells: EffectRow | undefined): void {
+  if (!cells) return removeLook(table, id);
+  const row = rowOf(table, id) ?? table.RowCount;
+  table.rows[row] = { ...cells, __index: row };
+  if (row < table.RowCount) return;
+  table.RowCount++;
+  table.CellCount = table.ColumnCount * table.RowCount;
+}
+
 /** The looks that cover someone, by number, called after the first effect that has each. Beams are left out: the games keep those for certain effects. */
 export function bodyLooks(table: TwoDAObject): Map<string, string> {
   const looks = new Map<string, string>();

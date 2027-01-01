@@ -32,7 +32,7 @@ function Row({ label, children }: { label: string; children: (id: string) => Rea
   return <div className="picture-dialog__row"><label htmlFor={id}>{label}</label>{children(id)}</div>;
 }
 
-/** The picture over black and over grey, as it would be in the game, with the lines of its sheet. */
+/** The picture over black and over gray, as it would be in the game, with the lines of its sheet. */
 function Preview({ picture: { width, height, pixels }, look, sheet }: { picture: Pixels; look: PictureLook; sheet: Sheet }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -55,7 +55,7 @@ function Preview({ picture: { width, height, pixels }, look, sheet }: { picture:
 }
 
 function RecipeControls({ recipe, isShape, onChange }: { recipe: PictureRecipe; isShape: boolean; onChange: (change: Partial<PictureRecipe>) => void }) {
-  const { uses } = SHAPES[recipe.shape];
+  const { uses, points: many } = SHAPES[recipe.shape];
   return (
     <>
       <Row label="Shape">{(id) => (
@@ -63,7 +63,7 @@ function RecipeControls({ recipe, isShape, onChange }: { recipe: PictureRecipe; 
           {Object.entries(SHAPES).map(([shape, { name }]) => <option key={shape} value={shape}>{name}</option>)}
         </select>
       )}</Row>
-      {uses.includes("points") && <Row label="Rays">{(id) => <ForgeNumberField id={id} min={2} max={MOST_RAYS} step="1" value={recipe.points} onCommit={(points) => onChange({ points: Math.min(MOST_RAYS, Math.max(2, Math.round(points))) })} />}</Row>}
+      {many && <Row label={many}>{(id) => <ForgeNumberField id={id} min={2} max={MOST_RAYS} step="1" value={recipe.points} onCommit={(points) => onChange({ points: Math.min(MOST_RAYS, Math.max(2, Math.round(points))) })} />}</Row>}
       {uses.map((part) => AMOUNTS[part] && (
         <Row key={part} label={AMOUNTS[part]!}>{(id) => <input id={id} type="range" min={0} max={1} step={0.05} value={recipe[part]} onChange={(e) => onChange({ [part]: Number(e.target.value) })} />}</Row>
       ))}

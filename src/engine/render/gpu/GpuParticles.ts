@@ -128,7 +128,7 @@ class GpuChunks {
   private readonly carriers = new Map<number, ChunkCarrier>();
   private lights: number[] | null = null;
 
-  constructor(private readonly parent: Mesh, private readonly resref: string, private readonly loader: () => ParticleChunkLoader | null) {}
+  constructor(private readonly parent: Mesh, private readonly resref: string, private readonly loader: () => ParticleChunkLoader | null, private readonly loading: Set<Promise<void>>) {}
 
   /** Have the model's files and textures ready before the first particle is born. */
   async preload(): Promise<void> {
@@ -178,7 +178,7 @@ class GpuChunks {
   private spawn(serial: number): ChunkCarrier {
     const carrier: ChunkCarrier = { model: null, turn: new Quaternion(), gone: false };
     this.carriers.set(serial, carrier);
-    void this.loader()?.(this.resref).then((model) => {
+    const loading = this.loader()?.(this.resref).then((model) => {
       if (!model) return;
       if (carrier.gone) {
         model.dispose();
@@ -188,7 +188,8 @@ class GpuChunks {
       this.parent.add(model);
       model.setLights(this.lights);
       model.playAnimation('impact');
-    }).catch((): void => undefined);
+    }).catch((): void => undefined).finally(() => { this.loading.delete(loading!); });
+    if (loading) this.loading.add(loading);
     return carrier;
   }
 
@@ -391,6 +392,8 @@ export class GpuParticleSystem implements ComputeJob {
   readonly emitters = new Set<GpuEmitter>();
   /** Loads chunk-emitter models; chunk emitters stay hidden without one. */
   chunkLoader: ParticleChunkLoader | null = null;
+  /** Chunk models that are on their way to the particles that carry them. */
+  readonly loadingChunks = new Set<Promise<void>>();
   readonly environment: ParticleEnvironment = { cameraPosition: new Vector3(), wind: null };
   /** Area walkmesh that bouncing particles collide with. */
   readonly collision: GpuWalkmeshCollision;
@@ -562,7 +565,7 @@ export class GpuEmitter implements GpuEmitterHandle {
     }
     system.emitters.add(this);
     if (chunk) {
-      this.chunks = new GpuChunks(this.mesh, chunk, () => system.chunkLoader);
+      this.chunks = new GpuChunks(this.mesh, chunk, () => system.chunkLoader, system.loadingChunks);
       pending.push(this.chunks.preload());
     }
   }

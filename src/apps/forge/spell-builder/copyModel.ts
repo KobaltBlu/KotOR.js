@@ -22,14 +22,18 @@ export async function loadEffectModels(): Promise<string[]> {
   ]).map(({ resref }) => resref);
 }
 
-/** Put a copy of a model into the project under a name after `effect`. Its textures stay the ones it has. */
-export async function copyModel(name: string, effect: string, taken: readonly string[]): Promise<{ name: string; path: string }> {
+/** Read a model from wherever the game finds it, as one that can be changed. */
+export async function readGameModel(name: string): Promise<KotOR.OdysseyModel> {
   const { mdl: MDL, mdx: MDX } = KotOR.ResourceTypes;
   const mdl = await KotOR.ResourceLoader.loadResource(MDL, name);
-  const model = KotOR.isTextModel(mdl)
+  return KotOR.isTextModel(mdl)
     ? KotOR.parseOdysseyModelAscii(new TextDecoder().decode(mdl))
     : KotOR.OdysseyModel.FromBuffers(mdl, await KotOR.ResourceLoader.loadResource(MDX, name), { preserveSourceBinary: false });
+}
 
+/** Put a copy of a model into the project under a name after `effect`. Its textures stay the ones it has. */
+export async function copyModel(name: string, effect: string, taken: readonly string[]): Promise<{ name: string; path: string }> {
+  const model = await readGameModel(name);
   const stem = `v_${effect.toLowerCase().replace(/[^a-z\d]+/g, "_").replace(/^_+/, "").slice(0, LONGEST_STEM).replace(/_+$/, "") || "effect"}`;
   const used = new Set(taken.map((each) => each.toLowerCase()));
   let copy = `${stem}_1`;

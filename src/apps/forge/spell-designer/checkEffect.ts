@@ -1,4 +1,5 @@
 import * as KotOR from "@apps/forge/KotOR";
+import { mostLights, mostParticles } from "@apps/forge/spell-designer/crowd";
 import { burstsOf, keysIn, kindOf, partsOf, readValue } from "@apps/forge/spell-designer/parts";
 
 /** Something about an effect that will not be in the game as it was meant. */
@@ -16,10 +17,17 @@ export interface PictureFacts {
   badSize?: { width: number; height: number };
 }
 
+/** Where a model that an effect throws is. */
+export type ModelFacts = Pick<PictureFacts, "isMissing" | "isLoose">;
+
 type Model = KotOR.OdysseyModel;
 type Node = KotOR.OdysseyModelNode;
 const { OdysseyModelControllerType: Values } = KotOR;
 const LONGEST_NAME = 16;
+/** A little over what the fullest effect of the games has at once, which is a droid that blows up. */
+const MOST_PARTICLES = 2500;
+/** How many lights the games light one thing by. */
+const MOST_LIGHTS = 3;
 
 const isTooLong = (name: string): boolean => name.length > LONGEST_NAME;
 
@@ -58,19 +66,35 @@ function whyUnseen(model: Model, node: Node): string | undefined {
   return undefined;
 }
 
-/** What to look at before an effect goes into the game. `pictureOf` knows where a picture is. */
-export function checkEffect(model: Model, name: string, pictureOf: (name: string) => PictureFacts): EffectProblem[] {
+/** What is too much of in an effect. */
+function checkCrowd(model: Model): EffectProblem[] {
+  const problems: EffectProblem[] = [];
+  const particles = mostParticles(model);
+  if (particles.count > MOST_PARTICLES) {
+    const [part, count] = particles.parts[0];
+    problems.push({ part, says: `It has about ${particles.count.toLocaleString("en-US")} particles at once, more than any effect of the games. About ${count.toLocaleString("en-US")} are from ${part}. A lower amount is easier on the game.` });
+  }
+  const lights = mostLights(model);
+  if (lights.count > MOST_LIGHTS) problems.push({ part: lights.parts[0][0], says: `${lights.count} lights are on at once. The games light a thing by ${MOST_LIGHTS} at a time, so some won't be seen.` });
+  return problems;
+}
+
+/** What to look at before an effect goes into the game. `pictureOf` and `modelOf` know where a picture or a model is. */
+export function checkEffect(model: Model, name: string, pictureOf: (name: string) => PictureFacts, modelOf: (name: string) => ModelFacts = () => ({})): EffectProblem[] {
   const problems: EffectProblem[] = [];
   const parts = partsOf(model);
   if (isTooLong(name)) problems.push({ says: `The name ${name} is too long for the games, which take ${LONGEST_NAME} letters. Save it under a shorter one.` });
   if (!parts.length) problems.push({ says: "It has no parts, so there is nothing to see." });
 
   const drawn = new Map<string, string>();
+  const thrown = new Map<string, string>();
   for (const { node } of parts) {
     const { textureResRef, textureMap1 } = node as Partial<KotOR.OdysseyModelNodeEmitter & KotOR.OdysseyModelNodeMesh>;
     const isEmitter = (node.nodeType & KotOR.OdysseyModelNodeType.Emitter) !== 0;
     const picture = (isEmitter ? textureResRef : textureMap1)?.trim().toLowerCase();
     if (picture && picture !== "null" && !drawn.has(picture)) drawn.set(picture, node.name);
+    const chunk = isEmitter ? chunkOf(node) : "";
+    if (chunk && !thrown.has(chunk)) thrown.set(chunk, node.name);
     const unseen = whyUnseen(model, node);
     if (unseen) problems.push({ part: node.name, says: `${node.name} ${unseen}` });
     // Read here as no model. The first game looks for one called that, and shows nothing.
@@ -88,5 +112,10 @@ export function checkEffect(model: Model, name: string, pictureOf: (name: string
     else if (isLoose) problems.push({ part, says: `The picture ${picture} is only in your own Override folder, so it is not exported. Others need it too.` });
     else if (badSize) problems.push({ part, says: `The picture ${picture} is ${badSize.width} by ${badSize.height}. The original games need sides like 128 or 256.` });
   }
-  return problems;
+  for (const [chunk, part] of thrown) {
+    const { isMissing, isLoose } = modelOf(chunk);
+    if (isMissing) problems.push({ part, says: `${part} throws the model ${chunk}, which is in neither the project nor the game.` });
+    else if (isLoose) problems.push({ part, says: `${part} throws the model ${chunk}, which is only in your own Override folder, so it is not exported. Others need it too.` });
+  }
+  return [...problems, ...checkCrowd(model)];
 }

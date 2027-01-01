@@ -526,6 +526,15 @@ export class CreatureAnimationService {
       this.host.animationState.index != ModuleCreatureAnimState.PAUSE_INJ
     ){
       this.host.setAnimationState(ModuleCreatureAnimState.PAUSE_INJ);
+    }else if(
+      !this.host.combatData.combatState &&
+      this.host.animationState.index == ModuleCreatureAnimState.PAUSE_INJ &&
+      isPauseAnimation(this.host.animationState.animation) &&
+      !this.looksInjured() &&
+      GameState.PartyManager?.party?.includes(this.host)
+    ){
+      // The party straightens up once healed, or when a save kept the hurt pose.
+      this.host.setAnimationState(ModuleCreatureAnimState.PAUSE);
     }
   }
 
