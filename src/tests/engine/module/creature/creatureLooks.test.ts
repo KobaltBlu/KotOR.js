@@ -90,6 +90,39 @@ describe('an injured leader', () => {
   });
 });
 
+describe('the hurt way of standing', () => {
+  const stand = ({ injured = false, inParty = true, combatState = false, mode = EngineMode.INGAME }) => {
+    const host: any = {
+      combatData: { combatState }, isInjured: () => injured, setAnimationState: jest.fn(),
+      animationState: { index: ModuleCreatureAnimState.PAUSE_INJ, animation: { name: 'pauseinj', pause: '1' } },
+    };
+    (GameState as any).PartyManager = { party: inParty ? [host] : [] };
+    (GameState as any).Mode = mode;
+    new CreatureAnimationService(host).promoteIdleCombatAnimation();
+    return host.setAnimationState.mock.calls.flat();
+  };
+
+  it('ends for a party member who is no longer hurt', () => {
+    expect(stand({})).toEqual([ModuleCreatureAnimState.PAUSE]);
+  });
+
+  it('ends for a hurt leader in free look', () => {
+    expect(stand({ injured: true, mode: EngineMode.FREELOOK })).toEqual([ModuleCreatureAnimState.PAUSE]);
+  });
+
+  it('goes on while they are hurt', () => {
+    expect(stand({ injured: true })).toEqual([]);
+  });
+
+  it('gives way to the ready stance in a fight', () => {
+    expect(stand({ combatState: true })).toEqual([ModuleCreatureAnimState.READY]);
+  });
+
+  it('is left alone on anyone outside the party', () => {
+    expect(stand({ inParty: false })).toEqual([]);
+  });
+});
+
 describe('a pose that follows another', () => {
   const progress = (run: object) => (new CreatureAnimationService({
     model: { animationManager: { getActiveBaseRun: () => run } },
