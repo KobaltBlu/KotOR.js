@@ -11,8 +11,8 @@ export interface PickedFileType { description: string; mime: string; extension: 
 /** Backing out of the file window is no failure. */
 export const isPickCancelled = (error: unknown): boolean => (error as { name?: string })?.name === "AbortError";
 
-export async function writePickedFile(suggestedName: string, content: string, type: PickedFileType): Promise<void> {
-  const bytes = new TextEncoder().encode(content);
+export async function writePickedFile(suggestedName: string, content: string | Uint8Array, type: PickedFileType): Promise<void> {
+  const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content as Uint8Array<ArrayBuffer>;
   if (typeof window !== "undefined" && typeof window.showSaveFilePicker === "function") {
     const handle = await window.showSaveFilePicker({
       suggestedName,

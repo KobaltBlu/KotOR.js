@@ -214,6 +214,13 @@
     }
   }
 
+  &__template {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px 0;
+  }
+
   &__say {
     margin: 0;
     padding: 6px 10px 0;

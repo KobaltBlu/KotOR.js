@@ -30,6 +30,7 @@ import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-design
 import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
+import { filmPiece } from "@apps/forge/spell-designer/filmPiece";
 import type { Piece } from "@apps/forge/spell-designer/pieces";
 import type { Preset } from "@apps/forge/spell-designer/presets";
 import { coloredOf, putTints, removeTints, unusedInProject } from "@apps/forge/spell-designer/putTints";
@@ -37,6 +38,8 @@ import { onPictureSaved, shapeNames } from "@apps/forge/spell-designer/shapes";
 import { startFromStarter } from "@apps/forge/spell-designer/startFromStarter";
 import type { Starter } from "@apps/forge/spell-designer/starters";
 import { effectNameProblem, freeEffectName, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
+import type { Template } from "@apps/forge/spell-designer/templates";
+import { onlyLayer, putTemplate, takeBack, takeTemplate, type PutFile, type ReadyTemplate } from "@apps/forge/spell-designer/useTemplate";
 import { tintedName } from "@apps/forge/spell-designer/tints";
 import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ForgeState } from "@apps/forge/states/ForgeState";
@@ -67,6 +70,9 @@ interface DesignerView extends ModelView { effect?: LayeredEffect; layer?: strin
 
 /** Puts something into an effect, the one that is open or a copy of it to look at. Returns the name of the layer to select. */
 type LayerEdit = (model: KotOR.OdysseyModel, effect: LayeredEffect) => string | undefined;
+
+/** What it takes to put a piece into an effect. */
+type ToAdd = Pick<Piece, "from" | "layer" | "pictures" | "template">;
 
 /** A piece being looked for, to add or to put in place of a layer. */
 export interface Picking {
@@ -124,6 +130,11 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
 
   /** The effect with the piece that is tried in it. */
   #trial?: KotOR.OdysseyModel;
+  /** Files that are in the project for a template that is only looked at. */
+  readonly #put = new Map<string, PutFile>();
+  /** Names of files that an effect has from a template, in any tab. Another tab that only looks at the same leaves them there. */
+  static readonly #added = new Set<string>();
+  #putting: Promise<unknown> = Promise.resolve();
   #trying?: ReturnType<typeof setTimeout>;
   #tries = 0;
 
@@ -427,7 +438,17 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     this.#changed();
   }
 
-  #endTrial(): void {
+  /** Have the effect on the stage without the piece that was looked at. The gallery stays open. */
+  stopTrying(): void {
+    if(!this.tried) return;
+    const wasTrying = this.#trial;
+    this.#endTrial();
+    if(wasTrying && this.stage) void this.play();
+    this.#changed();
+  }
+
+  #endTrial(adding?: string): void {
+    if(!adding || adding !== this.tried) this.#takeBack();
     this.#tries++;
     clearTimeout(this.#trying);
     this.tried = undefined;
@@ -436,8 +457,9 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   }
 
   /** Get a piece ready to go into the effect: its pictures are put into the project. */
-  async #prepare({ from, layer, pictures }: Pick<Piece, "from" | "layer" | "pictures">, { instead, at }: Picking): Promise<LayerEdit> {
+  async #prepare({ pictures, template, ...piece }: ToAdd, { instead, at }: Picking, isKept = false): Promise<LayerEdit> {
     for(const picture of pictures ?? []) await putPicture(picture);
+    const { from, layer } = template ? await this.#putTemplate(template, isKept) : piece;
     const was = this.layers.find(({ name }) => name === instead);
     if(was){
       const colored = await this.#draw(layerAsCame(from, layer), was.settings);
@@ -445,6 +467,47 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     }
     // A script says when one that lasts is over, so nothing in it has a time.
     return (model, effect) => copyLayer(from, layer, model, effect, isLasting(model) ? {} : { starts: at }).name;
+  }
+
+  /** Put a template's files into the project, one template at a time. */
+  #putTemplate(template: Template, isKept: boolean): Promise<ReadyTemplate> {
+    const putting = this.#putting.then(async () => {
+      const ready = await putTemplate(template);
+      if(isKept) for(const name of ready.uses) TabSpellDesignerState.#added.add(name);
+      for(const file of ready.put) this.#put.set(file.path, file);
+      return ready;
+    });
+    this.#putting = putting.catch((): undefined => undefined);
+    return putting;
+  }
+
+  /** Take the files of templates that were only looked at out of the project again. */
+  #takeBack(): void {
+    this.#putting = this.#putting.then(async () => {
+      if(!this.#put.size) return;
+      const put = [...this.#put.values()];
+      this.#put.clear();
+      try{
+        await takeBack(put, (name) => TabSpellDesignerState.#added.has(name));
+      }catch(e){
+        console.error("TabSpellDesignerState.takeBack", e);
+      }
+    });
+  }
+
+  /** What a layer is now, to keep as a template. `name` is what it will be called. */
+  async takeTemplate(layer: string, name: string): Promise<Template> {
+    await this.#coloring;
+    const { model, layer: alone } = onlyLayer(this.odysseyModel, this.layers, layer);
+    const template = await takeTemplate(model, alone, name);
+    try{
+      const still = await filmPiece({ key: "template", name, about: "", type: alone.type, source: "project", others: 0, from: model, layer: alone });
+      if(still) template.still = new Uint8Array(await still.arrayBuffer());
+    }catch(e){
+      // It is as good without a picture.
+      console.warn("TabSpellDesignerState.takeTemplate", e);
+    }
+    return template;
   }
 
   /** Show a piece as if it were in the effect, which stays as it is. */
@@ -478,19 +541,23 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
   async addPiece(piece: Piece): Promise<void> {
     const { picking } = this;
     if(!picking) return;
-    this.#endTrial();
+    // What it put in the project for a look is what it needs there.
+    this.#endTrial(piece.key);
     this.picking = undefined;
     await this.#putPiece(piece, picking, picking.instead ? `Swap ${picking.instead}` : `Add ${piece.layer.name}`);
   }
 
-  async #putPiece(piece: Pick<Piece, "from" | "layer" | "pictures">, picking: Picking, label: string): Promise<void> {
+  async #putPiece(piece: ToAdd, picking: Picking, label: string): Promise<void> {
     try{
-      const put = await this.#prepare(piece, picking);
+      const put = await this.#prepare(piece, picking, true);
       if(this.isDestroyed) return;
       this.held = undefined;
-      if(this.#editLayers(label, put)) void this.play();
+      this.#put.clear();
+      if(!this.#editLayers(label, put)) return;
+      void this.play();
     }catch(e){
       console.error("TabSpellDesignerState.putPiece", e);
+      this.#takeBack();
       this.problem = messageOf(e);
       this.#changed();
     }
@@ -1239,6 +1306,7 @@ export class TabSpellDesignerState extends ModelFileTabState<DesignerView> imple
     ForgeState.removeEventListener("onScriptNamesReady", this.#onGameData);
     this.#stopHearing();
     this.closeStage();
+    this.#takeBack();
     if(this.#drawn.size) void this.#coloring.then(() => this.#removeUnused());
   }
 }

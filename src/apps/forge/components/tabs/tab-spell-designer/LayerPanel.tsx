@@ -6,7 +6,10 @@ import type { Place } from "@apps/forge/spell-designer/editLayers";
 import { partsIn, pointOf, type Layer, type LayerSettings } from "@apps/forge/spell-designer/layers";
 import { colorsOf, layerAsCame, SETTING_LIMITS, settingsFor, timesOf } from "@apps/forge/spell-designer/layerSettings";
 import { isBending } from "@apps/forge/spell-designer/parts";
+import { PIECE_SOURCES } from "@apps/forge/spell-designer/pieces";
+import { keepTemplate, listTemplates, LONGEST_NAME, templateNamed, templateNameProblem } from "@apps/forge/spell-designer/templates";
 import { PIECE_TYPES } from "@apps/forge/spell-designer/pieceTypes";
+import { askConfirm, askText, notifyError, notifySuccess } from "@apps/forge/messages/ForgeMessages";
 import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 /** A color is drawn into pictures, so it is taken once the picker rests. */
@@ -106,6 +109,33 @@ function SecondsRow({ tab, layer, which, label, title, value }: LayerProps & { w
 
 const AXES = [["Sideways", "To the right is more"], ["Forward", "Away from who it is on, the way they face"], ["Up", "Less goes into the floor"]] as const;
 
+/** Keep a layer, to add to other effects in any project. */
+function SaveAsTemplate({ tab, layer: { name } }: LayerProps) {
+  const [isSaving, setSaving] = useState(false);
+  const save = async (): Promise<void> => {
+    try {
+      const all = await listTemplates();
+      const typed = await askText({
+        title: "Save as Template", message: "It is kept as it is now, with its pictures. Add it from the gallery in any project.", label: "Name", value: name, maxLength: LONGEST_NAME,
+        confirmLabel: "Save", problem: templateNameProblem,
+      });
+      if (typed === undefined) return;
+      const wanted = typed.trim();
+      const known = templateNamed(wanted, all);
+      if (known && !(await askConfirm({ title: `Replace ${known.name}?`, message: "There is a template by that name. Effects that have it stay as they are.", confirmLabel: "Replace", danger: true }))) return;
+      setSaving(true);
+      await keepTemplate(await tab.takeTemplate(name, wanted), known?.id);
+      notifySuccess(`${wanted} is in the gallery now, under ${PIECE_SOURCES.mine}.`);
+    } catch (e) {
+      console.error("LayerPanel.saveAsTemplate", e);
+      notifyError(`The template could not be saved. ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return <ForgeButton disabled={isSaving} title="Keep it, to add to other effects in any project" onClick={() => void save()}>{isSaving ? "Saving..." : "Save as Template..."}</ForgeButton>;
+}
+
 /** The one layer that is picked: a few settings that mean the same for each. */
 export function LayerPanel({ tab, layer }: LayerProps) {
   const id = useId();
@@ -142,6 +172,7 @@ export function LayerPanel({ tab, layer }: LayerProps) {
         <ForgeButton title="Another piece in its place, with its time and settings" onClick={() => tab.openGallery(layer.name)}>Swap...</ForgeButton>
         {offered.has("shuffle") && <ForgeButton title="Turn it and change it a little, for another one of the same kind" onClick={() => void tab.changeLayer(layer.name, { shuffle: 1 + Math.floor(Math.random() * SETTING_LIMITS.shuffle[1]) }, true)}>Shuffle</ForgeButton>}
         {layer.settings.shuffle !== undefined && <ForgeButton title="As it came" onClick={() => void tab.changeLayer(layer.name, { shuffle: undefined }, true)}>Undo Shuffle</ForgeButton>}
+        <SaveAsTemplate tab={tab} layer={layer} />
         <ForgeButton title="Every value of what it is made of" onClick={() => tab.openParts(layer.name)}>Edit Parts ({count})</ForgeButton>
       </div>
 

@@ -8,11 +8,13 @@ import { emptyEffect } from "@apps/forge/spell-designer/parts";
 import { PRESETS, type Preset } from "@apps/forge/spell-designer/presets";
 import { READY_MADE } from "@apps/forge/spell-designer/readyMade";
 import { PIECE_TYPES, type PieceType } from "@apps/forge/spell-designer/pieceTypes";
+import { TEMPLATE_GAMES, type KeptTemplate } from "@apps/forge/spell-designer/templates";
+import { openTemplate } from "@apps/forge/spell-designer/useTemplate";
 
 type Model = KotOR.OdysseyModel;
 
-export type PieceSource = "game" | "project" | "forge";
-export const PIECE_SOURCES: Record<PieceSource, string> = { game: "The game's effects", project: "This project's effects", forge: "Made with Forge" };
+export type PieceSource = "mine" | "game" | "project" | "forge";
+export const PIECE_SOURCES: Record<PieceSource, string> = { mine: "My templates", game: "The game's effects", project: "This project's effects", forge: "Made with Forge" };
 
 /** A layer that can be put into an effect, and the effect it is from. */
 export interface Piece {
@@ -32,6 +34,8 @@ export interface Piece {
   group?: string;
   /** Pictures that come with Forge, which the project needs first. */
   pictures?: readonly string[];
+  /** What it is from, for one that someone kept. */
+  template?: KeptTemplate;
 }
 
 const TYPES_KEY = "forge.spellDesigner.pieceTypes";
@@ -112,6 +116,19 @@ export function forgePieces(engine: Model["engine"]): Piece[] {
     if (!found) return [];
     const layer: Layer = { ...found, name, parts: from.rootNode.children.map((top) => top.name) };
     return [{ key: group ? `ready:${name}` : `forge:${name}`, name, ...(group && { group }), about, type: layer.type, source: "forge" as const, others: 0, from, layer, ...(pictures && { pictures }) }];
+  });
+}
+
+/** The templates someone kept, as pieces. */
+export function templatePieces(templates: readonly KeptTemplate[]): Piece[] {
+  return templates.flatMap((template) => {
+    try {
+      const { from, layer } = openTemplate(template);
+      return [{ key: `mine:${template.id}`, name: template.name, about: `template ${TEMPLATE_GAMES[template.game]}`, type: layer.type, source: "mine" as const, others: 0, from, layer, template }];
+    } catch (e) {
+      console.error(`The template ${template.name} could not be opened.`, e);
+      return [];
+    }
   });
 }
 

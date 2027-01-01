@@ -1,11 +1,15 @@
-import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { onFindKey, PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { matches, startsWords } from "@apps/forge/spell-builder/effectList";
 import { isBending } from "@apps/forge/spell-designer/parts";
-import { asListed, loadPieces, movePiece, PIECE_SOURCES, type Piece, type PieceSource } from "@apps/forge/spell-designer/pieces";
+import { asListed, loadPieces, movePiece, PIECE_SOURCES, templatePieces, type Piece, type PieceSource } from "@apps/forge/spell-designer/pieces";
 import { pictureOf } from "@apps/forge/spell-designer/piecePictures";
 import { PIECE_TYPES, type PieceType } from "@apps/forge/spell-designer/pieceTypes";
+import { listTemplates, TEMPLATE_GAMES, type KeptTemplate } from "@apps/forge/spell-designer/templates";
+import { missingFor } from "@apps/forge/spell-designer/useTemplate";
+import { ImportTemplate, TemplateTools } from "@apps/forge/components/tabs/tab-spell-designer/TemplateTools";
 import type { Picking, TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
 const TYPES = Object.entries(PIECE_TYPES) as [PieceType, string][];
@@ -38,7 +42,8 @@ export function PieceGallery({ tab, picking }: { tab: TabSpellDesignerState; pic
   const id = useId();
   const { instead, at } = picking;
   const old = tab.layers.find(({ name }) => name === instead);
-  const [pieces, setPieces] = useState<Piece[]>();
+  const [others, setOthers] = useState<Piece[]>();
+  const [mine, setMine] = useState<Piece[]>([]);
   const [progress, setProgress] = useState<{ read: number; of: number }>();
   const [problem, setProblem] = useState<string>();
   const [typed, setTyped] = useState("");
@@ -56,13 +61,28 @@ export function PieceGallery({ tab, picking }: { tab: TabSpellDesignerState; pic
     loadPieces(starts, (read, of) => {
       if (isOpen) setProgress({ read, of });
       return isOpen;
-    }).then((found) => { if (isOpen) setPieces(asListed(found)); }, (e: unknown) => {
+    }).then((found) => { if (isOpen) setOthers(asListed(found)); }, (e: unknown) => {
       console.error("PieceGallery.loadPieces", e);
       if (isOpen) setProblem(`The pieces could not be read. ${e instanceof Error ? e.message : String(e)}`);
     });
     return () => { isOpen = false; };
   }, [starts, isListing]);
 
+  const loadMine = useCallback(async (): Promise<Piece[]> => {
+    try {
+      const kept = templatePieces(await listTemplates());
+      setMine(kept);
+      return kept;
+    } catch (e) {
+      console.error("PieceGallery.loadMine", e);
+      notifyError(`Your templates could not be read. ${e instanceof Error ? e.message : String(e)}`);
+      return [];
+    }
+  }, []);
+  useEffect(() => { void loadMine(); }, [loadMine]);
+
+  // Templates do not have to wait for the effects to be taken apart.
+  const pieces = useMemo(() => (others || source === "mine" ? [...mine, ...(others ?? [])] : undefined), [mine, others, source]);
   const found = useMemo(() => {
     const all = pieces?.filter((piece) => (source === "all" || piece.source === source) && matches(typed, piece.name, piece.about, piece.group ?? "", PIECE_TYPES[piece.type])) ?? [];
     // Those with a word that begins that way are meant before those that only have it somewhere, as "ion" is in "fragmentation".
@@ -74,12 +94,26 @@ export function PieceGallery({ tab, picking }: { tab: TabSpellDesignerState; pic
   const picked = items.find(({ key }) => key === tab.tried);
   const add = (piece: Piece): void => void tab.addPiece(piece);
   const clash = picked && clashOf(picked, tab, instead);
+  const missing = useMemo(() => (picked?.template ? missingFor(picked.template) : []), [picked]);
   const ready = found.filter(({ group }) => group).length;
   const list = (piece: Piece, to: PieceType): void => {
     movePiece(piece, to);
-    setPieces((all) => all && asListed(all));
+    setOthers((all) => all && asListed(all));
     // It goes on being picked where it is now.
     if (type !== "all") setType(to);
+  };
+  /** Show a template that is new here or has another name. */
+  const showMine = async ({ id: kept }: KeptTemplate): Promise<void> => {
+    const shown = (await loadMine()).find(({ template }) => template?.id === kept);
+    setTyped("");
+    setType("all");
+    setSource("mine");
+    if (shown) tab.tryPiece(shown);
+  };
+  const forget = async (): Promise<void> => {
+    tab.stopTrying();
+    await loadMine();
+    listRef.current?.focus();
   };
   const clear = (): void => {
     setTyped("");
@@ -136,17 +170,19 @@ export function PieceGallery({ tab, picking }: { tab: TabSpellDesignerState; pic
             </PickList>
           ) : (
             <div className="tab-spell-builder__none" role="status">
-              <p>No piece fits that.</p>
+              <p>{source === "mine" && !mine.length ? "You have no templates yet. Select a layer of an effect and use Save as Template, or import one that someone gave you." : "No piece fits that."}</p>
               <ForgeButton size="sm" onClick={clear}>Show All Pieces</ForgeButton>
             </div>
           )}
       {picked && (
         <>
           <p className="piece-gallery__say">
-            {picked.source === "forge" ? `${picked.about}.` : `${picked.layer.parts.length} ${picked.layer.parts.length === 1 ? "part" : "parts"}${picked.others ? `, in ${picked.others} more ${picked.others === 1 ? "effect" : "effects"}` : ""}.`}
+            {picked.template ? `A ${PIECE_TYPES[picked.type].toLowerCase()} layer, made for ${TEMPLATE_GAMES[picked.template.game]}.` : picked.source === "forge" ? `${picked.about}.` : `${picked.layer.parts.length} ${picked.layer.parts.length === 1 ? "part" : "parts"}${picked.others ? `, in ${picked.others} more ${picked.others === 1 ? "effect" : "effects"}` : ""}.`}
           </p>
           {clash && <p className="piece-gallery__say tab-spell-builder__warning" role="status">{clash}</p>}
-          {!picked.group && (
+          {missing.length > 0 && <p className="piece-gallery__say tab-spell-builder__warning" role="status">{`This game does not have ${missing.join(", ")}, so some of it will not show.`}</p>}
+          {picked.template && <TemplateTools template={picked.template} onRenamed={showMine} onDeleted={forget} />}
+          {!picked.group && !picked.template && (
             <div className="piece-gallery__listed">
               <label htmlFor={`${id}-listed`}>Listed as</label>
               <ForgeSelect id={`${id}-listed`} value={picked.type} onChange={(e) => list(picked, e.target.value as PieceType)}>
@@ -160,6 +196,7 @@ export function PieceGallery({ tab, picking }: { tab: TabSpellDesignerState; pic
       <div className="part-list__out">
         <ForgeButton variant="primary" disabled={!picked} title="Enter, or a double click on it" onClick={() => picked && add(picked)}>{old ? "Swap" : "Add"}</ForgeButton>
         <ForgeButton title="Escape" onClick={() => tab.closeGallery()}>Cancel</ForgeButton>
+        <ImportTemplate onImported={showMine} />
       </div>
     </div>
   );

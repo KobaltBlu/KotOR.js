@@ -3,7 +3,8 @@ import * as KotOR from "@apps/forge/KotOR";
 import { readPng } from "@apps/forge/image/pngIo";
 import { copyLayer } from "@apps/forge/spell-designer/copyLayer";
 import { colorsOf, goneAt, layerAsCame, timesOf } from "@apps/forge/spell-designer/layerSettings";
-import { emptyEffect } from "@apps/forge/spell-designer/parts";
+import { gamePictures } from "@apps/forge/spell-designer/loadPictures";
+import { emptyEffect, picturesOf } from "@apps/forge/spell-designer/parts";
 import type { Piece } from "@apps/forge/spell-designer/pieces";
 import { bestStill, type Frame } from "@apps/forge/spell-designer/pickStill";
 import { FORGE_PICTURES } from "@apps/forge/spell-designer/startEffect";
@@ -144,6 +145,14 @@ export async function filmPiece(piece: Piece): Promise<Blob | undefined> {
   if (!thumbnailer) throw new Error("This browser can't draw the pictures.");
   await definePictures(thumbnailer, [...(piece.pictures ?? []), ...(piece.type === "bend" ? [LINES] : [])]);
   const { model, moments } = effectOf(piece);
+  if (piece.source === "project") {
+    // It may have been drawn over, or be from another project that has the same name for something else.
+    const game = gamePictures();
+    for (const name of picturesOf(model).filter((each) => !game.has(each))) {
+      thumbnailer.forgetPicture(name);
+      defined?.names.delete(name);
+    }
+  }
 
   const play = async (size: number, at: readonly number[], camera: Camera, isThere = true, isCarried = false): Promise<Frame[]> => {
     const scene = new KotOR.Gpu.Scene();

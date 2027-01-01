@@ -39,6 +39,8 @@ async function work(): Promise<void> {
 }
 
 async function load(piece: Piece, key: string): Promise<string | undefined> {
+  // A template has its own, as what it draws with may not be in this project.
+  if (piece.template) return piece.template.still && URL.createObjectURL(new Blob([piece.template.still as Uint8Array<ArrayBuffer>], { type: "image/webp" }));
   // A project's own pictures can be drawn over at any time.
   const isKept = piece.source !== "project";
   const known = isKept ? await get<Blob | null>(key, store).catch((): undefined => undefined) : undefined;
