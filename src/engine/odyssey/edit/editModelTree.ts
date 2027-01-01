@@ -369,13 +369,16 @@ export function reparentNode(model: OdysseyModel, node: OdysseyModelNode, parent
 function moveInAnimations(model: OdysseyModel, node: OdysseyModelNode, parent: OdysseyModelNode): void {
   const name = String(node.name).toLowerCase();
   for(const animation of model.animations ?? []){
-    const bone = animation.nodes.find((entry) => String(entry.name).toLowerCase() === name);
-    if(!bone) continue;
-    const to = animationNodeFor(model, animation, parent.name);
-    if(bone.parent === to) continue;
-    const from = bone.parent ?? animation.nodes.find((entry) => entry.children.includes(bone));
-    if(from) from.children = from.children.filter((child) => child !== bone);
-    to.children.push(bone);
-    bone.parent = to;
+    // Some of the games' models move a node twice in one clip, or have two nodes of one name. They go by number then.
+    const named = animation.nodes.filter((entry) => String(entry.name).toLowerCase() === name);
+    const numbered = named.filter((entry) => entry.nodeNumber === node.nodeNumber);
+    for(const bone of named.length > 1 && numbered.length ? numbered : named.slice(0, 1)){
+      const to = animationNodeFor(model, animation, parent.name);
+      if(bone.parent === to) continue;
+      const from = bone.parent ?? animation.nodes.find((entry) => entry.children.includes(bone));
+      if(from) from.children = from.children.filter((child) => child !== bone);
+      to.children.push(bone);
+      bone.parent = to;
+    }
   }
 }

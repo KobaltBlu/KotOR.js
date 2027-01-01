@@ -167,4 +167,38 @@ describe('the Spell Designer', () => {
     expect(keys(saved)).toBe(keys(tab.odysseyModel));
     expect(saved.animations[0].nodes.find(({ name }) => name === 'ecl_sparks')!.controllers.has(KotOR.OdysseyModelControllerType.BirthRate)).toBe(true);
   });
+
+  it('changes a layer as one step, which undo takes back with its settings', async () => {
+    const tab = await open();
+    const size = (): number => tab.odysseyModel.nodes.get('ecl_sparks')!.controllers.get(KotOR.OdysseyModelControllerType.SizeStart)!.data[0].value;
+    const before = size();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const layer = () => tab.layers.find((each) => each.name === name)!;
+    const { length } = tab.parts;
+    await tab.changeLayer(name, { size: 2 });
+    expect(tab.problem).toBeUndefined();
+    expect(size()).toBeCloseTo(before * 2, 5);
+    expect(layer().settings).toEqual({ size: 2 });
+    tab.undo();
+    expect(size()).toBeCloseTo(before, 5);
+    expect(tab.parts).toHaveLength(length);
+    expect(layer().settings).toEqual({});
+    tab.redo();
+    expect(size()).toBeCloseTo(before * 2, 5);
+    expect(layer().settings).toEqual({ size: 2 });
+  });
+
+  it('keeps a layer through new names of its parts, and takes what is changed about one as how it is', async () => {
+    const tab = await open();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const settings = () => tab.layers.find((each) => each.name === name)!.settings;
+    await tab.changeLayer(name, { size: 2 });
+    expect(tab.renameNode(partOf(tab, 'ecl_sparks').node, 'embers')).toBeUndefined();
+    expect(settings()).toEqual({ size: 2 });
+    const { node } = partOf(tab, 'embers');
+    tab.editModel('value', 'Change size', () => { node.controllers.get(KotOR.OdysseyModelControllerType.SizeStart)!.data[0].value = 0.7; }, 'look', node);
+    expect(settings()).toEqual({});
+    tab.undo();
+    expect(settings()).toEqual({ size: 2 });
+  });
 });

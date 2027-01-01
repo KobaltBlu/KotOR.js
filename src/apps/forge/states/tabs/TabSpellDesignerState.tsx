@@ -20,14 +20,20 @@ import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { checkEffect, chunkOf, type EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
+import { loadEffectFile, saveEffectFile } from "@apps/forge/spell-designer/effectFile";
 import { effectWith, giveEffect, planExport, writeExport, type ExportPlan } from "@apps/forge/spell-designer/exportEffect";
+import { beginLayers, findLayers, matchLayers, renameInLayers, type Layer, type LayeredEffect, type LayerSettings } from "@apps/forge/spell-designer/layers";
+import { changeSettings, layerAsCame, particlePictures, takeUpChanges, tintsOf, type PictureTint } from "@apps/forge/spell-designer/layerSettings";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
 import { repeatAround, type Ring } from "@apps/forge/spell-designer/paths";
 import type { Preset } from "@apps/forge/spell-designer/presets";
+import { coloredOf, putTints, removeTints, unusedInProject } from "@apps/forge/spell-designer/putTints";
 import { onPictureSaved, shapeNames } from "@apps/forge/spell-designer/shapes";
 import { effectNameProblem, startEmpty, startFromEclipse, putPicture } from "@apps/forge/spell-designer/startEffect";
+import { tintedName } from "@apps/forge/spell-designer/tints";
+import { notifyError } from "@apps/forge/messages/ForgeMessages";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge/states/tabs/ModelFileTabState";
 
@@ -49,8 +55,11 @@ export interface EffectExport { folder: ExportFolder; plan: ExportPlan }
 const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+/** The layers go along with the model through undo. */
+interface DesignerView extends ModelView { effect?: LayeredEffect }
+
 /** Makes the models that spells show: particles, lights and shapes, played by the real engine as they are changed. */
-export class TabSpellDesignerState extends ModelFileTabState implements EditKeys {
+export class TabSpellDesignerState extends ModelFileTabState<DesignerView> implements EditKeys {
 
   readonly stageName = TITLE;
 
@@ -78,6 +87,15 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
   held?: number;
   stage?: KotOR.SpellStage;
   isOpening = false;
+
+  /** The layers, once one was changed or the effect's file told of them. Until then they are found in the model. */
+  #effect?: LayeredEffect;
+  /** One at a time, as each color has its own pictures to draw first. */
+  #coloring: Promise<void> = Promise.resolve();
+  /** Pictures drawn for a color that no saved effect has yet. */
+  readonly #drawn = new Set<string>();
+  /** Those the saved effect has. */
+  #savedTints: string[] = [];
 
   /** The part that was copied, by name. */
   #copied?: string;
@@ -156,8 +174,157 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
     if(!this.file.canReread() && !this.file.buffer?.length) return;
     await this.loadEditorFile(this.file, undefined, async (response) => {
       this.clearUndoHistory();
-      await this.showModel(this.readModelFiles(this.file, response));
+      const model = this.readModelFiles(this.file, response);
+      await this.showModel(model, { effect: await this.#readLayers(model) });
     });
+  }
+
+  /** Where the effect is in the project, when it is in it. */
+  get #projectPath(): string | undefined {
+    const path = this.file.getPath();
+    if(!path || this.file.archive_path) return undefined;
+    if(this.file.useProjectFileSystem) return EditorFile.normalizeReferenceSegment(path);
+    const root = EditorFile.normalizeReferenceSegment(ProjectFileSystem.rootDirectoryPath);
+    const place = EditorFile.normalizeReferenceSegment(path);
+    return root && place.toLowerCase().startsWith(`${root.toLowerCase()}/`) ? place.slice(root.length + 1) : undefined;
+  }
+
+  /** The layers the effect's file tells of, as far as they still fit the model. */
+  async #readLayers(model: KotOR.OdysseyModel): Promise<LayeredEffect | undefined> {
+    this.#savedTints = [];
+    const path = this.#projectPath;
+    if(!path) return undefined;
+    try{
+      const file = await loadEffectFile(path);
+      if(!file) return undefined;
+      const { tints, ...effect } = file;
+      this.#savedTints = tints;
+      matchLayers(model, effect);
+      takeUpChanges(model, effect);
+      return effect;
+    }catch(e){
+      console.error("TabSpellDesignerState.readLayers", e);
+      notifyError(`The layers of ${this.tabName} could not be read, so they were found anew. Saving a change to one replaces them. ${messageOf(e)}`);
+      return undefined;
+    }
+  }
+
+  /** What the effect is made of, each to be changed as one. */
+  get layers(): readonly Layer[] { return this.#effect?.layers ?? (this.odysseyModel ? findLayers(this.odysseyModel) : []); }
+
+  /** Change settings of a layer, by its name. One that is undefined is as the layer came again. */
+  async changeLayer(name: string, settings: Partial<LayerSettings>): Promise<void> {
+    if(!("color" in settings) && !("endColor" in settings)) return this.#changeLayer(name, settings);
+    const change = this.#coloring.then(async () => {
+      const layer = this.layers.find((each) => each.name === name);
+      if(!layer || this.isDestroyed) return;
+      try{
+        const came = layer.came ?? layerAsCame(this.odysseyModel, layer);
+        const colored = await coloredOf(particlePictures(came));
+        for(const made of await putTints(tintsOf(came, { ...layer.settings, ...settings, colored }))) this.#drawn.add(made);
+        if(!this.isDestroyed) this.#changeLayer(name, { ...settings, colored });
+      }catch(e){
+        console.error("TabSpellDesignerState.changeLayer", e);
+        this.problem = `The color could not be changed. ${messageOf(e)}`;
+        this.#changed();
+      }
+    });
+    this.#coloring = change;
+    return change;
+  }
+
+  #changeLayer(name: string, settings: Partial<LayerSettings>): void {
+    const key = `layer:${name}:${Object.keys(settings).join()}`;
+    this.problem = super.editModel(key, `Change ${name}`, () => {
+      const effect = this.#effect ? structuredClone(this.#effect) : { layers: beginLayers(this.odysseyModel) };
+      const layer = effect.layers.find((each) => each.name === name);
+      if(!layer) throw new Error(`${name} is not in the effect any more.`);
+      changeSettings(this.odysseyModel, effect, layer, settings);
+      this.#effect = effect;
+    }, "none");
+    this.#changed();
+  }
+
+  /** What is done to the parts themselves is how their layer is from then on. */
+  override editModel(key: string, label: string, edit: () => void, redraw: ModelRedraw, node?: KotOR.OdysseyModelNode): string | undefined {
+    return super.editModel(key, label, () => {
+      edit();
+      if(!this.#effect) return;
+      matchLayers(this.odysseyModel, this.#effect);
+      takeUpChanges(this.odysseyModel, this.#effect);
+    }, redraw, node);
+  }
+
+  protected override renameModel(name: string): void {
+    const names = this.parts.map(({ node }) => ({ node, was: node.name }));
+    super.renameModel(name);
+    if(this.#effect) for(const { node, was } of names) if(node.name !== was) renameInLayers(this.#effect, was, node.name);
+  }
+
+  /** The pictures its layers need in another color. */
+  get #tints(): PictureTint[] { return (this.#effect?.layers ?? []).flatMap(({ came, settings }) => (came ? tintsOf(came, settings) : [])); }
+
+  /** Take pictures out of the project that were drawn for a color nobody kept. Undo draws them again. */
+  async #removeUnused(was: readonly string[] = []): Promise<void> {
+    const unused = [...new Set([...this.#drawn, ...was])].filter((name) => !this.#savedTints.includes(name));
+    this.#drawn.clear();
+    try{
+      await removeTints(await unusedInProject(unused));
+    }catch(e){
+      console.error("TabSpellDesignerState.removeUnused", e);
+    }
+  }
+
+  /** Undo can bring back a color whose pictures were taken away. */
+  #drawAgain(): void {
+    const tints = this.#tints;
+    if(!tints.length) return;
+    this.#coloring = this.#coloring.then(async () => {
+      if(this.isDestroyed) return;
+      try{
+        const made = await putTints(tints);
+        for(const name of made) this.#drawn.add(name);
+        if(made.length) this.#lookChanged();
+      }catch(e){
+        console.error("TabSpellDesignerState.drawAgain", e);
+      }
+    });
+  }
+
+  override async save(): Promise<boolean> {
+    await this.#coloring;
+    return (await super.save()) && this.#saveLayers();
+  }
+
+  override async saveAs(): Promise<boolean> {
+    await this.#coloring;
+    return (await super.saveAs()) && this.#saveLayers();
+  }
+
+  /** Keep the layers beside the model that was just saved. */
+  async #saveLayers(): Promise<boolean> {
+    if(!this.#effect) return true;
+    const path = this.#projectPath;
+    if(!path){
+      notifyError(`${this.tabName} was saved, but the settings of its layers are only kept in a project. Save it there to change them again later.`);
+      return true;
+    }
+    const was = this.#savedTints;
+    const needed = this.#tints;
+    const tints = [...new Set(needed.map(({ picture, color }) => tintedName(picture, color)))];
+    try{
+      // Another effect may have taken some away since.
+      await putTints(needed);
+      await saveEffectFile(path, { ...this.#effect, tints });
+      this.#savedTints = tints;
+      await this.#removeUnused(was);
+      return true;
+    }catch(e){
+      console.error("TabSpellDesignerState.saveLayers", e);
+      this.file.unsaved_changes = true;
+      notifyError(`${this.tabName} was saved, but its layers were not. ${messageOf(e)}`);
+      return false;
+    }
   }
 
   /** The element the stage is shown in. */
@@ -378,7 +545,10 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
 
   renameNode(node: KotOR.OdysseyModelNode, name: string): string | undefined {
     const was = node.name;
-    const refused = this.editModel(`rename:${node.uuid}`, "Rename part", () => KotOR.renameNode(this.odysseyModel, node, name), "none");
+    const refused = this.editModel(`rename:${node.uuid}`, "Rename part", () => {
+      KotOR.renameNode(this.odysseyModel, node, name);
+      if(this.#effect) renameInLayers(this.#effect, was, node.name);
+    }, "none");
     if(refused) return refused;
     for(const names of [this.#muted, this.#soloed]) if(names.delete(was)) names.add(node.name);
     if(this.selected === was) this.selected = node.name;
@@ -427,10 +597,13 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
   /** The panels ask for the animation a node is shown in, which is none here. */
   readonly currentAnimation: undefined = undefined;
 
-  protected override viewState(): ModelView { return { nodeName: this.selected }; }
+  protected override viewState(): DesignerView { return { nodeName: this.selected, effect: structuredClone(this.#effect) }; }
 
-  protected override async showModel(model: KotOR.OdysseyModel, view?: ModelView): Promise<void> {
+  protected override async showModel(model: KotOR.OdysseyModel, view?: DesignerView): Promise<void> {
     this.odysseyModel = model;
+    // A step of undo can be come back to, so its own are left as they are.
+    this.#effect = structuredClone(view?.effect);
+    this.#drawAgain();
     this.selected = view?.nodeName;
     this.#forgetGone();
     this.#lookChanged();
@@ -766,5 +939,6 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
     ForgeState.removeEventListener("onScriptNamesReady", this.#onGameData);
     this.#stopHearing();
     this.closeStage();
+    if(this.#drawn.size) void this.#coloring.then(() => this.#removeUnused());
   }
 }
