@@ -53,7 +53,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
 
       <div className="tab-spell-builder__show">
         <div className="tab-spell-builder__bar">
-          <ForgeButton variant="primary" disabled={tab.isOpening} onClick={() => void tab.play()}>Play</ForgeButton>
+          <ForgeButton variant="primary" disabled={tab.isOpening} title="From the start. Space plays and pauses" onClick={() => void tab.play()}>Play</ForgeButton>
           <ForgeButton disabled={!stage?.isPlaying} onClick={() => tab.togglePause()}>{stage?.isPlaying && stage.paused ? "Resume" : "Pause"}</ForgeButton>
           <ForgeButton disabled={!stage?.isPlaying} title="Pause, and let one sixtieth of a second go by" onClick={() => tab.step()}>Step</ForgeButton>
           <label htmlFor={`${id}-speed`}>Speed</label>
@@ -91,8 +91,6 @@ export function TabSpellDesigner(props: BaseTabProps) {
           hostRef={hostRef}
           stage={tab.isOpening ? undefined : stage}
           idle={tab.isOpening ? "Loading the stage…" : "Press Play to see the effect here."}
-          onPause={() => tab.togglePause()}
-          onPlay={() => void tab.play()}
         >
           {stage && !tab.isOpening && part && part.kind !== "other" && tab.hasHandles && <StageHandles tab={tab} part={part} />}
         </StageView>

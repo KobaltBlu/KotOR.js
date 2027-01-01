@@ -158,9 +158,9 @@ export function LayerDetails({ tab, layer }: { tab: TabSpellBuilderState; layer:
         </label>
       </div>
       <div className="tab-spell-builder__buttons">
-        <ForgeButton size="sm" onClick={() => tab.duplicateLayer(id)}>Duplicate</ForgeButton>
+        <ForgeButton size="sm" title="Ctrl+D" onClick={() => tab.duplicateLayer(id)}>Duplicate</ForgeButton>
         {effect?.own !== undefined && <ForgeButton size="sm" onClick={() => tab.pick({ effect })}>Change Effect</ForgeButton>}
-        <ForgeButton size="sm" variant="danger" onClick={() => tab.removeLayer(id)}>Delete</ForgeButton>
+        <ForgeButton size="sm" variant="danger" title="Delete key" onClick={() => tab.removeLayer(id)}>Delete</ForgeButton>
       </div>
       {effect && <EffectFacts effect={effect} />}
       {line && (

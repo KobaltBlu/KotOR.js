@@ -27,9 +27,9 @@ import type { Matrix4 } from "@math";
 
 /** Someone of plain human shape, in both games: everything an effect can hang on is there. In light clothes, to stand out. */
 const LOOKS = { target: 'Jedi_White_Male_01', enemy: 'Jedi_Black_Male_01', friend: 'Jedi_White_Female_01' };
-/** Metres from the middle to each of the two. */
+/** Meters from the middle to each of the two. */
 const APART = 3;
-/** Where the others stand while they are wanted: the last enemy a little more than 5 metres from the target. */
+/** Where the others stand while they are wanted: the last enemy a little more than 5 meters from the target. */
 const SPOTS: Record<string, [x: number, y: number]> = {
   [STAGE_ENEMIES[0]]: [-1.7, 2.1], [STAGE_ENEMIES[1]]: [-2.4, 4.6], [STAGE_ENEMIES[2]]: [-5.2, 1.6],
   [STAGE_FRIENDS[0]]: [-1.8, -2.2], [STAGE_FRIENDS[1]]: [-2.6, -4.4],

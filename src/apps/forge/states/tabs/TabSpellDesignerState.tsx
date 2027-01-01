@@ -13,6 +13,7 @@ import { copyModel, filesOfModel, filesOfPictures, loadEffectModels } from "@app
 import { loadEffects, namesByNumber } from "@apps/forge/spell-builder/loadLists";
 import { SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import { addLook, EMPTY_LOOK, type ModelPlace } from "@apps/forge/spell-builder/ownEffects";
+import { onEditKey, type EditKeys } from "@apps/forge/spell-builder/editKeys";
 import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
@@ -31,7 +32,7 @@ import { ModelFileTabState, type ModelRedraw, type ModelView } from "@apps/forge
 
 /** Between one play and the next, while they repeat. */
 const REPEAT_MS = 500;
-/** A slider or a colour being dragged is shown once it rests this long. */
+/** A slider or a color being dragged is shown once it rests this long. */
 const SETTLE_MS = 120;
 const TITLE = "Spell Designer";
 
@@ -48,7 +49,7 @@ const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1)
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Makes the models that spells show: particles, lights and shapes, played by the real engine as they are changed. */
-export class TabSpellDesignerState extends ModelFileTabState {
+export class TabSpellDesignerState extends ModelFileTabState implements EditKeys {
 
   readonly stageName = TITLE;
 
@@ -77,6 +78,8 @@ export class TabSpellDesignerState extends ModelFileTabState {
   stage?: KotOR.SpellStage;
   isOpening = false;
 
+  /** The part that was copied, by name. */
+  #copied?: string;
   /** Parts that are not shown here, by name. The model keeps them. */
   readonly #muted = new Set<string>();
   readonly #soloed = new Set<string>();
@@ -113,6 +116,9 @@ export class TabSpellDesignerState extends ModelFileTabState {
     this.setContentView(<TabSpellDesigner tab={this}></TabSpellDesigner>);
     this.addEventListener("onTabHide", () => this.#hidden());
     this.addEventListener("onTabShow", () => this.#shown());
+    this.addEventListener("onKeyDown", (e: KeyboardEvent) => {
+      if(this.odysseyModel) onEditKey(e, this);
+    });
     ForgeState.addEventListener("onGameDataChanged", this.#onGameData);
     ForgeState.addEventListener("onScriptNamesReady", this.#onGameData);
     this.#stopHearing = onPictureSaved((name) => this.#pictureSaved(name));
@@ -319,6 +325,48 @@ export class TabSpellDesignerState extends ModelFileTabState {
     });
   }
 
+  removeSelected(): boolean {
+    const { part } = this;
+    if(part) this.deletePart(part);
+    return !!part;
+  }
+
+  duplicateSelected(): boolean {
+    const { part } = this;
+    if(part) this.duplicatePart(part);
+    return !!part;
+  }
+
+  copySelected(): boolean {
+    if(!this.part) return false;
+    this.#copied = this.selected;
+    return true;
+  }
+
+  /** Another of the part that was copied, beside it. */
+  paste(): boolean {
+    if(this.#copied === undefined) return false;
+    const part = this.parts.find(({ node }) => node.name === this.#copied);
+    if(part) this.duplicatePart(part);
+    else {
+      this.problem = `${this.#copied} is not in the effect any more, so it can't be pasted.`;
+      this.#changed();
+    }
+    return true;
+  }
+
+  deselect(): boolean {
+    if(this.selected === undefined) return false;
+    this.select(undefined);
+    return true;
+  }
+
+  playOrPause(): boolean {
+    if(this.stage?.isPlaying) this.togglePause();
+    else void this.play();
+    return true;
+  }
+
   deletePart({ node }: EffectPart): void {
     const { parent } = node;
     this.#editTree(`Delete ${node.name}`, () => {
@@ -333,6 +381,7 @@ export class TabSpellDesignerState extends ModelFileTabState {
     if(refused) return refused;
     for(const names of [this.#muted, this.#soloed]) if(names.delete(was)) names.add(node.name);
     if(this.selected === was) this.selected = node.name;
+    if(this.#copied === was) this.#copied = node.name;
     this.#lookChanged();
     return undefined;
   }

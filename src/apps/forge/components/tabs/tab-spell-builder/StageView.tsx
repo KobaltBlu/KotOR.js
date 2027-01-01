@@ -8,13 +8,11 @@ export interface StageViewProps {
   stage?: KotOR.SpellStage;
   /** Said while there is no stage. */
   idle: string;
-  onPause: () => void;
-  onPlay: () => void;
   children?: React.ReactNode;
 }
 
 /** The stage, with the mouse and keys that look around it. */
-export function StageView({ hostRef, stage, idle, onPause, onPlay, children }: StageViewProps) {
+export function StageView({ hostRef, stage, idle, children }: StageViewProps) {
   const glassRef = useRef<HTMLDivElement>(null);
   useEffect(() => (stage && glassRef.current ? stage.camera.listen(glassRef.current) : undefined), [stage]);
 
@@ -28,12 +26,6 @@ export function StageView({ hostRef, stage, idle, onPause, onPlay, children }: S
           role="group"
           aria-label="Stage. Drag or use the arrow keys to look around, the wheel or plus and minus to move closer or away, and Space to pause."
           tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.key !== " ") return;
-            e.preventDefault();
-            if (stage.isPlaying) onPause();
-            else onPlay();
-          }}
         />
       ) : <p className="tab-spell-builder__idle" role="status">{idle}</p>}
       {children}

@@ -30,10 +30,10 @@ export type SavingThrow = "will" | "fortitude" | "reflex";
 /** Everyone a layer happens to when it is for more than one. */
 export interface NearBy {
   around: "target" | "caster";
-  /** Metres. */
+  /** Meters. */
   within: number;
   who: "enemies" | "friends";
-  /** Metres a second at which it gets further from the middle. All at once without. */
+  /** Meters a second at which it gets further from the middle. All at once without. */
   speed?: number;
   /** Not the one in the middle. */
   spares?: boolean;
@@ -103,7 +103,7 @@ export const SHORTEST = 0.1;
 export const STAGE_STOPS = 30;
 export const MOST_TIMES = 50;
 export const MOST_AMOUNT = 1000;
-/** Metres, and metres a second. */
+/** Meters, and meters a second. */
 export const FURTHEST = 30;
 export const FASTEST = 50;
 

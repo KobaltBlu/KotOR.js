@@ -55,6 +55,26 @@ describe('the Spell Designer', () => {
     expect(names(tab)).not.toContain('embers');
   });
 
+  it('pastes the part that was copied, by its new name too, and says so when it is gone', async () => {
+    const tab = await open();
+    expect(tab.copySelected()).toBe(false);
+    expect(tab.paste()).toBe(false);
+    tab.select('ecl_sparks');
+    expect(tab.copySelected()).toBe(true);
+    tab.renameNode(tab.part!.node, 'embers');
+    const { length } = tab.parts;
+    expect(tab.deselect()).toBe(true);
+    expect(tab.removeSelected()).toBe(false);
+    tab.paste();
+    expect(tab.parts).toHaveLength(length + 1);
+    expect(tab.part!.node.name).toMatch(/^embers./);
+    tab.select('embers');
+    expect(tab.removeSelected()).toBe(true);
+    tab.paste();
+    expect(tab.parts).toHaveLength(length);
+    expect(tab.problem).toContain('embers');
+  });
+
   it('shows only soloed parts, less the muted ones, which is no change to the file', async () => {
     const tab = await open();
     tab.file.unsaved_changes = false;

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useState } from "react";
 
 const ROW_HEIGHT = 40;
 /** Rows drawn above and below what is in view. */
@@ -10,24 +10,32 @@ export interface PickListProps<T> {
   keyOf: (item: T) => string;
   picked?: string;
   onPick: (item: T) => void;
-  /** Enter, on what is picked already. */
-  onAgain: () => void;
+  /** Enter on what is picked, or a double click. */
+  onAdd: (item: T) => void;
+  listRef: React.RefObject<HTMLDivElement | null>;
   /** One is being dragged out of the list, or no longer. */
   onDrag?: (item: T | undefined) => void;
   children: (item: T) => React.ReactNode;
 }
 
+/** From what was typed in a search to the list of what was found: with the down arrow or Enter. */
+export function onFindKey(e: React.KeyboardEvent, list: HTMLElement | null, pickFirst?: () => void): void {
+  if ((e.key !== "ArrowDown" && e.key !== "Enter") || !list) return;
+  e.preventDefault();
+  list.focus();
+  pickFirst?.();
+}
+
 /** A long list to choose one of, by click or with the arrow keys. Only the rows in view are on the page. */
-export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, onDrag, children }: PickListProps<T>) {
+export function PickList<T>({ label, items, keyOf, picked, onPick, onAdd, listRef: ref, onDrag, children }: PickListProps<T>) {
   const id = useId();
-  const ref = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 0 });
   const at = picked === undefined ? -1 : items.findIndex((item) => keyOf(item) === picked);
 
   const measure = useCallback(() => {
     const el = ref.current;
     if (el) setView({ top: el.scrollTop, height: el.clientHeight });
-  }, []);
+  }, [ref]);
 
   useLayoutEffect(() => {
     measure();
@@ -35,7 +43,7 @@ export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, onDr
     const observer = new ResizeObserver(measure);
     observer.observe(ref.current);
     return () => observer.disconnect();
-  }, [measure]);
+  }, [measure, ref]);
 
   // What is picked stays in view, when it is picked and when the list gets shorter.
   useEffect(() => {
@@ -44,13 +52,13 @@ export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, onDr
     const top = at * ROW_HEIGHT;
     if (top < el.scrollTop) el.scrollTop = top;
     else if (top + ROW_HEIGHT > el.scrollTop + el.clientHeight) el.scrollTop = top + ROW_HEIGHT - el.clientHeight;
-  }, [at, items]);
+  }, [at, items, ref]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey || !items.length) return;
-    if (e.key === "Enter" || e.key === " ") {
+    if (e.key === "Enter") {
       e.preventDefault();
-      if (at >= 0) onAgain();
+      if (at >= 0 && !e.repeat) onAdd(items[at]);
       return;
     }
     const page = Math.max(1, Math.floor(view.height / ROW_HEIGHT) - 1);
@@ -96,7 +104,8 @@ export function PickList<T>({ label, items, keyOf, picked, onPick, onAgain, onDr
               onDrag?.(item);
             }}
             onDragEnd={() => onDrag?.(undefined)}
-            onClick={() => (index === at ? onAgain() : onPick(item))}
+            onClick={() => onPick(item)}
+            onDoubleClick={() => onAdd(item)}
           >
             {children(item)}
           </div>

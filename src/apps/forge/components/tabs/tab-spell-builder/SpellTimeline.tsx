@@ -179,6 +179,16 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
     };
   }, [isDragging]);
 
+  // The keys go along from a layer to its copy, and stay here when it is deleted.
+  const count = spell.layers.length;
+  const before = useRef(count);
+  useEffect(() => {
+    const { activeElement } = document;
+    if (root.current?.contains(activeElement) && activeElement?.matches(".spell-timeline__layer:not(.is-picked)")) root.current.querySelector<HTMLElement>(".spell-timeline__layer.is-picked")?.focus();
+    else if (count < before.current && activeElement === document.body) root.current?.focus();
+    before.current = count;
+  }, [count, selected]);
+
   const onKeyDown = (e: React.KeyboardEvent, layer: SpellLayer) => {
     if (e.ctrlKey || e.metaKey) return;
     const letter = e.altKey ? "" : e.key.toLowerCase();
@@ -188,10 +198,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
     else if (way && !e.altKey) tab.changeLayer(layer.id, { at: layer.at + by }, "at");
     else if (letter === "m") tab.changeLayer(layer.id, { muted: !layer.muted || undefined });
     else if (letter === "s") tab.toggleSolo(layer.id);
-    else if (e.key === "Delete" || e.key === "Backspace") {
-      tab.removeLayer(layer.id);
-      root.current?.focus();
-    } else return;
+    else return;
     e.preventDefault();
   };
 
@@ -252,6 +259,7 @@ export function SpellTimeline({ tab }: { tab: TabSpellBuilderState }) {
                         aria-pressed={isPicked}
                         onPointerDown={(e) => start(e, layer, "move")}
                         onClick={() => tab.select(layer.id)}
+                        onFocus={() => layer.id !== selected && tab.select(layer.id)}
                         onKeyDown={(e) => onKeyDown(e, layer)}
                       >
                         <span className="spell-timeline__length" style={{ width: length ?? 4 }} />

@@ -145,11 +145,11 @@ class CastReader {
   }
 
   #isAtCaster([x, y]: KotOR.CastPoint): boolean {
-    const metresTo = (id: number) => {
+    const metersTo = (id: number) => {
       const [atX, atY] = this.#people.get(id)!.position;
       return Math.hypot(atX - x, atY - y);
     };
-    return metresTo(this.#record.caster) <= metresTo(this.#record.target);
+    return metersTo(this.#record.caster) <= metersTo(this.#record.target);
   }
 
   /** What happened to several at a time. */

@@ -1,6 +1,6 @@
-import React, { useId, useMemo, useState } from "react";
+import React, { useId, useMemo, useRef, useState } from "react";
 import sigil from "@assets/forge/effects/eclipse/fx_eclsigil.png";
-import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
+import { onFindKey, PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
 import { matches } from "@apps/forge/spell-builder/effectList";
@@ -14,6 +14,7 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
   const [picked, setPicked] = useState<string>();
   const [name, setName] = useState("v_");
   const [isNamed, setIsNamed] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
   const { starts } = tab;
   const items = useMemo(
     () => starts.filter(({ model, effect, isOwn }) => isOwn === (shown === "own") && matches(typed, model, effect)),
@@ -66,7 +67,7 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
           <h2 id={`${id}-game`}>Start from an Effect</h2>
           <div className="tab-spell-builder__find">
             <label htmlFor={`${id}-find`}>Find</label>
-            <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name of the effect or its model" onChange={(e) => setTyped(e.target.value)} />
+            <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name of the effect or its model" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => onFindKey(e, listRef.current, start ? undefined : () => setPicked(items[0].model))} />
             <label htmlFor={`${id}-shown`}>Show</label>
             <ForgeSelect id={`${id}-shown`} value={shown} onChange={(e) => setShown(e.target.value as typeof shown)}>
               <option value="game">The game&apos;s effects</option>
@@ -75,9 +76,10 @@ export function EffectStart({ tab }: { tab: TabSpellDesignerState }) {
           </div>
           {tab.isListing ? <p className="tab-spell-builder__count" role="status">Loading…</p> : items.length ? (
             <PickList
+              listRef={listRef}
               label={shown === "own" ? "This project's effects" : "The game's effects"} items={items} keyOf={({ model }) => model} picked={picked}
               onPick={({ model }) => setPicked(model)}
-              onAgain={() => { if (start && canStart) void tab.startWith(start); }}
+              onAdd={(item) => { if (canStart) void tab.startWith(item); }}
             >
               {({ model, effect }) => (
                 <>

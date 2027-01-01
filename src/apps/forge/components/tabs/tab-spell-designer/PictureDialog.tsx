@@ -32,7 +32,7 @@ function Row({ label, children }: { label: string; children: (id: string) => Rea
   return <div className="picture-dialog__row"><label htmlFor={id}>{label}</label>{children(id)}</div>;
 }
 
-/** The picture over black and over grey, as it would be in the game, with the lines of its sheet. */
+/** The picture over black and over gray, as it would be in the game, with the lines of its sheet. */
 function Preview({ picture: { width, height, pixels }, look, sheet }: { picture: Pixels; look: PictureLook; sheet: Sheet }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {

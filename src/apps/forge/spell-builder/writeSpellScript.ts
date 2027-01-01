@@ -181,8 +181,8 @@ export function writeSpellScript(spell: Pick<Spell, "name" | "script" | "own" | 
     const { around, within, who, speed, spares } = own[0].layer.near!;
     const nth = i ? String(i + 1) : "";
     const [each, spread] = [`${called.function}Near${nth}`, `${called.function}Spreads${nth}`];
-    const reach = numbers.add("float", "REACH", within, "Metres");
-    const pace = speed ? numbers.add("float", "SPEED", speed, "Metres a second") : undefined;
+    const reach = numbers.add("float", "REACH", within, "Meters");
+    const pace = speed ? numbers.add("float", "SPEED", speed, "Meters a second") : undefined;
     const one = who === "enemies" ? "enemy" : "friend";
     functions.push(`// What happens to each ${one} near.\nvoid ${each}(object oTarget${pace ? ", float fLater" : ""})\n{\n${indented(happensTo(own, pace && "fLater"))}}\n`);
     functions.push(`// Finds every living ${one} near someone${pace ? ". It gets to the nearest first" : ""}.

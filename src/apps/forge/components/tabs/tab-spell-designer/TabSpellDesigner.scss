@@ -579,7 +579,7 @@
     place-items: center;
     align-self: start;
     aspect-ratio: 1;
-    // Black beside grey, since a glow and smoke each show best on one of them.
+    // Black beside gray, since a glow and smoke each show best on one of them.
     background: linear-gradient(to right, #000 50%, #6b6b6b 0);
     isolation: isolate;
   }
@@ -756,7 +756,7 @@
   margin-top: 16px;
   border-top: 1px solid var(--forge-border);
 
-  // Here the colour has its three numbers beside it.
+  // Here the color has its three numbers beside it.
   .property-editor-value input[type="color"]:not(:only-child) {
     flex: none;
     width: 32px;

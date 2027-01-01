@@ -42,7 +42,7 @@ function fromBurst(model: Model, keys: readonly (readonly [seconds: number, ...v
 
 const change = (model: Model, node: Part, type: number, keys: readonly CurveKey[]): void => setKeys(model, animationFor(model), node, type, keys);
 
-/** A square lying flat, a metre from its middle to each side. */
+/** A square lying flat, a meter from its middle to each side. */
 const FLAT: Omit<KotOR.NewMesh, "texture"> = {
   vertices: [[-1, -1, 0], [1, -1, 0], [1, 1, 0], [-1, 1, 0]],
   uvs: [[0, 0], [1, 0], [1, 1], [0, 1]],

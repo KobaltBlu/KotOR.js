@@ -6,7 +6,7 @@ import { ABOUT_DEEDS, PickDetails } from "@apps/forge/components/tabs/tab-spell-
 import { PowerDetails } from "@apps/forge/components/tabs/tab-spell-builder/PowerDetails";
 import { StageView } from "@apps/forge/components/tabs/tab-spell-builder/StageView";
 import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality";
-import { PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
+import { onFindKey, PickList } from "@apps/forge/components/tabs/tab-spell-builder/PickList";
 import { ScriptPanel } from "@apps/forge/components/tabs/tab-spell-builder/ScriptPanel";
 import { SpellTimeline } from "@apps/forge/components/tabs/tab-spell-builder/SpellTimeline";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
@@ -74,15 +74,16 @@ export function TabSpellBuilder(props: BaseTabProps) {
   const [typed, setTyped] = useState("");
   const [shown, setShown] = useState<Shown>("effects");
   const hostRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const { effects, sounds, animations, powers, picked, layer, spell, stage } = tab;
   const isBusy = tab.isOpening || tab.isCopying;
 
   useEffect(() => {
-    tab.host = hostRef.current;
     tab.onChange = refresh;
+    tab.setHost(hostRef.current);
     refresh();
     return () => {
-      tab.host = null;
+      tab.setHost(null);
       tab.onChange = undefined;
     };
   // The stage's place is only on the page once there is a game.
@@ -107,6 +108,8 @@ export function TabSpellBuilder(props: BaseTabProps) {
     );
   }
 
+  const add = (pick: ListPick) => ("power" in pick ? void tab.copyPower(pick.power) : tab.addLayer(pick));
+  const isListed = !!picked && items.some((item) => keyOf(item) === keyOf(picked));
   const noun = NOUNS[shown] ?? "effect";
   const hasProject = ProjectFileSystem.hasRoot();
   const isSound = !!picked && "sound" in picked;
@@ -121,7 +124,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
       <div className="tab-spell-builder__browse">
         <div className="tab-spell-builder__find">
           <label htmlFor={`${id}-find`}>Find</label>
-          <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name, number, model or sound" onChange={(e) => setTyped(e.target.value)} />
+          <ForgeInput id={`${id}-find`} type="search" value={typed} placeholder="Name, number, model or sound" onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => onFindKey(e, listRef.current, isListed ? undefined : () => tab.pick(items[0]))} />
           <label htmlFor={`${id}-shown`}>Show</label>
           <ForgeSelect id={`${id}-shown`} value={shown} onChange={(e) => setShown(e.target.value as Shown)}>
             {Object.entries(SHOWN).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -147,12 +150,13 @@ export function TabSpellBuilder(props: BaseTabProps) {
           </div>
         ) : (
           <PickList
+            listRef={listRef}
             label={SHOWN[shown]}
             items={items}
             keyOf={keyOf}
             picked={picked && keyOf(picked)}
             onPick={(pick) => tab.pick(pick)}
-            onAgain={() => void tab.play()}
+            onAdd={add}
             onDrag={shown === "powers" ? undefined : (pick) => tab.drag(pick && !("power" in pick) ? pick : undefined)}
           >
             {(pick) => <Row pick={pick} />}
@@ -162,7 +166,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
 
       <div className="tab-spell-builder__show">
         <div className="tab-spell-builder__bar">
-          <ForgeButton variant="primary" disabled={!canPlay || isBusy} title={canPlay ? undefined : "Add something to the spell first"} onClick={() => tab.playSpell()}>Play Spell</ForgeButton>
+          <ForgeButton variant="primary" disabled={!canPlay || isBusy} title={canPlay ? "Space plays and pauses what was played last" : "Add something to the spell first"} onClick={() => tab.playSpell()}>Play Spell</ForgeButton>
           <ForgeButton disabled={!stage?.isPlaying || isBusy} onClick={() => tab.togglePause()}>
             {stage?.isPlaying && stage.paused ? "Resume" : "Pause"}
           </ForgeButton>
@@ -198,9 +202,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
         <StageView
           hostRef={hostRef}
           stage={isBusy ? undefined : stage}
-          idle={tab.isOpening ? "Loading the stage…" : tab.isCopying ? "Using the power and writing down what it does…" : isSound ? "Sounds play without the stage." : "Pick an effect to see it here."}
-          onPause={() => tab.togglePause()}
-          onPlay={() => tab.playAgain()}
+          idle={tab.isOpening ? "Loading the stage…" : tab.isCopying ? "Using the power and writing down what it does…" : isSound ? "Sounds play without the stage." : canPlay ? "Press Play Spell to see the spell here." : "Pick an effect to see it here."}
         >
           {stage && !isBusy && <Vitality stage={stage} />}
         </StageView>

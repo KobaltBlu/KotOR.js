@@ -14,8 +14,8 @@ import type { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesi
 
 const { OdysseyModelControllerType: Values } = KotOR;
 const DEGREES = 180 / Math.PI;
-/** The files hold the area that particles come from in centimetres. */
-const METRES = 0.01;
+/** The files hold the area that particles come from in centimeters. */
+const METERS = 0.01;
 
 const GLOWS: Record<string, string> = { "Normal": "Covers what is behind it", "Lighten": "Glows", "Punch-Through": "Has hard edges" };
 const FACES: Record<string, string> = {
@@ -88,7 +88,7 @@ function BurstTimes({ tab }: { tab: TabSpellDesignerState }) {
 const AGES = ["New", "Midway", "At the end"];
 type AgeRow = { label: string; types: number[]; otherwise: number[] } & Pick<ValueFieldProps, "isColor" | "scale" | "min" | "max" | "step">;
 const AGE_ROWS: AgeRow[] = [
-  { label: "Colour", types: [Values.ColorStart, Values.ColorMid, Values.ColorEnd], otherwise: [1, 1, 1], isColor: true },
+  { label: "Color", types: [Values.ColorStart, Values.ColorMid, Values.ColorEnd], otherwise: [1, 1, 1], isColor: true },
   { label: "Size (m)", types: [Values.SizeStart, Values.SizeMid, Values.SizeEnd], otherwise: [0], min: 0, step: 0.01 },
   { label: "Opacity (%)", types: [Values.AlphaStart, Values.AlphaMid, Values.AlphaEnd], otherwise: [0], scale: 100, min: 0, max: 100, step: 5 },
 ];
@@ -126,7 +126,7 @@ function Ages({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyMo
           ))}
         </tbody>
       </table>
-      <p className="part-details__say">Colour tints the picture, so a white or grey picture takes it best.</p>
+      <p className="part-details__say">Color tints the picture, so a white or gray picture takes it best.</p>
       {changing.map(({ label, type, how }) => <ChangeList key={type} tab={tab} node={node} type={type} label={label} {...how} />)}
     </>
   );
@@ -164,8 +164,8 @@ function EmitterControls({ tab, part }: PartProps) {
       {kind !== "single" && kind !== "lightning" && (
         <>
           <h3>Where from and where to</h3>
-          <ValueField {...value} type={Values.XSize} label="Area, width" unit="m" scale={METRES} min={0} />
-          <ValueField {...value} type={Values.YSize} label="Area, depth" unit="m" scale={METRES} min={0} />
+          <ValueField {...value} type={Values.XSize} label="Area, width" unit="m" scale={METERS} min={0} />
+          <ValueField {...value} type={Values.YSize} label="Area, depth" unit="m" scale={METERS} min={0} />
           <ValueField {...value} type={Values.Velocity} label="Speed" unit="m/s" />
           <ValueField {...value} type={Values.RandomVelocity} label="Faster by up to" unit="m/s" />
           <ValueField {...value} type={Values.Spread} label="Spread" unit="°" scale={DEGREES} min={0} max={360} step={5} title="0 goes straight up from the part, 360 goes everywhere" />
@@ -227,7 +227,7 @@ function BoltControls({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.O
       <p className="part-details__say">It goes to the Far end under it in the list. Its size is how wide it is, and with no size it is off.</p>
       <ValueField {...value} type={Values.LightningRadius} label="Jagged by up to" unit="m" min={0} step={0.05} />
       <ValueField {...value} type={Values.LightningDelay} label="Jumps every" unit="s" min={0} step={0.01} />
-      <ValueField {...value} type={Values.LightningSubDiv} label="Corners each metre" min={0} step={1} />
+      <ValueField {...value} type={Values.LightningSubDiv} label="Corners each meter" min={0} step={1} />
       <ValueField {...value} type={Values.ControlPTRadius} label="Bends by up to" unit="m" min={0} step={0.05} />
       <ValueField {...value} type={Values.ControlPTDelay} label="Bends anew every" unit="s" min={0} step={0.01} />
     </>
@@ -236,7 +236,7 @@ function BoltControls({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.O
 
 const SIDES = ["Width", "Depth", "Height"];
 
-/** How big a shape was made, in metres. */
+/** How big a shape was made, in meters. */
 function ShapeSides({ tab, node }: { tab: TabSpellDesignerState; node: KotOR.OdysseyModelNodeMesh }) {
   const sides = [0, 1, 2].map((axis) => {
     const along = Array.from(node.vertices ?? []).filter((_, i) => i % 3 === axis);
@@ -268,7 +268,7 @@ function ShapeControls({ tab, part }: PartProps) {
         tab={tab} name={node.textureMap1} isShape
         onUse={({ name }) => tab.editModel(`textureMap1:${node.uuid}`, `Picture of ${node.name}`, () => { node.textureMap1 = name; }, "look", node)}
       />
-      <p className="part-details__say">A shape that glows has the colours of its picture. The games ignore any other.</p>
+      <p className="part-details__say">A shape that glows has the colors of its picture. The games ignore any other.</p>
       <ValueField tab={tab} node={node} type={Values.Alpha} label="Opacity" unit="%" scale={100} min={0} max={100} step={5} otherwise={[1]} />
       <ValueField tab={tab} node={node} type={Values.Scale} label="Size" min={0} otherwise={[1]} title="1 is as it was made" />
       <ShapeSides tab={tab} node={node} />
@@ -279,7 +279,7 @@ function ShapeControls({ tab, part }: PartProps) {
 function LightControls({ tab, part: { node } }: PartProps) {
   return (
     <>
-      <ValueField tab={tab} node={node} type={Values.Color} label="Colour" isColor otherwise={[1, 1, 1]} />
+      <ValueField tab={tab} node={node} type={Values.Color} label="Color" isColor otherwise={[1, 1, 1]} />
       <ValueField tab={tab} node={node} type={Values.Radius} label="Reaches" unit="m" min={0} />
       <ValueField tab={tab} node={node} type={Values.Multiplier} label="Strength" min={0} otherwise={[1]} />
     </>

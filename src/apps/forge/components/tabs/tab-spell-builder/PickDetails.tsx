@@ -119,7 +119,7 @@ export function PickDetails({ tab }: { tab: TabSpellBuilderState }) {
         <ForgeButton size="sm" variant="primary" onClick={() => tab.addLayer(picked)}>Add to Spell</ForgeButton>
         {deed !== "code" && <ForgeButton size="sm" disabled={tab.isOpening} onClick={() => void tab.play()}>Play Alone</ForgeButton>}
       </div>
-      <p className="tab-spell-builder__note">Adds it at the playhead. You can also drag it from the list to the timeline.</p>
+      <p className="tab-spell-builder__note">Adds it at {Number(tab.playhead.toFixed(2))} s, where the playhead is. Enter or a double click in the list adds it too, and you can drag it to the timeline.</p>
       {effect?.own !== undefined && <EffectForm key={effect.id} tab={tab} effect={effect} />}
       {!deed && <CopyButton text={name} what={isSound ? "Name" : effect && !effect.constant ? "Number" : "Constant"} />}
       {effect && !effect.constant && effect.own === undefined && <p className="tab-spell-builder__note">nwscript.nss has no name for this effect, so a script uses its number.</p>}

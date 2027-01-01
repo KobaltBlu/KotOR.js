@@ -21,8 +21,10 @@ import {
   type NewLayer, type Spell, type SpellLayer, type SpellPick,
 } from "@apps/forge/spell-builder/spell";
 import {
-  addLook, bodyLooks, EMPTY_LOOK, freeLookName, isOwnEffect, labelOf, lookNameProblem, readLook, removeLook, soundsIn, writeLook, type EffectLook, type ModelPlace,
+  addLook, bodyLooks, copyRow, EMPTY_LOOK, freeLookName, isOwnEffect, labelOf, lookNameProblem, putRow, readLook, removeLook, soundsIn, writeLook,
+  type EffectLook, type EffectRow, type ModelPlace,
 } from "@apps/forge/spell-builder/ownEffects";
+import { onEditKey, type EditKeys } from "@apps/forge/spell-builder/editKeys";
 import { leaveStage, openStage } from "@apps/forge/spell-builder/shareStage";
 import { loadPowers, type GamePower } from "@apps/forge/spell-builder/powerList";
 import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/spell-builder/spellPower";
@@ -55,19 +57,35 @@ function untitledFile(): EditorFile {
   return file;
 }
 
+/** A step of the history: the spell, and those of the user's own effects that were changed from here. */
+interface SpellMoment {
+  spell: Spell;
+  effects: ReadonlyMap<number, EffectRow | undefined>;
+  /** The project they are in. */
+  project: unknown;
+}
+
+/** The project that is open. */
+const openProject = (): unknown => ProjectFileSystem.rootDirectoryPath || ProjectFileSystem.rootDirectoryHandle;
+const isSame = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** A layer that was copied. It can go into any spell. */
+let copiedLayer: SpellLayer | undefined;
+
 const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
  * Shows what the game's effects, sounds and animations are like, played by the
  * real engine on an empty stage, and puts them together into a spell.
  */
-export class TabSpellBuilderState extends TabState {
+export class TabSpellBuilderState extends TabState implements EditKeys {
 
   saveTypes: FilePickerAcceptType[] = [{ description: "Spell", accept: { "application/json": [".spell"] } }];
   readonly stageName = "Spell Builder";
 
-  /** The element the stage is shown in. */
-  host: HTMLElement | null = null;
+  #host: HTMLElement | null = null;
+  /** To play the spell as soon as it and its effects are there. */
+  #isWanted = false;
   onChange?: () => void;
   effects: StageEffect[] = [];
   sounds: string[] = [];
@@ -85,7 +103,7 @@ export class TabSpellBuilderState extends TabState {
   /** The one looked at in the list. */
   picked?: ListPick;
   spell: Spell = newSpell(loadedGame());
-  /** The layer looked at. Nothing is picked in the list then. */
+  /** The layer looked at. What is picked in the list waits then. */
   selected?: number;
   /** While there are any, only these are played. */
   readonly soloed = new Set<number>();
@@ -145,6 +163,10 @@ export class TabSpellBuilderState extends TabState {
   /** The project's table as its file has it, for the stage. */
   #ownTable?: Uint8Array;
   #changing: Promise<unknown> = Promise.resolve();
+  /** The user's own effects that were changed from here, as they were before that and as they are now. */
+  readonly #firstRows = new Map<number, EffectRow | undefined>();
+  readonly #rows = new Map<number, EffectRow | undefined>();
+  #project: unknown;
   /** A model of the project was opened from here, and may look different now. */
   #wasModelOpened = false;
 
@@ -153,6 +175,7 @@ export class TabSpellBuilderState extends TabState {
     this.setContentView(<TabSpellBuilder tab={this}></TabSpellBuilder>);
     this.addEventListener("onTabHide", () => this.#hidden());
     this.addEventListener("onTabShow", () => this.#shown());
+    this.addEventListener("onKeyDown", (e: KeyboardEvent) => onEditKey(e, this));
     ForgeState.addEventListener("onGameDataChanged", this.#onGameData);
     ForgeState.addEventListener("onScriptNamesReady", this.#onScriptNames);
     void this.loadLists();
@@ -167,6 +190,23 @@ export class TabSpellBuilderState extends TabState {
 
   static OpenNew(): void {
     ForgeState.tabManager.addTab(new TabSpellBuilderState());
+  }
+
+  /** Open a spell, and play it. */
+  static OpenFile(editorFile: EditorFile): void {
+    const tab = new TabSpellBuilderState({ editorFile });
+    tab.#isWanted = true;
+    ForgeState.tabManager.addTab(tab);
+  }
+
+  /** The element the stage is shown in. */
+  setHost(host: HTMLElement | null): void {
+    this.#host = host;
+    this.#playWanted();
+  }
+
+  #playWanted(): void {
+    if(this.#isWanted && this.#host && this.#table && this.audible.length) this.playSpell();
   }
 
   /** Pick one of the user's own effects in the list, to put it into the spell that is open or a new one. */
@@ -193,6 +233,7 @@ export class TabSpellBuilderState extends TabState {
       this.showing = "spell";
       this.#changed();
     });
+    this.#playWanted();
   }
 
   override async getExportBuffer(_resref?: string, ext?: string): Promise<Uint8Array> {
@@ -216,6 +257,7 @@ export class TabSpellBuilderState extends TabState {
       // A new spell is for the game that is there.
       if(!this.spell.layers.length && !this.file.hasPlace()) this.spell.game = loadedGame();
       this.#changed();
+      this.#playWanted();
       const [sounds, models] = await Promise.all([loadSounds(), loadEffectModels()]);
       if(listing !== this.#listing) return;
       this.sounds = sounds;
@@ -256,12 +298,44 @@ export class TabSpellBuilderState extends TabState {
 
   #constants(): string[] { return [...namesByNumber(/^VFX_/).values()]; }
 
-  /** Change the project's table of effects, one change after another. Undefined when it could not be. */
-  async #changeEffects<T>(change: (table: KotOR.TwoDAObject) => T): Promise<{ value: T } | undefined> {
+  /**
+   * Change one of the user's own effects as one step of the history. Without an `id` it is a new one. `change` returns its number.
+   * `follow` is what the spell does about it, in the same step.
+   */
+  async #changeEffect(label: string, id: number | undefined, change: (table: KotOR.TwoDAObject) => number, follow?: () => void): Promise<number | undefined> {
+    let before: EffectRow | undefined;
+    let after: EffectRow | undefined;
+    const done = await this.#changeEffects((table) => {
+      before = id === undefined ? undefined : copyRow(table, id);
+      const changed = change(table);
+      after = copyRow(table, changed);
+      return changed;
+    }, (changed) => {
+      this.#forgetOtherProject();
+      if(!this.#firstRows.has(changed)) this.#firstRows.set(changed, before);
+      // Another tab may have changed it since.
+      this.#rows.set(changed, before);
+      this.captureUndoSnapshot(undefined, label);
+      this.#rows.set(changed, after);
+      follow?.();
+    });
+    return done?.value;
+  }
+
+  #forgetOtherProject(): void {
+    if(this.#project === openProject()) return;
+    this.#firstRows.clear();
+    this.#rows.clear();
+    this.#project = openProject();
+  }
+
+  /** Change the project's table of effects, one change after another. Undefined when it could not be. `written` is told at once when it was. */
+  async #changeEffects<T>(change: (table: KotOR.TwoDAObject) => T, written?: (value: T) => void): Promise<{ value: T } | undefined> {
     const run = this.#changing.then(async () => {
       if(!ProjectFileSystem.hasRoot()) throw new Error("Your own effects are kept in a project. Open one first.");
       mustBeSaved((await this.#tables.paths()).effects);
       const value = await this.#tables.changeEffects(change);
+      written?.(value);
       await this.#loadEffects();
       return { value };
     });
@@ -278,24 +352,24 @@ export class TabSpellBuilderState extends TabState {
 
   /** Make an effect of the user's own, like another one or empty, and show it. */
   async makeEffect(from?: StageEffect): Promise<void> {
-    const made = await this.#changeEffects((table) => {
+    const made = await this.#changeEffect(from ? `Copy ${from.name}` : "New effect", undefined, (table) => {
       const look = (from && readLook(table, from.id)) ?? EMPTY_LOOK;
       const name = freeLookName(table, from ? `My ${look.name.replace(/^(?:My|Imp|Dur|Pro|Fnf|Com|Ard) /, "")}` : look.name, this.#constants());
       return addLook(table, { ...look, name }, from?.id);
     });
-    const effect = made && this.effects.find(({ id }) => id === made.value);
+    const effect = this.effects.find(({ id }) => id === made);
     if(effect) this.pick({ effect });
   }
 
   /** Change one of the user's own effects, and show it as it is now. */
   async changeEffect(id: number, change: Partial<EffectLook>): Promise<void> {
-    const done = await this.#changeEffects((table) => {
-      const look = { ...readLook(table, id) ?? EMPTY_LOOK, ...change };
+    let look: EffectLook = EMPTY_LOOK;
+    const done = await this.#changeEffect(`Change ${this.lookOf(id)?.name ?? "effect"}`, id, (table) => {
+      look = { ...readLook(table, id) ?? EMPTY_LOOK, ...change };
       writeLook(table, id, look);
-      return look;
-    });
-    if(!done) return;
-    this.#followEffect(id, done.value);
+      return id;
+    }, () => this.#followEffect(id, look));
+    if(done === undefined) return;
     // A name shows nothing.
     if(Object.keys(change).some((each) => each !== "name")) void this.play();
     this.#changed();
@@ -306,13 +380,12 @@ export class TabSpellBuilderState extends TabState {
     const called = labelOf(name);
     const isOld = (layer: SpellLayer) => layer.kind === "effect" && layer.what === String(id) && (layer.called !== called || (layer.seconds !== undefined) !== lasts);
     if(!this.spell.layers.some(isOld)) return;
-    this.#edit(`Change ${called}`, () => {
-      this.spell.layers = this.spell.layers.map((layer) => {
-        if(!isOld(layer)) return layer;
-        const { seconds = this.seconds, ...rest } = layer;
-        return { ...rest, called, ...(lasts ? { seconds } : {}) };
-      });
+    this.spell.layers = this.spell.layers.map((layer) => {
+      if(!isOld(layer)) return layer;
+      const { seconds = this.seconds, ...rest } = layer;
+      return { ...rest, called, ...(lasts ? { seconds } : {}) };
     });
+    this.#edited();
   }
 
   async deleteEffect({ id, name }: StageEffect): Promise<void> {
@@ -323,7 +396,10 @@ export class TabSpellBuilderState extends TabState {
       confirmLabel: "Delete",
       danger: true,
     }))) return;
-    if(!(await this.#changeEffects((table) => removeLook(table, id)))) return;
+    if((await this.#changeEffect(`Delete ${name}`, id, (table) => {
+      removeLook(table, id);
+      return id;
+    })) === undefined) return;
     this.stage?.clear();
     this.#changed();
   }
@@ -482,6 +558,7 @@ export class TabSpellBuilderState extends TabState {
   }
 
   async #play(): Promise<void> {
+    this.#isWanted = false;
     clearTimeout(this.#settling);
     clearTimeout(this.#repeating);
     const picked = this.showing === "pick" ? this.picked : undefined;
@@ -542,13 +619,13 @@ export class TabSpellBuilderState extends TabState {
   }
 
   async #openStage(): Promise<boolean> {
-    if(!this.host) return false;
+    if(!this.#host) return false;
     this.isOpening = true;
     this.#changed();
     // Loading a module gives the game the keyboard; whoever had it goes on with it.
     const focused = document.activeElement;
     try{
-      const stage = await openStage(this, this.host, { effects: this.#ownTable });
+      const stage = await openStage(this, this.#host, { effects: this.#ownTable });
       if(this.isDestroyed){
         stage.close();
         leaveStage(this);
@@ -605,13 +682,33 @@ export class TabSpellBuilderState extends TabState {
     return this.effects.find(({ id, constant }) => constant === what || String(id) === what);
   }
 
-  protected override captureUndoState(): Spell {
-    return structuredClone(this.spell);
+  protected override captureUndoState(): SpellMoment {
+    return { spell: structuredClone(this.spell), effects: new Map(this.#rows), project: this.#project };
   }
 
-  protected override applyUndoState(state: Spell): void {
-    this.spell = structuredClone(state);
-    this.#edited();
+  protected override applyUndoState({ spell, effects, project }: SpellMoment): void {
+    if(!isSame(spell, this.spell)){
+      this.spell = structuredClone(spell);
+      this.#edited();
+    }
+    // Effects of a project that was closed stay as they are.
+    if(!this.#rows.size || this.#project !== openProject() || (project !== undefined && project !== this.#project)) return;
+    const back = [...this.#rows].map(([id, now]) => ({ id, now, row: effects.has(id) ? effects.get(id) : this.#firstRows.get(id) })).filter(({ now, row }) => !isSame(now, row));
+    if(back.length) void this.#putBack(back);
+  }
+
+  /** Have the user's own effects be as they were, and show what became of the one that changed. */
+  async #putBack(back: { id: number; now?: EffectRow; row?: EffectRow }[]): Promise<void> {
+    for(const { id, row } of back) this.#rows.set(id, row);
+    if(!(await this.#changeEffects((table) => back.forEach(({ id, row }) => putRow(table, id, row))))){
+      for(const { id, now } of back) this.#rows.set(id, now);
+      return;
+    }
+    const effect = this.effects.find(({ id }) => id === back[0].id);
+    if(this.showing === "spell") this.#replayHeld();
+    else if(this.selected === undefined && effect) this.pick({ effect });
+    else if(!this.picked) this.stage?.clear();
+    this.#changed();
   }
 
   /** Change the spell as one step of the history. Changes of one `key` that follow each other closely are one. */
@@ -665,7 +762,48 @@ export class TabSpellBuilderState extends TabState {
     this.#changed();
   }
 
-  /** Put a pick into the spell, at the playhead unless told where. */
+  removeSelected(): boolean {
+    if(!this.layer) return false;
+    this.removeLayer(this.layer.id);
+    return true;
+  }
+
+  duplicateSelected(): boolean {
+    if(!this.layer) return false;
+    this.duplicateLayer(this.layer.id);
+    return true;
+  }
+
+  copySelected(): boolean {
+    if(!this.layer) return false;
+    copiedLayer = structuredClone(this.layer);
+    return true;
+  }
+
+  /** Put the layer that was copied last into this spell, at the playhead. */
+  paste(): boolean {
+    if(!copiedLayer) return false;
+    const layer = { ...structuredClone(copiedLayer), id: newLayerId(), at: tidyTime(Math.min(LATEST, this.playhead)) };
+    this.#edit(`Paste ${layerName(layer)}`, () => { this.spell.layers.push(layer); });
+    this.select(layer.id);
+    return true;
+  }
+
+  deselect(): boolean {
+    if(this.selected === undefined && !this.picked) return false;
+    if(this.selected === undefined) this.picked = undefined;
+    this.select(undefined);
+    return true;
+  }
+
+  playOrPause(): boolean {
+    if(this.stage?.isPlaying) this.togglePause();
+    else if(this.picked) this.playAgain();
+    else this.playSpell();
+    return true;
+  }
+
+  /** Put a pick into the spell, at the playhead unless told where. It stays picked in the list, to add it again. */
   addLayer(pick: SpellPick, on: EffectPlace = this.placed, at = this.playhead): void {
     const layer = { id: newLayerId(), ...layerFrom(pick, { on, at, seconds: this.seconds }) };
     this.#edit(`Add ${layerName(layer)}`, () => {
@@ -673,7 +811,9 @@ export class TabSpellBuilderState extends TabState {
       // Saves someone who only wanted to look from having to press Play Spell to see it.
       if(this.showing === "pick" && !this.isPlaying) this.showing = "spell";
     });
-    this.select(layer.id);
+    this.selected = layer.id;
+    this.panel = "details";
+    this.#changed();
   }
 
   /** Use a power unseen, and put what it did into the spell as layers, from the playhead on. */

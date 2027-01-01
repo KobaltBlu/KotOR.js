@@ -29,6 +29,16 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
     listRef.current?.querySelector(".is-picked")?.scrollIntoView({ block: "nearest" });
   }, [part?.node.uuid]);
 
+  // The keys go along from a part to its copy. Deleting takes what had them off the page.
+  const count = parts.length;
+  const before = useRef(count);
+  useEffect(() => {
+    const { activeElement } = document;
+    const isOnOther = count > before.current && listRef.current?.contains(activeElement) && activeElement?.matches(".part-list__name");
+    if (isOnOther || (count < before.current && activeElement === document.body)) listRef.current?.querySelector<HTMLElement>(".is-picked .part-list__name")?.focus();
+    before.current = count;
+  }, [count]);
+
   return (
     <div className="tab-spell-builder__browse part-list" role="region" aria-label="Parts">
       <div className="part-list__do">
@@ -48,8 +58,8 @@ export function PartList({ tab }: { tab: TabSpellDesignerState }) {
             ))}
           </ForgeDropdown.Menu>
         </ForgeDropdown>
-        <ForgeButton disabled={!part} onClick={() => part && tab.duplicatePart(part)}>Duplicate</ForgeButton>
-        <ForgeButton disabled={!part} onClick={() => part && tab.deletePart(part)}>Delete</ForgeButton>
+        <ForgeButton disabled={!part} title="Ctrl+D" onClick={() => part && tab.duplicatePart(part)}>Duplicate</ForgeButton>
+        <ForgeButton disabled={!part} title="Delete key" onClick={() => part && tab.deletePart(part)}>Delete</ForgeButton>
       </div>
       <ul ref={listRef} className={parts.length ? "part-list__all" : undefined} onKeyDown={onArrow}>
         <li className={`part-list__row${part ? "" : " is-picked"}`}>

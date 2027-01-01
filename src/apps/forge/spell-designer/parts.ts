@@ -138,7 +138,7 @@ export function setBurst({ animation, index }: { animation: KotOR.OdysseyModelAn
   KotOR.setAnimationEvent(animation, index, { time, name: DETONATE });
 }
 
-/** What a new part looks like: small sparks that go out and fall. Sizes are in metres. */
+/** What a new part looks like: small sparks that go out and fall. Sizes are in meters. */
 const NEW_VALUES: [type: number, stream: number[], burst: number[]][] = [
   [Values.BirthRate, [40], [60]], [Values.LifeExp, [1.2], [0.8]], [Values.Velocity, [1.2], [4]], [Values.RandomVelocity, [0.4], [2]],
   [Values.Spread, [0.6], [Math.PI * 2]], [Values.Mass, [0], [0.3]], [Values.Drag, [0], [0]],
@@ -150,7 +150,7 @@ const NEW_VALUES: [type: number, stream: number[], burst: number[]][] = [
 ];
 /** One of the games' own, and in both. */
 const NEW_PICTURE = "fx_flare01";
-/** Metres up, for a light to reach someone and not only the floor. */
+/** Meters up, for a light to reach someone and not only the floor. */
 const LIGHT_HEIGHT = 1.5;
 const NEW_LENGTH = 2;
 const NEW_BURST_AT = 0.5;
@@ -227,7 +227,7 @@ export function withSilent(model: KotOR.OdysseyModel, isSilent: (name: string) =
 const EMITTER_GROUPS: [name: string, types: number[]][] = [
   ["Births and Life", [Values.BirthRate, Values.RandomBirthRate, Values.LifeExp, Values.XSize, Values.YSize, Values.Detonate]],
   ["Motion", [Values.Velocity, Values.RandomVelocity, Values.Spread, Values.Mass, Values.Drag, Values.Bounce_Co, Values.ParticleRot, Values.BlurLength]],
-  ["Colour and Opacity", [Values.ColorStart, Values.ColorMid, Values.ColorEnd, Values.AlphaStart, Values.AlphaMid, Values.AlphaEnd]],
+  ["Color and Opacity", [Values.ColorStart, Values.ColorMid, Values.ColorEnd, Values.AlphaStart, Values.AlphaMid, Values.AlphaEnd]],
   ["Size", [Values.SizeStart, Values.SizeMid, Values.SizeEnd, Values.SizeStart_Y, Values.SizeMid_Y, Values.SizeEnd_Y, Values.TargetSize]],
   ["When Midway Is", [Values.PercentStart, Values.PercentMid, Values.PercentEnd]],
   ["Moving Pictures", [Values.FPS, Values.FrameStart, Values.FrameEnd]],

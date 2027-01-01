@@ -15,7 +15,7 @@ export type PathKind = "line" | "circle" | "spiral";
 /** Whether it keeps one speed, or gets faster or slower on the way. */
 export type PathPace = "even" | "faster" | "slower";
 
-/** A way for a part to go, from where it is. Places are from what it hangs on, in metres. */
+/** A way for a part to go, from where it is. Places are from what it hangs on, in meters. */
 export interface Path {
   kind: PathKind;
   /** When it sets off and when it is there, in seconds. */

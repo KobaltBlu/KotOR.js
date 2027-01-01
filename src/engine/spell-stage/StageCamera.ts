@@ -5,8 +5,8 @@ import { Quaternion, Vector3 } from "@math";
 /** Where the camera looks: between the two on the stage, at chest height. */
 const BETWEEN = new Vector3(0, 0, 1.2);
 const UP = new Vector3(0, 0, 1);
-/** From the side, a little above: the caster on the left and the target on the right. */
-const START = { turn: 0, tilt: 0.14, distance: 6 };
+/** From the side, a little above: the caster on the left and the target on the right, with room for a ring on the floor around each. */
+const START = { turn: 0, tilt: 0.14, distance: 7.5 };
 const NEAREST = 1.5;
 const FURTHEST = 14;
 /** Never under the floor, nor right over their heads. */
@@ -19,7 +19,7 @@ const ZOOM = 1.15;
 /** Pixels that count as one notch of the wheel. */
 const NOTCH = 100;
 /** In a view narrower than this the camera stands back, so both still fit. */
-const FULL_WIDTH = 1.3;
+const FULL_WIDTH = 1.4;
 
 const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
 
@@ -27,7 +27,7 @@ const clamp = (value: number, least: number, most: number) => Math.min(most, Mat
 export class StageCamera {
   #view = { ...START };
   #start = START;
-  readonly #centre = BETWEEN.clone();
+  readonly #center = BETWEEN.clone();
   readonly #shake = new Quaternion();
 
   /** @param onMove Told when it was moved by hand. */
@@ -36,8 +36,8 @@ export class StageCamera {
   get view(): Readonly<typeof START> { return this.#view; }
 
   /** Look at this place from this far, now and after a reset. */
-  startAt(centre: { x: number; y: number; z: number }, distance: number): void {
-    this.#centre.set(centre.x, centre.y, centre.z);
+  startAt(center: { x: number; y: number; z: number }, distance: number): void {
+    this.#center.set(center.x, center.y, center.z);
     this.#start = { ...START, distance: clamp(distance, NEAREST, FURTHEST) };
     this.reset();
   }
@@ -68,7 +68,7 @@ export class StageCamera {
     const away = distance * Math.max(1, FULL_WIDTH / (camera.aspect || FULL_WIDTH));
     const flat = Math.cos(tilt) * away;
     camera.up.copy(UP);
-    const { x, y, z } = this.#centre;
+    const { x, y, z } = this.#center;
     camera.position.set(x + Math.cos(turn) * flat, y + Math.sin(turn) * flat, z + Math.sin(tilt) * away);
     camera.lookAt(x, y, z);
     camera.quaternion.multiply(this.#shake);
