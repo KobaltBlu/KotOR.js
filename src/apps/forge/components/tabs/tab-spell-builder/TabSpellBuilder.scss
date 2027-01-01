@@ -26,8 +26,10 @@
 
   &__browse {
     display: flex;
-    flex: 0 0 300px;
+    // The panels give way before the stage does.
+    flex: 0 1000 var(--list-width, 300px);
     flex-direction: column;
+    min-width: 200px;
     min-height: 0;
     border-right: 1px solid var(--forge-border);
   }
@@ -68,7 +70,7 @@
 
   &__show {
     display: flex;
-    flex: 1;
+    flex: 1 1 360px;
     flex-direction: column;
     min-width: 0;
   }
@@ -176,9 +178,9 @@
 
   &__side {
     display: flex;
-    flex: 0 0 340px;
+    flex: 0 1000 var(--details-width, 340px);
     flex-direction: column;
-    min-width: 0;
+    min-width: 240px;
     min-height: 0;
     border-left: 1px solid var(--forge-border);
   }
@@ -592,8 +594,29 @@
   }
 }
 
+// Lies over the border between a panel and the stage, and takes no room of its own.
+.spell-panel-edge {
+  z-index: 3;
+  flex: none;
+  width: 9px;
+  margin: 0 -5px 0 -4px;
+  cursor: col-resize;
+  touch-action: none;
+
+  &:hover,
+  &:active,
+  &:focus-visible {
+    background: linear-gradient(to right, transparent 3px, var(--forge-accent) 3px 6px, transparent 6px);
+    outline: none;
+  }
+}
+
 // In a narrow window the list goes above the stage and the details below it.
 @media (max-width: 900px) {
+  .spell-panel-edge {
+    display: none;
+  }
+
   .tab-spell-builder {
     flex-direction: column;
     overflow: auto;
@@ -604,6 +627,7 @@
 
     &__browse {
       flex: 0 0 240px;
+      min-width: 0;
       border-right: 0;
       border-bottom: 1px solid var(--forge-border);
     }
@@ -614,6 +638,7 @@
 
     &__side {
       flex: none;
+      min-width: 0;
       border-top: 1px solid var(--forge-border);
       border-left: 0;
     }

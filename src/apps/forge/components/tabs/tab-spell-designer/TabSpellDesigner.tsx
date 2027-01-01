@@ -5,6 +5,7 @@ import { StageHandles } from "@apps/forge/components/tabs/tab-spell-designer/Sta
 import { EffectDetails } from "@apps/forge/components/tabs/tab-spell-designer/EffectDetails";
 import { PartDetails } from "@apps/forge/components/tabs/tab-spell-designer/PartDetails";
 import { PartList } from "@apps/forge/components/tabs/tab-spell-designer/PartList";
+import { PanelEdge } from "@apps/forge/components/tabs/tab-spell-builder/PanelEdge";
 import { StageView } from "@apps/forge/components/tabs/tab-spell-builder/StageView";
 import { ForgeButton, ForgeNumberField, ForgeSelect } from "@apps/forge/components/ui";
 import { useForgeHasGameData } from "@apps/forge/helpers/useForgeHasGameData";
@@ -51,6 +52,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
     <div className="tab-spell-builder tab-spell-designer">
       <PartList tab={tab} />
 
+      <PanelEdge panel="list" label="Width of the list" />
       <div className="tab-spell-builder__show">
         <div className="tab-spell-builder__bar">
           <ForgeButton variant="primary" disabled={tab.isOpening} title="From the start. Space plays and pauses" onClick={() => void tab.play()}>Play</ForgeButton>
@@ -97,6 +99,7 @@ export function TabSpellDesigner(props: BaseTabProps) {
         <EffectTimeline tab={tab} />
       </div>
 
+      <PanelEdge panel="details" label="Width of the details" />
       <section className="tab-spell-builder__side" aria-label="Details">
         {/* A fresh one for each part, so that what is being typed does not land on the next. */}
         {part ? <PartDetails key={part.node.uuid} tab={tab} part={part} /> : <EffectDetails tab={tab} />}

@@ -3,6 +3,7 @@ import { BaseTabProps } from "@apps/forge/interfaces/BaseTabProps";
 import { ForgeButton, ForgeInput, ForgeSelect } from "@apps/forge/components/ui";
 import { LayerDetails } from "@apps/forge/components/tabs/tab-spell-builder/LayerDetails";
 import { ABOUT_DEEDS, PickDetails } from "@apps/forge/components/tabs/tab-spell-builder/PickDetails";
+import { PanelEdge } from "@apps/forge/components/tabs/tab-spell-builder/PanelEdge";
 import { PowerDetails } from "@apps/forge/components/tabs/tab-spell-builder/PowerDetails";
 import { StageView } from "@apps/forge/components/tabs/tab-spell-builder/StageView";
 import { Vitality } from "@apps/forge/components/tabs/tab-spell-builder/Vitality";
@@ -164,6 +165,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
         )}
       </div>
 
+      <PanelEdge panel="list" label="Width of the list" />
       <div className="tab-spell-builder__show">
         <div className="tab-spell-builder__bar">
           <ForgeButton variant="primary" disabled={!canPlay || isBusy} title={canPlay ? "Space plays and pauses what was played last" : "Add something to the spell first"} onClick={() => tab.playSpell()}>Play Spell</ForgeButton>
@@ -209,6 +211,7 @@ export function TabSpellBuilder(props: BaseTabProps) {
         <SpellTimeline tab={tab} />
       </div>
 
+      <PanelEdge panel="details" label="Width of the details" />
       <section className="tab-spell-builder__side" aria-label="Details and script">
         <div className="tab-spell-builder__tabs" role="tablist">
           {(["details", "script"] as const).map((panel) => (
