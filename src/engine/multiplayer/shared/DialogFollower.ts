@@ -86,6 +86,7 @@ export class DialogFollower {
     if(body.line !== this.#line){
       this.#line = body.line;
       this.#waiting = false;
+      cutscene.isListening = true;
       cutscene.showEntry(entry, true);
     }
     const { cameraState } = cutscene;

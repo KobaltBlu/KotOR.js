@@ -24,7 +24,7 @@ beforeEach(() => {
     active: true, conversationEpoch: 1, owner: shopkeeper, listener: luke, paused: false,
     dialog: { resref: 'talk', entryList: entries, replyList: replies },
     currentEntry: undefined, lastDialogEntry: entries[0], currentReplies: replies, state: ConversationState.WAITING_FOR_PC_CHOICE, cameraState: { mode: CameraMode.DIALOG },
-    onReplySelect: jest.fn(), playerSkipEntry: jest.fn(), endConversation: jest.fn(),
+    onReplySelect: jest.fn(), canSkipNow: jest.fn(() => true), playerSkip: jest.fn(), endConversation: jest.fn(),
   };
   (GameState as any).CutsceneManager = cutscene;
   talk = new HostConversation(() => players);
@@ -153,11 +153,35 @@ describe('HostConversation', () => {
     talk.update(0.1);
     talk.move(GUEST, TalkMove.Skip);
     talk.update(0.1);
-    expect(cutscene.playerSkipEntry).not.toHaveBeenCalled();
+    expect(cutscene.playerSkip).not.toHaveBeenCalled();
     expect(talk.body().skips).toEqual([GUEST]);
     talk.move(HOST, TalkMove.Skip);
     talk.update(0.1);
-    expect(cutscene.playerSkipEntry).toHaveBeenCalledTimes(1);
+    expect(cutscene.playerSkip).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nobody to skip what can\'t be skipped', () => {
+    speaking();
+    talk.update(0.1);
+    cutscene.canSkipNow.mockReturnValue(false);
+    talk.move(GUEST, TalkMove.Skip);
+    expect(talk.body().skips).toEqual([]);
+    cutscene.canSkipNow.mockReturnValue(true);
+    expect(talk.body().skips).toEqual([]);
+  });
+
+  it('keeps what players wanted while a scene holds the conversation', () => {
+    speaking();
+    talk.update(0.1);
+    talk.move(GUEST, TalkMove.Skip);
+    talk.move(HOST, TalkMove.Skip);
+    cutscene.canSkipNow.mockReturnValue(false);
+    talk.update(0.1);
+    expect(cutscene.playerSkip).not.toHaveBeenCalled();
+    expect(talk.body().skips).toEqual([]);
+    cutscene.canSkipNow.mockReturnValue(true);
+    talk.update(0.1);
+    expect(cutscene.playerSkip).toHaveBeenCalledTimes(1);
   });
 
   describe('in private', () => {
@@ -181,11 +205,11 @@ describe('HostConversation', () => {
       talk.move(HOST, TalkMove.Skip);
       talk.move(HOST, TalkMove.Leave);
       talk.update(0.1);
-      expect(cutscene.playerSkipEntry).not.toHaveBeenCalled();
+      expect(cutscene.playerSkip).not.toHaveBeenCalled();
       expect(cutscene.endConversation).not.toHaveBeenCalled();
       talk.move(GUEST, TalkMove.Skip);
       talk.update(0.1);
-      expect(cutscene.playerSkipEntry).toHaveBeenCalledTimes(1);
+      expect(cutscene.playerSkip).toHaveBeenCalledTimes(1);
       talk.move(GUEST, TalkMove.Leave);
       talk.update(0.1);
       expect(cutscene.endConversation).toHaveBeenCalledWith(true);

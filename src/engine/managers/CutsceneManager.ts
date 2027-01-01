@@ -1142,15 +1142,28 @@ export class CutsceneManager {
     return !!node && node.skippable !== false;
   }
 
+  /** Whether a skip would do something at this moment. */
+  static canSkipNow(): boolean {
+    if(!this.active || !this.isListening || this.paused) { return false; }
+    if(!this.isLineSkippable() || this.isWaitingForBars()) { return false; }
+    if(this.pendingReplyWait) { return true; }
+    return !this.currentEntry.checkList.isSkipped && !this.currentEntry.repliesShown;
+  }
+
   /** Skip the line being spoken, or cut short the pause of a blank reply. */
   static playerSkip(): void {
     if(!this.active || !this.isListening) { return; }
+    if(isMultiplayerGuest()) {
+      // A line can be over here and still go on for the host, who knows what can be skipped.
+      isTalkShared(TalkMove.Skip);
+      return;
+    }
     const wait = this.pendingReplyWait;
     if(!wait) {
       this.playerSkipEntry(this.currentEntry);
       return;
     }
-    if(this.paused || !this.isLineSkippable() || this.isWaitingForBars()) { return; }
+    if(!this.canSkipNow() || isTalkShared(TalkMove.Skip)) { return; }
     this.pendingReplyWait = undefined;
     this.showEntry(wait.entry);
   }

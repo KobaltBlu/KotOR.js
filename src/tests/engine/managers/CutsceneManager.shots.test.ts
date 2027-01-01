@@ -11,11 +11,34 @@ import { DLGConversationType } from '@core/enums/dialog/DLGConversationType';
 import { CutsceneMode } from '@core/enums/dialog/CutsceneMode';
 import { GameEngineType } from '@core/enums/engine/GameEngineType';
 import { GameObjectType } from '@core/enums/module/GameObjectType';
+import { CameraMode } from '@core/enums/dialog/CameraMode';
+import { DLGObject } from '@engine/dialog/DLGObject';
 import { CutsceneManager } from '@engine/managers/CutsceneManager';
+import { setMultiplayerRole } from '@engine/multiplayer/multiplayerRole';
+import { TalkMove } from '@engine/multiplayer/shared/ConversationSeat';
+import type { DialogBody } from '@engine/multiplayer/shared/ConversationSeat';
+import { DialogFollower } from '@engine/multiplayer/shared/DialogFollower';
+import { EngineModeController } from '@engine/runtime/EngineModeController';
 import { GameState } from '@engine/runtime/GameState';
 
 const state = GameState as any;
 const cutscene = CutsceneManager as any;
+
+/** Opens a conversation the way a guest sees it, then hands over what the host would send. */
+async function followTo(dialog: any, then: (follower: DialogFollower, body: DialogBody) => void): Promise<void> {
+  for(const load of ['loadStuntCamera', 'loadStuntActors', 'loadBackgroundMusic']) dialog[load] = async (): Promise<void> => undefined;
+  jest.spyOn(DLGObject, 'FromResRef').mockReturnValue(dialog);
+  jest.spyOn(EngineModeController, 'SetEngineMode').mockImplementation(() => undefined);
+  state.CutsceneManager = CutsceneManager;
+  state.GameObjectManager = { GetClientObjectById: (id: number) => ({ id }) };
+  state.MenuManager = { InGameDialog: { open(){} } };
+  state.PartyManager = { party: [{}] };
+  const body = { open: true, conversation: 1, resref: 'talk', owner: 5, listener: 6, speaker: 0, line: 1, entry: 0, waiting: false, replies: [], camera: -1 } as unknown as DialogBody;
+  const follower = new DialogFollower({ take(){} } as any);
+  follower.apply(body);
+  await new Promise((done) => setTimeout(done, 0));
+  then(follower, body);
+}
 let conversation: DLGConversationType;
 let effects: { setByScript: boolean; SetVideoEffect: jest.Mock };
 
@@ -110,6 +133,71 @@ describe('skipping the pause of a blank reply', () => {
     cutscene.playerSkip();
     expect(showEntry).not.toHaveBeenCalled();
     expect(cutscene.pendingReplyWait).toBeDefined();
+  });
+});
+
+describe('skipping with other players', () => {
+  const talk = jest.fn((_move: TalkMove, _reply: number) => true);
+  const line = (repliesShown = false) => ({ skippable: true, repliesShown, checkList: { isSkipped: false }, resetLIP(){} });
+
+  beforeEach(() => {
+    talk.mockClear();
+    jest.spyOn(CutsceneManager, 'isWaitingForBars').mockReturnValue(false);
+    Object.assign(cutscene, { active: true, isListening: true, paused: false, pendingReplyWait: undefined, currentEntry: line() });
+  });
+  afterEach(() => {
+    setMultiplayerRole('single');
+    cutscene.pendingReplyWait = undefined;
+  });
+
+  it('a guest asks even when the line is over on their screen', () => {
+    setMultiplayerRole('guest', { talk });
+    cutscene.currentEntry = line(true);
+    cutscene.playerSkip();
+    expect(talk).toHaveBeenCalledWith(TalkMove.Skip, -1);
+  });
+
+  it('a guest can ask again on the line after a choice', () => {
+    setMultiplayerRole('guest', { talk });
+    const entries = [line(), line()];
+    const dialog = { ...cutscene.dialog, resref: 'talk', entryList: entries, getEntryByIndex: (i: number) => entries[i], getReplyByIndex: () => ({}) };
+    jest.spyOn(CutsceneManager, 'showEntry').mockImplementation((entry) => { cutscene.currentEntry = entry; });
+    jest.spyOn(CutsceneManager, 'presentReplies').mockImplementation(() => undefined);
+    cutscene.audioEmitter = { stop(){} };
+    Object.assign(cutscene, { cameraState: { mode: CameraMode.DIALOG } });
+    jest.spyOn(CutsceneManager, 'beginFollowing').mockImplementation(() => { cutscene.dialog = dialog; cutscene.isListening = true; });
+    jest.spyOn(CutsceneManager, 'stopPartyLocomotionForDialog').mockImplementation(() => undefined);
+    return followTo(dialog, (follower, body) => {
+      follower.apply({ ...body, line: 1, entry: 0, waiting: true, replies: [0, 1] });
+      cutscene.playerSkip();
+      expect(talk).not.toHaveBeenCalled();
+      follower.apply({ ...body, line: 2, entry: 1 });
+      cutscene.playerSkip();
+      expect(talk).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('the host alone can\'t cut short the pause of a blank reply', () => {
+    setMultiplayerRole('host', { talk });
+    const showEntry = jest.spyOn(CutsceneManager, 'showEntry').mockImplementation(() => undefined);
+    cutscene.currentEntry = undefined;
+    cutscene.pendingReplyWait = { reply: { skippable: true, waitFlags: 0 }, entry: {}, remainingMs: 2000 };
+    cutscene.playerSkip();
+    expect(talk).toHaveBeenCalledTimes(1);
+    expect(showEntry).not.toHaveBeenCalled();
+    talk.mockReturnValueOnce(false);
+    cutscene.playerSkip();
+    expect(showEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows when a skip would do nothing', () => {
+    expect(cutscene.canSkipNow()).toBe(true);
+    for(const held of [{ paused: true }, { active: false }, { isListening: false }, { currentEntry: undefined }, { currentEntry: line(true) }]){
+      const before = { paused: false, active: true, isListening: true, currentEntry: line() };
+      Object.assign(cutscene, held);
+      expect(cutscene.canSkipNow()).toBe(false);
+      Object.assign(cutscene, before);
+    }
   });
 });
 

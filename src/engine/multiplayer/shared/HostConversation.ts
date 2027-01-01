@@ -129,7 +129,7 @@ export class HostConversation {
       return;
     }
     if(!this.#isWaiting){
-      if(everyone(this.#skips)) this.#skip();
+      if(everyone(this.#skips) && cutscene.canSkipNow()) this.#skip();
       return;
     }
     // With one thing to say there is nothing to roll for.
@@ -153,7 +153,7 @@ export class HostConversation {
 
   #skip(): void {
     this.#skips.clear();
-    this.#act(() => GameState.CutsceneManager.playerSkipEntry(GameState.CutsceneManager.currentEntry));
+    this.#act(() => GameState.CutsceneManager.playerSkip());
   }
 
   /** Takes what a player asked for. */
@@ -161,7 +161,8 @@ export class HostConversation {
     if(!this.isOpen || !this.#voices().includes(player)) return;
     if(move === TalkMove.Leave) this.#leaves.add(player);
     else if(move === TalkMove.Skip){
-      if(!this.#isWaiting) this.#skips.add(player);
+      // Otherwise the others would be asked to skip what can't be skipped.
+      if(!this.#isWaiting && GameState.CutsceneManager.canSkipNow()) this.#skips.add(player);
     }else if(this.#isWaiting && GameState.CutsceneManager.currentReplies[reply]){
       // Nobody spends someone else's credits.
       if(player !== this.payer() && this.#payersOnly().includes(reply)) return;
@@ -190,7 +191,7 @@ export class HostConversation {
       seconds: vote?.secondsLeft ?? 0,
       // The others learn that someone picked, but not what.
       voters: open ? this.#voices().map((player) => ({ player, picked: !!vote?.picks.has(player) })) : [],
-      skips: open ? [...this.#skips] : [],
+      skips: open && !waiting && GameState.CutsceneManager.canSkipNow() ? [...this.#skips] : [],
       leaves: open ? [...this.#leaves] : [],
       costly: this.#payersOnly(),
       payer: this.payer() ?? -1,
