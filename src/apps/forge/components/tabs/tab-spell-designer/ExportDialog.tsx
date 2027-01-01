@@ -1,15 +1,35 @@
 import React, { useEffect, useState } from "react";
 import { ForgeButton, ForgeDialog } from "@apps/forge/components/ui";
 import type { EffectProblem } from "@apps/forge/spell-designer/checkEffect";
-import type { FileFate } from "@apps/forge/spell-designer/exportEffect";
+import type { FileFate, PlannedFile } from "@apps/forge/spell-designer/exportEffect";
 import type { EffectExport, TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 
-const FATES: Record<FileFate, string> = {
+const FATES: Record<Exclude<FileFate, "adds">, string> = {
   new: "New",
   replaces: "Replaces the one there",
-  adds: "Gets this effect, and keeps the rest",
   same: "There already",
 };
+
+/** What becomes of a file, in words. */
+export const fateOf = ({ fate, gets = "this effect" }: Pick<PlannedFile, "fate"> & { gets?: string }): string => (fate === "adds" ? `Gets ${gets}, and keeps the rest` : FATES[fate]);
+
+/** Do one thing at a time, and say why when it can't be done. */
+export function useDoing(name: string) {
+  const [isBusy, setBusy] = useState(false);
+  const [refused, setRefused] = useState<string>();
+  const doing = async (what: () => Promise<void>): Promise<void> => {
+    setBusy(true);
+    setRefused(undefined);
+    try {
+      await what();
+    } catch (e) {
+      console.error(name, e);
+      setRefused(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return { isBusy, refused, doing };
+}
 
 function Problems({ problems, onShow }: { problems: EffectProblem[]; onShow: (part: string) => void }) {
   if (!problems.length) return <p role="status">Nothing looks wrong with it.</p>;
@@ -30,21 +50,7 @@ export function ExportDialog({ tab, onHide }: { tab: TabSpellDesignerState; onHi
   const [checked, setChecked] = useState<{ problems: EffectProblem[]; files: string[] }>();
   const [planned, setPlanned] = useState<EffectExport>();
   const [written, setWritten] = useState<number>();
-  const [refused, setRefused] = useState<string>();
-  const [isBusy, setBusy] = useState(false);
-
-  /** One thing at a time, saying why when it can't be done. */
-  const doing = async (what: () => Promise<void>): Promise<void> => {
-    setBusy(true);
-    setRefused(undefined);
-    try {
-      await what();
-    } catch (e) {
-      console.error("ExportDialog", e);
-      setRefused(e instanceof Error ? e.message : String(e));
-    }
-    setBusy(false);
-  };
+  const { isBusy, refused, doing } = useDoing("ExportDialog");
   useEffect(() => { void doing(async () => setChecked(await tab.checkExport())); }, []);
 
   const choose = (): Promise<void> => doing(async () => {
@@ -74,7 +80,7 @@ export function ExportDialog({ tab, onHide }: { tab: TabSpellDesignerState; onHi
         {plan && (
           <>
             <h3>{isDone ? "Exported to" : "Into"} {folder!.name}</h3>
-            {!isDone && <ul className="export-dialog__files">{plan.files.map(({ name, fate }) => <li key={name}><span>{name}</span><span>{FATES[fate]}</span></li>)}</ul>}
+            {!isDone && <ul className="export-dialog__files">{plan.files.map((file) => <li key={file.name}><span>{file.name}</span><span>{fateOf(file)}</span></li>)}</ul>}
             {isDone && <p role="status">{written ? `${written} ${written === 1 ? "file was" : "files were"} written.` : "Everything was there already."}</p>}
             {plan.moved && (
               <p className="export-dialog__moved">

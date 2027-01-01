@@ -10,10 +10,11 @@ jest.mock('@apps/forge/combat-sim/ProjectTables', () => ({}));
 import * as KotOR from '@apps/forge/KotOR';
 import { TwoDAObject } from '@core/resource/TwoDAObject';
 import { cellOf } from '@apps/forge/combat-sim/powerTable';
-import { addLook, EMPTY_LOOK, readLook } from '@apps/forge/spell-builder/ownEffects';
+import { addLook, EMPTY_LOOK, readLook, writeLook } from '@apps/forge/spell-builder/ownEffects';
 import { checkEffect } from '@apps/forge/spell-designer/checkEffect';
 import { setKeys } from '@apps/forge/spell-designer/curves';
-import { giveEffect, planExport, putEffect, TABLE, writeExport, type ExportFolder } from '@apps/forge/spell-designer/exportEffect';
+import { giveEffect, planExport, putEffect, TABLE, writeExport } from '@apps/forge/spell-designer/exportEffect';
+import type { ExportFolder } from '@apps/forge/helpers/exportFolder';
 import { addEmitter, addPart, emptyEffect, setRestValue } from '@apps/forge/spell-designer/parts';
 import { ECLIPSE } from '@apps/forge/spell-designer/startEffect';
 
@@ -143,6 +144,28 @@ describe('the effect that shows a model', () => {
     expect(readLook(saved, id)).toMatchObject({ name: 'Theirs', feet: 'v_theirs' });
     expect(putEffect(saved, from, id, 'v_mine')).toMatchObject({ number: id + 1, fate: 'same' });
     expect(saved.RowCount).toBe(3);
+  });
+
+  it('is not taken for another one of the project that shows the same model', () => {
+    const from = tableOf();
+    const first = addLook(from, { ...EMPTY_LOOK, name: 'First', feet: 'v_mine' });
+    const second = addLook(from, { ...EMPTY_LOOK, name: 'Second', feet: 'v_mine', shake: 1 });
+    const into = tableOf();
+    putEffect(into, from, first, 'v_mine');
+    expect(putEffect(into, from, second, 'v_mine')).toMatchObject({ number: second, fate: 'adds' });
+    expect(readLook(into, first)!.name).toBe('First');
+    expect(putEffect(into, from, second, 'v_mine')).toMatchObject({ number: second, fate: 'same' });
+  });
+
+  it('is known by its name when it has no model of its own', () => {
+    const from = tableOf();
+    const id = addLook(from, { ...EMPTY_LOOK, name: 'Quake', shake: 1 });
+    const into = tableOf();
+    addLook(into, { ...EMPTY_LOOK, name: 'Theirs' });
+    expect(putEffect(into, from, id)).toMatchObject({ number: id + 1, fate: 'adds' });
+    writeLook(from, id, { ...readLook(from, id)!, shake: 2 });
+    expect(putEffect(into, from, id)).toMatchObject({ number: id + 1, fate: 'replaces' });
+    expect(readLook(into, id)!.name).toBe('Theirs');
   });
 
   it('is not taken for another one of the same name', () => {

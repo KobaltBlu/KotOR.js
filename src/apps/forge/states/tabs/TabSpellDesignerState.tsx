@@ -5,7 +5,8 @@ import { ProjectTables } from "@apps/forge/combat-sim/ProjectTables";
 import { TabSpellDesigner } from "@apps/forge/components/tabs/tab-spell-designer/TabSpellDesigner";
 import { EditorFile } from "@apps/forge/EditorFile";
 import { FileLocationType } from "@apps/forge/enum/FileLocationType";
-import { listFiles, promptForDirectory, readFile, writeFile } from "@apps/forge/helpers/AssetExtraction";
+import { promptForDirectory } from "@apps/forge/helpers/AssetExtraction";
+import { exportFolder, type ExportFolder } from "@apps/forge/helpers/exportFolder";
 import { compileNssSource } from "@apps/forge/helpers/ForgeNWScriptCompile";
 import BaseTabStateOptions from "@apps/forge/interfaces/BaseTabStateOptions";
 import { ProjectFileSystem } from "@apps/forge/ProjectFileSystem";
@@ -19,7 +20,7 @@ import { layerFrom } from "@apps/forge/spell-builder/spell";
 import { writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { checkEffect, chunkOf, type EffectProblem } from "@apps/forge/spell-designer/checkEffect";
 import { copyKeys, momentOf, secondsAt } from "@apps/forge/spell-designer/curves";
-import { effectWith, giveEffect, planExport, writeExport, type ExportFolder, type ExportPlan } from "@apps/forge/spell-designer/exportEffect";
+import { effectWith, giveEffect, planExport, writeExport, type ExportPlan } from "@apps/forge/spell-designer/exportEffect";
 import { listStartingPoints, type StartingPoint } from "@apps/forge/spell-designer/listStartingPoints";
 import { lookUpPictures } from "@apps/forge/spell-designer/loadPictures";
 import { addPart, BEGINS, isLasting, partsOf, picturesOf, withSilent, type EffectPart, type NewPartKind } from "@apps/forge/spell-designer/parts";
@@ -595,12 +596,7 @@ export class TabSpellDesignerState extends ModelFileTabState implements EditKeys
   async planExport(): Promise<EffectExport | undefined> {
     const target = await promptForDirectory("Override");
     if(!target) return undefined;
-    const folder: ExportFolder = {
-      name: target.type === "electron" ? target.path : target.handle.name,
-      list: () => listFiles(target),
-      read: (name) => readFile(name, target),
-      write: (name, bytes) => writeFile(name, bytes, target),
-    };
+    const folder = exportFolder(target);
     const { table, id } = await this.#giveEffect(false);
     return { folder, plan: await planExport(folder, await this.#exported(), table, id, this.modelName) };
   }

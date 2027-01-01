@@ -13,8 +13,9 @@ import { askConfirm, notifyError, notifySuccess } from "@apps/forge/messages/For
 import { layerCall, placesFor, type EffectPlace } from "@apps/forge/spell-builder/effectLine";
 import type { StageEffect } from "@apps/forge/spell-builder/effectList";
 import { layersFromCast, type CopiedCast } from "@apps/forge/spell-builder/layersFromCast";
-import { copyModel, filesOfModel, loadEffectModels } from "@apps/forge/spell-builder/copyModel";
+import { copyModel, filesOfModel, filesOfPictures, loadEffectModels } from "@apps/forge/spell-builder/copyModel";
 import { loadAnimations, loadDamageTypes, loadEffects, loadSounds, namesByNumber } from "@apps/forge/spell-builder/loadLists";
+import { planSpellExport, writeSpellExport, type OwnEffect, type SpellFolder, type SpellPlan } from "@apps/forge/spell-builder/exportSpell";
 import { makeOwnScript, SpellIncludes } from "@apps/forge/spell-builder/OwnCode";
 import {
   isHostile, LATEST, layerFrom, layerName, movedTo, newLayerId, newSpell, readSpell, scriptNameOf, scriptNameProblem, tidyLayer, tidyTime, writeSpell,
@@ -31,6 +32,9 @@ import { findSpellPower, makePowerScenario, type SpellPower } from "@apps/forge/
 import { isAsExported, missingFunctions, signScript, writeSpellScript } from "@apps/forge/spell-builder/writeSpellScript";
 import { mustBeSaved } from "@apps/forge/combat-sim/editorsOf";
 import { ProjectTables, write, type PowerChange } from "@apps/forge/combat-sim/ProjectTables";
+import { cellOf } from "@apps/forge/combat-sim/powerTable";
+import { promptForDirectory } from "@apps/forge/helpers/AssetExtraction";
+import { exportFolder, folderIn } from "@apps/forge/helpers/exportFolder";
 import { GAME_OVERRIDE_DIR } from "@apps/forge/helpers/forgeNcsCompilePaths";
 import { ForgeState } from "@apps/forge/states/ForgeState";
 import { TabState } from "@apps/forge/states/tabs/TabState";
@@ -44,6 +48,16 @@ const SETTLE_MS = 90;
 const SAME_EDIT_MS = 600;
 /** A changed spell is shown again at the playhead once it has been still for this long. */
 const EDIT_SETTLE_MS = 120;
+
+const fileName = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** An export to the game that can still be called off. */
+export interface PlannedSpell {
+  folder: SpellFolder;
+  plan: SpellPlan;
+  /** Something to see to by hand. */
+  warning?: string;
+}
 
 const loadedGame = (): Spell["game"] => (KotOR.GameState.GameKey === KotOR.GameEngineType.TSL ? "k2" : "k1");
 
@@ -122,9 +136,7 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
   /** What becomes of every saving throw on the stage. */
   saves: KotOR.CastOrder["saves"] = "fail";
   /** The Force power this was last exported as. */
-  power?: { row: number; scriptPath: string; toCopy: string[]; text?: string };
-  /** What the script that was exported last needs in the game besides itself. */
-  needs: string[] = [];
+  power?: { row: number; scriptPath: string };
   stage?: KotOR.SpellStage;
   isOpening = false;
   /** A power is being used unseen, to copy what it does. */
@@ -435,12 +447,23 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
     TabSpellDesignerState.OpenFile(await ProjectFileSystem.openEditorFile(path), place);
   }
 
-  /** The files of the project that the game needs for the user's own effects in the spell. */
-  async #effectFiles(): Promise<string[]> {
-    const own = this.spell.layers.filter(({ muted }) => !muted).map((layer) => this.effectOf(layer)).filter((effect) => effect?.own !== undefined);
-    if(!own.length) return [];
-    const models = [...new Set(own.flatMap((effect) => effect!.models))].filter((name) => this.isOwnModel(name));
-    return [...new Set([(await this.#tables.paths()).effects, ...(await Promise.all(models.map(filesOfModel))).flat()])];
+  /** The user's own effects in the spell, each once. */
+  get #ownEffects(): StageEffect[] {
+    const shown = new Set(this.spell.layers.filter(({ muted }) => !muted).map((layer) => this.effectOf(layer)));
+    return [...shown].filter((effect): effect is StageEffect => effect?.own !== undefined);
+  }
+
+  /** The project's models, pictures and sounds that the spell needs in the game. */
+  async #neededFiles(icon?: string): Promise<string[]> {
+    const own = this.#ownEffects;
+    const models = [...new Set(own.flatMap((effect) => effect.models))].filter((name) => this.isOwnModel(name));
+    const sounds = [...own.flatMap((effect) => effect.sounds), ...this.spell.layers.filter(({ kind, muted }) => kind === "sound" && !muted).map(({ what }) => what)];
+    const found = await Promise.all([
+      ...models.map(filesOfModel),
+      ...(icon ? [filesOfPictures([icon])] : []),
+      Promise.all(sounds.map((name) => ProjectFileSystem.locate(`${name}.wav`))),
+    ]);
+    return [...new Set(found.flat())].filter((path): path is string => !!path);
   }
 
   /** What was picked, as a layer. */
@@ -941,8 +964,8 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
     FileTypeManager.onOpenResource(await ProjectFileSystem.openEditorFile(path));
   }
 
-  async #compile(): Promise<Uint8Array> {
-    const { ok, ncs, problems } = await compileNssSource(this.script, { includes: new SpellIncludes(this.spell) });
+  async #compile(spell = this.spell): Promise<Uint8Array> {
+    const { ok, ncs, problems } = await compileNssSource(writeSpellScript(spell), { includes: new SpellIncludes(spell) });
     if(!ok || !ncs) throw new Error(problems.map(({ message }) => message).join(" "));
     return ncs;
   }
@@ -975,14 +998,57 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
       const compiled = `${GAME_OVERRIDE_DIR}/${name}.ncs`;
       await write(compiled, ncs);
       const row = await this.#tables.save({ ...change, cells: { ...change.cells, impactscript: name, ...(change.row === undefined ? { label: `FORCE_POWER_${name.toUpperCase()}` } : {}) } });
-      const { text } = await this.#tables.read();
-      this.power = { row, scriptPath, toCopy: [compiled, paths.powers, ...await this.#effectFiles()], ...(text ? { text: paths.text } : {}) };
+      this.power = { row, scriptPath };
       this.#changed();
       return undefined;
     }catch(e){
       console.error("TabSpellBuilderState.exportPower", e);
       return messageOf(e);
     }
+  }
+
+  /** Ask for a folder, and see what exporting the spell would do there. Nothing when none was picked. */
+  async planGameExport(): Promise<PlannedSpell | undefined> {
+    if(this.spell.game !== this.loadedGame) throw new Error("This spell is for the other game. Load that one first.");
+    const target = await promptForDirectory("Override");
+    if(!target) return undefined;
+    const picked = exportFolder(target);
+    const inGame = (await picked.list()).some((name) => name.toLowerCase() === "chitin.key") ? await folderIn(target, "Override") : undefined;
+    const folder: SpellFolder = inGame ? { files: exportFolder(inGame), game: picked } : { files: picked };
+
+    // What goes is what is in the files, so nothing may be waiting to be saved.
+    const paths = await this.#tables.paths();
+    for(const path of Object.values(paths)) mustBeSaved(path);
+    const power = await findSpellPower(this.#tables, this.spell);
+    const needed = await this.#neededFiles(power.row === undefined ? undefined : cellOf(power.table, power.row, "iconresref"));
+    needed.forEach(mustBeSaved);
+    const ownCode = this.hasOwnCode ? await this.#ownScript() : undefined;
+    if(ownCode) mustBeSaved(ownCode);
+
+    const spell = structuredClone(this.spell);
+    const own = this.#ownEffects.map(({ id, name, models }): OwnEffect => ({ id, name, model: models.find((each) => this.isOwnModel(each)) }));
+    const plan = await planSpellExport(folder, {
+      game: spell.game,
+      script: scriptNameOf(spell),
+      compile: (numbers) => this.#compile({ ...spell, layers: spell.layers.map((layer) => (layer.called && numbers.has(Number(layer.what)) ? { ...layer, what: String(numbers.get(Number(layer.what))) } : layer)) }),
+      files: await Promise.all(needed.map(async (path) => ({ name: fileName(path), bytes: await ProjectFileSystem.readFile(path) }))),
+      effects: { table: await this.#tables.effects(), own },
+      ...(power.row === undefined ? {} : { power: { table: power.table, row: power.row, name: power.name, description: power.description } }),
+      ofGame: {
+        effects: async () => new KotOR.TwoDAObject(await KotOR.ResourceLoader.loadGameResource(KotOR.ResourceTypes["2da"], "visualeffects")),
+        powers: async () => new KotOR.TwoDAObject(await KotOR.ResourceLoader.loadGameResource(KotOR.ResourceTypes["2da"], "spells")),
+        text: (line) => KotOR.TLKManager.GetStringById(line)?.Value,
+      },
+    });
+    const moved = plan.effects.filter((effect) => effect.moved).map((effect) => effect.moved!.from);
+    const code = ownCode && moved.length ? decodeGameText(await ProjectFileSystem.readFile(ownCode)) : "";
+    const named = moved.filter((number) => new RegExp(`\\b${number}\\b`).test(code));
+    return { folder, plan, ...(named.length ? { warning: `${fileName(ownCode!)} has the number ${named.join(" and ")} in it, which is another effect there. Change that by hand if it means this one.` } : {}) };
+  }
+
+  /** Do what was planned. Returns how many files were written. */
+  writeGameExport({ folder, plan }: PlannedSpell): Promise<number> {
+    return writeSpellExport(folder, plan);
   }
 
   /** Open a fight in the combat simulator with the power ready to cast. */
@@ -1032,8 +1098,6 @@ export class TabSpellBuilderState extends TabState implements EditKeys {
       }
       const path = await this.#exportToProject();
       if(!path) return false;
-      this.needs = await this.#effectFiles();
-      this.#changed();
       notifySuccess(`Exported ${path}.`, { label: "Open", run: () => this.#open(path) });
       return true;
     }catch(e){

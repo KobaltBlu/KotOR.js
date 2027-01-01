@@ -1,19 +1,12 @@
 import { TwoDAObject } from "@core/resource/TwoDAObject";
 import { cellOf } from "@apps/forge/combat-sim/powerTable";
+import type { ExportFolder } from "@apps/forge/helpers/exportFolder";
 import { addLook, EMPTY_LOOK, FIRST_OWN, freeLookName, isOwnEffect, nameOfLabel, readLook, writeLook, type EffectLook, type ModelPlace } from "@apps/forge/spell-builder/ownEffects";
 
 export const TABLE = "visualeffects.2da";
 /** Only the folder that the game is in has one. */
-const GAME_KEY = "chitin.key";
+export const GAME_KEY = "chitin.key";
 const PLACES: readonly ModelPlace[] = ["feet", "chest", "head"];
-
-/** A folder to export to. */
-export interface ExportFolder {
-  name: string;
-  list(): Promise<string[]>;
-  read(name: string): Promise<Uint8Array>;
-  write(name: string, bytes: Uint8Array): Promise<void>;
-}
 
 /** What becomes of a file in the folder. */
 export type FileFate = "new" | "replaces" | "adds" | "same";
@@ -33,11 +26,13 @@ const rowOf = (table: TwoDAObject, id: number): number | undefined => {
   return found === undefined ? undefined : Number(found);
 };
 
+const shows = (look: EffectLook | undefined, model: string): boolean => !!look && PLACES.some((place) => look[place].toLowerCase() === model.toLowerCase());
+
 /** The project's own effect that shows a model, if there is one. */
 export function effectWith(table: TwoDAObject, model: string): { id: number; look: EffectLook } | undefined {
   for (const id of numbersIn(table).filter(isOwnEffect)) {
     const look = readLook(table, id);
-    if (look && PLACES.some((place) => look[place].toLowerCase() === model.toLowerCase())) return { id, look };
+    if (look && shows(look, model)) return { id, look };
   }
   return undefined;
 }
@@ -54,14 +49,22 @@ export function giveEffect(table: TwoDAObject, model: string, place: ModelPlace,
   return { id: addLook(table, { ...EMPTY_LOOK, name, lasts, [place]: model }), isChanged: true };
 }
 
-/** Put the effect that shows a model into another table, over the one that shows it there if there is one. */
-export function putEffect(into: TwoDAObject, from: TwoDAObject, id: number, model: string): { number: number; fate: FileFate; takenBy?: string } {
+/**
+ * Put an effect into another table, over the one it is there if it was put there before. The model that only
+ * it has tells, since there is one file of that. Without one it is known by its name.
+ */
+export function putEffect(into: TwoDAObject, from: TwoDAObject, id: number, model?: string): { number: number; fate: FileFate; takenBy?: string } {
   const source = rowOf(from, id);
   if (source === undefined) throw new Error(`The project has no effect ${id}.`);
   const isSame = (row: number): boolean => into.columns.every((column) => column === "__rowlabel" || cellOf(into, row, column) === cellOf(from, source, column));
   const cells = Object.fromEntries(into.columns.map((column) => [column, cellOf(from, source, column) || "****"]));
-  // It may have been put there before, under another number. A model's name is what tells: there is one file of it.
-  const known = effectWith(into, model)?.id;
+  // It may have been put there before, under another number. Two effects can share a model, and then the other is not this one.
+  const labelIn = (table: TwoDAObject, each: number): string => cellOf(table, rowOf(table, each)!, "label").toUpperCase();
+  const label = labelIn(from, id);
+  const others = new Set(numbersIn(from).filter((each) => isOwnEffect(each) && each !== id).map((each) => labelIn(from, each)));
+  others.delete(label);
+  const alike = numbersIn(into).filter((each) => isOwnEffect(each) && (model ? shows(readLook(into, each), model) && !others.has(labelIn(into, each)) : labelIn(into, each) === label));
+  const known = alike.find((each) => each === id) ?? alike.find((each) => labelIn(into, each) === label) ?? alike[0];
   const there = rowOf(into, id);
   const takenBy = there !== undefined && known !== id ? cellOf(into, there, "label") || `effect ${id}` : undefined;
   if (known !== undefined) {
@@ -78,7 +81,7 @@ export function putEffect(into: TwoDAObject, from: TwoDAObject, id: number, mode
   return { number, fate: "adds", takenBy };
 }
 
-const isEqual = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, i) => byte === b[i]);
+export const isEqual = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((byte, i) => byte === b[i]);
 
 /** What an export would do to a folder. Nothing is written yet. */
 export async function planExport(folder: ExportFolder, files: readonly { name: string; bytes: Uint8Array }[], table: TwoDAObject, id: number, model: string): Promise<ExportPlan> {
