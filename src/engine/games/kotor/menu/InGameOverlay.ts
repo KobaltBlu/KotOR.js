@@ -1009,17 +1009,26 @@ export class InGameOverlay extends GameMenu {
   #targetMenuHoldTimer = 0;
   #targetMenuHeight = 0;
 
+  /** Whether the mouse is over the target's name or health bar. */
+  isMouseOverNamePlate(): boolean {
+    return this.isMouseOverAny(['LBL_NAME', 'PB_HEALTH']);
+  }
+
   /** Whether the mouse is over any visible part of the floating target menu. */
   isMouseOverTargetMenu(): boolean {
-    if(GameState.controls?.controllerHidesCursor) return false;
-    const local = this.tGuiPanel?.getPanelLocalMouse?.();
-    if(!local) return false;
     const names = ['LBL_NAME', 'PB_HEALTH'];
     if(GameState.ActionMenuManager.targetActionCount()){
       for(let i = 0; i < GameState.ActionMenuManager.TARGET_MENU_COUNT; i++){
         names.push('LBL_TARGET' + i, 'BTN_TARGET' + i, 'BTN_TARGETUP' + i, 'BTN_TARGETDOWN' + i);
       }
     }
+    return this.isMouseOverAny(names);
+  }
+
+  private isMouseOverAny(names: string[]): boolean {
+    if(GameState.controls?.controllerHidesCursor) return false;
+    const local = this.tGuiPanel?.getPanelLocalMouse?.();
+    if(!local) return false;
     return names.some((name) => {
       const control = this.getControlByName(name);
       return !!control?.isVisible?.() && control.hitCheckMouse(local.x, local.y);

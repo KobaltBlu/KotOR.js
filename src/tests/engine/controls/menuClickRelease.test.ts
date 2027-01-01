@@ -32,7 +32,7 @@ beforeEach(() => {
   Object.assign(GameState as any, {
     noClickTimer: 0, Mode: EngineMode.INGAME, GameOverManager: undefined,
     MenuManager: { GetCurrentMenu: () => overlay, InGameOverlay: overlay },
-    CursorManager: { onMouseHitInteractive: hitWorld },
+    CursorManager: { getObjectUnderMouse: hitWorld },
     guiAudioEmitter: { playSoundFireAndForget: jest.fn() },
   });
 });
