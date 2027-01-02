@@ -144,11 +144,11 @@ export class CreatureClass {
   }
 
   getName(){
-    return GameState.TLKManager.GetStringById(this.name).Value;
+    return GameState.TLKManager.GetStringById(this.name)?.Value ?? this.label;
   }
 
   getDescription(){
-    return GameState.TLKManager.GetStringById(this.description).Value;
+    return GameState.TLKManager.GetStringById(this.description)?.Value ?? '';
   }
 
   setLevel(nLevel = 0){
