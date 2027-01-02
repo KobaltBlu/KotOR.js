@@ -443,6 +443,11 @@ export class GameLoop {
   }
 
   static UpdateMinigame(delta: number = 0): void {
+    // Losing a turret fight ends the game here, and the way back to the main
+    // menu unloads the module mid-frame.
+    GameState.GameOverManager.UpdateDeathSequence(delta);
+    if(!GameState.module?.area){ return; }
+
     if(GameState.State != EngineState.PAUSED){
       GameLoop.updateTime(delta);
     }
