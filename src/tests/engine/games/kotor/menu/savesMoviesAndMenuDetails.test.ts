@@ -89,6 +89,23 @@ describe('save list', () => {
     expect(SaveGame.NEXT_SAVE_ID).toBe(3);
     SaveGame.saves = [];
   });
+
+  it('goes back to the lowest free number once the numbers reach 999', () => {
+    const fill = (numbers: number[]) => {
+      SaveGame.saves = [];
+      SaveGame.NEXT_SAVE_ID = 1;
+      for(const n of numbers) SaveGame.AddSaveGame(save(`${String(n).padStart(6, '0')} - Game${n - 1}`));
+      return SaveGame.NewSaveNumber();
+    };
+    const upTo = (last: number) => Array.from({ length: last - 1 }, (_, i) => i + 2);
+    expect(fill([])).toBe(2);
+    expect(fill([2, 3, 998])).toBe(999);
+    expect(fill([2, 3, 5, 999])).toBe(4);
+    expect(fill([3, 999])).toBe(2);
+    expect(fill(upTo(999))).toBe(1000);
+    SaveGame.saves = [];
+    SaveGame.NEXT_SAVE_ID = 1;
+  });
 });
 
 describe('typing a name', () => {
