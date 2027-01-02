@@ -1,3 +1,4 @@
+import { isOnlyFadingOut } from '@engine/events/pendingDestroy';
 import { GFFDataType } from '@core/enums/resource/GFFDataType';
 import { GFFField } from '@core/resource/GFFField';
 import { GFFObject } from '@core/resource/GFFObject';
@@ -54,6 +55,7 @@ export class AreaGITSerializer {
       if (!creature || creature.isRetainedCorpse || creature.serverDestroyed) continue;
       // The party's puppets travel with the party table.
       if (creature.isPuppet) continue;
+      if (isOnlyFadingOut(creature)) continue;
       // Creature.save appends facade-owned party/player fields after base serialization.
       creatureList.addChildStruct(creature.save().RootNode);
     }
@@ -80,6 +82,7 @@ export class AreaGITSerializer {
 
     const placeableList = git.RootNode.addField(new GFFField(GFFDataType.LIST, 'Placeable List'));
     for (let i = 0; i < area.placeables.length; i++) {
+      if (isOnlyFadingOut(area.placeables[i])) continue;
       placeableList.addChildStruct(this.serializeObject('PlaceableList', area.placeables[i]).RootNode);
     }
 
