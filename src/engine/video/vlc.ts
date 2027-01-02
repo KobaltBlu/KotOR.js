@@ -71,58 +71,32 @@ function merge(br: BitReaderLE, dst: number[], dstOff: number, src: number[], sr
   while (i2--) dst[d++] = src[p2++];
 }
 
-// Pre-compute VLC code mappings for faster lookup
-const VLC_CACHE: Array<Array<{ code: number, len: number, sym: number }>> = [];
-(function buildVLCCache() {
-  for (let vlcNum = 0; vlcNum < bink_tree_lens.length; vlcNum++) {
-    const lens = bink_tree_lens[vlcNum];
-    const bits = bink_tree_bits[vlcNum];
-    const cache: Array<{ code: number, len: number, sym: number }> = [];
+/** The longest code in any of the trees. */
+const VLC_MAX_BITS = 7;
 
-    for (let sym = 0; sym < 16; sym++) {
-      const len = lens[sym];
-      if (len > 0) {
-        const code = bits[sym] & ((1 << len) - 1);
-        cache.push({ code, len, sym });
-      }
+/**
+ * For each tree, what the next VLC_MAX_BITS bits decode to: the code's length in
+ * the high bits and its symbol in the low 4. Codes are read from the low bit up,
+ * so a short code fills every entry that ends in it.
+ */
+const VLC_TABLES: Uint8Array[] = bink_tree_lens.map((lens, vlcNum) => {
+  const table = new Uint8Array(1 << VLC_MAX_BITS);
+  for (let sym = 0; sym < 16; sym++) {
+    const len = lens[sym];
+    for (let i = bink_tree_bits[vlcNum][sym]; i < table.length; i += 1 << len) {
+      table[i] = (len << 4) | sym;
     }
-
-    // Sort by length for faster matching (shorter codes first)
-    cache.sort((a, b) => a.len - b.len);
-    VLC_CACHE[vlcNum] = cache;
   }
-})();
+  return table;
+});
 
-// Decode a 4-bit symbol using pre-defined tree `vlc_num` and LE codes - optimized
+// Decode a 4-bit symbol using pre-defined tree `vlc_num` and LE codes
 export function getVLC(br: BitReaderLE, vlc_num: number): number {
-  const cache = VLC_CACHE[vlc_num];
-  const available = br.bitsLeft();
-
-  if (available <= 0) throw new RangeError('VLC: no bits left');
-
-  // Try codes in order of increasing length
-  for (const entry of cache) {
-    if (entry.len > available) break;
-    const peek = br.peekBits(entry.len);
-    if (peek === entry.code) {
-      br.skipBits(entry.len);
-      return entry.sym & 0xF;
-    }
-  }
-
-  // Fallback for edge cases
-  const lens = bink_tree_lens[vlc_num];
-  const bits = bink_tree_bits[vlc_num];
-  let maxbits = 0;
-  for (let i = 0; i < 16; i++) if (lens[i] > maxbits) maxbits = lens[i];
-
-  if (available >= maxbits) {
-    const pos = br.getBitPos();
-    const look = br.peekBits(Math.min(24, available));
-    // eslint-disable-next-line no-console
-    console.error('[BINK][VLC] no match', { vlc_num, pos, available, maxbits, nextBitsLE: '0x' + look.toString(16) });
-  }
-  throw new RangeError('VLC: no match');
+  const entry = VLC_TABLES[vlc_num][br.peekBitsPadded(VLC_MAX_BITS)];
+  const len = entry >> 4;
+  if (len > br.bitsLeft()) throw new RangeError('VLC: no bits left');
+  br.skipBits(len);
+  return entry & 0xF;
 }
 
 export function getHuff(br: BitReaderLE, tree: Tree): number {

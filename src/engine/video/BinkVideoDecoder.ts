@@ -1,5 +1,5 @@
 import { BitReaderLE } from '@engine/video/BitReaderLE';
-import { idctPut, idctAdd, scaleBlock, addPixels8 } from '@engine/video/binkIdct';
+import { idctPut, idctAdd, idctAddDC, scaleBlock, addPixels8 } from '@engine/video/binkIdct';
 import { bink_scan, bink_patterns, bink_intra_quant, bink_inter_quant } from '@engine/video/binkData';
 import { readTree, getHuff, Tree } from '@engine/video/vlc';
 
@@ -85,11 +85,7 @@ export function writeScaledBlockClamped(
     for (let j = 0; j < rowsToWrite; j++) {
         const s = j * 16;
         const d = dstOff + j * stride;
-        if (colsToWrite === 16) {
-            dst.set(tmp.subarray(s, s + 16), d);
-        } else if (colsToWrite > 0) {
-            dst.set(tmp.subarray(s, s + colsToWrite), d);
-        }
+        for (let i = 0; i < colsToWrite; i++) dst[d + i] = tmp[s + i];
     }
 }
 
@@ -118,11 +114,9 @@ export class BinkVideoDecoder {
 
     // Reusable buffers to avoid allocations
     private static readonly intraDct = new Int32Array(64);
-    private static readonly intraBlk = new Uint8Array(64);
     private static readonly scaledBlk = new Uint8Array(64);
     private static readonly scaledTmp = new Uint8Array(256); // 16*16
     private static readonly residueBlock = new Int16Array(64);
-    private static readonly runCoordMap = new Int32Array(64);
 
     constructor(width: number, height: number, versionChar: string, hasAlpha = false) {
         this.width = width;
@@ -139,6 +133,9 @@ export class BinkVideoDecoder {
             // block padding — matches FFmpeg get_buffer linesize padding enough for SCALED_BLOCK.
             const { yStride, cStride, yBh, cBh } = computeBinkFrameLayout(w, h);
             const frame = this.getFrameBuffer(w, h, yStride, cStride, yBh, cBh);
+
+            // A packet that failed part-way may have left coefficients behind
+            BinkVideoDecoder.intraDct.fill(0);
 
             const br = new BitReaderLE(pkt);
             const bitsCount = pkt.length << 3;
@@ -280,23 +277,24 @@ export class BinkVideoDecoder {
             c.readAllBundlesRow();
 
             let dstOff = by * 8 * stride;
-            let prevOff = by * 8 * stride;
-            for (let bx = 0; bx < bw; bx++, dstOff += 8, prevOff += 8) {
+            for (let bx = 0; bx < bw; bx++, dstOff += 8) {
                 const blk = c.getBlockType();
                 if (((by & 1) || (bx & 1)) && blk === BlockType.SCALED_BLOCK) {
                     // Second half of a 16×16 block — skip without walking past the row.
                     if (bx + 1 < bw) {
                         bx++;
                         dstOff += 8;
-                        prevOff += 8;
                     }
                     continue;
                 }
                 // Optimized switch with inlined simple cases
                 switch (blk) {
                     case BlockType.SKIP_BLOCK: {
-                        // FFmpeg: put_pixels from prev at same offset (falls back to current if no last).
-                        this.copyRefBlock(c, base, dstOff, stride, dstOff);
+                        // Unchanged since the last frame. These come in runs, so copy a run at once.
+                        const run = c.takeSkipRun(bw - bx);
+                        this.copySkipRun(c, dstOff, stride, run);
+                        bx += run - 1;
+                        dstOff += (run - 1) * 8;
                         break;
                     }
                     case BlockType.SCALED_BLOCK:
@@ -305,7 +303,6 @@ export class BinkVideoDecoder {
                         if (bx + 1 < bw) {
                             bx++;
                             dstOff += 8;
-                            prevOff += 8;
                         }
                         break;
                     case BlockType.MOTION_BLOCK: {
@@ -327,8 +324,11 @@ export class BinkVideoDecoder {
                         this.decodeIntra(c, base, dstOff, stride);
                         break;
                     case BlockType.FILL_BLOCK: {
-                        const v = c.getColor();
-                        for (let i = 0; i < 8; i++) base.fill(v, dstOff + i * stride, dstOff + i * stride + 8);
+                        const v = c.getColor() * 0x01010101;
+                        for (let i = 0, d = dstOff >> 2; i < 8; i++, d += stride >> 2) {
+                            c.words[d] = v;
+                            c.words[d + 1] = v;
+                        }
                         break;
                     }
                     case BlockType.INTER_BLOCK:
@@ -339,7 +339,7 @@ export class BinkVideoDecoder {
                         this.decodeInterAdd(c, base, dstOff, stride);
                         break;
                     case BlockType.PATTERN_BLOCK:
-                        this.decodePattern(c, base, dstOff, stride);
+                        this.decodePattern(c, dstOff, stride);
                         break;
                     case BlockType.RAW_BLOCK:
                         this.decodeRaw(c, base, dstOff, stride);
@@ -362,12 +362,34 @@ export class BinkVideoDecoder {
      * colocated block (SKIP) instead of painting solid black.
      */
     private copyRefBlock(c: PlaneContext, base: Uint8Array, dstOff: number, stride: number, refOff: number): void {
-        let ref = c.getRefPtr(refOff, stride);
-        if (!ref && refOff !== dstOff) {
-            ref = c.getRefPtr(dstOff, stride);
+        if (refOff < 0 || refOff > c.refMax) refOff = dstOff;
+        if (refOff > c.refMax) return; // leave cleared pixels
+        if (c.refIsBase) {
+            // Source and destination can overlap, so this has to go a byte at a time
+            this.copyBlock8(base, dstOff, stride, base, refOff, stride);
+            return;
         }
-        if (!ref) return; // leave cleared pixels
-        this.copyBlock8(base, dstOff, stride, ref.buf, ref.off, ref.stride);
+        const words = c.words;
+        const ref = c.refView;
+        const wordStride = stride >> 2;
+        for (let i = 0, d = dstOff >> 2; i < 8; i++, d += wordStride, refOff += stride) {
+            words[d] = ref.getInt32(refOff, true);
+            words[d + 1] = ref.getInt32(refOff + 4, true);
+        }
+    }
+
+    /** Copy a row of unchanged 8×8 blocks from the same place in the reference plane. */
+    private copySkipRun(c: PlaneContext, dstOff: number, stride: number, run: number): void {
+        if (c.refIsBase) return; // already there
+        const words = c.words;
+        const ref = c.refWords;
+        const wordStride = stride >> 2;
+        const count = run * 2;
+        let d = dstOff >> 2;
+        for (let i = 0; i < 8; i++, d += wordStride) {
+            if (run >= 16) words.set(ref.subarray(d, d + count), d);
+            else for (let j = d; j < d + count; j++) words[j] = ref[j];
+        }
     }
 
     /** Copy 8x8 block from src to dest without allocating subarray views. */
@@ -394,9 +416,7 @@ export class BinkVideoDecoder {
     }
 
     private decodeRunBlock(c: PlaneContext, dst: Uint8Array, dstOff: number, stride: number) {
-        const scan = bink_patterns[c.br.readBits(4) & 0xF];
-        const coord = BinkVideoDecoder.runCoordMap;
-        for (let ci = 0; ci < 64; ci++) coord[ci] = (ci & 7) + (ci >> 3) * stride;
+        const scan = RUN_SCANS[c.br.readBits(4)];
         let i = 0, scanIdx = 0;
         do {
             const run = c.getRun() + 1;
@@ -404,20 +424,22 @@ export class BinkVideoDecoder {
             if (i > 64) break; // invalid data
             if (c.br.readBit()) {
                 const v = c.getColor();
-                for (let j = 0; j < run; j++) dst[dstOff + coord[scan[scanIdx++]]] = v;
+                for (let j = 0; j < run; j++) { const s = scan[scanIdx++]; dst[dstOff + (s & 7) + (s >> 3) * stride] = v; }
             } else {
-                for (let j = 0; j < run; j++) dst[dstOff + coord[scan[scanIdx++]]] = c.getColor();
+                for (let j = 0; j < run; j++) { const s = scan[scanIdx++]; dst[dstOff + (s & 7) + (s >> 3) * stride] = c.getColor(); }
             }
         } while (i < 63);
-        if (i === 63) dst[dstOff + coord[scan[scanIdx]]] = c.getColor();
+        if (i === 63) { const s = scan[scanIdx]; dst[dstOff + (s & 7) + (s >> 3) * stride] = c.getColor(); }
     }
 
-    private decodePattern(c: PlaneContext, dst: Uint8Array, dstOff: number, stride: number) {
-        const col0 = c.getColor();
-        const col1 = c.getColor();
-        for (let i = 0; i < 8; i++) {
-            let v = c.getPatternByte();
-            for (let j = 0; j < 8; j++, v >>= 1) dst[dstOff + i * stride + j] = (v & 1) ? col1 : col0;
+    private decodePattern(c: PlaneContext, dstOff: number, stride: number) {
+        const words = c.words;
+        const col0 = c.getColor() * 0x01010101;
+        const diff = col0 ^ (c.getColor() * 0x01010101);
+        for (let i = 0, d = dstOff >> 2; i < 8; i++, d += stride >> 2) {
+            const v = c.getPatternByte();
+            words[d] = col0 ^ (diff & NIBBLE_MASKS[v & 15]);
+            words[d + 1] = col0 ^ (diff & NIBBLE_MASKS[v >> 4]);
         }
     }
 
@@ -432,28 +454,24 @@ export class BinkVideoDecoder {
         block.fill(0);
         const masks = c.br.readBits(7);
         readResidue(c.br, block, masks);
-        addPixels8(dst.subarray(dstOff), block, stride);
+        addPixels8(dst, block, stride, dstOff);
     }
 
     private decodeIntra(c: PlaneContext, dst: Uint8Array, dstOff: number, stride: number) {
-        const dct = BinkVideoDecoder.intraDct; dct.fill(0);
+        const dct = BinkVideoDecoder.intraDct;
         dct[0] = c.getIntraDC();
-        const { quantIdx, coefIdx, coefCount } = readDctCoeffs(c, c.br, dct, -1);
-        unquantize(dct, bink_intra_quant, quantIdx, coefIdx, coefCount);
-        const blk = BinkVideoDecoder.intraBlk;
-        idctPut(blk, 8, dct);
-        // Inline blit8
-        for (let i = 0; i < 8; i++) {
-            dst.set(blk.subarray(i * 8, i * 8 + 8), dstOff + i * stride);
-        }
+        const count = readDctCoeffs(c.br, dct, INTRA_QUANT);
+        idctPut(dst, stride, dct, dstOff);
+        clearCoeffs(dct, count);
     }
 
     private decodeInterAdd(c: PlaneContext, dst: Uint8Array, dstOff: number, stride: number) {
-        const dct = BinkVideoDecoder.intraDct; dct.fill(0);
+        const dct = BinkVideoDecoder.intraDct;
         dct[0] = c.getInterDC();
-        const { quantIdx, coefIdx, coefCount } = readDctCoeffs(c, c.br, dct, -1);
-        unquantize(dct, bink_inter_quant, quantIdx, coefIdx, coefCount);
-        idctAdd(dst.subarray(dstOff), stride, dct);
+        const count = readDctCoeffs(c.br, dct, INTER_QUANT);
+        if (count === 0) idctAddDC(dst, stride, dct[0], dstOff);
+        else idctAdd(dst, stride, dct, dstOff);
+        clearCoeffs(dct, count);
     }
 
     private decodeScaledBlock(c: PlaneContext, dst: Uint8Array, dstOff: number, stride: number, blockRow: number, planeHeight: number) {
@@ -478,11 +496,11 @@ export class BinkVideoDecoder {
                 break;
             }
             case BlockType.INTRA_BLOCK: {
-                const dct = BinkVideoDecoder.intraDct; dct.fill(0);
+                const dct = BinkVideoDecoder.intraDct;
                 dct[0] = c.getIntraDC();
-                const { quantIdx, coefIdx, coefCount } = readDctCoeffs(c, c.br, dct, -1);
-                unquantize(dct, bink_intra_quant, quantIdx, coefIdx, coefCount);
+                const count = readDctCoeffs(c.br, dct, INTRA_QUANT);
                 idctPut(ublk, 8, dct);
+                clearCoeffs(dct, count);
                 break;
             }
             case BlockType.FILL_BLOCK: {
@@ -500,17 +518,40 @@ export class BinkVideoDecoder {
             default:
                 ublk.fill(0);
         }
+        if (planeHeight - blockRow * 8 >= 16 && dstOff % stride + 16 <= stride) {
+            // The whole 16×16 fits: each pixel becomes a 2×2 square
+            const words = c.words;
+            const wordStride = stride >> 2;
+            let d = dstOff >> 2;
+            for (let s = 0; s < 64; s += 2) {
+                const pair = ublk[s] * 0x0101 | (ublk[s + 1] * 0x0101) << 16;
+                words[d] = pair;
+                words[d + wordStride] = pair;
+                d++;
+                if ((s & 7) === 6) d += wordStride * 2 - 4;
+            }
+            return;
+        }
         const tmp = BinkVideoDecoder.scaledTmp;
         scaleBlock(ublk, tmp, 16);
         writeScaledBlockClamped(dst, dstOff, stride, tmp, blockRow, planeHeight);
     }
 }
 
-enum BundleId {
+const SCAN = Uint8Array.from(bink_scan);
+const RUN_SCANS = bink_patterns.map(p => Uint8Array.from(p));
+/** The sixteen quantizer tables one after another, 64 entries each. */
+const INTRA_QUANT = Int32Array.from(bink_intra_quant.flat());
+const INTER_QUANT = Int32Array.from(bink_inter_quant.flat());
+/** For four pattern bits, a word with 0xFF in the byte of each bit that is set. */
+const NIBBLE_MASKS = Int32Array.from({ length: 16 }, (_, n) =>
+    (n & 1 ? 0xFF : 0) | (n & 2 ? 0xFF00 : 0) | (n & 4 ? 0xFF0000 : 0) | (n & 8 ? 0xFF000000 : 0));
+
+const enum BundleId {
     BLOCK_TYPES = 0, SUB_BLOCK_TYPES, COLORS, PATTERN, X_OFF, Y_OFF, INTRA_DC, INTER_DC, RUN,
 }
 
-enum BlockType {
+const enum BlockType {
     SKIP_BLOCK = 0, SCALED_BLOCK, MOTION_BLOCK, RUN_BLOCK, RESIDUE_BLOCK, INTRA_BLOCK, FILL_BLOCK, INTER_BLOCK, PATTERN_BLOCK, RAW_BLOCK,
 }
 
@@ -532,8 +573,27 @@ class PlaneContext {
     private bh: number;
     private base: Uint8Array;
     private stride: number;
-    private ref: { data: Uint8Array, stride: number };
     private readonly _motion = { xoff: 0, yoff: 0 };
+
+    /** The plane being drawn, four pixels to an entry. Strides are multiples of 8. */
+    readonly words: Int32Array;
+    /** The same plane of the last frame, by word and from any byte. */
+    readonly refWords: Int32Array;
+    readonly refView: DataView;
+    /** No last frame: blocks are copied from the plane being drawn. */
+    readonly refIsBase: boolean;
+    /** The furthest an 8×8 reference block can start. */
+    readonly refMax: number;
+
+    private readonly types: Bundle;
+    private readonly subTypes: Bundle;
+    private readonly colors: Bundle;
+    private readonly patterns: Bundle;
+    private readonly xOffs: Bundle;
+    private readonly yOffs: Bundle;
+    private readonly intraDCs: Bundle;
+    private readonly interDCs: Bundle;
+    private readonly runs: Bundle;
 
     bundle: Bundle[] = Array.from({ length: 9 }, () => new Bundle());
     col_high: Tree[] = Array.from({ length: 16 }, () => ({ vlc_num: 0, syms: Array.from({ length: 16 }, (_, i) => i) }));
@@ -548,9 +608,24 @@ class PlaneContext {
         this.base = base;
         this.stride = stride;
         // Match FFmpeg: when no previous frame, motion/skip reference the current plane.
-        this.ref = prev ?? { data: base, stride };
+        const ref = prev ? prev.data : base;
+        this.refIsBase = ref === base;
+        this.words = new Int32Array(base.buffer, base.byteOffset, base.length >> 2);
+        this.refWords = new Int32Array(ref.buffer, ref.byteOffset, ref.length >> 2);
+        this.refView = new DataView(ref.buffer, ref.byteOffset, ref.length);
+        // FFmpeg: ref_end = ref_start + (bw - 1 + linesize * (bh - 1)) * 8, kept inside the buffer
+        this.refMax = Math.min(binkRefMaxOffset(this.bw, this.bh, stride), ref.length - 7 * stride - 8);
         this.initLengths();
         this.initBundleBuffers();
+        this.types = this.bundle[BundleId.BLOCK_TYPES];
+        this.subTypes = this.bundle[BundleId.SUB_BLOCK_TYPES];
+        this.colors = this.bundle[BundleId.COLORS];
+        this.patterns = this.bundle[BundleId.PATTERN];
+        this.xOffs = this.bundle[BundleId.X_OFF];
+        this.yOffs = this.bundle[BundleId.Y_OFF];
+        this.intraDCs = this.bundle[BundleId.INTRA_DC];
+        this.interDCs = this.bundle[BundleId.INTER_DC];
+        this.runs = this.bundle[BundleId.RUN];
     }
 
     readAllTrees() {
@@ -737,42 +812,34 @@ class PlaneContext {
         }
     }
 
-    getBlockType(): number { return this.bundle[BundleId.BLOCK_TYPES].data[this.bundle[BundleId.BLOCK_TYPES].cur_ptr++]; }
-    getSubBlockType(): number { return this.bundle[BundleId.SUB_BLOCK_TYPES].data[this.bundle[BundleId.SUB_BLOCK_TYPES].cur_ptr++]; }
-    getColor(): number { return this.bundle[BundleId.COLORS].data[this.bundle[BundleId.COLORS].cur_ptr++]; }
-    getRawColor(): number { return this.bundle[BundleId.COLORS].data[this.bundle[BundleId.COLORS].cur_ptr++]; }
-    getPatternByte(): number { return this.bundle[BundleId.PATTERN].data[this.bundle[BundleId.PATTERN].cur_ptr++]; }
-    getRun(): number { return this.bundle[BundleId.RUN].data[this.bundle[BundleId.RUN].cur_ptr++]; }
-    getIntraDC(): number {
-        const buf = this.bundle[BundleId.INTRA_DC].data, off = this.bundle[BundleId.INTRA_DC].cur_ptr;
-        // Inline readInt16
-        const v = (buf[off] | (buf[off + 1] << 8));
-        this.bundle[BundleId.INTRA_DC].cur_ptr += 2;
-        return (v << 16) >> 16;
-    }
-    getInterDC(): number {
-        const buf = this.bundle[BundleId.INTER_DC].data, off = this.bundle[BundleId.INTER_DC].cur_ptr;
-        // Inline readInt16
-        const v = (buf[off] | (buf[off + 1] << 8));
-        this.bundle[BundleId.INTER_DC].cur_ptr += 2;
-        return (v << 16) >> 16;
-    }
+    getBlockType(): number { return this.types.data[this.types.cur_ptr++]; }
+    getSubBlockType(): number { return this.subTypes.data[this.subTypes.cur_ptr++]; }
+    getColor(): number { return this.colors.data[this.colors.cur_ptr++]; }
+    getRawColor(): number { return this.colors.data[this.colors.cur_ptr++]; }
+    getPatternByte(): number { return this.patterns.data[this.patterns.cur_ptr++]; }
+    getRun(): number { return this.runs.data[this.runs.cur_ptr++]; }
+    getIntraDC(): number { return readDC(this.intraDCs); }
+    getInterDC(): number { return readDC(this.interDCs); }
     getMotion(): { xoff: number, yoff: number } {
-        this._motion.xoff = (this.bundle[BundleId.X_OFF].data[this.bundle[BundleId.X_OFF].cur_ptr++] << 24) >> 24;
-        this._motion.yoff = (this.bundle[BundleId.Y_OFF].data[this.bundle[BundleId.Y_OFF].cur_ptr++] << 24) >> 24;
+        this._motion.xoff = (this.xOffs.data[this.xOffs.cur_ptr++] << 24) >> 24;
+        this._motion.yoff = (this.yOffs.data[this.yOffs.cur_ptr++] << 24) >> 24;
         return this._motion;
     }
 
-    getRefPtr(dstOff: number, _stride: number): { buf: Uint8Array, off: number, stride: number } | undefined {
-        const off = dstOff | 0;
-        // FFmpeg: ref_end = ref_start + (bw - 1 + linesize * (bh - 1)) * 8
-        const maxOff = binkRefMaxOffset(this.bw, this.bh, this.ref.stride);
-        if (off < 0 || off > maxOff) return undefined;
-        // Ensure the 8×8 block stays inside the allocated buffer.
-        const lastByte = off + 7 * this.ref.stride + 7;
-        if (lastByte >= this.ref.data.length) return undefined;
-        return { buf: this.ref.data, off, stride: this.ref.stride };
+    /** After a SKIP_BLOCK: takes the ones that follow it too, up to max in all, and returns how many. */
+    takeSkipRun(max: number): number {
+        const { data, cur_ptr } = this.types;
+        let run = 1;
+        while (run < max && data[cur_ptr + run - 1] === BlockType.SKIP_BLOCK) run++;
+        this.types.cur_ptr = cur_ptr + run - 1;
+        return run;
     }
+}
+
+function readDC(b: Bundle): number {
+    const v = b.data[b.cur_ptr] | (b.data[b.cur_ptr + 1] << 8);
+    b.cur_ptr += 2;
+    return (v << 16) >> 16;
 }
 
 function align8(x: number) { return (x + 7) & ~7; }
@@ -789,67 +856,87 @@ const _dctCoefIdx64 = new Int32Array(64);
 const _residueNzCoeff64 = new Int32Array(64);
 let _residueNzCount = 0;
 
-function readDctCoeffs(c: PlaneContext, br: BitReaderLE, block: Int32Array, q: number): { quantIdx: number, coefIdx: Int32Array, coefCount: number } {
-    const coef_list = _coefList128;
-    const mode_list = _modeList128;
+/**
+ * Read a block's coefficients, scale them and its DC by their quantizer, and
+ * return how many there were. clearCoeffs puts the block back to zeros.
+ *
+ * The list holds coefficient groups still to be looked at, as (index << 2) | mode;
+ * 0 is one that is finished with. The bit position is kept in a local, and a read
+ * past the end is caught when it is handed back.
+ */
+function readDctCoeffs(br: BitReaderLE, block: Int32Array, quant: Int32Array): number {
+    const list = _coefList128;
     const coefIdx = _dctCoefIdx64;
-    let list_start = 64, list_end = 64;
-    let coefCount = 0;
-    const scan = bink_scan;
+    const buf = br.buf;
+    let start = 64, end = 70;
+    let count = 0;
+    list[64] = 4 << 2;
+    list[65] = 24 << 2;
+    list[66] = 44 << 2;
+    list[67] = (1 << 2) | 3;
+    list[68] = (2 << 2) | 3;
+    list[69] = (3 << 2) | 3;
 
-    function pushCoef(idx: number, val: number) {
-        block[scan[idx]] = val | 0; coefIdx[coefCount++] = idx;
-    }
-
-    coef_list[list_end] = 4; mode_list[list_end++] = 0;
-    coef_list[list_end] = 24; mode_list[list_end++] = 0;
-    coef_list[list_end] = 44; mode_list[list_end++] = 0;
-    coef_list[list_end] = 1; mode_list[list_end++] = 3;
-    coef_list[list_end] = 2; mode_list[list_end++] = 3;
-    coef_list[list_end] = 3; mode_list[list_end++] = 3;
-
-    let bits = (br.readBits(4) | 0) - 1;
+    let bits = br.readBits(4) - 1;
+    let pos = br.getBitPos();
     for (; bits >= 0; bits--) {
-        let list_pos = list_start;
-        while (list_pos < list_end) {
-            if (!(mode_list[list_pos] | coef_list[list_pos]) || !br.readBit()) { list_pos++; continue; }
-            let ccoef = coef_list[list_pos];
-            const mode = mode_list[list_pos];
-            switch (mode) {
-                case 0: coef_list[list_pos] = ccoef + 4; mode_list[list_pos] = 1; // fallthrough
-                case 2:
-                    if (mode === 2) { coef_list[list_pos] = 0; mode_list[list_pos++] = 0; }
-                    for (let i = 0; i < 4; i++, ccoef++) {
-                        if (br.readBit()) { coef_list[--list_start] = ccoef; mode_list[list_start] = 3; }
-                        else {
-                            let t: number;
-                            if (!bits) { t = 1 - ((br.readBit()) << 1); }
-                            else { t = br.readBits(bits) | (1 << bits); t = (br.readBit() ? -t : t) | 0; }
-                            pushCoef(ccoef, t);
-                        }
-                    }
-                    break;
-                case 1:
-                    mode_list[list_pos] = 2;
-                    for (let i = 0; i < 3; i++) { ccoef += 4; coef_list[list_end] = ccoef; mode_list[list_end++] = 2; }
-                    break;
-                case 3: {
-                    let t: number; if (!bits) { t = 1 - ((br.readBit()) << 1); } else { t = br.readBits(bits) | (1 << bits); t = (br.readBit() ? -t : t) | 0; }
-                    pushCoef(ccoef, t); coef_list[list_pos] = 0; mode_list[list_pos++] = 0; break; }
+        const top = 1 << bits;
+        let at = start;
+        while (at < end) {
+            const entry = list[at];
+            if (entry === 0) { at++; continue; }
+            const bit = (buf[pos >>> 3] >>> (pos & 7)) & 1;
+            pos++;
+            if (bit === 0) { at++; continue; }
+
+            const mode = entry & 3;
+            let coef = entry >> 2;
+            if (mode === 1) {
+                list[at] = (coef << 2) | 2;
+                list[end++] = ((coef + 4) << 2) | 2;
+                list[end++] = ((coef + 8) << 2) | 2;
+                list[end++] = ((coef + 12) << 2) | 2;
+                continue;
+            }
+            let last = coef;
+            if (mode === 0) {
+                list[at] = ((coef + 4) << 2) | 1;
+                last = coef + 3;
+            } else {
+                list[at++] = 0;
+                if (mode === 2) last = coef + 3;
+            }
+            for (; coef <= last; coef++) {
+                if (mode !== 3) {
+                    const later = (buf[pos >>> 3] >>> (pos & 7)) & 1;
+                    pos++;
+                    if (later) { list[--start] = (coef << 2) | 3; continue; }
+                }
+                // The value below its top bit, then its sign
+                const i = pos >>> 3;
+                const word = (buf[i] | (buf[i + 1] << 8) | (buf[i + 2] << 16)) >>> (pos & 7);
+                pos += bits + 1;
+                const v = (word & (top - 1)) | top;
+                block[SCAN[coef]] = (word >>> bits) & 1 ? -v : v;
+                coefIdx[count++] = coef;
             }
         }
     }
+    br.seek(pos);
 
-    let quantIdx = q;
-    if (q === -1) quantIdx = br.readBits(4) & 0xF;
-    return { quantIdx, coefIdx, coefCount };
+    const table = br.readBits(4) << 6;
+    block[0] = Math.imul(block[0], quant[table]) >> 11;
+    for (let i = 0; i < count; i++) {
+        const coef = coefIdx[i];
+        const s = SCAN[coef];
+        block[s] = Math.imul(block[s], quant[table + coef]) >> 11;
+    }
+    return count;
 }
 
-function unquantize(block: Int32Array, qtables: number[][], qindex: number, coefIdx: ArrayLike<number>, coefCount: number) {
-    const qi = Math.min(qindex, qtables.length - 1);
-    const qt = qtables[qi];
-    block[0] = (block[0] * qt[0]) >> 11;
-    for (let i = 0; i < coefCount; i++) { const idx = coefIdx[i]; const si = bink_scan[idx]; block[si] = (block[si] * qt[idx]) >> 11; }
+function clearCoeffs(block: Int32Array, count: number): void {
+    block[0] = 0;
+    for (let i = 0; i < count; i++) block[SCAN[_dctCoefIdx64[i]]] = 0;
 }
 
 function readResidue(br: BitReaderLE, block: Int16Array, masksCount: number) {
