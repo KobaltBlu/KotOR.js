@@ -16,6 +16,8 @@ export interface IOdysseyGeometryHeader {
   functionPointer0: number;
   functionPointer1: number;
   modelName: string;
+  /** The names above as the file spelled them, by field. */
+  written?: Record<string, string>;
   rootNodeOffset: number;
   nodeCount: number;
   refCount: number;

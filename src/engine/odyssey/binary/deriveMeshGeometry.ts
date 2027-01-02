@@ -136,3 +136,40 @@ export function vertexNormals(mesh: OdysseyModelNodeMesh): Float32Array {
   }
   return out;
 }
+
+/**
+ * The three directions a bump map is read along at each vertex: the second
+ * runs against the texture's U, the third is the vertex normal, and the first
+ * is square to both. That holds for mirrored textures too.
+ */
+export function vertexTangents(mesh: OdysseyModelNodeMesh): { tangents: Float32Array; bitangents: Float32Array; normals: Float32Array; computed: any[] } {
+  const v = mesh.vertices ?? [], uv = mesh.tvectors?.[0] ?? [], n = mesh.normals ?? [], faces: ArrayLike<number> = mesh.faceIndices ?? [];
+  const count = Math.floor(v.length / 3);
+  const tangents = new Float32Array(count * 3), bitangents = new Float32Array(count * 3);
+  const normals = Float32Array.from({ length: count * 3 }, (_, i) => n[i] ?? 0);
+  for(let f = 0; f < (mesh.faceCount | 0); f++){
+    const [a, b, c] = [faces[f * 3], faces[f * 3 + 1], faces[f * 3 + 2]];
+    const v1 = uv[b * 2 + 1] - uv[a * 2 + 1], v2 = uv[c * 2 + 1] - uv[a * 2 + 1];
+    const area = (uv[b * 2] - uv[a * 2]) * v2 - (uv[c * 2] - uv[a * 2]) * v1;
+    if(!area) continue;
+    const along = [0, 1, 2].map((k) => ((v[c * 3 + k] - v[a * 3 + k]) * v1 - (v[b * 3 + k] - v[a * 3 + k]) * v2) / area);
+    const length = Math.hypot(...along) || 1;
+    for(const corner of [a, b, c]) for(let k = 0; k < 3; k++) bitangents[corner * 3 + k] += along[k] / length;
+  }
+  for(let i = 0; i < count * 3; i += 3){
+    unit(bitangents, i);
+    for(let k = 0; k < 3; k++){
+      const y = i + (k + 1) % 3, z = i + (k + 2) % 3;
+      tangents[i + k] = bitangents[y] * normals[z] - bitangents[z] * normals[y];
+    }
+    unit(tangents, i);
+    // The games' own meshes with no UVs to go by have these two along X.
+    if(!tangents[i] && !tangents[i + 1] && !tangents[i + 2]) tangents[i] = bitangents[i] = 1;
+  }
+  return { tangents, bitangents, normals, computed: [] };
+}
+
+function unit(values: Float32Array, at: number): void {
+  const length = Math.hypot(values[at], values[at + 1], values[at + 2]) || 1;
+  for(let k = 0; k < 3; k++) values[at + k] /= length;
+}

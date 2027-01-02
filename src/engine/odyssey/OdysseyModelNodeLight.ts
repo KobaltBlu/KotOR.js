@@ -4,6 +4,7 @@ import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { IOdysseyArrayDefinition } from "@core/interface/odyssey/IOdysseyArrayDefinition";
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
+import { keepWritten } from "@engine/odyssey/writtenNames";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 
 /**
@@ -83,7 +84,9 @@ export class OdysseyModelNodeLight extends OdysseyModelNode {
         //Seek the reader to where the beginning of the flare texture name should be located
         this.odysseyModel.mdlReader.seek(this.odysseyModel.fileHeader.modelDataOffset + stringOffset);
         //Read the string and push it to the textures array
-        this.flare.textures.push(this.odysseyModel.mdlReader.readString().replace(/\0[\s\S]*$/g,'').trim().toLowerCase());
+        const texture = this.odysseyModel.mdlReader.readString().replace(/\0[\s\S]*$/g,'').trim();
+        keepWritten(this.flare, String(i), texture);
+        this.flare.textures.push(texture.toLowerCase());
       }
     }
 

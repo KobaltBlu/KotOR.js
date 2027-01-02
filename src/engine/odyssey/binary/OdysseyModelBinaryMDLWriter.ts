@@ -29,6 +29,7 @@ import {
   OdysseyModelControllerDecoder,
   type OdysseyControllerSource,
 } from "@engine/odyssey/binary/OdysseyModelControllerDecoder";
+import { asWritten, writtenName } from "@engine/odyssey/writtenNames";
 import { packQuaternion } from "@engine/odyssey/binary/packedQuaternion";
 
 const LIGHT_SIZE = 0x5c;
@@ -194,7 +195,7 @@ export class OdysseyModelBinaryMDLWriter {
     const header = buf.alloc(MDL_GEOMETRY_HEADER_SIZE + MDL_MODEL_HEADER_SIZE);
     buf.u32(header + 0x00, gh.functionPointer0);
     buf.u32(header + 0x04, gh.functionPointer1);
-    buf.chars(header + 0x08, gh.modelName, 32);
+    buf.chars(header + 0x08, writtenName(gh, 'modelName'), 32);
     this.writeArrayDef(header + 0x30, gh.unknown1ArrayDefinition);
     this.writeArrayDef(header + 0x3c, gh.unknown2ArrayDefinition);
     buf.u32(header + 0x48, gh.refCount ?? 0);
@@ -216,7 +217,7 @@ export class OdysseyModelBinaryMDLWriter {
     buf.f32(header + 0x7c, mh.boundingMaxZ);
     buf.f32(header + 0x80, mh.radius);
     buf.f32(header + 0x84, mh.scale);
-    buf.chars(header + 0x88, mh.superModelName || 'NULL', 32);
+    buf.chars(header + 0x88, writtenName(mh, 'superModelName') || 'NULL', 32);
     buf.u32(header + 0xac, mh.headerPaddingAC ?? 0);
     buf.u32(header + 0xb0, this.mdxSize);
     buf.u32(header + 0xb4, mh.mdxOffset ?? 0);
@@ -224,7 +225,7 @@ export class OdysseyModelBinaryMDLWriter {
     const names = this.names = namesOf(model);
     const nameOffsets = buf.alloc(names.length * 4);
     buf.array(header + 0xb8, nameOffsets, names.length);
-    names.forEach((name, i) => buf.u32(nameOffsets + i * 4, buf.string(name)));
+    names.forEach((name, i) => buf.u32(nameOffsets + i * 4, buf.string(asWritten(name, model.writtenNames?.[i]))));
 
     const animations = model.animations ?? [];
     const animOffsets = buf.alloc(animations.length * 4);
@@ -238,7 +239,7 @@ export class OdysseyModelBinaryMDLWriter {
     // The node animations are rooted at: the one the file named, else the root.
     let animRoot = root;
     for(const [node, written] of this.written){
-      if(node.nodePosition !== undefined && node.nodePosition === mh.animRootOffset){ animRoot = written; break; }
+      if(model.animationRoot ? node === model.animationRoot : node.nodePosition !== undefined && node.nodePosition === mh.animRootOffset){ animRoot = written; break; }
     }
     buf.u32(header + 0xa8, animRoot);
 
@@ -256,13 +257,13 @@ export class OdysseyModelBinaryMDLWriter {
     const at = buf.alloc(MDL_ANIMATION_HEADER_SIZE);
     buf.u32(at + 0x00, animation.functionPointer0);
     buf.u32(at + 0x04, animation.functionPointer1);
-    buf.chars(at + 0x08, animation.name, 32);
+    buf.chars(at + 0x08, writtenName(animation, 'name'), 32);
     buf.u32(at + 0x48, animation.refCount ?? 0);
     buf.u8(at + 0x4c, animation.geometryType ?? 5);
     for(let i = 0; i < 3; i++) buf.u8(at + 0x4d + i, animation.unknown4?.[i] ?? 0);
     buf.f32(at + 0x50, animation.length);
     buf.f32(at + 0x54, animation.transition);
-    buf.chars(at + 0x58, animation.animRoot, 32);
+    buf.chars(at + 0x58, writtenName(animation, 'animRoot'), 32);
 
     const events = animation.events ?? [];
     const eventsAt = buf.alloc(events.length * EVENT_SIZE);
@@ -369,7 +370,7 @@ export class OdysseyModelBinaryMDLWriter {
     const textures = light.flare?.textures ?? [];
     const texturesAt = buf.alloc(textures.length * 4);
     buf.array(at + 52, texturesAt, textures.length);
-    textures.forEach((t, i) => buf.u32(texturesAt + i * 4, buf.string(t)));
+    textures.forEach((t, i) => buf.u32(texturesAt + i * 4, buf.string(asWritten(t, light.flare.written?.[i]))));
 
     const sizes = light.flare?.sizes ?? [];
     const sizesAt = buf.alloc(sizes.length * 4);
@@ -404,19 +405,19 @@ export class OdysseyModelBinaryMDLWriter {
     buf.chars(at + 32, e.updateMode, 32);
     buf.chars(at + 64, e.renderMode, 32);
     buf.chars(at + 96, e.blendMode, 32);
-    buf.chars(at + 128, e.textureResRef, 32);
-    buf.chars(at + 160, e.chunkResRef, 16);
+    buf.chars(at + 128, writtenName(e, 'textureResRef'), 32);
+    buf.chars(at + 160, writtenName(e, 'chunkResRef'), 16);
     buf.u32(at + 176, e.twoSidedTex ?? 0);
     buf.u32(at + 180, e.loop ?? 0);
     buf.u16(at + 184, e.renderOrder ?? 0);
     buf.u8(at + 186, e.frameBlending ?? 0);
-    buf.chars(at + 187, e.depthTextureName, 32);
+    buf.chars(at + 187, writtenName(e, 'depthTextureName'), 32);
     buf.u8(at + 219, e.depthTexturePadding ?? 0);
     buf.u32(at + 220, e.nFlags ?? 0);
   }
 
   private writeReference(r: OdysseyModelNodeReference, at: number){
-    this.buf.chars(at, r.modelName, 32);
+    this.buf.chars(at, writtenName(r, 'modelName'), 32);
     this.buf.i32(at + 32, r.reattachable ?? 0);
   }
 
@@ -441,10 +442,11 @@ export class OdysseyModelBinaryMDLWriter {
     buf.f32(m + 76, mesh.ambient?.g);
     buf.f32(m + 80, mesh.ambient?.b);
     buf.u32(m + 84, mesh.transparencyHint ? (mesh.transparencyHintValue || 1) : 0);
-    buf.chars(m + 88, mesh.textureMap1, 32);
-    buf.chars(m + 120, mesh.textureMap2, 32);
-    buf.chars(m + 152, mesh.textureMap3, 12);
-    buf.chars(m + 164, mesh.textureMap4, 12);
+    // The games' own meshes say "NULL" for no first texture, and leave the others empty.
+    buf.chars(m + 88, writtenName(mesh, 'textureMap1') || 'NULL', 32);
+    buf.chars(m + 120, writtenName(mesh, 'textureMap2'), 32);
+    buf.chars(m + 152, writtenName(mesh, 'textureMap3'), 12);
+    buf.chars(m + 164, writtenName(mesh, 'textureMap4'), 12);
     this.writeArrayDef(m + 212, mesh.InvertedCountArrayDefDuplicate);
     for(let i = 0; i < 8; i++) buf.u8(m + 224 + i, mesh.saberBytes?.[i] ?? 0);
     buf.u32(m + 232, mesh.nAnimateUV ? 1 : 0);
@@ -774,6 +776,11 @@ export class OdysseyModelBinaryMDLWriter {
 
   /** Whether a controller's frames are still the ones its rows decode to. */
   private framesMatch(key: OdysseyControllerSource, nodeType: number): boolean {
+    return sameFrames(this.decodeKey(key, nodeType), key.controller?.data ?? []);
+  }
+
+  /** The frames a controller's rows decode to. */
+  private decodeKey(key: OdysseyControllerSource, nodeType: number): IOdysseyControllerFrameGeneric[] {
     const words = new Uint32Array(key.times.length + key.values.length);
     words.set(key.times, 0);
     words.set(key.values, key.times.length);
@@ -788,31 +795,39 @@ export class OdysseyModelBinaryMDLWriter {
       data: [] as IOdysseyControllerFrameGeneric[],
     };
     OdysseyModelControllerDecoder.decodeFrames(decoded, nodeType, new Float32Array(words.buffer), words);
-    return sameFrames(decoded.data, key.controller?.data ?? []);
+    return decoded.data;
   }
 
   /** A controller's value rows from its frames, and the column count that describes them. */
   private encodeController(controller: OdysseyController, like?: OdysseyControllerSource): { columnCount: number; values: number[]; packed: boolean } {
     const frames = controller.data ?? [];
     const values: number[] = [];
-    const first = frames[0] as any;
     if(controller.type === OdysseyModelControllerType.Orientation){
       if(like?.columnCount === 2){
-        frames.forEach((f: any) => values.push(packQuaternion([f.x, f.y, f.z, f.w])));
+        // A turn has more than one packed form, so keys that weren't changed keep theirs.
+        const packedAs = new Map<string, number>();
+        this.decodeKey(like, 0).forEach((f: any, i) => packedAs.set(`${f.x} ${f.y} ${f.z} ${f.w}`, like.values[i]));
+        frames.forEach((f: any) => values.push(packedAs.get(`${f.x} ${f.y} ${f.z} ${f.w}`) ?? packQuaternion([f.x, f.y, f.z, f.w])));
         return { columnCount: 2, values, packed: true };
       }
       frames.forEach((f: any) => values.push(f.x, f.y, f.z, f.w));
       return { columnCount: 4, values, packed: false };
     }
-    if(first?.isBezier){
+    // The track says how wide its keys are: a key added to it can carry fields of every kind.
+    const held = like?.columnCount ?? (controller as { columnCount?: number }).columnCount ?? 0;
+    const sample = frames.find((f: any) => f.value === undefined) ?? frames[0] as any;
+    const vector = (held & 15) >= 3 || controller.type === OdysseyModelControllerType.Position
+      || (!(held & 15) && !!sample && sample.value === undefined && sample.x !== undefined);
+    if(vector && (held & 16 || frames.some((f: any) => f.isBezier))){
+      const still = { x: 0, y: 0, z: 0 };
       frames.forEach((f: any) => {
-        // What was edited is the key's own value; `a` is as it was read.
-        const a = f.x !== undefined ? f : f.a ?? f, b = f.b ?? f, c = f.c ?? f;
+        // What was edited is the key's own value; `a` is as it was read. Handles are relative to it.
+        const a = f.x !== undefined ? f : f.a, b = f.b ?? still, c = f.c ?? still;
         values.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
       });
       return { columnCount: 0x13, values, packed: false };
     }
-    if(first && first.value === undefined && first.x !== undefined){
+    if(vector){
       frames.forEach((f: any) => values.push(f.x, f.y, f.z));
       return { columnCount: 3, values, packed: false };
     }

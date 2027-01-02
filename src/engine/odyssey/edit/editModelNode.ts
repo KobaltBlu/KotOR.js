@@ -115,7 +115,10 @@ export function renameNode(model: OdysseyModel, node: OdysseyModelNode, name: st
     const index = typeof node.nameIndex === 'number' && String(model.names[node.nameIndex] ?? "").toLowerCase() === old
       ? node.nameIndex
       : model.names.findIndex((n) => String(n).toLowerCase() === old);
-    if(index >= 0) model.names[index] = next;
+    if(index >= 0){
+      model.names[index] = next;
+      (model.writtenNames ??= [])[index] = String(name).trim();
+    }
   }
   for(const animation of model.animations ?? []){
     for(const animationNode of animation.nodes ?? []){

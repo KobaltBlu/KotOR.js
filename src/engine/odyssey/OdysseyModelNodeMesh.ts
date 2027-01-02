@@ -12,6 +12,7 @@ import {
   readMdxInterleavedFloats,
   readMdxTangentBlock,
 } from "@engine/odyssey/binary/odysseyModelMdxAttributeReader";
+import { keepWritten, lookupName } from "@engine/odyssey/writtenNames";
 import {
   initMeshGeometryDefaults,
   populateMeshDirtFields,
@@ -19,11 +20,6 @@ import {
   populateMeshVertexAttributes,
   type DecodedMeshFaces,
 } from "@engine/odyssey/domain/populateMeshFromDecoded";
-
-const mdlStringCleaner = (str: string = ''): string => {
-  const cleaned = str.replace(/\0[\s\S]*$/g,'').toLowerCase().trim();
-  return cleaned != 'null' ? cleaned : '';
-};
 
 /**
  * OdysseyModelNodeMesh class.
@@ -200,10 +196,11 @@ export class OdysseyModelNodeMesh extends OdysseyModelNode {
     this.transparencyHintValue = this.odysseyModel.mdlReader.readUInt32();
     this.transparencyHint = this.transparencyHintValue ? true : false;
 
-    this.textureMap1 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
-    this.textureMap2 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(32));
-    this.textureMap3 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(12));
-    this.textureMap4 = mdlStringCleaner(this.odysseyModel.mdlReader.readChars(12));
+    for(const [field, size] of [['textureMap1', 32], ['textureMap2', 32], ['textureMap3', 12], ['textureMap4', 12]] as const){
+      const texture = this.odysseyModel.mdlReader.readChars(size);
+      this[field] = lookupName(texture);
+      keepWritten(this, field, texture);
+    }
 
     this.indexCountArrayDef = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);
     this.vertexLocArrayDef = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);

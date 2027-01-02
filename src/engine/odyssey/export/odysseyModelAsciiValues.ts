@@ -168,9 +168,10 @@ export function quaternionToAxisAngleFromXYZW(
   const qy = y / len;
   const qz = z / len;
   const qw = w / len;
-  const angle = 2 * Math.acos(Math.min(1, Math.max(-1, qw)));
-  const s = Math.sqrt(Math.max(0, 1 - qw * qw));
-  if (s < 0.001) {
+  // Measured from both parts: a turn of a few hundredths of a degree is lost in the last digits of w.
+  const s = Math.hypot(qx, qy, qz);
+  const angle = 2 * Math.atan2(s, qw);
+  if (s < 1e-7) {
     return { ax: 1, ay: 0, az: 0, angle: 0 };
   }
   return { ax: qx / s, ay: qy / s, az: qz / s, angle };

@@ -43,6 +43,8 @@ export class OdysseyModel {
   engine: OdysseyModelEngine;
 
   names: string[];
+  /** The entries of `names` as the file spelled them. */
+  writtenNames?: string[];
   nodes: Map<string, OdysseyModelNode> = new Map();
 
   namesArrayDefinition: IOdysseyArrayDefinition;
@@ -58,6 +60,8 @@ export class OdysseyModel {
   /** Banner / optional geometry fields preserved when loading from {@link OdysseyModel.fromAscii}. */
   asciiCompressQuaternions?: number;
   asciiHeadLink?: number;
+  /** The node animations start at, for a model that has no file offset to name it by. */
+  animationRoot?: OdysseyModelNode;
   /** Whether a clip in the text moves a mesh's UVs row by row. */
   asciiMovesUvs?: boolean;
   /** MDLedit `layoutposition` (beginmodelgeom). */

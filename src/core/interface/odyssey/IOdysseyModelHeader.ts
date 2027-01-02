@@ -35,6 +35,8 @@ export interface IOdysseyModelHeader {
   smoothingGroupsInFile: boolean;
 
   superModelName: string;
+  /** The names above as the file spelled them, by field. */
+  written?: Record<string, string>;
 
   animRootOffset: number;
   headerPaddingAC: number;

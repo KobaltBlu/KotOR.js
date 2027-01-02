@@ -40,7 +40,7 @@ export abstract class ModelFileTabState<View extends ModelView = ModelView> exte
   protected abstract modelEdited(key: string, redraw: ModelRedraw, node?: KotOR.OdysseyModelNode): void;
 
   /** The model in a file that was read, whose format it is saved in from now on. */
-  protected readModelFiles(file: EditorFile, { buffer, buffer2 }: EditorFileReadResponse): KotOR.OdysseyModel {
+  protected async readModelFiles(file: EditorFile, { buffer, buffer2 }: EditorFileReadResponse): Promise<KotOR.OdysseyModel> {
     this.mdl = buffer;
     this.mdx = buffer2 ?? new Uint8Array(0);
     const isText = KotOR.isTextModel(this.mdl);
@@ -49,12 +49,35 @@ export abstract class ModelFileTabState<View extends ModelView = ModelView> exte
       throw new Error('It is damaged, or not a model.');
     }
     this.modelFormat = isText ? 'ascii' : 'binary';
-    if(isText) return KotOR.parseOdysseyModelAscii(new TextDecoder('utf-8').decode(this.mdl));
+    if(isText){
+      const model = KotOR.parseOdysseyModelAscii(new TextDecoder('utf-8').decode(this.mdl));
+      // Text has no node numbers, and a supermodel's clips move nodes by them.
+      KotOR.numberNodes(model, await this.loadSupermodel(model));
+      return model;
+    }
     if(missingMdxBytes(this.mdl, this.mdx)){
       const name = file.resref || this.tabName;
       notifyError(`${name}.mdx is missing or incomplete, so the meshes of ${name}.mdl are empty. Put it next to the .mdl and open the model again. Saving now would lose them.`);
     }
     return new KotOR.OdysseyModel(new KotOR.BinaryReader(this.mdl), new KotOR.BinaryReader(this.mdx));
+  }
+
+  /** The model this one takes animations from, if it names one that is found. */
+  private async loadSupermodel(model: KotOR.OdysseyModel): Promise<KotOR.OdysseyModel | undefined> {
+    if(!KotOR.hasSupermodel(model)) return undefined;
+    return KotOR.MDLLoader.loader.load(String(model.modelHeader.superModelName).toLowerCase()).catch((): undefined => undefined);
+  }
+
+  /** Take animations from another model ('' for none), numbering the nodes to match its own. */
+  async setSupermodel(name: string): Promise<string | undefined> {
+    const model = this.odysseyModel;
+    const supermodel = name ? await KotOR.MDLLoader.loader.load(name).catch((): undefined => undefined) : undefined;
+    if(!model || model !== this.odysseyModel) return undefined;
+    return this.editModel('model:superModelName', 'Supermodel', () => {
+      model.modelHeader.superModelName = name || 'NULL';
+      // One that isn't found can't be matched, so the numbers stay as they are.
+      if(!name || supermodel) KotOR.numberNodes(model, supermodel);
+    }, 'model');
   }
 
   protected captureUndoState(): ModelSnapshot<View> | undefined {

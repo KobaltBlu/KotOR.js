@@ -42,7 +42,8 @@ export const ModelSection: React.FC<ModelSectionProps> = ({ tab }) => {
           const next = name.toLowerCase();
           if (next && !KotOR.isResRef(next)) return `"${name}" isn't a model name (up to 16 letters, digits or underscores).`;
           if (next && next === KotOR.modelName(model)) return "A model can't be its own supermodel.";
-          return set('superModelName', 'Supermodel', () => { header.superModelName = next || 'NULL'; }, 'model');
+          void tab.setSupermodel(next);
+          return undefined;
         }}
       />
       <SelectProp

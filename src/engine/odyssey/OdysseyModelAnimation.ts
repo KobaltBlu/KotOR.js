@@ -5,6 +5,7 @@ import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMe
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
 import { OdysseyModelUtility } from "@engine/odyssey/OdysseyModelUtility";
 import { IOdysseyAnimationEvent } from "@core/interface/odyssey/IOdysseyAnimationEvent";
+import { keepWritten } from "@engine/odyssey/writtenNames";
 import { GameState } from "@engine/runtime/GameState";
 import type { SWAnimation } from '@engine/rules/SWAnimation';
 
@@ -25,6 +26,8 @@ export class OdysseyModelAnimation {
   functionPointer0: number;
   functionPointer1: number;
   name: string;
+  /** The names above as the file spelled them, by field. */
+  written?: Record<string, string>;
   rootNodeOffset: number;
   nodeCount: number;
   refCount: number;
@@ -72,7 +75,9 @@ export class OdysseyModelAnimation {
     //Animation
     this.length = this.odysseyModel.mdlReader.readSingle();
     this.transition = this.odysseyModel.mdlReader.readSingle();
-    this.animRoot = this.odysseyModel.mdlReader.readChars(32).replace(/\0[\s\S]*$/g,'').toLowerCase();
+    const animRoot = this.odysseyModel.mdlReader.readChars(32).replace(/\0[\s\S]*$/g,'');
+    this.animRoot = animRoot.toLowerCase();
+    keepWritten(this, 'animRoot', animRoot);
     this.modelName = this.animRoot;
 
     let _eventsDef = OdysseyModelUtility.ReadArrayDefinition(this.odysseyModel.mdlReader);

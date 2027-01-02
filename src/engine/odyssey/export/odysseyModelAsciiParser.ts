@@ -1,4 +1,4 @@
-import { Box3, Color, Vector3 } from "@math";
+import { Box3, Color, Matrix4, Quaternion, Vector3 } from "@math";
 import { BinaryReader } from "@core/binary/BinaryReader";
 import { OdysseyModelEngine } from "@core/enums/odyssey/OdysseyModelEngine";
 import { OdysseyModelClass } from "@core/enums/odyssey/OdysseyModelClass";
@@ -15,6 +15,7 @@ import { OdysseyModelAnimationNode } from "@engine/odyssey/OdysseyModelAnimation
 import { OdysseyModelNode } from "@engine/odyssey/OdysseyModelNode";
 import { OdysseyModelNodeAABB } from "@engine/odyssey/OdysseyModelNodeAABB";
 import { OdysseyModelNodeAnimMesh } from "@engine/odyssey/OdysseyModelNodeAnimMesh";
+import { vertexNormals, vertexTangents } from "@engine/odyssey/binary/deriveMeshGeometry";
 import { packAnimMesh, packTracks, unpackTracks } from "@engine/odyssey/animMeshTracks";
 import { OdysseyModelNodeDangly } from "@engine/odyssey/OdysseyModelNodeDangly";
 import { OdysseyModelNodeEmitter } from "@engine/odyssey/OdysseyModelNodeEmitter";
@@ -40,6 +41,7 @@ import {
   parseControllerKeyHeader,
 } from "./odysseyModelAsciiParseMaps";
 import { pickRows, splitMeshCorners, type CornerSplit, type TextFace } from "./splitMeshCorners";
+import { keepWritten, type NamesAsWritten } from "@engine/odyssey/writtenNames";
 import { MDLAsciiParseError, MDLAsciiTokenStream, tokenizeMdlAscii, type AsciiToken } from "./OdysseyModelAsciiTokenizer";
 
 const FN_PTR_PC_K1_MODEL = 4273776;
@@ -74,6 +76,13 @@ function resourceName(s: string): string {
   return name === "null" ? "NULL" : name;
 }
 
+/** Keep a name from the text as `owner[field]`, with the spelling the text has. */
+function takeName<T extends NamesAsWritten, K extends keyof T & string>(owner: T, field: K, raw: string, read: (raw: string) => string = cleanName): void {
+  (owner as Record<string, unknown>)[field] = read(raw);
+  keepWritten(owner, field, raw);
+}
+
+/** The names of the model's nodes, as the text spells them. */
 function collectGeometryNames(tokens: AsciiToken[]): string[] {
   const names: string[] = [];
   let i = 0;
@@ -87,12 +96,12 @@ function collectGeometryNames(tokens: AsciiToken[]): string[] {
     }
     if (w === "endmodelgeom") break;
     if (inGeom && w === "node" && i + 2 < tokens.length) {
-      names.push(cleanName(tokens[i + 2].text));
+      names.push(tokens[i + 2].text);
       i += 3;
       continue;
     }
     if (inGeom && w === "name" && i + 1 < tokens.length) {
-      names.push(cleanName(tokens[i + 1].text));
+      names.push(tokens[i + 1].text);
       i += 2;
       continue;
     }
@@ -343,11 +352,15 @@ function flatRows(rows: number[][], width: number): Float32Array {
   return out;
 }
 
-function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MDLAsciiTokenStream, nVerts: number): void {
+/** The bones each skin's text names, by slot, until the whole tree is known. */
+const namedBones = new WeakMap<OdysseyModelNodeSkin, string[]>();
+
+function parseSkinWeights(skin: OdysseyModelNodeSkin, s: MDLAsciiTokenStream, nVerts: number): void {
   skin.weights = new Array(nVerts * 4).fill(0);
   skin.boneIdx = new Array(nVerts * 4).fill(0);
   skin.bone_parts = new Array(17).fill(0);
   const boneKeyToSlot = new Map<string, number>();
+  const bones: string[] = [];
   let nextSlot = 0;
 
   function slotForBoneName(boneToken: string): number {
@@ -355,8 +368,7 @@ function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MD
     const existing = boneKeyToSlot.get(key);
     if (existing !== undefined) return existing;
     if (nextSlot >= 17) return 0;
-    const ni = model.names.indexOf(key);
-    skin.bone_parts[nextSlot] = ni >= 0 ? ni : 0;
+    bones.push(key);
     boneKeyToSlot.set(key, nextSlot);
     return nextSlot++;
   }
@@ -373,6 +385,40 @@ function parseSkinWeights(model: OdysseyModel, skin: OdysseyModelNodeSkin, s: MD
       skin.weights[vi * 4 + k] = wgt;
       k++;
     }
+  }
+  namedBones.set(skin, bones);
+}
+
+/** Point each skin's slots at its bones' places in a depth-first walk of the tree, which is how a model counts them. */
+function bindSkinBones(root: OdysseyModelNode): void {
+  const walk: OdysseyModelNode[] = [];
+  const visit = (node: OdysseyModelNode) => { walk.push(node); node.children.forEach(visit); };
+  visit(root);
+  const resting = new Map<OdysseyModelNode, Matrix4>();
+  for (const node of walk) {
+    const own = new Matrix4().compose(node.position, node.quaternion, new Vector3(1, 1, 1)), parent = node.parent && resting.get(node.parent);
+    resting.set(node, parent ? parent.clone().multiply(own) : own);
+  }
+  for (const skin of walk) {
+    if (!(skin instanceof OdysseyModelNodeSkin)) continue;
+    if (skin.bone_quaternions?.length !== walk.length || skin.bone_translations?.length !== walk.length) {
+      // Text needn't say where the skin lies from each bone at rest: the tree does.
+      const places = walk.map((bone) => {
+        const t = new Vector3(), q = new Quaternion();
+        resting.get(bone)!.clone().invert().multiply(resting.get(skin)!).decompose(t, q, new Vector3());
+        return { t, q };
+      });
+      skin.bone_translations = places.map(({ t }) => t);
+      skin.bone_quaternions = places.map(({ q }) => q);
+    }
+    // The same as one matrix, which is what draws the skin.
+    skin.bone_inverse_matrix = walk.map((_, i) => new Matrix4().compose(skin.bone_translations[i], skin.bone_quaternions[i], new Vector3(1, 1, 1)));
+    skin.bone_mapping = walk.map(() => -1);
+    (namedBones.get(skin) ?? []).forEach((name, slot) => {
+      const place = walk.findIndex((node) => cleanName(node.name) === name);
+      skin.bone_parts[slot] = Math.max(0, place);
+      if (place >= 0) skin.bone_mapping[place] = slot;
+    });
   }
 }
 
@@ -505,6 +551,7 @@ function parseMeshBody(
 
   let verts: Float32Array = new Float32Array(0);
   let mdxFlags = 0;
+  let hasTangents = false;
   while (!s.eof) {
     const p = s.peek();
     if (!p) break;
@@ -555,8 +602,7 @@ function parseMeshBody(
     } else if (w === "hologram_donotdraw") {
       populateMeshDirtFields(mesh, { hideInHolograms: s.takeInt() });
     } else if (w === "tangentspace") {
-      /* flag */
-      s.takeNumber();
+      hasTangents = s.takeNumber() !== 0;
     } else if (w === "inv_count") {
       if (mesh instanceof OdysseyModelNodeSaber) {
         const sab = mesh as OdysseyModelNodeSaber;
@@ -568,7 +614,7 @@ function parseMeshBody(
     } else if (w === "weights") {
       const nw = s.takeInt();
       if (mesh instanceof OdysseyModelNodeSkin) {
-        parseSkinWeights(model, mesh, s, nw);
+        parseSkinWeights(mesh, s, nw);
       } else {
         for (let vi = 0; vi < nw; vi++) {
           const ln = s.peek()?.line;
@@ -622,10 +668,10 @@ function parseMeshBody(
       const n = s.takeInt();
       mesh.colorIndices = [];
       for (let i = 0; i < n; i++) mesh.colorIndices.push(s.takeInt());
-    } else if (w === "bitmap" || w === "texture0") mesh.textureMap1 = resourceName(s.takeOnLine(p.line));
-    else if (w === "texture1" || w === "bitmap2") mesh.textureMap2 = resourceName(s.takeOnLine(p.line));
-    else if (w === "texture2") mesh.textureMap3 = cleanName(s.takeOnLine(p.line));
-    else if (w === "texture3") mesh.textureMap4 = cleanName(s.takeOnLine(p.line));
+    } else if (w === "bitmap" || w === "texture0") takeName(mesh, "textureMap1", s.takeOnLine(p.line), resourceName);
+    else if (w === "texture1" || w === "bitmap2") takeName(mesh, "textureMap2", s.takeOnLine(p.line), resourceName);
+    else if (w === "texture2") takeName(mesh, "textureMap3", s.takeOnLine(p.line));
+    else if (w === "texture3") takeName(mesh, "textureMap4", s.takeOnLine(p.line));
     else if (w === "verts") {
       verts = flatRows(takeRows(s, p.line, 3), 3);
       populateMeshVertexAttributes(mesh, { vertices: verts, verticesCount: verts.length / 3 });
@@ -692,6 +738,18 @@ function parseMeshBody(
     }
     splits.set(mesh, split);
   }
+  // Text has no normals, and a mesh without them is lit as if it all faced up.
+  if (verts.length && !mesh.normals?.length) mesh.normals = vertexNormals(mesh);
+  if (hasTangents && verts.length) {
+    // Text only says that a mesh has them.
+    mesh.tangent1 = vertexTangents(mesh);
+    mdxFlags |= OdysseyModelMDXFlag.NORMAL | OdysseyModelMDXFlag.TANGENT1;
+  }
+  if (mesh instanceof OdysseyModelNodeDangly && mesh.vertices?.length) {
+    // It holds a second copy of its vertices, each with how far it may swing.
+    const at = mesh.vertices;
+    mesh.danglyVec4 = Array.from({ length: at.length / 3 }, (_, i) => [at[i * 3], at[i * 3 + 1], at[i * 3 + 2], mesh.constraints?.[i] ?? 0]).flat();
+  }
   // A saber keeps its vertices in the MDL, so it has no MDX row.
   mesh.MDXDataBitmap = mesh instanceof OdysseyModelNodeSaber ? 0 : mdxFlags;
   if (!mesh.diffuse) mesh.diffuse = new Color(1, 1, 1);
@@ -742,11 +800,12 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "update") em.updateMode = s.takeOnLine(p.line);
     else if (w === "render") em.renderMode = s.takeOnLine(p.line);
     else if (w === "blend") em.blendMode = s.takeOnLine(p.line);
-    else if (w === "texture") em.textureResRef = cleanName(s.takeOnLine(p.line));
+    else if (w === "texture") takeName(em, "textureResRef", s.takeOnLine(p.line));
     else if (w === "chunkname") {
       // None is an empty name in the games' own models: they give up on a model whose chunk "null" they cannot find.
-      const name = cleanName(s.takeOnLine(p.line));
-      em.chunkResRef = name === "null" ? "" : name;
+      const name = s.takeOnLine(p.line);
+      if (cleanName(name) === "null") em.chunkResRef = "";
+      else takeName(em, "chunkResRef", name);
     }
     else if (w === "twosidedtex") em.twoSidedTex = s.takeInt();
     else if (w === "loop") em.loop = s.takeInt();
@@ -754,7 +813,8 @@ function parseEmitterBody(em: OdysseyModelNodeEmitter, s: MDLAsciiTokenStream): 
     else if (w === "m_bframeblending") em.frameBlending = s.takeInt();
     else if (w === "m_sdepthtexturename") {
       const t = s.take();
-      em.depthTextureName = t?.text && t.text !== "null" ? cleanName(t.text) : "";
+      if (t?.text && t.text !== "null") takeName(em, "depthTextureName", t.text);
+      else em.depthTextureName = "";
     } else if (w === "p2p") {
       if (s.takeNumber()) em.nFlags |= OdysseyModelEmitterFlag.P2P;
       else em.nFlags &= ~OdysseyModelEmitterFlag.P2P;
@@ -820,7 +880,11 @@ function parseLightBody(light: OdysseyModelNodeLight, s: MDLAsciiTokenStream): v
     else if (w === "texturenames") {
       const n = s.takeInt();
       light.flare.textures = [];
-      for (let i = 0; i < n; i++) light.flare.textures.push(cleanName(s.take().text));
+      for (let i = 0; i < n; i++) {
+        const texture = s.take().text;
+        light.flare.textures.push(cleanName(texture));
+        keepWritten(light.flare, String(i), texture);
+      }
     } else if (w === "flaresizes") {
       const n = s.takeInt();
       for (let i = 0; i < n; i++) light.flare.sizes.push(s.takeNumber());
@@ -850,7 +914,7 @@ function parseReferenceBody(ref: OdysseyModelNodeReference, s: MDLAsciiTokenStre
     const w = p.text.toLowerCase();
     if (w === "endnode") return;
     s.take();
-    if (w === "refmodel") ref.modelName = cleanName(s.takeOnLine(p.line));
+    if (w === "refmodel") takeName(ref, "modelName", s.takeOnLine(p.line));
     else if (w === "reattachable") ref.reattachable = s.takeInt();
     else if (w === "parent") (ref as OdysseyModelNode & { _asciiParent?: string })._asciiParent = cleanName(s.take().text);
     else if (applyGeometryController(ref, w, s)) {
@@ -1049,13 +1113,13 @@ function parseAnimationNode(
 
 function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   s.expectWord("newanim");
-  const animName = cleanName(s.take().text);
-  const geomName = cleanName(s.take().text);
+  const animName = s.take().text;
+  const geomName = s.take().text;
   const anim = new OdysseyModelAnimation();
   anim.odysseyModel = model;
-  anim.name = animName;
-  anim.modelName = geomName;
-  anim.animRoot = geomName;
+  takeName(anim, "name", animName);
+  anim.modelName = cleanName(geomName);
+  takeName(anim, "animRoot", geomName);
   anim.functionPointer0 = FN_PTR_PC_K1_MODEL;
   anim.functionPointer1 = FN_PTR_PC_K1_MODEL;
 
@@ -1077,7 +1141,7 @@ function parseAnimation(model: OdysseyModel, s: MDLAsciiTokenStream): void {
     s.take();
     if (w === "length") anim.length = s.takeNumber();
     else if (w === "transtime") anim.transition = s.takeNumber();
-    else if (w === "animroot") anim.animRoot = cleanName(s.take().text);
+    else if (w === "animroot") takeName(anim, "animRoot", s.take().text);
     else if (w === "event") {
       const len = s.takeNumber();
       const evName = s.take().text;
@@ -1101,8 +1165,7 @@ function flattenAnimNodes(root: OdysseyModelAnimationNode): OdysseyModelAnimatio
 
 function parseGeometry(model: OdysseyModel, s: MDLAsciiTokenStream): void {
   s.expectWord("beginmodelgeom");
-  const gn = cleanName(s.take().text);
-  model.geometryHeader.modelName = gn;
+  takeName(model.geometryHeader, "modelName", s.take().text);
 
   const pending: { node: OdysseyModelNode; kind: string }[] = [];
   /** How far into the name list each name has been matched, for nodes that share one. */
@@ -1257,9 +1320,11 @@ export function isTextModel(mdl: Uint8Array): boolean {
  */
 export function parseOdysseyModelAscii(source: string): OdysseyModel {
   const tokens = tokenizeMdlAscii(source);
-  const names = collectGeometryNames(tokens);
+  const writtenNames = collectGeometryNames(tokens);
+  const names = writtenNames.map(cleanName);
   const model = createAsciiShell();
   model.names = names;
+  model.writtenNames = writtenNames;
   model.asciiMovesUvs = tokens.some((t) => t.text.toLowerCase() === "animtverts");
   model.namesArrayDefinition = { offset: 0, count: names.length, count2: 0 };
 
@@ -1275,10 +1340,10 @@ export function parseOdysseyModelAscii(source: string): OdysseyModel {
   while (!s.eof && s.peek()!.text.toLowerCase() !== "beginmodelgeom") {
     const w = s.take().text.toLowerCase();
     if (w === "newmodel") {
-      model.geometryHeader.modelName = cleanName(s.take().text);
+      takeName(model.geometryHeader, "modelName", s.take().text);
     } else if (w === "setsupermodel") {
       cleanName(s.take().text);
-      model.modelHeader.superModelName = resourceName(s.take().text);
+      takeName(model.modelHeader, "superModelName", s.take().text, resourceName);
     } else if (w === "classification") {
       model.modelHeader.classification = asciiClassificationToEnum(s.take().text);
     } else if (w === "classification_unk1") {
@@ -1317,6 +1382,13 @@ export function parseOdysseyModelAscii(source: string): OdysseyModel {
     s.pos++;
   }
 
+  if (model.rootNode) {
+    bindSkinBones(model.rootNode);
+    // A model that links to a head has its animations start at the neck.
+    const neck = model.asciiHeadLink ? model.nodes.get("neck_g") : undefined;
+    if (neck) model.animationRoot = neck;
+  }
   model.geometryHeader.nodeCount = model.names.length;
+  for (const animation of model.animations) animation.nodeCount = model.geometryHeader.nodeCount;
   return model;
 }
