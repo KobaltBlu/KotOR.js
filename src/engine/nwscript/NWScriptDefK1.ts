@@ -649,7 +649,7 @@ NWScriptDefK1.Actions = {
     type: NWScriptDataType.OBJECT,
     args: [NWScriptDataType.STRING, NWScriptDataType.OBJECT, NWScriptDataType.INTEGER],
     defaults: [null, 0, 1],
-    action: async function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
+    action: function(this: NWScriptInstance, args: [string, GameObject, number, number?]){
       if(!isCreature(args[1]) && !isPlaceable(args[1]) && !isStore(args[1])) return undefined;
       if(args[2] < 1) return undefined;
       const buffer = ResourceLoader.loadCachedResource(ResourceTypes['uti'], args[0]);
