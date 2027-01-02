@@ -111,7 +111,7 @@ export class CharGenAbilities extends GameMenu {
   constructor(){
     super();
     this.gui_resref = 'abchrgen';
-    this.background = '';
+    this.background = '1600x1200back';
     this.voidFill = true;
   }
 
