@@ -128,8 +128,8 @@ export class VideoManager {
     }
 
     try {
-      this.bikObject = new BIKObject();
-      this.bikObject.silent = isEvilEndingMusicWanted();
+      const bik = this.bikObject = new BIKObject();
+      bik.silent = isEvilEndingMusicWanted();
 
       const onReady = (width: number, height: number) => {
         VideoManager.initVideoTextures(width, height);
@@ -148,7 +148,7 @@ export class VideoManager {
       AudioEngine.SetSoundMode(SoundMode.PAUSE_LOAD, this.batch?.keepMusic ? 1 : 0);
       // AddMovieToExoArrayList → SetMovieShown
       MainMovies.setMovieShown(movieName, true);
-      await this.bikObject.play(movieName, () => {
+      await bik.play(movieName, () => {
         this.isPlaying = false;
         this.onMovieComplete();
         if (typeof onComplete === 'function') {
@@ -156,6 +156,9 @@ export class VideoManager {
         }
       }, onReady);
 
+      // A movie that could not be opened, or was skipped while it loaded, has
+      // ended by now: showing its frame would leave the screen covered.
+      if (this.bikObject !== bik) return;
       VideoManager.movieFrame.visible = true;
       if(!BootTimeline.has('first movie')) BootTimeline.mark('first movie');
 
