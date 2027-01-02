@@ -35,6 +35,17 @@ describe("scrollBarThumbSize (engine SetExtent)", () => {
     expect(size.height).toBe(4);
   });
 
+  it("has no width in a bar without any", () => {
+    const size = scrollBarThumbSize({
+      trackWidth: 0,
+      trackHeight: 400,
+      borderDimension: 0,
+      maxValue: 1,
+      visibleItemCount: 1,
+    });
+    expect(size.width).toBe(0);
+  });
+
   it("fills the track when maxValue <= 1", () => {
     const size = scrollBarThumbSize({
       trackWidth: 16,

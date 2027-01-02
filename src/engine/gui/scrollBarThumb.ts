@@ -21,7 +21,8 @@ export function scrollBarThumbSize(params: {
     innerOffset: asExtentInt(params.innerOffset || 0),
     innerOffsetY: asExtentInt(params.innerOffsetY ?? params.innerOffset ?? 0),
   });
-  const innerW = Math.max(1, asExtentInt(inner.width));
+  // No least width: the credits' bar has none, and shows no thumb.
+  const innerW = Math.max(0, asExtentInt(inner.width));
   const innerH = Math.max(1, asExtentInt(inner.height));
   const maxValue = params.maxValue | 0;
   const visible = params.visibleItemCount | 0;

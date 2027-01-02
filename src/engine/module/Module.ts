@@ -1,3 +1,4 @@
+import { createPendingDestroyEvent } from "@engine/events/pendingDestroy";
 import { Group } from "@gpu/scene/Node";
 import { MathUtils } from "@math";
 import * as path from "path";
@@ -629,10 +630,11 @@ export class Module {
     queueEvent(this.eventQueue, event);
   }
 
-  /** Events to save: those waiting in the queue, and powers still on their way. */
+  /** Events to save: those waiting in the queue, powers still on their way, and destroy orders counting down. */
   getEventsToSave(): GameEvent[] {
     const impacts = (this.area?.spellInstances ?? []).map((cast) => cast.createImpactEvent());
-    return [...this.eventQueue, ...impacts.filter((event) => event !== undefined)];
+    const destroys = [...(this.area?.creatures ?? []), ...(this.area?.placeables ?? [])].map(createPendingDestroyEvent);
+    return [...this.eventQueue, ...[...impacts, ...destroys].filter((event) => event !== undefined)];
   }
 
   tick(delta = 0){

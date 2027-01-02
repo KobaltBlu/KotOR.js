@@ -207,16 +207,18 @@ describe('ChangeToStandardFaction', () => {
 });
 
 describe('CreateItemOnObject', () => {
-  it('needs a holder and a count, and keeps to the stack limit', async () => {
+  it('needs a holder and a count, and keeps to the stack limit', () => {
     jest.spyOn(ResourceLoader, 'loadCachedResource').mockImplementation(() => new GFFObject().getExportBuffer() as any);
     jest.spyOn(Item.prototype, 'load').mockImplementation(function(this: any){ this.baseItem = { stacking: 10 }; return true; } as any);
     jest.spyOn(GameObjectManager, 'RegisterObject').mockImplementation(jest.fn() as any);
     const chest = place(new Placeable(new GFFObject()));
-    expect(await run(31, chest, 'g_i_medeqpmnt01', undefined, 1)).toBeUndefined();
-    expect(await run(31, chest, 'g_i_medeqpmnt01', place(new Door(new GFFObject())), 1)).toBeUndefined();
-    expect(await run(31, chest, 'g_i_medeqpmnt01', chest, 0)).toBeUndefined();
-    expect((await run(31, chest, 'g_i_medeqpmnt01', chest, 50)).getStackSize()).toBe(10);
+    expect(run(31, chest, 'g_i_medeqpmnt01', undefined, 1)).toBeUndefined();
+    expect(run(31, chest, 'g_i_medeqpmnt01', place(new Door(new GFFObject())), 1)).toBeUndefined();
+    expect(run(31, chest, 'g_i_medeqpmnt01', chest, 0)).toBeUndefined();
+    expect(run(31, chest, 'g_i_medeqpmnt01', chest, 50).getStackSize()).toBe(10);
     expect(chest.inventory).toHaveLength(1);
+    // The script uses the new item on its next line, so it can't arrive later.
+    expect(run(31, chest, 'g_i_medeqpmnt01', chest, 1)).toBeInstanceOf(Item);
   });
 });
 
