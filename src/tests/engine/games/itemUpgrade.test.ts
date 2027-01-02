@@ -158,6 +158,21 @@ describe('item upgrade rules', () => {
     ]);
   });
 
+  it('offers a power crystal whose row number matches the color crystal, and hides one in the other power slot', () => {
+    const saber: any = { getTag: () => 'g_w_lghtsbr01', getName: () => 'Lightsaber', baseItemId: 8, upgradeLevel: 0 };
+    const rubat: any = { getTag: () => 'g_w_sbrcrstl01', getName: () => 'Rubat crystal' };
+    const eralam: any = { getTag: () => 'g_w_sbrcrstl03', getName: () => 'Eralam crystal' };
+    const blue: any = { getTag: () => 'g_w_sbrcrstl14', getName: () => 'Blue crystal' };
+    inventory.splice(0, inventory.length, rubat, eralam);
+    const slots: any[] = [
+      { info: {}, upgradeRow: -1, templateTag: '' },
+      { info: { isCrystal: true }, upgradeRow: 0, templateTag: 'g_w_sbrcrstl14', component: blue },
+      { info: {}, upgradeRow: 2, templateTag: 'g_w_sbrcrstl03', component: eralam },
+    ];
+    const choices = listCompatibleComponents(saber, UpgradeCategory.LIGHTSABER, 0, slots);
+    expect(choices.map((c) => [c.item, c.rowIndex])).toEqual([[undefined, -1], [rubat, 0]]);
+  });
+
   describe('companions left behind', () => {
     const pistol = item('g_w_hvyblstr01', 17);
     const rifle = item('g_w_blstrrfl01', 16);
