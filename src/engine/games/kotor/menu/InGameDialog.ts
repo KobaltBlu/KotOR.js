@@ -103,6 +103,10 @@ export class InGameDialog extends GameMenu {
   }
 
   open(){
+    // Nothing of the last conversation shows while the first line is on its way.
+    this.LBL_MESSAGE.setText('');
+    this.LB_REPLIES.hide();
+    this.setReplies([]);
     this.resetLetterBox();
     super.open();
   }

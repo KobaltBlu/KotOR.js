@@ -81,6 +81,14 @@ export function computeHeightAtPoint(
   return point.z;
 }
 
+/**
+ * True when the area has a walkmesh and the point is beside it. Nobody can
+ * stand there at any height, so the costly height lookup can be skipped.
+ */
+function isOffWalkmesh(area: Area, point: Vector3): boolean {
+  return !!area.walkFaces?.length && !area.isPointWalkable(point);
+}
+
 /** True when a door stands on the line. */
 function doorBlocks(area: Area, from: Vector3, to: Vector3, personalSpace: number): boolean {
   return !!area.doors?.some((door) => {
@@ -99,6 +107,7 @@ function tryCandidate(
   looseLine = false
 ): boolean {
   _probe.set(x, y, center.z);
+  if(isOffWalkmesh(area, _probe)) return false;
   _probe.z = computeHeightAtPoint(area, _probe);
 
   if(!isSafeWalkPoint(area, _probe, options.owner, {
@@ -229,6 +238,7 @@ export function findHiddenWalkLocation(
 
   const consider = (x: number, y: number, requireCenterLos: boolean): boolean => {
     _probe.set(x, y, center.z);
+    if(isOffWalkmesh(area, _probe)) return false;
     _probe.z = computeHeightAtPoint(area, _probe);
     if(!isSafeWalkPoint(area, _probe, options.owner, {
       allowPartyCreatures: options.allowPartyCreatures,

@@ -58,8 +58,6 @@ export class MenuSaveLoad extends GameMenu {
   /** "You need to free <CUSTOM0> more MB to save to a new slot." */
   protected static readonly STRREF_NO_ROOM = 47989;
   protected static readonly STRREF_NO_ROOM_TSL = 48754;
-  /** Save numbers run up to 999. */
-  protected static readonly MAX_SAVE_NUMBER = 999;
 
   constructor(){
     super();
@@ -143,7 +141,7 @@ export class MenuSaveLoad extends GameMenu {
    * save and leave the screen. The name may be left blank.
    */
   protected promptSaveName(replace?: SaveGame) {
-    if(!replace && SaveGame.NEXT_SAVE_ID > MenuSaveLoad.MAX_SAVE_NUMBER){
+    if(!replace && SaveGame.NewSaveNumber() > SaveGame.MAX_SAVE_NUMBER){
       this.manager.InGameConfirm.fromStringRef(MenuSaveLoad.STRREF_TOO_MANY_SAVES);
       return;
     }

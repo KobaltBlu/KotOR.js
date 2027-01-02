@@ -5,7 +5,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
 jest.mock('@engine/runtime/GameState', () => ({ GameState: {} }));
-jest.mock('@engine/gui', () => ({ GameMenu: class {}, commitGuiTransform(){} }));
+jest.mock('@engine/gui', () => ({ GameMenu: class { open(){} }, commitGuiTransform(){} }));
 
 import { GameState } from '@engine/runtime/GameState';
 import { ConversationState } from '@core/enums/dialog/ConversationState';
@@ -33,6 +33,15 @@ describe('conversation screen', () => {
     const menu = dialog();
     menu.setDialogMode(ConversationState.WAITING_FOR_PC_CHOICE);
     expect(menu.LB_REPLIES.setSelectedControl).toHaveBeenCalledWith(0, false);
+  });
+
+  it('opens with nothing left over from the last conversation', () => {
+    const menu = dialog();
+    menu.resetLetterBox = jest.fn();
+    menu.open();
+    expect(menu.LBL_MESSAGE.setText).toHaveBeenLastCalledWith('');
+    expect(menu.LB_REPLIES.setItems).toHaveBeenLastCalledWith([]);
+    expect(menu.LB_REPLIES.hide).toHaveBeenCalled();
   });
 
   it('hides a voiced line with subtitles off, and shows it above the replies', () => {

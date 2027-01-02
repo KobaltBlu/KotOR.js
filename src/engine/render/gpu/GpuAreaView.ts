@@ -1807,6 +1807,10 @@ export class GpuAreaView {
       this.lightModel(model, objectLightPosition(object, model, at), room, perObject);
     }
     for (const room of rooms) {
+      // The models its reference nodes hang (shrubs, palms) are objects in the room.
+      for (const model of (room.roomName && this.roomAnimators.get(room.roomName)?.references) || []) {
+        if (model.parent) this.lightModel(model, at.setFromMatrixPosition(model.matrixWorld), room, perObject);
+      }
       const object = room.roomName ? this.roomObjects.get(room.roomName) : undefined;
       if (!object) continue;
       const indices = fadeObjectLights(buffer, this.lightsReaching(room), at.copy(room.position), object.fades, this.worldDelta, [], perObject);

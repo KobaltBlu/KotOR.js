@@ -570,6 +570,8 @@ export function listCompatibleComponents(
   const usedRows = new Set<number>();
   for(let i = 0; i < sessionSlots.length; i++){
     if(i === slotIndex) continue;
+    // The color slot's row belongs to another table, so it never rules out a power crystal.
+    if(sessionSlots[i].info.isCrystal) continue;
     if(sessionSlots[i].upgradeRow >= 0) usedRows.add(sessionSlots[i].upgradeRow);
   }
 

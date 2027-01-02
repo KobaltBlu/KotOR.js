@@ -105,3 +105,19 @@ describe("findOpenWalkLocation rings", () => {
     expect(find(true, [{ id: 7 }])).toBeUndefined();
   });
 });
+
+describe("findOpenWalkLocation beside the walkmesh", () => {
+  it("never considers points off the floor", () => {
+    const onFloor = (point: Vector3): boolean => point.x > center.x + 1.9;
+    mockSafe.mockClear();
+    mockSafe.mockReturnValue(true);
+    const area = {
+      walkFaces: [{}],
+      isPointWalkable: onFloor,
+    } as unknown as Area;
+    const out = new Vector3();
+    expect(findOpenWalkLocation(area, center, out, { radius: 5 })).toBe(true);
+    expect(onFloor(out)).toBe(true);
+    expect(mockSafe.mock.calls.every(([, point]) => onFloor(point as Vector3))).toBe(true);
+  });
+});
