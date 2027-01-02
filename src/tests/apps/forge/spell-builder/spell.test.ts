@@ -225,6 +225,16 @@ void main()
     expect(text).toContain("    WaveSpreads(OBJECT_SELF);\n    WaveSpreads2(oTarget);");
   });
 
+  it("can reach everyone, and put an effect on the ground under the caster", () => {
+    const text = writeSpellScript({ name: "Burst", layers: [
+      layer({ on: "ground", under: "caster", what: "VFX_IMP_STUN" }),
+      layer({ on: "near", near: { around: "caster", within: 7, who: "everyone", spares: true }, kind: "push", what: "push", seconds: 0.1 }),
+    ] });
+    expect(text).toContain("EffectVisualEffect(VFX_IMP_STUN), GetLocation(OBJECT_SELF)");
+    expect(text).toContain("if (oNear != oMiddle && !GetIsDead(oNear))");
+    expect(text).not.toMatch(/GetIsEnemy|GetIsFriend/);
+  });
+
   it("calls one's own code from a script of its own", () => {
     const layers = [layer({ kind: "code", what: "PushAside", at: 1 })];
     const text = writeSpellScript({ name: "Chain Shock Two", layers });

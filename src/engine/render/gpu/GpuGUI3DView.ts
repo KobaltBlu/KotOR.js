@@ -44,6 +44,9 @@ export interface GUI3DViewSource {
   } | null;
 }
 
+/** Seconds between the frames of a film. */
+const FILM_STEP = 1 / 30;
+
 const _matrix = new Matrix4();
 const _position = new Vector3();
 
@@ -196,6 +199,31 @@ export class GpuGUI3DView {
     await this.renderer.whenPipelinesReady();
     this.render(source, 0);
     return this.color ? readTexturePixels(this.renderer.gpu.device, this.color) : null;
+  }
+
+  /**
+   * Stills of the view as time goes by, one at each of `moments` (seconds, in order). Its emitters begin with the first
+   * step, with nothing in the air yet, and debris is there as soon as it flies. `update` moves the scene on before each
+   * step. Top-down RGBA.
+   */
+  async film(source: GUI3DViewSource, moments: readonly number[], update: (delta: number) => void): Promise<Uint8ClampedArray<ArrayBuffer>[]> {
+    this.shown = true;
+    const stills: Uint8ClampedArray<ArrayBuffer>[] = [];
+    let steps = 0;
+    const step = async (): Promise<void> => {
+      update(FILM_STEP);
+      this.render(source, FILM_STEP);
+      if (this.particles.loadingChunks.size) await Promise.all(this.particles.loadingChunks);
+      steps++;
+    };
+    for (const moment of moments) {
+      while (steps * FILM_STEP < moment - FILM_STEP / 2) await step();
+      // What came into view on the way may have had no pipeline yet.
+      await this.renderer.whenPipelinesReady();
+      await step();
+      if (this.color) stills.push(await readTexturePixels(this.renderer.gpu.device, this.color));
+    }
+    return stills;
   }
 
   /** Draw until everything in the view is ready, so its first shown frame is whole. */

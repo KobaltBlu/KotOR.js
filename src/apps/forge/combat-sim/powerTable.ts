@@ -71,10 +71,11 @@ export function setCells(table: TwoDAObject, row: number, cells: Cells): void {
   }
 }
 
-const FAMILIES = ['forcehostile', 'forcefriendly', 'forcepassive'];
+/** The columns of the level-up chart. A power has a place in one of them. */
+export const FAMILIES = ['forcehostile', 'forcefriendly', 'forcepassive'];
 
 /** The first place in a column of the level-up chart that no power has. */
-function freePlace(table: TwoDAObject, family: string): number {
+export function freePlace(table: TwoDAObject, family: string): number {
   return Math.max(-1, ...valuesIn(table, family).map(Number).filter(Number.isFinite)) + 1;
 }
 

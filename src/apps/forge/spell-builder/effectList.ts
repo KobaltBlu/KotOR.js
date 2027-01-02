@@ -92,6 +92,12 @@ export function listEffects(
     .sort((a, b) => Number(!a.own) - Number(!b.own) || Number(!a.constant) - Number(!b.constant) || a.name.localeCompare(b.name));
 }
 
+/** Whether every word typed is how a word of it begins. */
+export function startsWords(typed: string, ...known: string[]): boolean {
+  const words = known.join(" ").toLowerCase().split(/[\s_]+/);
+  return typed.toLowerCase().split(/\s+/).every((word) => words.some((each) => each.startsWith(word)));
+}
+
 /** Whether every word typed is somewhere in what is known of it. */
 export function matches(typed: string, ...known: (string | number | undefined)[]): boolean {
   const text = known.join(" ").toLowerCase();

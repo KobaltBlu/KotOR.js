@@ -27,9 +27,9 @@ import type { Matrix4 } from "@math";
 
 /** Someone of plain human shape, in both games: everything an effect can hang on is there. In light clothes, to stand out. */
 const LOOKS = { target: 'Jedi_White_Male_01', enemy: 'Jedi_Black_Male_01', friend: 'Jedi_White_Female_01' };
-/** Metres from the middle to each of the two. */
+/** Meters from the middle to each of the two. */
 const APART = 3;
-/** Where the others stand while they are wanted: the last enemy a little more than 5 metres from the target. */
+/** Where the others stand while they are wanted: the last enemy a little more than 5 meters from the target. */
 const SPOTS: Record<string, [x: number, y: number]> = {
   [STAGE_ENEMIES[0]]: [-1.7, 2.1], [STAGE_ENEMIES[1]]: [-2.4, 4.6], [STAGE_ENEMIES[2]]: [-5.2, 1.6],
   [STAGE_FRIENDS[0]]: [-1.8, -2.2], [STAGE_FRIENDS[1]]: [-2.6, -4.4],
@@ -68,6 +68,8 @@ export interface StagePlay {
   crowd?: boolean;
   /** What becomes of every saving throw. */
   saves?: CastOrder['saves'];
+  /** Meters between the caster and the target. As the stage has them when left out. */
+  apart?: number;
 }
 
 /**
@@ -89,7 +91,7 @@ export class SpellStage {
   readonly #picture = new HeldPicture();
   #tables: TableFiles;
   /** The script it plays, while nothing it shows was changed since. */
-  #playing: ({ ncs: Uint8Array } & Required<StagePlay>) | undefined;
+  #playing: ({ ncs: Uint8Array } & StagePlay) | undefined;
 
   private constructor(session: CombatSimSession, private readonly giveBack: () => void, tables: TableFiles){
     this.#session = session;
@@ -152,9 +154,9 @@ export class SpellStage {
   get seconds(): number { return this.#session.castRecord?.length ?? 0; }
 
   /** Clear the stage and play a compiled script, run by the caster at the target, until the last of it has faded. */
-  play(ncs: Uint8Array, { crowd = false, saves = 'fail' }: StagePlay = {}): void {
-    this.#cast('target', { script: { name: 'spellpreview', ncs }, saves, until: 'faded' }, crowd);
-    this.#playing = { ncs, crowd, saves };
+  play(ncs: Uint8Array, { crowd = false, saves = 'fail', apart }: StagePlay = {}): void {
+    this.#cast('target', { script: { name: 'spellpreview', ncs }, saves, apart, until: 'faded' }, crowd);
+    this.#playing = { ncs, crowd, saves, apart };
   }
 
   /** Clear the stage and have the caster use one of the game's powers, with everyone there, until the last of it has faded. */
@@ -216,9 +218,9 @@ export class SpellStage {
     }
   }
 
-  #isOnTheWay(ncs: Uint8Array, seconds: number, { crowd = false, saves = 'fail' }: StagePlay): boolean {
+  #isOnTheWay(ncs: Uint8Array, seconds: number, { crowd = false, saves = 'fail', apart }: StagePlay): boolean {
     const now = this.#playing;
-    return !!now && this.isPlaying && now.crowd === crowd && now.saves === saves && isSame(now.ncs, ncs) && this.seconds < seconds + SAME_MOMENT;
+    return !!now && this.isPlaying && now.crowd === crowd && now.saves === saves && now.apart === apart && isSame(now.ncs, ncs) && this.seconds < seconds + SAME_MOMENT;
   }
 
   /** Vitality that what it plays has taken from each, or given back when less than nothing. */
@@ -320,6 +322,11 @@ export class SpellStage {
   /** Look at the target alone and at what is over it, now and when the view is reset. */
   watchTarget(): void {
     this.camera.startAt({ x: 0, y: APART, z: 1.7 }, 6.5);
+  }
+
+  /** Look at the caster and the target from the side, `apart` meters from one another, now and when the view is reset. */
+  watchBoth(apart: number): void {
+    this.camera.startAt({ x: 0, y: apart / 2 - APART, z: 1.2 }, Math.max(6, apart * 1.25));
   }
 
   readonly #placeCamera = () => {

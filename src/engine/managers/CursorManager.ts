@@ -27,9 +27,7 @@ import { isTrigger } from "@engine/module/guards/isTrigger";
 import { rayHitModel } from "@engine/module/modelPick";
 import { isTrapModelShown } from "@engine/render/gpu/trapModelVisibility";
 import { GUINode } from "@engine/gui/GUINode";
-
-/** The overlay's buttons for what can be done to the target. */
-const TARGET_ACTION_CONTROL = /^(LBL|BTN)_TARGET/;
+import type { GUIControl } from "@engine/gui/GUIControl";
 
 
 /** ProcessInput pick range (√900) — XY distance player↔object. */
@@ -534,7 +532,6 @@ export class CursorManager {
 	 * Per-frame update for cursor/reticles based on UI and world state.
 	 */
 	static updateCursor(){
-		let cursorCaptured = false;
 		let guiHoverCaptured = false;
 
 		// ProcessInput / HideMouse while rightClickHeld — skip hover picking.
@@ -592,17 +589,6 @@ export class CursorManager {
 				if(!cMenu.isMouseAtRest()) cMenu.setWidgetHoverActive(control, true);
 				guiHoverCaptured = true;
 			}
-
-			if(typeof control.isClickable == 'function'){
-				if(control.isClickable()){
-					// The arrow stays plain over the interface, except over the target's actions.
-					const target = CursorManager.selectedObject;
-					if(target && TARGET_ACTION_CONTROL.test(control.name)){
-						CursorManager.setCursor(CursorManager.getActionCursor(target));
-					}
-					cursorCaptured = true;
-				}
-			}
 		}
 
 		CursorManager.arrow.visible = false;
@@ -624,20 +610,19 @@ export class CursorManager {
 			}
 		}
 
-		if(!cursorCaptured && GameState.Mode == EngineMode.INGAME){
-			if(CursorManager.MenuManager.GetCurrentMenu() == CursorManager.MenuManager.InGameOverlay){
-				if(GameState.scene_cursor_holder.visible){
-					const gameObject = CursorManager.onMouseHitInteractive();
-					if(gameObject){
-						CursorManager.setReticleHoveredObject(gameObject);
-					}else{
-						// UpdateStickyTarget hides hover when GetReticlePoint fails / no target
-						CursorManager.hoveredObject = undefined;
-						CursorManager.hovered = undefined;
-					}
-				}
-				// Hidden cursor: does not auto-acquire hover via nearest;
-				// DoPassiveSelection owns selected target presentation.
+		// Hidden cursor: does not auto-acquire hover via nearest;
+		// DoPassiveSelection owns selected target presentation.
+		if(GameState.Mode == EngineMode.INGAME && GameState.scene_cursor_holder.visible){
+			const gameObject = CursorManager.getObjectUnderMouse(uiControls);
+			if(gameObject){
+				CursorManager.setReticleHoveredObject(gameObject);
+			}else if(CursorManager.isMouseOverTargetMenu() && CursorManager.selectedObject){
+				// The target's action buttons keep it marked, under a plain arrow.
+				CursorManager.setReticleHoveredObject(CursorManager.selectedObject);
+				CursorManager.setCursor('default');
+			}else{
+				CursorManager.hoveredObject = undefined;
+				CursorManager.hovered = undefined;
 			}
 		}
 
@@ -689,6 +674,33 @@ export class CursorManager {
 			CursorManager.reticle2.visible = false;
 		}
 
+	}
+
+	/** Whether the in-game overlay has the mouse: no other menu or popup is over it. */
+	private static isOverlayOnTop(): boolean {
+		const menus = GameState.MenuManager;
+		return !menus.activeModals?.length && !!menus.InGameOverlay && menus.GetCurrentMenu() == menus.InGameOverlay;
+	}
+
+	/** Whether the mouse is on the floating target menu, with nothing over it. */
+	private static isMouseOverTargetMenu(): boolean {
+		return CursorManager.isOverlayOnTop() && !!GameState.MenuManager.InGameOverlay.isMouseOverTargetMenu?.();
+	}
+
+	/**
+	 * The object the mouse points at, for hovering and clicking alike. The
+	 * target's name and health bar stand for the target itself. Any other
+	 * control under the mouse hides the world behind it, clickable or not, and
+	 * so does a popup.
+	 * @param uiControls - the interface controls under the mouse
+	 */
+	static getObjectUnderMouse(uiControls: readonly GUIControl[]): GameObject | undefined {
+		if(!CursorManager.isOverlayOnTop()) return undefined;
+		if(CursorManager.selectedObject && GameState.MenuManager.InGameOverlay.isMouseOverNamePlate?.()){
+			return CursorManager.selectedObject;
+		}
+		if(uiControls.some((control) => control.isVisible())) return undefined;
+		return CursorManager.onMouseHitInteractive();
 	}
 
 	/** Shared raycaster for interactable hit-testing */

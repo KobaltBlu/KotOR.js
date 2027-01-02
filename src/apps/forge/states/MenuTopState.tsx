@@ -306,6 +306,7 @@ export class MenuTopState {
       label: 'Help',
       children: [
         this.commandItem('forge.help.guide'),
+        this.commandItem('forge.help.effects'),
         this.commandItem('forge.help.shortcuts'),
         this.commandItem('forge.help.tour'),
         { separator: true },

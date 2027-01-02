@@ -132,4 +132,31 @@ describe("models", () => {
     listAgain();
     expect(await nameOf("barrel")).toBe("second");
   });
+
+  test("are there in a fight that shows them for the first time", async () => {
+    const { ForgeState, EditorFile, tabs } = editors;
+    put("v_mine.mdl", model("v_mine"));
+    put("new.combat", JSON.stringify({ game: "k1", module: "danm14aa", heroes: [{ build: { class: "Soldier", level: 4 } }] }));
+    let shown: string | undefined;
+    jest.spyOn(KotOR.CombatSimSession, "start").mockImplementation(async () => {
+      shown = await nameOf("v_mine");
+      return { notes: [], people: (): never[] => [], setShown: (): void => undefined, setPaused: (): void => undefined, stop: (): void => undefined };
+    });
+    const had = ForgeState.hasGameData;
+    ForgeState.hasGameData = true;
+    const tab = new tabs.TabCombatSimState({ editorFile: new EditorFile({ path: "file://project.dir/new.combat" }) });
+    try {
+      tab.host = {} as HTMLElement;
+      await tab.startFight();
+      expect(tab.messages).toEqual([]);
+      expect(shown).toBe("v_mine");
+      // They stay for as long as it goes on.
+      put("v_late.mdl", model("v_late"));
+      listAgain();
+      expect(await nameOf("v_late")).toBe("v_late");
+    } finally {
+      tab.stopFight();
+      ForgeState.hasGameData = had;
+    }
+  });
 });

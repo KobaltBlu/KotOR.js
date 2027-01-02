@@ -13,7 +13,7 @@ const AIM = 0.13;
 const WIDTH = 0.19;
 const FAN_STEPS = 24;
 /** What one press of an arrow key does. */
-const KEY_METRES = 0.05;
+const KEY_METERS = 0.05;
 const KEY_TURN = Math.PI / 36;
 
 type Grip = "move" | "aim" | "width";
@@ -142,7 +142,7 @@ export function StageHandles({ tab, part }: { tab: TabSpellDesignerState; part: 
     e.stopPropagation();
     const { elements } = seen.camera.matrixWorld;
     const by = new Vector3(elements[0], elements[1], elements[2]).multiplyScalar(x).add(new Vector3(elements[4], elements[5], elements[6]).multiplyScalar(y));
-    const now: Partial<Look> = grip === "move" ? { place: seen.origin.clone().addScaledVector(by, KEY_METRES).applyMatrix4(seen.parent.clone().invert()) }
+    const now: Partial<Look> = grip === "move" ? { place: seen.origin.clone().addScaledVector(by, KEY_METERS).applyMatrix4(seen.parent.clone().invert()) }
       : grip === "aim" ? { turn: aimed(seen.parent, seen.turn, seen.direction.clone().addScaledVector(by, KEY_TURN)) }
         : { spread: Math.min(Math.PI * 2, Math.max(0, seen.spread + (x + y) * KEY_TURN)) };
     tab.editModel(`handle:${grip}:${node.uuid}`, label(grip), edit(now, seen), "look", node);

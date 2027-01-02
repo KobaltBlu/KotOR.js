@@ -141,15 +141,15 @@ class CastReader {
     const placed = all.filter(({ place }) => place);
     const nearCaster = placed.filter(({ place }) => this.#isAtCaster(place!));
     this.#add(placed.filter((each) => !nearCaster.includes(each)), "ground");
-    this.#add(nearCaster, "caster");
+    this.#add(nearCaster, "ground", undefined, "caster");
   }
 
   #isAtCaster([x, y]: KotOR.CastPoint): boolean {
-    const metresTo = (id: number) => {
+    const metersTo = (id: number) => {
       const [atX, atY] = this.#people.get(id)!.position;
       return Math.hypot(atX - x, atY - y);
     };
-    return metresTo(this.#record.caster) <= metresTo(this.#record.target);
+    return metersTo(this.#record.caster) <= metersTo(this.#record.target);
   }
 
   /** What happened to several at a time. */
@@ -192,7 +192,7 @@ class CastReader {
     return kept.sort((a, b) => a.at - b.at);
   }
 
-  #add(all: readonly Happening[], on: NewLayer["on"], near?: NearBy): void {
+  #add(all: readonly Happening[], on: NewLayer["on"], near?: NearBy, under?: "caster"): void {
     let left = on === "near" ? [...all] : this.#together(all.map((each): Happening => ({ ...each, on: undefined })));
     while (left.length) {
       const run = evenRun(left);
@@ -205,7 +205,7 @@ class CastReader {
       const { seconds } = what;
       const isLong = seconds !== undefined && seconds > LONGEST + SAME;
       const layer = tidyLayer(movedTo<NewLayer>({
-        ...what, on, at, ...(near ? { near } : {}), ...(isLong ? { seconds: LONGEST } : {}),
+        ...what, on, at, ...(near ? { near } : {}), ...(under ? { under } : {}), ...(isLong ? { seconds: LONGEST } : {}),
         ...(run.length > 1 ? { repeats: { times: run.length, every: tidyTime((run[run.length - 1].at - at) / (run.length - 1)) } } : {}),
       }, on));
       if (isLong) this.notes.push(`${layerName(layer)} lasts ${seconds === Infinity ? "for good" : `${Math.round(seconds)} seconds`} in the game, and ${LONGEST} here.`);

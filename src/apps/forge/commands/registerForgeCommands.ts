@@ -17,7 +17,7 @@ import { TabSpellBuilderState } from "@apps/forge/states/tabs/TabSpellBuilderSta
 import { TabSpellDesignerState } from "@apps/forge/states/tabs/TabSpellDesignerState";
 import { ModalChangeGameState } from "@apps/forge/components/modal/ModalChangeGame";
 import { ModalAboutState } from "@apps/forge/components/modal/ModalAboutState";
-import { ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
+import { ModalEffectGuideState, ModalGuideState } from "@apps/forge/components/modal/ModalGuide";
 import { openProjectUrl } from "@apps/forge/helpers/openProjectUrl";
 import { TraskTourState } from "@apps/forge/tutorial/TraskTourState";
 import { ModalSettingsState } from "@apps/forge/components/modal/ModalSettingsState";
@@ -1255,6 +1255,18 @@ export function registerForgeCommands(): void {
     keybinding: "F1",
     run: () => {
       const modal = new ModalGuideState();
+      ForgeState.modalManager.addModal(modal);
+      modal.open();
+    },
+  });
+
+  registerCommand({
+    id: "forge.help.effects",
+    title: "How to Make Effects",
+    category: "Help",
+    keywords: ["help", "guide", "spell designer", "effect", "layers", "beam", "template", "particles"],
+    run: () => {
+      const modal = new ModalEffectGuideState();
       ForgeState.modalManager.addModal(modal);
       modal.open();
     },

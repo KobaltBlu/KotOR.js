@@ -23,6 +23,8 @@ jest.mock('@apps/forge/helpers/ForgeNWScriptCompile', () => ({}));
 
 import * as KotOR from '@apps/forge/KotOR';
 import { EditorFile } from '@apps/forge/EditorFile';
+import { timesOf } from '@apps/forge/spell-designer/layerSettings';
+import { forgePieces } from '@apps/forge/spell-designer/pieces';
 import { ECLIPSE } from '@apps/forge/spell-designer/startEffect';
 import { TabSpellDesignerState } from '@apps/forge/states/tabs/TabSpellDesignerState';
 
@@ -53,6 +55,26 @@ describe('the Spell Designer', () => {
     tab.undo();
     expect(names(tab)).toContain('ecl_sparks');
     expect(names(tab)).not.toContain('embers');
+  });
+
+  it('pastes the part that was copied, by its new name too, and says so when it is gone', async () => {
+    const tab = await open();
+    expect(tab.copySelected()).toBe(false);
+    expect(tab.paste()).toBe(false);
+    tab.select('ecl_sparks');
+    expect(tab.copySelected()).toBe(true);
+    tab.renameNode(tab.part!.node, 'embers');
+    const { length } = tab.parts;
+    expect(tab.deselect()).toBe(true);
+    expect(tab.removeSelected()).toBe(false);
+    tab.paste();
+    expect(tab.parts).toHaveLength(length + 1);
+    expect(tab.part!.node.name).toMatch(/^embers./);
+    tab.select('embers');
+    expect(tab.removeSelected()).toBe(true);
+    tab.paste();
+    expect(tab.parts).toHaveLength(length);
+    expect(tab.problem).toContain('embers');
   });
 
   it('shows only soloed parts, less the muted ones, which is no change to the file', async () => {
@@ -146,5 +168,111 @@ describe('the Spell Designer', () => {
     const keys = (model: KotOR.OdysseyModel) => KotOR.restKeys(model.nodes.get('ecl_sparks')!).length;
     expect(keys(saved)).toBe(keys(tab.odysseyModel));
     expect(saved.animations[0].nodes.find(({ name }) => name === 'ecl_sparks')!.controllers.has(KotOR.OdysseyModelControllerType.BirthRate)).toBe(true);
+  });
+
+  it('changes a layer as one step, which undo takes back with its settings', async () => {
+    const tab = await open();
+    const size = (): number => tab.odysseyModel.nodes.get('ecl_sparks')!.controllers.get(KotOR.OdysseyModelControllerType.SizeStart)!.data[0].value;
+    const before = size();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const layer = () => tab.layers.find((each) => each.name === name)!;
+    const { length } = tab.parts;
+    await tab.changeLayer(name, { size: 2 });
+    expect(tab.problem).toBeUndefined();
+    expect(size()).toBeCloseTo(before * 2, 5);
+    expect(layer().settings).toEqual({ size: 2 });
+    tab.undo();
+    expect(size()).toBeCloseTo(before, 5);
+    expect(tab.parts).toHaveLength(length);
+    expect(layer().settings).toEqual({});
+    tab.redo();
+    expect(size()).toBeCloseTo(before * 2, 5);
+    expect(layer().settings).toEqual({ size: 2 });
+  });
+
+  it('keeps a layer through new names of its parts, and takes what is changed about one as how it is', async () => {
+    const tab = await open();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const settings = () => tab.layers.find((each) => each.name === name)!.settings;
+    await tab.changeLayer(name, { size: 2 });
+    expect(tab.renameNode(partOf(tab, 'ecl_sparks').node, 'embers')).toBeUndefined();
+    expect(settings()).toEqual({ size: 2 });
+    const { node } = partOf(tab, 'embers');
+    tab.editModel('value', 'Change size', () => { node.controllers.get(KotOR.OdysseyModelControllerType.SizeStart)!.data[0].value = 0.7; }, 'look', node);
+    expect(settings()).toEqual({});
+    tab.undo();
+    expect(settings()).toEqual({ size: 2 });
+  });
+
+  it('puts a piece in where the playhead is, or in place of a layer, each as one step', async () => {
+    const tab = await open();
+    const piece = forgePieces(tab.odysseyModel.engine).find(({ name }) => name === 'Smoke')!;
+    const before = tab.layers.map(({ name }) => name);
+    tab.seek(1);
+    tab.openGallery();
+    await tab.addPiece(piece);
+    expect([tab.problem, tab.picking]).toEqual([undefined, undefined]);
+    expect(tab.layers.map(({ name }) => name)).toEqual([...before, 'Smoke']);
+    expect(tab.selectedLayer).toBe('Smoke');
+    expect(timesOf(tab.odysseyModel, tab.layer!)!.starts).toBeCloseTo(1);
+
+    tab.openGallery(before[0]);
+    await tab.addPiece(piece);
+    expect(tab.layers.map(({ name }) => name)).toEqual(['Smoke 2', ...before.slice(1), 'Smoke']);
+    tab.undo();
+    tab.undo();
+    expect(tab.layers.map(({ name }) => name)).toEqual(before);
+  });
+
+  it('shows a piece without putting it in, until it is added', async () => {
+    const tab = await open();
+    const count = tab.odysseyModel.nodes.size;
+    tab.file.unsaved_changes = false;
+    const [piece] = forgePieces(tab.odysseyModel.engine);
+    tab.openGallery();
+    tab.tryPiece(piece);
+    await new Promise((done) => setTimeout(done, 300));
+    expect(tab.tried).toBe(piece.key);
+    expect(tab.odysseyModel.nodes.size).toBe(count);
+    expect(tab.deselect()).toBe(true);
+    expect([tab.picking, tab.tried, tab.file.unsaved_changes]).toEqual([undefined, undefined, false]);
+  });
+
+  it('pastes a layer into another effect', async () => {
+    const [from, to] = [await open(), await open()];
+    const spark = from.layers.find(({ type }) => type === 'spark')!.name;
+    from.selectLayer(spark);
+    expect(from.copySelected()).toBe(true);
+    const { length } = to.layers;
+    expect(to.paste()).toBe(true);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(to.layers).toHaveLength(length + 1);
+    expect(to.layer!.type).toBe('spark');
+    expect(from.layers).toHaveLength(length);
+  });
+
+  it('goes from the parts of a layer back to it, and then to the whole effect', async () => {
+    const tab = await open();
+    const orbit = tab.layers.find(({ type }) => type === 'orbit')!;
+    tab.openParts(orbit.name);
+    expect(tab.shownParts.length).toBeLessThan(tab.parts.length);
+    tab.select(tab.shownParts[0].node.name);
+    expect(tab.deselect()).toBe(true);
+    expect(tab.isInParts).toBe(true);
+    tab.deselect();
+    expect([tab.isInParts, tab.selectedLayer]).toEqual([false, orbit.name]);
+    tab.deselect();
+    expect(tab.selectedLayer).toBeUndefined();
+    expect(tab.deselect()).toBe(false);
+  });
+
+  it('adds to the layer whose parts are shown', async () => {
+    const tab = await open();
+    const { name } = tab.layers.find(({ type }) => type === 'spark')!;
+    const count = tab.layers.length;
+    tab.openParts(name);
+    tab.addPart('light');
+    expect(tab.layers).toHaveLength(count);
+    expect(tab.shownParts.map(({ kind }) => kind)).toContain('light');
   });
 });
