@@ -170,6 +170,9 @@ export class SaveGame {
   static FolderNameRegex: RegExp = /^(\d+) - (QUICKSAVE|AUTOSAVE|Game\d+)$/;
   /** The next available save ID for new saves */
   static NEXT_SAVE_ID: number = 1;
+
+  /** Save numbers run up to 999. */
+  static readonly MAX_SAVE_NUMBER = 999;
   /** The ERF object containing the save game data */
   SAVEGAME: ERFObject;
   //NEXT_SAVE_ID - 0 QUICKSAVE
@@ -1225,6 +1228,19 @@ export class SaveGame {
   }
 
   /**
+   * The number a new save takes: one past the highest in use, or once that
+   * passes 999, the lowest number that is free. Over 999 when none is left.
+   */
+  static NewSaveNumber(): number {
+    const next = Math.max(SaveGame.NEXT_SAVE_ID, 2);
+    if(next <= SaveGame.MAX_SAVE_NUMBER){ return next; }
+    const used = new Set(SaveGame.saves.map((save) => save.getSaveNumber()));
+    let free = 2;
+    while(used.has(free)){ free++; }
+    return free;
+  }
+
+  /**
    * Creates a new named save game with the current game state.
    *
    * @param name - Custom display name for the save
@@ -1233,11 +1249,12 @@ export class SaveGame {
   static async SaveCurrentGame( name = '', replace_id = -1 ){
     if(!GameState.module){ return; }
 
-    let save_id = replace_id >= 2 ? replace_id : Math.max(SaveGame.NEXT_SAVE_ID, 2);
+    const save_id = replace_id >= 2 ? replace_id : SaveGame.NewSaveNumber();
+    if(save_id > SaveGame.MAX_SAVE_NUMBER){ return; }
     const save_dir_name = Utility.PadInt(save_id, 6)+' - Game'+(save_id-1);
     if(!(await SaveSpace.hasRoomFor(path.join(SaveGame.base_directory, save_dir_name)))) return;
     if(replace_id < 2){
-      SaveGame.NEXT_SAVE_ID = save_id + 1;
+      SaveGame.NEXT_SAVE_ID = Math.max(SaveGame.NEXT_SAVE_ID, save_id + 1);
     }
 
     const save_dir = await SaveGame.ensureSlotFolder(save_dir_name);
