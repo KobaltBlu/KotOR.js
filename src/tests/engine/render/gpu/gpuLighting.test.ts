@@ -5,13 +5,14 @@
  * light indices, which MDL meshes are lit, MDL light nodes and the
  * selection of lights for dynamic objects.
  */
-import { describe, expect, it } from "@jest/globals";
+import { describe, expect, it, jest } from "@jest/globals";
 import { Quaternion, Vector3 } from "@math";
 import { LIGHT_FLOATS, LightBuffer, createShaderComposer, reflectBindings, reflectVertexInputs, type Mesh } from "@gpu";
 import { BoundControllerKind } from "@engine/odyssey/BoundControllerKind";
 import { OdysseyModelControllerType } from "@core/enums/odyssey/OdysseyModelControllerType";
 import { OdysseyModelMDXFlag } from "@core/enums/odyssey/OdysseyModelMDXFlag";
 import { OdysseyModelNodeType } from "@core/enums/odyssey/OdysseyModelNodeType";
+import { MDLLoader } from "@engine/loaders/MDLLoader";
 import type { OdysseyModel } from "@engine/odyssey/OdysseyModel";
 import { buildGpuModel, createOdysseyMaterial, isOdysseyMeshLit } from "@engine/render/gpu/GpuModelBuilder";
 import { GpuOdysseyLight, GpuOdysseyModel } from "@engine/render/gpu/GpuOdysseyModel";
@@ -179,6 +180,25 @@ describe("lit MDL meshes", () => {
     expect(meshes.get("palm")!.material.defines.USE_DYNAMIC_ONLY_LIGHTS).toBeUndefined();
     // Its lights change as they flicker and move, so it can't be recorded once.
     expect(meshes.get("palm")!.static).toBe(false);
+  });
+
+  it("lights the models a room's reference nodes hang as objects, not as its walls", async () => {
+    const model = (name: string, children: unknown[]) => ({
+      rootNode: { ...meshNode({ name, children: children as never }), nodeType: OdysseyModelNodeType.Header },
+      names: [name], animations: [] as unknown[], geometryHeader: { modelName: name }, modelHeader: { superModelName: "NULL" },
+    }) as unknown as OdysseyModel;
+    const hook = { ...meshNode({ name: "palmref" }), nodeType: OdysseyModelNodeType.Header | OdysseyModelNodeType.Reference, modelName: "or_palm" };
+    const load = jest.spyOn(MDLLoader.loader, "load").mockResolvedValue(model("or_palm", [meshNode({ name: "palm" })]));
+    try {
+      const room = await GpuOdysseyModel.create(model("m41aa_02b", [meshNode({ name: "wall" }), hook]), textures, { static: true, receiveShadow: true, roomLighting: true });
+      expect(room.meshes.find((mesh) => mesh.name === "wall")!.material.defines).toMatchObject({ USE_DYNAMIC_ONLY_LIGHTS: true, USE_SHADOWS: true });
+      expect(room.references).toHaveLength(1);
+      const { defines } = room.references[0].meshes[0].material;
+      expect(defines.USE_DYNAMIC_ONLY_LIGHTS).toBeUndefined();
+      expect(defines.USE_SHADOWS).toBeUndefined();
+    } finally {
+      load.mockRestore();
+    }
   });
 
   it("adds an object's light to the bake of a lightmapped part standing in a room", () => {

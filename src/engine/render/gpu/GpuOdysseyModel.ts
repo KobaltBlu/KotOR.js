@@ -366,7 +366,7 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
   /** The parts that cast shadows, seen or not. */
   private readonly shadowMeshes: Mesh[] = [];
   /** Models its Reference nodes hang (built and released with it). */
-  private readonly references: GpuOdysseyModel[] = [];
+  readonly references: GpuOdysseyModel[] = [];
   private readonly movableReferences = new Set<GpuOdysseyModel>();
   /** Wind for dangly meshes; none when unset. */
   wind?: GpuWindSource;
@@ -557,7 +557,10 @@ export class GpuOdysseyModel extends GpuOdysseyNode implements IAnimatedModel, I
       if (modelName && modelName.toLowerCase() !== 'null') hooks.push({ node: node as GpuOdysseyNode, modelName });
     });
     if (!hooks.length) return;
-    const options: GpuOdysseyModelOptions = { ...this.buildOptions, referenceDepth: depth + 1 };
+    // In a room each one stands as an object of its own, lit like any other and not as part of the walls.
+    const options: GpuOdysseyModelOptions = {
+      ...this.buildOptions, referenceDepth: depth + 1, static: false, receiveShadow: false, roomLighting: false, roomObjects: undefined,
+    };
     await Promise.all(hooks.map(async ({ node, modelName }) => {
       const source: OdysseyModel | undefined = await MDLLoader.loader.load(modelName).catch((): undefined => undefined);
       if (!source) return;
